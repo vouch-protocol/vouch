@@ -41,6 +41,8 @@ from vouch.guard._cards import read_card
 from vouch.profiles.reputation.grade import evidence_signals
 from vouch.status.list import StatusList
 from vouch.profiles.reputation.grade import (
+    TOO_LARGE,
+    TOO_MANY_VALUES,
     KEY_FORMATS,
     declared_did_signals,
     did_signals,
@@ -1457,6 +1459,153 @@ TYPED_DOMAINS = [
 ]
 
 
+def _gzip_list(size: int) -> str:
+    import gzip
+
+    return "u" + _b64u(gzip.compress(bytes(size), mtime=0))
+
+
+def _no_key_vm(fragment: str) -> dict:
+    return {"id": f"{DID}#{fragment}", "type": "Multikey", "controller": DID}
+
+
+def limit_cases() -> list:
+    """What a site may send: documents larger than the grader reads, more
+    verification methods than it reads, a key text too long to read, a status
+    list too large once decoded, and status-list services past the first two.
+    fetchedAs names what the fetch refused, by where it was ("didDocument",
+    "card 0" or a status list URL): TOO_LARGE or TOO_MANY_VALUES."""
+    base_vms = BASE_DOC["verificationMethod"]
+    other = "https://grade.example/credentials/status/2.json"
+    third = "https://grade.example/credentials/status/3.json"
+    three = SERVICE + [
+        {"id": f"{DID}#suspension", "type": "BitstringStatusList", "serviceEndpoint": other},
+        {"id": f"{DID}#third", "type": "BitstringStatusList", "serviceEndpoint": third},
+    ]
+    cases = [
+        dict(
+            _case("did-document-too-large", "A DID document larger than 32 KB.", doc=None),
+            fetchedAs={"didDocument": "TOO_LARGE"},
+        ),
+        dict(
+            _case("card-too-large", "An agent card larger than 32 KB.", cards=[None]),
+            fetchedAs={"card 0": "TOO_LARGE"},
+        ),
+        dict(
+            _case("status-list-too-large", "A status list larger than 32 KB.", documents={}),
+            fetchedAs={LIST_URL: "TOO_LARGE"},
+        ),
+        dict(
+            _case(
+                "did-document-too-many-values",
+                "A DID document of more than 500 values.",
+                doc=None,
+            ),
+            fetchedAs={"didDocument": "TOO_MANY_VALUES"},
+        ),
+        dict(
+            _case("card-too-many-values", "An agent card of more than 500 values.", cards=[None]),
+            fetchedAs={"card 0": "TOO_MANY_VALUES"},
+        ),
+        dict(
+            _case(
+                "status-list-too-many-values",
+                "A status list of more than 500 values.",
+                documents={},
+            ),
+            fetchedAs={LIST_URL: "TOO_MANY_VALUES"},
+        ),
+        _case(
+            "methods-8-are-read",
+            "8 verification methods, the most the grader reads.",
+            doc=dict(
+                BASE_DOC,
+                verificationMethod=base_vms + [_no_key_vm(f"extra-{i}") for i in range(6)],
+            ),
+        ),
+        _case(
+            "methods-9-are-too-many",
+            "9 verification methods.",
+            doc=dict(
+                BASE_DOC,
+                verificationMethod=base_vms + [_no_key_vm(f"extra-{i}") for i in range(7)],
+            ),
+        ),
+        _case(
+            "embedded-methods-count-too",
+            "Two listed verification methods and 7 written out in assertionMethod.",
+            doc=dict(
+                BASE_DOC,
+                assertionMethod=BASE_DOC["assertionMethod"]
+                + [_no_key_vm(f"extra-{i}") for i in range(7)],
+            ),
+        ),
+        _case(
+            "base58-key-text-of-1800-is-read",
+            "A private-key Multikey of 1,800 base58btc characters, the longest the grader "
+            "reads: read, and refused as a private key.",
+            doc=_multikey_only(_varint(0x1317) + bytes([7]) * 1316),
+        ),
+        _case(
+            "base58-key-text-too-long",
+            "The same codec in 1,802 characters, longer than the grader reads: not read.",
+            doc=_multikey_only(_varint(0x1317) + bytes([7]) * 1317),
+        ),
+        _case(
+            "status-list-decodes-to-64-kb",
+            "An encodedList of 64 KB once decoded, the most the grader reads.",
+            documents={LIST_URL: _status_list(encoded=_gzip_list(64 * 1024))},
+        ),
+        _case(
+            "status-list-decodes-past-64-kb",
+            "An encodedList one byte over 64 KB once decoded.",
+            documents={LIST_URL: _status_list(encoded=_gzip_list(64 * 1024 + 1))},
+        ),
+        _case(
+            "third-status-list-is-not-fetched",
+            "Three status-list services; only the first two are fetched.",
+            doc=dict(BASE_DOC, service=three),
+            documents={third: _status_list()},
+        ),
+    ]
+    return cases
+
+
+FETCH_MARKERS = {"TOO_LARGE": TOO_LARGE, "TOO_MANY_VALUES": TOO_MANY_VALUES}
+
+
+def as_fetched(case: dict) -> tuple:
+    """The DID document, cards and fetcher of a case, with what fetchedAs
+    names replaced by what the fetch gives for it."""
+    marked = {where: FETCH_MARKERS[what] for where, what in case.get("fetchedAs", {}).items()}
+    document = marked.get("didDocument", case["didDocument"])
+    cards = [marked.get(f"card {i}", c) for i, c in enumerate(case["cards"])]
+
+    def fetch(url):
+        return marked[url] if url in marked else case["documents"].get(url)
+
+    return document, cards, fetch
+
+
+# Bodies around the value limit: the count is of commas and brackets in the
+# text, inside strings too, so both graders count the same bytes.
+VALUE_BODIES = [
+    "[" + "0," * 499 + "0]",
+    "[" + "0," * 500 + "0]",
+    "{}" + "," * 499,
+    '{"a": "' + "," * 499 + '"}',
+    '{"a": "' + "," * 500 + '"}',
+    "[" * 501,
+]
+
+
+def _too_many_values(body: bytes) -> bool:
+    from vouch.net import ssrf
+    from vouch.profiles.reputation.grade import MAX_VALUES
+
+    return ssrf._too_many_values(body, MAX_VALUES)
+
+
 AGENT = "agent.grade.example"
 DID_KEY = "did:key:" + multikey.encode_ed25519_public(_raw_pub(KEY1))
 PATH_DID = f"did:web:{AGENT}:agents:one"
@@ -1652,12 +1801,19 @@ def declared_cases() -> list:
 def main() -> None:
     now = datetime(2026, 11, 11, tzinfo=timezone.utc)
     out = []
-    for case in cases() + identity_cases() + key_format_cases() + hardening_cases() + proof_cases():
-        documents = case["documents"]
-        document = case["didDocument"]
+    every = (
+        cases()
+        + identity_cases()
+        + key_format_cases()
+        + hardening_cases()
+        + proof_cases()
+        + limit_cases()
+    )
+    for case in every:
+        document, cards, fetch = as_fetched(case)
         if "didDocumentBody" in case:
             document = parse_json(case["didDocumentBody"].encode("utf-8"))
-        signals = did_signals(case["did"], document, case["cards"], documents.get, now)
+        signals = did_signals(case["did"], document, cards, fetch, now)
         case["expected"] = signals
         case["scored"] = score_signals(signals)
         out.append(case)
@@ -1672,7 +1828,10 @@ def main() -> None:
         "description": "Identity and evidence checks of the grader: whether the DID "
         "resolves, its verification method, post-quantum key, revocation status list and "
         "agent-card identity, with the score they earn. Fetches are replaced by the "
-        "documents map. keyFormats is the table of keys the grader reads. declaredCases "
+        "documents map; fetchedAs names what the fetch refused, by where it was "
+        '("didDocument", "card 0" or a status list URL): TOO_LARGE or TOO_MANY_VALUES. '
+        "valueCounts pairs a body with whether it holds more than 500 values. keyFormats "
+        "is the table of keys the grader reads. declaredCases "
         "are the Agent Trust Index's check of a DID an agent card names, with documents "
         "by DID. typedDomains is what a person may type as the domain, the domain "
         "graded (null: refused) and the note shown when a port or path was dropped.",
@@ -1681,6 +1840,7 @@ def main() -> None:
         "cases": out,
         "declaredCases": declared,
         "typedDomains": [[typed, *(read_typed(typed) or (None, None))] for typed in TYPED_DOMAINS],
+        "valueCounts": [[body, _too_many_values(body.encode())] for body in VALUE_BODIES],
     }
     path = Path(__file__).with_name("vector.json")
     path.write_text(json.dumps(vector, indent=2) + "\n")

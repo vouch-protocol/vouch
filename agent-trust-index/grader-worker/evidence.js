@@ -70,12 +70,40 @@ export const CARD_PATHS = ["/.well-known/agent.json", "/.well-known/agent-card.j
 const CARD_STATES = ["no", "declared", "verified"];
 const EDDSA_CRYPTOSUITE = "eddsa-jcs-2022";
 
-export const DID_DOCUMENT_MAX_BYTES = 1024 * 1024;
-export const STATUS_LIST_MAX_BYTES = 1024 * 1024;
-export const CARD_MAX_BYTES = 256 * 1024;
+// What a site may send, the same in vouch grade (grade.py). A real DID
+// document, agent card or status list is a few KB, and these limits keep a
+// grade inside a small, fixed amount of work.
+export const DID_DOCUMENT_MAX_BYTES = 32 * 1024;
+export const STATUS_LIST_MAX_BYTES = 32 * 1024;
+export const CARD_MAX_BYTES = 32 * 1024;
 const STATUS_LIST_MIN_BITS = 131072;
-const STATUS_LIST_MAX_DECODED_BYTES = 16 * 1024 * 1024;
-const STATUS_LIST_MAX_SERVICES = 3;
+const STATUS_LIST_MAX_DECODED_BYTES = 64 * 1024;
+// Only the first two status-list services are fetched (one for revocation,
+// one for suspension), each with at most two redirects, so one grade makes at
+// most 35 requests, DNS lookups included (the Free plan allows 50).
+const STATUS_LIST_MAX_SERVICES = 2;
+export const MAX_REDIRECTS = 2;
+// The verification methods a DID document may hold: the verificationMethod
+// list and the methods written out in assertionMethod, together.
+const MAX_METHODS = 8;
+// The values a fetched document may hold, counted before it is parsed by its
+// commas and brackets (as vouch.net.ssrf counts them). This site's DID
+// document holds 34 and its status list 29.
+export const MAX_VALUES = 500;
+const kb = (bytes) => `${bytes / 1024} KB`;
+const MANY = `more than ${String(MAX_VALUES).replace(/\B(?=(\d{3})+(?!\d))/g, ",")} values`;
+
+/** Whether JSON text holds more than `most` values, counted before it is
+ * parsed by the commas and brackets in it, the same count as
+ * vouch.net.ssrf._too_many_values. */
+export function tooManyValues(body, most = MAX_VALUES) {
+  let marks = 0;
+  for (let i = 0; i < body.length; i++) {
+    const b = body[i];
+    if (b === 0x2c || b === 0x5b || b === 0x7b) marks++;
+  }
+  return marks > most;
+}
 
 const DID_RE = /did:[a-z0-9]+:[A-Za-z0-9._:%-]+/;
 // A document's own `id` is quoted in a reason only when it is short, printable
@@ -118,32 +146,55 @@ function methodName(vmId, did) {
   return shown(short(vmId, did)) ?? "with an unprintable id";
 }
 
-// The longest base58btc text the Rust core reads (multikey::MAX_BASE58_LEN), so
-// both graders refuse the same text.
-const MAX_BASE58_LEN = 8192;
+// The longest base58btc key text the grader reads, the same in grade.py: an
+// ML-DSA-44 public key written in base58btc is 1,795 characters, the longest
+// public key the grader reads or points out. Decoding base58 costs the square
+// of its length, so this limit keeps a document of many keys cheap to read.
+const MAX_BASE58_LEN = 1800;
+const B58_DIGITS = new Int8Array(128).fill(-1);
+for (let i = 0; i < 58; i++) B58_DIGITS[B58_ALPHABET.charCodeAt(i)] = i;
+const B64URL_DIGITS = new Int8Array(128).fill(-1);
+for (let i = 0; i < 64; i++) B64URL_DIGITS[B64URL_ALPHABET.charCodeAt(i)] = i;
+const HEX_DIGITS = new Int8Array(128);
+for (let i = 0; i < 16; i++) HEX_DIGITS["0123456789abcdef".charCodeAt(i)] = i;
+const B58_NINE = 58n ** 9n;
 
 /** The bytes of base58btc text, or null. Nine digits at a time (58^9 is below
  * 2^53), and the number written out in hex, so a long text costs a few
  * milliseconds and not tens of them. */
 function b58decode(s) {
   if (s.length > MAX_BASE58_LEN) return null;
+  // The identity, post-quantum and proof checks read the same keys, so each
+  // key text is decoded once per grade.
+  if (B58_SEEN.has(s)) return B58_SEEN.get(s);
+  const out = b58decodeOnce(s);
+  if (B58_SEEN.size >= 64) B58_SEEN.clear();
+  B58_SEEN.set(s, out);
+  return out;
+}
+const B58_SEEN = new Map();
+
+function b58decodeOnce(s) {
   let zeros = 0;
   while (zeros < s.length && s[zeros] === "1") zeros++;
   let num = 0n;
   for (let i = 0; i < s.length; i += 9) {
-    const part = s.slice(i, i + 9);
+    const end = Math.min(i + 9, s.length);
     let value = 0;
-    for (const ch of part) {
-      const idx = B58_ALPHABET.indexOf(ch);
-      if (idx < 0) return null;
-      value = value * 58 + idx;
+    for (let j = i; j < end; j++) {
+      const c = s.charCodeAt(j);
+      const digit = c < 128 ? B58_DIGITS[c] : -1;
+      if (digit < 0) return null;
+      value = value * 58 + digit;
     }
-    num = num * 58n ** BigInt(part.length) + BigInt(value);
+    num = num * (end - i === 9 ? B58_NINE : 58n ** BigInt(end - i)) + BigInt(value);
   }
   let hex = num === 0n ? "" : num.toString(16);
   if (hex.length % 2) hex = "0" + hex;
   const out = new Uint8Array(zeros + hex.length / 2);
-  for (let i = 0; i < hex.length / 2; i++) out[zeros + i] = parseInt(hex.slice(2 * i, 2 * i + 2), 16);
+  for (let i = 0; i < hex.length / 2; i++) {
+    out[zeros + i] = (HEX_DIGITS[hex.charCodeAt(2 * i)] << 4) | HEX_DIGITS[hex.charCodeAt(2 * i + 1)];
+  }
   return out;
 }
 
@@ -152,19 +203,20 @@ function b58decode(s) {
  * refuses it, so a key has one spelling. */
 function b64urlDecode(value) {
   if (typeof value !== "string" || !B64URL_RE.test(value) || value.length % 4 === 1) return null;
-  const out = [];
+  const out = new Uint8Array(Math.floor((value.length * 6) / 8));
+  let n = 0;
   let buffer = 0;
   let bits = 0;
-  for (const ch of value) {
-    buffer = ((buffer << 6) | B64URL_ALPHABET.indexOf(ch)) & 0xfff;
+  for (let i = 0; i < value.length; i++) {
+    buffer = ((buffer << 6) | B64URL_DIGITS[value.charCodeAt(i)]) & 0xfff;
     bits += 6;
     if (bits >= 8) {
       bits -= 8;
-      out.push((buffer >> bits) & 0xff);
+      out[n++] = (buffer >> bits) & 0xff;
     }
   }
   if (buffer & ((1 << bits) - 1)) return null;
-  return new Uint8Array(out);
+  return out;
 }
 
 const startsWith = (bytes, prefix) => prefix.every((b, i) => bytes[i] === b);
@@ -233,6 +285,10 @@ function assertionIds(doc, did) {
 /** Stands for a fetched DID document whose body is not strict JSON: not
  * UTF-8, or not parseable by JSON.parse, which has no NaN or Infinity. */
 export const NOT_JSON = Symbol("NOT_JSON");
+/** Stands for a fetched document larger than the grader reads. */
+export const TOO_LARGE = Symbol("TOO_LARGE");
+/** Stands for a fetched document that holds more values than the grader reads. */
+export const TOO_MANY_VALUES = Symbol("TOO_MANY_VALUES");
 const NOT_JSON_REASON = "DID document is not valid JSON";
 
 // The deepest nesting of objects and lists a fetched body may have, as
@@ -282,6 +338,8 @@ export function parseJson(body) {
 export function resolveDocument(document, did) {
   if (document === null || document === undefined) return [null, "no DID document"];
   if (document === NOT_JSON) return [null, NOT_JSON_REASON];
+  if (document === TOO_LARGE) return [null, `DID document is larger than ${kb(DID_DOCUMENT_MAX_BYTES)}`];
+  if (document === TOO_MANY_VALUES) return [null, `DID document holds ${MANY}`];
   if (!isObject(document)) return [null, "DID document is not a JSON object"];
   const docId = document.id;
   if (docId === undefined || docId === null || docId === "") return [null, "DID document has no id"];
@@ -297,6 +355,8 @@ export function resolveDocument(document, did) {
       return [null, "DID document has a malformed verificationMethod"];
     }
   }
+  const written = list(document, "verificationMethod").length + list(document, "assertionMethod").filter(isObject).length;
+  if (written > MAX_METHODS) return [null, `DID document has more than ${MAX_METHODS} verification methods`];
   return [document, `DID document id is ${did}`];
 }
 
@@ -371,13 +431,17 @@ function toBigInt(bytes) {
   return n;
 }
 
+/** base^exp mod `mod`, four bits of the exponent at a time. */
 function modPow(base, exp, mod) {
-  let result = 1n;
   base %= mod;
-  while (exp > 0n) {
-    if (exp & 1n) result = (result * base) % mod;
-    base = (base * base) % mod;
-    exp >>= 1n;
+  const table = [1n];
+  for (let i = 1; i < 16; i++) table.push((table[i - 1] * base) % mod);
+  const hex = exp.toString(16);
+  let result = 1n;
+  for (const digit of hex) {
+    for (let i = 0; i < 4; i++) result = (result * result) % mod;
+    const w = parseInt(digit, 16);
+    if (w) result = (result * table[w]) % mod;
   }
   return result;
 }
@@ -416,15 +480,28 @@ const ED25519_SMALL_ORDER_Y = [0n, 1n, ED25519_P - 1n, ED25519_Y8, ED25519_P - E
  */
 function onEdwardsCurve(raw) {
   if (raw.length !== ED25519_PUBLIC_KEY_LENGTH) return false;
+  // The key a document's proofs name is checked once, not once per proof.
+  const seen = String.fromCharCode(...raw);
+  if (CURVE_SEEN.has(seen)) return CURVE_SEEN.get(seen);
+  const on = onEdwardsCurveOnce(raw);
+  if (CURVE_SEEN.size >= 64) CURVE_SEEN.clear();
+  CURVE_SEEN.set(seen, on);
+  return on;
+}
+const CURVE_SEEN = new Map();
+
+function onEdwardsCurveOnce(raw) {
   const value = toBigInt([...raw].reverse());
   const sign = value >> 255n;
   const y = value & ((1n << 255n) - 1n);
   const p = ED25519_P;
   if (y >= p || ED25519_SMALL_ORDER_Y.includes(y)) return false;
   const y2 = (y * y) % p;
-  const x2 = (((y2 - 1n + p) % p) * modPow((ED25519_D * y2 + 1n) % p, p - 2n, p)) % p;
-  if (x2 === 0n) return sign === 0n;
-  return modPow(x2, (p - 1n) / 2n, p) === 1n;
+  // x^2 = u / v, a square exactly when u v is one, since v is never 0.
+  const u = (y2 - 1n + p) % p;
+  const v = (ED25519_D * y2 + 1n) % p;
+  if (u === 0n) return sign === 0n;
+  return modPow(u * v, (p - 1n) / 2n, p) === 1n;
 }
 
 /**
@@ -736,9 +813,18 @@ async function legacyDigest(candidate, proof) {
   return sha256(jcs({ ...candidate, proof: unsigned }));
 }
 
+// A key is imported once, however many proofs name it.
+const IMPORTED = new Map();
+
 async function verifyEd25519(raw, signature, message) {
   try {
-    const key = await crypto.subtle.importKey("raw", raw, { name: "Ed25519" }, false, ["verify"]);
+    const seen = String.fromCharCode(...raw);
+    let key = IMPORTED.get(seen);
+    if (!key) {
+      key = await crypto.subtle.importKey("raw", raw, { name: "Ed25519" }, false, ["verify"]);
+      if (IMPORTED.size >= 64) IMPORTED.clear();
+      IMPORTED.set(seen, key);
+    }
     return await crypto.subtle.verify({ name: "Ed25519" }, key, signature, message);
   } catch {
     return false;
@@ -812,10 +898,13 @@ async function verifyAssertion(cred, doc, did, now) {
   return [true, `is signed by ${signer}`];
 }
 
-async function encodedListDecodes(encoded) {
-  if (typeof encoded !== "string" || !encoded.startsWith("u")) return false;
+/** What is wrong with an encodedList: "" when it is a base64url GZIP bitstring
+ * of at least 131,072 bits, else the reason. */
+async function encodedListProblem(encoded) {
+  const bad = "has an encodedList that does not decode";
+  if (typeof encoded !== "string" || !encoded.startsWith("u")) return bad;
   const compressed = b64urlDecode(encoded.slice(1));
-  if (!compressed || !compressed.length) return false;
+  if (!compressed || !compressed.length) return bad;
   try {
     const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip"));
     const reader = stream.getReader();
@@ -826,12 +915,12 @@ async function encodedListDecodes(encoded) {
       total += value.length;
       if (total > STATUS_LIST_MAX_DECODED_BYTES) {
         await reader.cancel();
-        return false;
+        return `has an encodedList larger than ${kb(STATUS_LIST_MAX_DECODED_BYTES)} once decoded`;
       }
     }
-    return total * 8 >= STATUS_LIST_MIN_BITS;
+    return total * 8 >= STATUS_LIST_MIN_BITS ? "" : bad;
   } catch {
-    return false;
+    return bad;
   }
 }
 
@@ -844,9 +933,8 @@ async function statusListProblem(lst, doc, did, now) {
   if (!isObject(subject) || !types(subject.type).includes("BitstringStatusList")) {
     return [false, "has no BitstringStatusList subject"];
   }
-  if (!(await encodedListDecodes(subject.encodedList))) {
-    return [false, "has an encodedList that does not decode"];
-  }
+  const listProblem = await encodedListProblem(subject.encodedList);
+  if (listProblem) return [false, listProblem];
   const [ok, why] = await verifyAssertion(lst, doc, did, now);
   if (!ok) return [false, why];
   const end = lst.validUntil ?? lst.expirationDate;
@@ -877,6 +965,10 @@ export async function revocationSignal(document, did, fetchJson, now) {
     const lst = await fetchJson(endpoint);
     if (lst === null || lst === undefined) {
       reason = `${label} could not be fetched`;
+      continue;
+    }
+    if (lst === TOO_LARGE || lst === TOO_MANY_VALUES) {
+      reason = lst === TOO_LARGE ? `${label} is larger than ${kb(STATUS_LIST_MAX_BYTES)}` : `${label} holds ${MANY}`;
       continue;
     }
     const [ok, why] = await statusListProblem(lst, doc, did, now);
@@ -1020,6 +1112,8 @@ function cardIdentity(card) {
 }
 
 export async function cardIdentitySignal(card, doc, did, now) {
+  if (card === TOO_LARGE) return ["no", `agent card is larger than ${kb(CARD_MAX_BYTES)}`];
+  if (card === TOO_MANY_VALUES) return ["no", `agent card holds ${MANY}`];
   if (!isObject(card)) return ["no", "no agent card"];
   const [credential, unread] = cardCredential(card);
   let problem = unread ? `its vouchCredential cannot be read: ${unread}` : "carries no vouchCredential";
@@ -1269,7 +1363,7 @@ async function readCapped(body, maxBytes, deadline) {
     total += value.length;
     if (total > maxBytes) {
       await reader.cancel();
-      return null;
+      return TOO_LARGE;
     }
     chunks.push(value);
   }
@@ -1286,12 +1380,23 @@ async function readCapped(body, maxBytes, deadline) {
  * GET a JSON document with the same limits as vouch.ssrf.fetch_json: https
  * only, public hosts only, each redirect re-checked (up to maxRedirects), the
  * body capped at maxBytes, and the whole fetch bounded in time. Returns null
- * when the document is missing or unsafe to fetch, and `notJson` (null unless
- * given) when its body is not strict JSON.
+ * when the document is missing or unsafe to fetch, `tooLarge` (null unless
+ * given) when it is larger than maxBytes, `tooMany` (null unless given) when
+ * it holds more than maxValues values, and `notJson` (null unless given) when
+ * its body is not strict JSON.
  */
 export async function guardedFetchJson(
   url,
-  { maxBytes, maxRedirects = 3, timeoutMs = 5000, notJson = null, dns = null }
+  {
+    maxBytes,
+    maxRedirects = MAX_REDIRECTS,
+    timeoutMs = 5000,
+    notJson = null,
+    tooLarge = null,
+    maxValues = Infinity,
+    tooMany = null,
+    dns = null,
+  }
 ) {
   const deadline = Date.now() + 3 * timeoutMs;
   let current = url;
@@ -1330,7 +1435,7 @@ export async function guardedFetchJson(
       const declared = resp.headers.get("Content-Length");
       if (declared && /^\d+$/.test(declared) && Number(declared) > maxBytes) {
         await resp.body?.cancel();
-        return null;
+        return tooLarge;
       }
       body = await readCapped(resp.body, maxBytes, deadline);
     } catch {
@@ -1339,6 +1444,8 @@ export async function guardedFetchJson(
       return null;
     }
     if (!body) return null;
+    if (body === TOO_LARGE) return tooLarge;
+    if (tooManyValues(body, maxValues)) return tooMany;
     const value = parseJson(body);
     return value === NOT_JSON ? notJson : value;
   }

@@ -21,7 +21,10 @@ import {
   CARD_MAX_BYTES,
   CARD_PATHS,
   DID_DOCUMENT_MAX_BYTES,
+  MAX_VALUES,
   NOT_JSON,
+  TOO_LARGE,
+  TOO_MANY_VALUES,
   STATUS_LIST_MAX_BYTES,
   didSignals,
   guardedFetchJson,
@@ -84,6 +87,9 @@ async function grade(domain) {
   const did = `did:web:${domain}`;
   // One DNS answer per host for the whole grade.
   const dns = new Map();
+  // What every fetch refuses: a document larger or holding more values than
+  // the grader reads.
+  const limits = { tooLarge: TOO_LARGE, maxValues: MAX_VALUES, tooMany: TOO_MANY_VALUES, dns };
   // No redirects for the DID document, as in did:web resolution. The document
   // and the cards are fetched at the same time, so a slow host costs one
   // deadline and not three.
@@ -92,11 +98,11 @@ async function grade(domain) {
       maxBytes: DID_DOCUMENT_MAX_BYTES,
       maxRedirects: 0,
       notJson: NOT_JSON,
-      dns,
+      ...limits,
     }),
-    ...CARD_PATHS.map((path) => guardedFetchJson(`https://${domain}${path}`, { maxBytes: CARD_MAX_BYTES, dns })),
+    ...CARD_PATHS.map((path) => guardedFetchJson(`https://${domain}${path}`, { maxBytes: CARD_MAX_BYTES, ...limits })),
   ]);
-  const fetchList = (u) => guardedFetchJson(u, { maxBytes: STATUS_LIST_MAX_BYTES, dns });
+  const fetchList = (u) => guardedFetchJson(u, { maxBytes: STATUS_LIST_MAX_BYTES, ...limits });
   const signals = await didSignals(did, didDoc, cards, fetchList, new Date());
 
   return { domain, ...scoreSignals(signals), signals, fixes: fixIts(signals) };

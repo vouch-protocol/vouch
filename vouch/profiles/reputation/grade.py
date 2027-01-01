@@ -63,15 +63,37 @@ CARD_PATHS = ("/.well-known/agent.json", "/.well-known/agent-card.json")
 CARD_STATES = ("no", "declared", "verified")
 EDDSA_CRYPTOSUITE = "eddsa-jcs-2022"
 
-# Response and decode limits for the documents the grader fetches.
-DID_DOCUMENT_MAX_BYTES = 1024 * 1024
-STATUS_LIST_MAX_BYTES = 1024 * 1024
-CARD_MAX_BYTES = 256 * 1024
+# What a site may send, the same in the web grader. A real DID document,
+# agent card or status list is a few KB, and these limits keep a grade inside
+# a small, fixed amount of work.
+DID_DOCUMENT_MAX_BYTES = 32 * 1024
+STATUS_LIST_MAX_BYTES = 32 * 1024
+CARD_MAX_BYTES = 32 * 1024
 STATUS_LIST_MIN_BITS = 131_072
-STATUS_LIST_MAX_DECODED_BYTES = 16 * 1024 * 1024
-# Only the first few status-list services are fetched, so a DID document cannot
-# make the grader fetch without limit.
-STATUS_LIST_MAX_SERVICES = 3
+STATUS_LIST_MAX_DECODED_BYTES = 64 * 1024
+# Only the first two status-list services are fetched (one for revocation, one
+# for suspension), and an agent card or status list is followed through at
+# most two redirects, so a site cannot make the grader fetch without limit.
+STATUS_LIST_MAX_SERVICES = 2
+MAX_REDIRECTS = 2
+# The verification methods a DID document may hold: the verificationMethod
+# list and the methods written out in assertionMethod, together.
+MAX_METHODS = 8
+# The values a fetched document may hold, counted before it is parsed by its
+# commas and brackets (vouch.net.ssrf._too_many_values). This site's DID
+# document holds 34 and its status list 29.
+MAX_VALUES = 500
+_MANY = f"more than {MAX_VALUES:,} values"
+# The longest base58btc key text the grader reads: an ML-DSA-44 public key
+# written in base58btc is 1,795 characters, the longest public key the grader
+# reads or points out. Decoding base58 costs the square of its length, so this
+# limit keeps a document of many keys cheap to read.
+MAX_BASE58_LEN = 1800
+
+
+def _kb(size: int) -> str:
+    return f"{size // 1024} KB"
+
 
 _DID_RE = re.compile(r"did:[a-z0-9]+:[A-Za-z0-9._:%-]+")
 # A document's own `id` is quoted in a reason only when it is short, printable
@@ -310,6 +332,27 @@ NOT_JSON = NotJSON()
 NOT_JSON_REASON = "DID document is not valid JSON"
 
 
+class TooLarge:
+    """Stands for a fetched document larger than the grader reads."""
+
+    def __repr__(self) -> str:
+        return "TOO_LARGE"
+
+
+TOO_LARGE = TooLarge()
+
+
+class TooManyValues:
+    """Stands for a fetched document that holds more values than the grader
+    reads."""
+
+    def __repr__(self) -> str:
+        return "TOO_MANY_VALUES"
+
+
+TOO_MANY_VALUES = TooManyValues()
+
+
 def parse_json(body: bytes) -> Any:
     """The JSON value of a fetched body, or NOT_JSON. Strict, as the web
     grader's JSON.parse and the Rust core read JSON: UTF-8 (one leading byte
@@ -343,6 +386,10 @@ def resolve_document(document: Any, did: str) -> Tuple[Optional[Dict[str, Any]],
         return None, "no DID document"
     if document is NOT_JSON:
         return None, NOT_JSON_REASON
+    if document is TOO_LARGE:
+        return None, f"DID document is larger than {_kb(DID_DOCUMENT_MAX_BYTES)}"
+    if document is TOO_MANY_VALUES:
+        return None, f"DID document holds {_MANY}"
     if not isinstance(document, dict):
         return None, "DID document is not a JSON object"
     doc_id = document.get("id")
@@ -356,6 +403,11 @@ def resolve_document(document: Any, did: str) -> Tuple[Optional[Dict[str, Any]],
         listed = document["verificationMethod"]
         if not isinstance(listed, list) or not all(isinstance(vm, dict) for vm in listed):
             return None, "DID document has a malformed verificationMethod"
+    written = len(_list(document, "verificationMethod")) + sum(
+        isinstance(vm, dict) for vm in _list(document, "assertionMethod")
+    )
+    if written > MAX_METHODS:
+        return None, f"DID document has more than {MAX_METHODS} verification methods"
     return document, f"DID document id is {did}"
 
 
@@ -683,6 +735,8 @@ def _b64url_decode(value: Any) -> Optional[bytes]:
 def _b58_decode(value: str) -> Optional[bytes]:
     from vouch.crypto.multikey import _b58decode
 
+    if len(value) > MAX_BASE58_LEN:
+        return None
     try:
         return _b58decode(value)
     except ValueError:
@@ -895,25 +949,26 @@ def _verify_assertion(
     return True, f"is signed by {signer}"
 
 
-def _encoded_list_decodes(encoded: Any) -> bool:
-    """A multibase base64url GZIP bitstring of at least 131,072 bits. The
-    decompressed size is capped, so a small compressed list cannot expand
-    without limit."""
+def _encoded_list_problem(encoded: Any) -> str:
+    """What is wrong with an encodedList: "" when it is a multibase base64url
+    GZIP bitstring of at least 131,072 bits, else the reason. The decompressed
+    size is capped, so a small compressed list cannot expand without limit."""
+    bad = "has an encodedList that does not decode"
     if not isinstance(encoded, str) or not encoded.startswith("u"):
-        return False
+        return bad
     compressed = _b64url_decode(encoded[1:])
     if not compressed:
-        return False
+        return bad
     inflater = zlib.decompressobj(16 + zlib.MAX_WBITS)
     try:
         bits = inflater.decompress(compressed, STATUS_LIST_MAX_DECODED_BYTES + 1)
     except zlib.error:
-        return False
+        return bad
     if len(bits) > STATUS_LIST_MAX_DECODED_BYTES or inflater.unconsumed_tail:
-        return False
+        return f"has an encodedList larger than {_kb(STATUS_LIST_MAX_DECODED_BYTES)} once decoded"
     if not inflater.eof:
-        return False
-    return len(bits) * 8 >= STATUS_LIST_MIN_BITS
+        return bad
+    return "" if len(bits) * 8 >= STATUS_LIST_MIN_BITS else bad
 
 
 def _status_list_problem(
@@ -926,8 +981,9 @@ def _status_list_problem(
     subject = lst.get("credentialSubject")
     if not isinstance(subject, dict) or "BitstringStatusList" not in _types(subject.get("type")):
         return False, "has no BitstringStatusList subject"
-    if not _encoded_list_decodes(subject.get("encodedList")):
-        return False, "has an encodedList that does not decode"
+    list_problem = _encoded_list_problem(subject.get("encodedList"))
+    if list_problem:
+        return False, list_problem
     ok, why = _verify_assertion(lst, doc, did, now)
     if not ok:
         return False, why
@@ -968,6 +1024,12 @@ def revocation_signal(doc: Any, did: str, fetch: Fetcher, now: datetime) -> Tupl
         lst = fetch(endpoint)
         if lst is None:
             reason = f"{label} could not be fetched"
+            continue
+        if lst is TOO_LARGE:
+            reason = f"{label} is larger than {_kb(STATUS_LIST_MAX_BYTES)}"
+            continue
+        if lst is TOO_MANY_VALUES:
+            reason = f"{label} holds {_MANY}"
             continue
         ok, why = _status_list_problem(lst, doc, did, now)
         reason = f"{label} {why}"
@@ -1046,6 +1108,10 @@ def _read_card(card: Dict[str, Any]) -> Dict[str, Any]:
 
 def card_identity_signal(card: Any, doc: Any, did: str, now: datetime) -> Tuple[str, str]:
     """ "verified", "declared" or "no", with the reason."""
+    if card is TOO_LARGE:
+        return "no", f"agent card is larger than {_kb(CARD_MAX_BYTES)}"
+    if card is TOO_MANY_VALUES:
+        return "no", f"agent card holds {_MANY}"
     if not isinstance(card, dict):
         return "no", "no agent card"
     problem = "carries no vouchCredential"
@@ -1260,8 +1326,9 @@ def _fetch(
     url: str, timeout: float, max_bytes: int, max_redirects: int, not_json: Any = None
 ) -> Optional[Any]:
     """Fetch JSON through the SSRF guard. None when the document is missing,
-    unsafe to fetch, too large or too slow; `not_json` when its body is not
-    strict JSON (see `parse_json`)."""
+    unsafe to fetch or too slow; TOO_LARGE when it is larger than
+    `max_bytes`; TOO_MANY_VALUES when it holds more than MAX_VALUES values;
+    `not_json` when its body is not strict JSON (see `parse_json`)."""
     from vouch.net import ssrf
 
     try:
@@ -1272,8 +1339,12 @@ def _fetch(
             max_redirects=max_redirects,
             accept="application/json, application/did+json, application/ld+json",
         )
+    except ssrf.TooLargeError:
+        return TOO_LARGE
     except (ssrf.SSRFError, ssrf.FetchError):
         return None
+    if ssrf._too_many_values(body, MAX_VALUES):
+        return TOO_MANY_VALUES
     value = parse_json(body)
     return not_json if value is NOT_JSON else value
 
@@ -1368,8 +1439,6 @@ def inspect_domain(
     """
     from vouch.did.web import did_web_to_url
 
-    from vouch.net import ssrf
-
     now = now or datetime.now(timezone.utc)
     # Host names are case-insensitive, so the DID is built from the lowercase
     # host; a percent-escape (a port's %3A) keeps its uppercase form.
@@ -1382,10 +1451,10 @@ def inspect_domain(
             return _fetch(url, timeout, DID_DOCUMENT_MAX_BYTES, 0, not_json=NOT_JSON)
 
         def list_fetch(url: str) -> Any:
-            return _fetch(url, timeout, STATUS_LIST_MAX_BYTES, ssrf.DEFAULT_MAX_REDIRECTS)
+            return _fetch(url, timeout, STATUS_LIST_MAX_BYTES, MAX_REDIRECTS)
 
         def card_fetch(url: str) -> Any:
-            return _fetch(url, timeout, CARD_MAX_BYTES, ssrf.DEFAULT_MAX_REDIRECTS)
+            return _fetch(url, timeout, CARD_MAX_BYTES, MAX_REDIRECTS)
 
     else:
         doc_fetch = list_fetch = card_fetch = fetch

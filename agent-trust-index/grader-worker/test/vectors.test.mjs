@@ -19,8 +19,12 @@ import {
   resolveDocument,
   revocationSignal,
   scoreSignals,
+  TOO_LARGE,
+  TOO_MANY_VALUES,
+  tooManyValues,
 } from "../evidence.js";
 import worker from "../worker.js";
+import { costliestSite, measure, summary } from "../bench/costliest-grade.mjs";
 
 const vector = JSON.parse(
   readFileSync(new URL("../../../test-vectors/grade/vector.json", import.meta.url), "utf8")
@@ -33,16 +37,30 @@ test("the worker reads the same key formats as the Python grader", () => {
 
 for (const c of vector.cases) {
   test(`grade vector: ${c.name}`, async () => {
-    const fetchJson = async (u) => (u in c.documents ? c.documents[u] : null);
+    // fetchedAs names what the fetch refused, by where it was.
+    const markers = { TOO_LARGE, TOO_MANY_VALUES };
+    const marked = Object.fromEntries(Object.entries(c.fetchedAs ?? {}).map(([where, what]) => [where, markers[what]]));
+    const fetchJson = async (u) => (u in marked ? marked[u] : u in c.documents ? c.documents[u] : null);
     const document =
-      "didDocumentBody" in c ? parseJson(new TextEncoder().encode(c.didDocumentBody)) : c.didDocument;
-    const got = await didSignals(c.did, document, c.cards, fetchJson, now);
+      "didDocumentBody" in c
+        ? parseJson(new TextEncoder().encode(c.didDocumentBody))
+        : "didDocument" in marked
+          ? marked.didDocument
+          : c.didDocument;
+    const cards = c.cards.map((card, i) => marked[`card ${i}`] ?? card);
+    const got = await didSignals(c.did, document, cards, fetchJson, now);
     assert.deepEqual(got, c.expected);
     assert.deepEqual(scoreSignals(got), c.scored);
   });
 }
 
 const byName = (name) => vector.cases.find((c) => c.name === name);
+
+test("the worker counts a body's values as the Python grader does", () => {
+  for (const [body, over] of vector.valueCounts) {
+    assert.equal(tooManyValues(new TextEncoder().encode(body)), over, body.slice(0, 20));
+  }
+});
 const DID = "did:web:grade.example";
 
 test("any other id is not this DID's document", async () => {
@@ -370,10 +388,10 @@ test("fetch: a connection dropped in the body is nothing fetched", async () => {
 
 test("fetch: redirects are checked hop by hop and capped", async () => {
   const hops = (target) => () => new Response(null, { status: 302, headers: { Location: target } });
-  // A loop stops at the cap.
+  // A loop stops at the cap: the first fetch and two redirects.
   await withHosts(hops("/again"), async (asked) => {
     assert.equal(await guardedFetchJson("https://a.example/x.json", { maxBytes: 1000 }), null);
-    assert.equal(asked.length, 4);
+    assert.equal(asked.length, 3);
   });
   // No redirect at all for the DID document.
   await withHosts(hops("https://a.example/y.json"), async (asked) => {
@@ -395,14 +413,98 @@ test("fetch: redirects are checked hop by hop and capped", async () => {
 
 test("fetch: a body larger than the cap is refused, declared or not", async () => {
   const big = "[" + "0,".repeat(600) + "0]";
+  const opts = { maxBytes: 1000, tooLarge: "BIG" };
   await withHosts(
     () => new Response("{}", { status: 200, headers: { "Content-Length": "999999" } }),
-    async () => assert.equal(await guardedFetchJson("https://a.example/x.json", { maxBytes: 1000 }), null)
+    async () => {
+      assert.equal(await guardedFetchJson("https://a.example/x.json", { maxBytes: 1000 }), null);
+      assert.equal(await guardedFetchJson("https://a.example/x.json", opts), "BIG");
+    }
   );
   await withHosts(
     () => new Response(big, { status: 200 }),
-    async () => assert.equal(await guardedFetchJson("https://a.example/x.json", { maxBytes: 1000 }), null)
+    async () => {
+      assert.equal(await guardedFetchJson("https://a.example/x.json", { maxBytes: 1000 }), null);
+      assert.equal(await guardedFetchJson("https://a.example/x.json", opts), "BIG");
+    }
   );
+  // Exactly the cap is read.
+  const full = "[" + "0,".repeat(498) + "10]";
+  assert.equal(full.length, 1000);
+  await withHosts(
+    () => new Response(full, { status: 200 }),
+    async () => assert.equal((await guardedFetchJson("https://a.example/x.json", opts)).length, 499)
+  );
+});
+
+test("worker: a document larger than 32 KB or of more than 500 values gets a grade that says so", async () => {
+  const good = byName("real-mldsa44-key");
+  const pad = "x".repeat(64 * 1024);
+  const routes = {
+    [DID_URL]: { ...good.didDocument, pad },
+    [CARD_URL]: { ...good.cards[0], pad },
+  };
+  const answer = (url) =>
+    url in routes ? new Response(JSON.stringify(routes[url]), { status: 200 }) : new Response("", { status: 404 });
+  await withHosts(answer, async () => {
+    const resp = await worker.fetch(new Request("https://grader.example/grade?domain=grade.example"));
+    assert.equal(resp.status, 200);
+    const report = await resp.json();
+    assert.equal(report.grade, "F");
+    assert.equal(report.signals.reasons.has_did, "DID document is larger than 32 KB");
+    assert.equal(report.signals.reasons.card_identity, "agent card is larger than 32 KB");
+  });
+  // A DID document and card of more than 500 values.
+  const many = Array(1001).fill(0);
+  const answer3 = (url) =>
+    new Response(JSON.stringify(url === DID_URL ? { ...good.didDocument, many } : { ...good.cards[0], many }), {
+      status: 200,
+    });
+  await withHosts(answer3, async () => {
+    const report = await (await worker.fetch(new Request("https://grader.example/grade?domain=grade.example"))).json();
+    assert.equal(report.signals.reasons.has_did, "DID document holds more than 500 values");
+    assert.equal(report.signals.reasons.card_identity, "agent card holds more than 500 values");
+  });
+  // A status list larger than 32 KB.
+  const lists = Object.fromEntries(Object.entries(good.documents).map(([u, l]) => [u, { ...l, pad }]));
+  const answer2 = (url) => {
+    const body = url === DID_URL ? good.didDocument : lists[url];
+    return body ? new Response(JSON.stringify(body), { status: 200 }) : new Response("", { status: 404 });
+  };
+  await withHosts(answer2, async () => {
+    const report = await (await worker.fetch(new Request("https://grader.example/grade?domain=grade.example"))).json();
+    const [url] = Object.keys(lists);
+    assert.equal(report.signals.reasons.has_revocation, `status list ${url} is larger than 32 KB`);
+  });
+});
+
+test("worker: one grade makes at most 35 requests, under the Free plan's 50", async () => {
+  // Every status list and card redirects to a new host each time, and every
+  // DID document lists two status lists (the most that are fetched).
+  const good = byName("real-mldsa44-key");
+  const doc = {
+    ...good.didDocument,
+    service: [1, 2, 3].map((i) => ({
+      id: `${DID}#s${i}`,
+      type: "BitstringStatusList",
+      serviceEndpoint: `https://list${i}.example/s.json`,
+    })),
+  };
+  let n = 0;
+  const answer = (url) => {
+    if (url === DID_URL) return new Response(JSON.stringify(doc), { status: 200 });
+    n++;
+    return new Response(null, { status: 302, headers: { Location: `https://hop${n}.example/x.json` } });
+  };
+  await withHosts(answer, async (asked, lookups) => {
+    const resp = await worker.fetch(new Request("https://grader.example/grade?domain=grade.example"));
+    assert.equal(resp.status, 200);
+    const total = asked.length + lookups();
+    // The DID document: 1 fetch and 2 lookups. Each card: a fetch on the
+    // domain, already looked up, then 2 redirects to new hosts (1 fetch and 2
+    // lookups each). Each status list: 3 fetches on 3 new hosts.
+    assert.equal(total, 3 + 2 * (1 + 2 * 3) + 2 * (3 * 3));
+  });
 });
 
 test("fetch: a body nested too deeply is not JSON", async () => {
@@ -455,16 +557,35 @@ test("worker: when every fetch fails, the answer is still a grade", async () => 
   }
 });
 
-test("a hostile DID document of long base58 keys is read quickly", () => {
+test("a DID document of 120 long base58 keys is refused before any key is read", () => {
   const vms = [];
   for (let i = 0; i < 120; i++) {
     vms.push({ id: `#k${i}`, type: "Multikey", controller: DID, publicKeyMultibase: "z" + "2".repeat(8192) });
   }
   const doc = { id: DID, verificationMethod: vms, assertionMethod: vms.map((vm) => vm.id) };
-  const start = Date.now();
-  assert.equal(identitySignals(DID, doc).has_verification_method, false);
-  assert.equal(postQuantumSignal(doc, DID)[0], false);
-  assert.ok(Date.now() - start < 4000, `${Date.now() - start} ms`);
+  assert.equal(identitySignals(DID, doc).reasons.has_did, "DID document has more than 8 verification methods");
+  assert.equal(postQuantumSignal(doc, DID)[1], "DID document has more than 8 verification methods");
+});
+
+test("the costliest grade under the limits runs every check to its end, in a few ms", async () => {
+  for (const body of Object.values(costliestSite(0))) {
+    assert.ok(body.length <= 32 * 1024, `${body.length} bytes`);
+    assert.ok(!tooManyValues(body), "too many values");
+  }
+  const { report, ms } = await measure(15);
+  // Every check ran to its end: the keys were read, both lists decoded and
+  // their proofs checked, and the cards' proofs checked and their digests
+  // compared.
+  assert.match(report.signals.reasons.has_revocation, /credentials\/status\/2\.json has a proof that does not verify/);
+  assert.match(report.signals.reasons.card_identity, /changed after it was signed/);
+  const s = summary(ms);
+  console.log(
+    `costliest grade: median ${s.median.toFixed(2)} ms of CPU, 90th percentile ${s.p90.toFixed(2)} ms, ` +
+      `slowest ${s.slowest.toFixed(2)} ms`
+  );
+  // bench/costliest-grade.mjs is the real gate; this catches a check that
+  // grows many times slower, with room for a busy test machine.
+  assert.ok(s.median < 40, `${s.median} ms`);
 });
 
 test("a proof @context of 130,000 values gives the same answer as Python, not an error", async () => {
@@ -477,7 +598,6 @@ test("a proof @context of 130,000 values gives the same answer as Python, not an
   };
   for (const [kind, context] of [["text", wide], ["number", [...wide, 1]]]) {
     const changed = { ...lst, proof: { ...lst.proof, "@context": context } };
-    assert.ok(JSON.stringify(changed).length < 1024 * 1024);
     const got = await revocationSignal(good.didDocument, DID, async (u) => (u === url ? changed : null), now.getTime());
     assert.deepEqual(got, [false, expected[kind]], kind);
   }

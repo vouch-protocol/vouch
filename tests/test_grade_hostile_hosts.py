@@ -120,25 +120,50 @@ def test_a_redirected_did_document_is_not_followed(host):
     )
     report = g.grade_domain("grade.example", timeout=2)
     assert report.signals["reasons"]["has_did"] == "no DID document"
-    # The DID document once, and each card with its three redirects.
-    assert served.requests == 1 + 2 * (1 + ssrf.DEFAULT_MAX_REDIRECTS)
+    # The DID document once, and each card with its two redirects.
+    assert served.requests == 1 + 2 * (1 + g.MAX_REDIRECTS)
 
 
 def test_a_huge_announced_body_is_not_read(host):
     host(b"HTTP/1.1 200 OK\r\nContent-Length: 999999999\r\n\r\n{")
     report = g.grade_domain("grade.example", timeout=2)
-    assert report.signals["reasons"]["has_did"] == "no DID document"
+    assert report.signals["reasons"]["has_did"] == "DID document is larger than 32 KB"
+    assert report.signals["reasons"]["card_identity"] == "agent card is larger than 32 KB"
 
 
 def test_a_huge_body_is_refused(host):
     body = b'{"id": "did:web:grade.example", "pad": "' + b"x" * g.DID_DOCUMENT_MAX_BYTES + b'"}'
     host(_ok(body))
     report = g.grade_domain("grade.example", timeout=5)
-    assert report.signals["reasons"]["has_did"] == "no DID document"
+    assert report.signals["reasons"]["has_did"] == "DID document is larger than 32 KB"
+    assert report.signals["reasons"]["card_identity"] == "agent card is larger than 32 KB"
 
 
-def test_a_deeply_nested_body_is_not_json(host):
+def test_a_body_of_too_many_values_is_refused(host):
+    values = ",".join(["0"] * 1001)
+    host(_ok(b'{"id": "did:web:grade.example", "pad": [' + values.encode() + b"]}"))
+    report = g.grade_domain("grade.example", timeout=5)
+    assert report.signals["reasons"]["has_did"] == "DID document holds more than 500 values"
+    assert report.signals["reasons"]["card_identity"] == "agent card holds more than 500 values"
+
+
+def test_a_body_just_under_the_limit_is_read(host):
+    pad = g.DID_DOCUMENT_MAX_BYTES - len(b'{"id": "did:web:grade.example", "pad": ""}')
+    host(_ok(b'{"id": "did:web:grade.example", "pad": "' + b"x" * pad + b'"}'))
+    report = g.grade_domain("grade.example", timeout=5)
+    assert report.signals["reasons"]["has_did"] == "DID document id is did:web:grade.example"
+
+
+def test_a_deeply_nested_body_is_refused_before_it_is_parsed(host):
+    # 600 levels are 600 values, past the value limit, so the body is never
+    # parsed.
     host(_ok(b'{"id": "did:web:grade.example", "x": ' + b"[" * 600 + b"]" * 600 + b"}"))
+    report = g.grade_domain("grade.example", timeout=2)
+    assert report.signals["reasons"]["has_did"] == "DID document holds more than 500 values"
+
+
+def test_a_body_that_is_not_json_is_said_so(host):
+    host(_ok(b'{"id": "did:web:grade.example", "x": NaN}'))
     report = g.grade_domain("grade.example", timeout=2)
     assert report.signals["reasons"]["has_did"] == g.NOT_JSON_REASON
 

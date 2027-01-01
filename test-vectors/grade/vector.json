@@ -1,5 +1,5 @@
 {
-  "description": "Identity and evidence checks of the grader: whether the DID resolves, its verification method, post-quantum key, revocation status list and agent-card identity, with the score they earn. Fetches are replaced by the documents map. keyFormats is the table of keys the grader reads. declaredCases are the Agent Trust Index's check of a DID an agent card names, with documents by DID. typedDomains is what a person may type as the domain, the domain graded (null: refused) and the note shown when a port or path was dropped.",
+  "description": "Identity and evidence checks of the grader: whether the DID resolves, its verification method, post-quantum key, revocation status list and agent-card identity, with the score they earn. Fetches are replaced by the documents map; fetchedAs names what the fetch refused, by where it was (\"didDocument\", \"card 0\" or a status list URL): TOO_LARGE or TOO_MANY_VALUES. valueCounts pairs a body with whether it holds more than 500 values. keyFormats is the table of keys the grader reads. declaredCases are the Agent Trust Index's check of a DID an agent card names, with documents by DID. typedDomains is what a person may type as the domain, the domain graded (null: refused) and the note shown when a port or path was dropped.",
   "now": "2026-11-11T00:00:00Z",
   "keyFormats": {
     "multikey": [
@@ -15691,6 +15691,1392 @@
           "valid_verification_method": 40
         }
       }
+    },
+    {
+      "name": "did-document-too-large",
+      "description": "A DID document larger than 32 KB.",
+      "did": "did:web:grade.example",
+      "didDocument": null,
+      "documents": {
+        "https://grade.example/credentials/status/1.json": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "id": "https://grade.example/credentials/status/1.json",
+          "type": [
+            "VerifiableCredential",
+            "BitstringStatusListCredential"
+          ],
+          "issuer": "did:web:grade.example",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2036-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "https://grade.example/credentials/status/1.json#list",
+            "type": "BitstringStatusList",
+            "statusPurpose": "revocation",
+            "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:grade.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5gpqPRJBj76Ub3w2kNg66Fam6BsTTXQUGGE9e3Te23TbLQgM9yJKhChCCLKuaAkQezdQm5zoYwEsNo1KoUYKZXCD"
+          }
+        }
+      },
+      "cards": [],
+      "fetchedAs": {
+        "didDocument": "TOO_LARGE"
+      },
+      "expected": {
+        "has_did": false,
+        "has_verification_method": false,
+        "did": null,
+        "method": null,
+        "pq_ready": false,
+        "has_revocation": false,
+        "has_card_identity": false,
+        "card_identity": "no",
+        "reasons": {
+          "has_did": "DID document is larger than 32 KB",
+          "has_verification_method": "DID document is larger than 32 KB",
+          "pq_ready": "DID document is larger than 32 KB",
+          "has_revocation": "DID document is larger than 32 KB",
+          "card_identity": "no agent card"
+        }
+      },
+      "scored": {
+        "score": 0,
+        "grade": "F",
+        "breakdown": {
+          "resolvable_did": 0,
+          "valid_verification_method": 0
+        }
+      }
+    },
+    {
+      "name": "card-too-large",
+      "description": "An agent card larger than 32 KB.",
+      "did": "did:web:grade.example",
+      "didDocument": {
+        "@context": [
+          "https://www.w3.org/ns/did/v1",
+          "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:grade.example",
+        "verificationMethod": [
+          {
+            "id": "did:web:grade.example#key-1",
+            "type": "JsonWebKey2020",
+            "controller": "did:web:grade.example",
+            "publicKeyJwk": {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "cO48mdEjAGSm4LalEktQtXM3YaYTahJvQfceAEj6eFk"
+            }
+          },
+          {
+            "id": "did:web:grade.example#mldsa44-1",
+            "type": "Multikey",
+            "controller": "did:web:grade.example",
+            "publicKeyMultibase": "ukCQ0gfN8A6s7y0ZQrmy3X-SSRfXj4ey88eChXcgd3NT70OaPeX6WSSvA848KTUuqbf-K6mxEI8NGBEhOoINIPK8JDzTfGeU-YViEPt7qzZO77y4DWv1mVFkrz6r8xpIwUdsF6cHh755l_DYfET5xiKnAFr4uBMB_MiqfxPd_dnCh_TMenaJt0IG-Tl2d5hTxP1RybYRHXXN8PCjfc4kCVoJai_R-x_y0CbRXKzOvmOqbPvB2jJBwepwskkh_QuqZ4vISo5UJ2auRxazXvdFi0fVoukhNy-c7OmNdTZB-WfVwC4We_DVXr701yOd54CkcObK0ZjduNwq91Pc_HHNN8keiyK8Fc-LG51YIOiCEcbOFKstwcbhT40EGrr9Rpq9GqKJrNDQqCZKaYoo9zhNASipFwWKMjJ8aEKbweOClxnjfKiAayYt-O-WryYXvbTkgZ-oiPaDUJKdrDQZDIiUfczSuvlWiKCDmqPidYlXIDlpLJu351XYjtrp27NDoLWZ61ju9d2ew0Aslcn1hrpcrh1HHZqFUvFdxSEtX14bpy1duYPOsuSNGZmhaxo0od4DvHMABUJZELp86HaJsGfccW0fZLng0Q5-t-2Xod2y0_JqpXHKuVsS_dK-vN-WobEn_CzCCahNgMN5CRZj7kPMRqGq9SOQFfMk_PEF6BnqYCrdZSWsSGKbTesvf3YLt0a_9a4B33Tp2L4YAkdbHx6azalP7mCwCMO0nftn9m6wIW4cVTnAZrkxeXra743Yx50eQqeN2mYe5k0WMp_v_hGU9BoXkDazLlxoCIHDjPiVjnMrAi2V297VAUJasl8LPWegFrAZ1KSwi6LJ8HaPhB3d-VRKZmwL8ZrMQmkmgpniL8IqIrerMKD2h9ycCw_JBBbL6hXFpG8qtmZXou-0fi7HnKllbmpBfijUSjoXrfeUTAAnahzsBQTtPeWy-a36ggji9kSrpWF1jWg4LowcrvGGKP91XERQlmKAqw6uwIR7CRb9Yl-gHrE-MiwEvlsefRntXasgGYj5dx5VYGCp9kjQBsmTREgKMtaOKUUZ1tbM8RNoII9wC58XBGVlQ3s9bhgv9k--QC84eCpFaAf2LbBJMsWXw4PqwvJnhtV_dIEHu50jG05vDGna_nOtyCzPIU3MeqoAEovpzz150VIkzPdatD0n65Xyx3gMSjDAug4d_iKRlBqY31KRgRGxTIXErSSb02YjiewKR2i2QhzxkHRjPvztOlG1sVD_0p09dVexWgUSPj4ApVrA5D2WP_N8V7-0G4pxwtn6O8xtFPsFiX_DvCAo1pe1HKjyQ9Aqkkyzw6emYuuaxKaqcvuZPi0thMH_ZrBm3SuR2hVy_9iGSDQdKA43mk-vhve37BfTiX5pvS9WxRjVKHWCYLFslzxl2EjTI9iH20oi0ZeYnJcbFx-GBRaDZBbiEksGKGseF2yXAr894nBn-hKD8bcvbU7z0uN5CYlON455HEaUlX_0JT1qpBtMbGph8FcFsoCulzRGe5YPxbh4aaP0otrSspfAWjikMv8Ck4y6UQIGRpE68pV5Mu9LA7BK2ZzYM3RLUlYQTSwfDNC4qQ4_WX9GWkVr1uB7PkIC78yqRLjkpZWLuRlg1pm0LQc841bRNyeN2NXCC5mpj94lpLdhgG1IbYjWQQ6-aOGjV0qlOewrwVbSnnJolhRoEFhYjugR4WxymzhhT0Pb4YpcmSVEzi28tvDxg9cHJhv6Jb-SzTbUDoSataMDL2yDU"
+          }
+        ],
+        "authentication": [
+          "did:web:grade.example#key-1"
+        ],
+        "assertionMethod": [
+          "did:web:grade.example#key-1",
+          "did:web:grade.example#mldsa44-1"
+        ],
+        "service": [
+          {
+            "id": "did:web:grade.example#revocation",
+            "type": "BitstringStatusList",
+            "serviceEndpoint": "https://grade.example/credentials/status/1.json"
+          }
+        ]
+      },
+      "documents": {
+        "https://grade.example/credentials/status/1.json": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "id": "https://grade.example/credentials/status/1.json",
+          "type": [
+            "VerifiableCredential",
+            "BitstringStatusListCredential"
+          ],
+          "issuer": "did:web:grade.example",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2036-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "https://grade.example/credentials/status/1.json#list",
+            "type": "BitstringStatusList",
+            "statusPurpose": "revocation",
+            "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:grade.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5gpqPRJBj76Ub3w2kNg66Fam6BsTTXQUGGE9e3Te23TbLQgM9yJKhChCCLKuaAkQezdQm5zoYwEsNo1KoUYKZXCD"
+          }
+        }
+      },
+      "cards": [
+        null
+      ],
+      "fetchedAs": {
+        "card 0": "TOO_LARGE"
+      },
+      "expected": {
+        "has_did": true,
+        "has_verification_method": true,
+        "did": "did:web:grade.example",
+        "method": "did:web, Ed25519 (JWK)",
+        "pq_ready": true,
+        "has_revocation": true,
+        "has_card_identity": false,
+        "card_identity": "no",
+        "reasons": {
+          "has_did": "DID document id is did:web:grade.example",
+          "has_verification_method": "verification method #key-1",
+          "pq_ready": "ML-DSA-44 key #mldsa44-1 in assertionMethod",
+          "has_revocation": "status list https://grade.example/credentials/status/1.json is signed by #key-1, valid until 2036-01-01T00:00:00Z",
+          "card_identity": "agent card is larger than 32 KB"
+        }
+      },
+      "scored": {
+        "score": 100,
+        "grade": "A",
+        "breakdown": {
+          "resolvable_did": 60,
+          "valid_verification_method": 40
+        }
+      }
+    },
+    {
+      "name": "status-list-too-large",
+      "description": "A status list larger than 32 KB.",
+      "did": "did:web:grade.example",
+      "didDocument": {
+        "@context": [
+          "https://www.w3.org/ns/did/v1",
+          "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:grade.example",
+        "verificationMethod": [
+          {
+            "id": "did:web:grade.example#key-1",
+            "type": "JsonWebKey2020",
+            "controller": "did:web:grade.example",
+            "publicKeyJwk": {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "cO48mdEjAGSm4LalEktQtXM3YaYTahJvQfceAEj6eFk"
+            }
+          },
+          {
+            "id": "did:web:grade.example#mldsa44-1",
+            "type": "Multikey",
+            "controller": "did:web:grade.example",
+            "publicKeyMultibase": "ukCQ0gfN8A6s7y0ZQrmy3X-SSRfXj4ey88eChXcgd3NT70OaPeX6WSSvA848KTUuqbf-K6mxEI8NGBEhOoINIPK8JDzTfGeU-YViEPt7qzZO77y4DWv1mVFkrz6r8xpIwUdsF6cHh755l_DYfET5xiKnAFr4uBMB_MiqfxPd_dnCh_TMenaJt0IG-Tl2d5hTxP1RybYRHXXN8PCjfc4kCVoJai_R-x_y0CbRXKzOvmOqbPvB2jJBwepwskkh_QuqZ4vISo5UJ2auRxazXvdFi0fVoukhNy-c7OmNdTZB-WfVwC4We_DVXr701yOd54CkcObK0ZjduNwq91Pc_HHNN8keiyK8Fc-LG51YIOiCEcbOFKstwcbhT40EGrr9Rpq9GqKJrNDQqCZKaYoo9zhNASipFwWKMjJ8aEKbweOClxnjfKiAayYt-O-WryYXvbTkgZ-oiPaDUJKdrDQZDIiUfczSuvlWiKCDmqPidYlXIDlpLJu351XYjtrp27NDoLWZ61ju9d2ew0Aslcn1hrpcrh1HHZqFUvFdxSEtX14bpy1duYPOsuSNGZmhaxo0od4DvHMABUJZELp86HaJsGfccW0fZLng0Q5-t-2Xod2y0_JqpXHKuVsS_dK-vN-WobEn_CzCCahNgMN5CRZj7kPMRqGq9SOQFfMk_PEF6BnqYCrdZSWsSGKbTesvf3YLt0a_9a4B33Tp2L4YAkdbHx6azalP7mCwCMO0nftn9m6wIW4cVTnAZrkxeXra743Yx50eQqeN2mYe5k0WMp_v_hGU9BoXkDazLlxoCIHDjPiVjnMrAi2V297VAUJasl8LPWegFrAZ1KSwi6LJ8HaPhB3d-VRKZmwL8ZrMQmkmgpniL8IqIrerMKD2h9ycCw_JBBbL6hXFpG8qtmZXou-0fi7HnKllbmpBfijUSjoXrfeUTAAnahzsBQTtPeWy-a36ggji9kSrpWF1jWg4LowcrvGGKP91XERQlmKAqw6uwIR7CRb9Yl-gHrE-MiwEvlsefRntXasgGYj5dx5VYGCp9kjQBsmTREgKMtaOKUUZ1tbM8RNoII9wC58XBGVlQ3s9bhgv9k--QC84eCpFaAf2LbBJMsWXw4PqwvJnhtV_dIEHu50jG05vDGna_nOtyCzPIU3MeqoAEovpzz150VIkzPdatD0n65Xyx3gMSjDAug4d_iKRlBqY31KRgRGxTIXErSSb02YjiewKR2i2QhzxkHRjPvztOlG1sVD_0p09dVexWgUSPj4ApVrA5D2WP_N8V7-0G4pxwtn6O8xtFPsFiX_DvCAo1pe1HKjyQ9Aqkkyzw6emYuuaxKaqcvuZPi0thMH_ZrBm3SuR2hVy_9iGSDQdKA43mk-vhve37BfTiX5pvS9WxRjVKHWCYLFslzxl2EjTI9iH20oi0ZeYnJcbFx-GBRaDZBbiEksGKGseF2yXAr894nBn-hKD8bcvbU7z0uN5CYlON455HEaUlX_0JT1qpBtMbGph8FcFsoCulzRGe5YPxbh4aaP0otrSspfAWjikMv8Ck4y6UQIGRpE68pV5Mu9LA7BK2ZzYM3RLUlYQTSwfDNC4qQ4_WX9GWkVr1uB7PkIC78yqRLjkpZWLuRlg1pm0LQc841bRNyeN2NXCC5mpj94lpLdhgG1IbYjWQQ6-aOGjV0qlOewrwVbSnnJolhRoEFhYjugR4WxymzhhT0Pb4YpcmSVEzi28tvDxg9cHJhv6Jb-SzTbUDoSataMDL2yDU"
+          }
+        ],
+        "authentication": [
+          "did:web:grade.example#key-1"
+        ],
+        "assertionMethod": [
+          "did:web:grade.example#key-1",
+          "did:web:grade.example#mldsa44-1"
+        ],
+        "service": [
+          {
+            "id": "did:web:grade.example#revocation",
+            "type": "BitstringStatusList",
+            "serviceEndpoint": "https://grade.example/credentials/status/1.json"
+          }
+        ]
+      },
+      "documents": {},
+      "cards": [],
+      "fetchedAs": {
+        "https://grade.example/credentials/status/1.json": "TOO_LARGE"
+      },
+      "expected": {
+        "has_did": true,
+        "has_verification_method": true,
+        "did": "did:web:grade.example",
+        "method": "did:web, Ed25519 (JWK)",
+        "pq_ready": true,
+        "has_revocation": false,
+        "has_card_identity": false,
+        "card_identity": "no",
+        "reasons": {
+          "has_did": "DID document id is did:web:grade.example",
+          "has_verification_method": "verification method #key-1",
+          "pq_ready": "ML-DSA-44 key #mldsa44-1 in assertionMethod",
+          "has_revocation": "status list https://grade.example/credentials/status/1.json is larger than 32 KB",
+          "card_identity": "no agent card"
+        }
+      },
+      "scored": {
+        "score": 100,
+        "grade": "A",
+        "breakdown": {
+          "resolvable_did": 60,
+          "valid_verification_method": 40
+        }
+      }
+    },
+    {
+      "name": "did-document-too-many-values",
+      "description": "A DID document of more than 500 values.",
+      "did": "did:web:grade.example",
+      "didDocument": null,
+      "documents": {
+        "https://grade.example/credentials/status/1.json": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "id": "https://grade.example/credentials/status/1.json",
+          "type": [
+            "VerifiableCredential",
+            "BitstringStatusListCredential"
+          ],
+          "issuer": "did:web:grade.example",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2036-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "https://grade.example/credentials/status/1.json#list",
+            "type": "BitstringStatusList",
+            "statusPurpose": "revocation",
+            "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:grade.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5gpqPRJBj76Ub3w2kNg66Fam6BsTTXQUGGE9e3Te23TbLQgM9yJKhChCCLKuaAkQezdQm5zoYwEsNo1KoUYKZXCD"
+          }
+        }
+      },
+      "cards": [],
+      "fetchedAs": {
+        "didDocument": "TOO_MANY_VALUES"
+      },
+      "expected": {
+        "has_did": false,
+        "has_verification_method": false,
+        "did": null,
+        "method": null,
+        "pq_ready": false,
+        "has_revocation": false,
+        "has_card_identity": false,
+        "card_identity": "no",
+        "reasons": {
+          "has_did": "DID document holds more than 500 values",
+          "has_verification_method": "DID document holds more than 500 values",
+          "pq_ready": "DID document holds more than 500 values",
+          "has_revocation": "DID document holds more than 500 values",
+          "card_identity": "no agent card"
+        }
+      },
+      "scored": {
+        "score": 0,
+        "grade": "F",
+        "breakdown": {
+          "resolvable_did": 0,
+          "valid_verification_method": 0
+        }
+      }
+    },
+    {
+      "name": "card-too-many-values",
+      "description": "An agent card of more than 500 values.",
+      "did": "did:web:grade.example",
+      "didDocument": {
+        "@context": [
+          "https://www.w3.org/ns/did/v1",
+          "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:grade.example",
+        "verificationMethod": [
+          {
+            "id": "did:web:grade.example#key-1",
+            "type": "JsonWebKey2020",
+            "controller": "did:web:grade.example",
+            "publicKeyJwk": {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "cO48mdEjAGSm4LalEktQtXM3YaYTahJvQfceAEj6eFk"
+            }
+          },
+          {
+            "id": "did:web:grade.example#mldsa44-1",
+            "type": "Multikey",
+            "controller": "did:web:grade.example",
+            "publicKeyMultibase": "ukCQ0gfN8A6s7y0ZQrmy3X-SSRfXj4ey88eChXcgd3NT70OaPeX6WSSvA848KTUuqbf-K6mxEI8NGBEhOoINIPK8JDzTfGeU-YViEPt7qzZO77y4DWv1mVFkrz6r8xpIwUdsF6cHh755l_DYfET5xiKnAFr4uBMB_MiqfxPd_dnCh_TMenaJt0IG-Tl2d5hTxP1RybYRHXXN8PCjfc4kCVoJai_R-x_y0CbRXKzOvmOqbPvB2jJBwepwskkh_QuqZ4vISo5UJ2auRxazXvdFi0fVoukhNy-c7OmNdTZB-WfVwC4We_DVXr701yOd54CkcObK0ZjduNwq91Pc_HHNN8keiyK8Fc-LG51YIOiCEcbOFKstwcbhT40EGrr9Rpq9GqKJrNDQqCZKaYoo9zhNASipFwWKMjJ8aEKbweOClxnjfKiAayYt-O-WryYXvbTkgZ-oiPaDUJKdrDQZDIiUfczSuvlWiKCDmqPidYlXIDlpLJu351XYjtrp27NDoLWZ61ju9d2ew0Aslcn1hrpcrh1HHZqFUvFdxSEtX14bpy1duYPOsuSNGZmhaxo0od4DvHMABUJZELp86HaJsGfccW0fZLng0Q5-t-2Xod2y0_JqpXHKuVsS_dK-vN-WobEn_CzCCahNgMN5CRZj7kPMRqGq9SOQFfMk_PEF6BnqYCrdZSWsSGKbTesvf3YLt0a_9a4B33Tp2L4YAkdbHx6azalP7mCwCMO0nftn9m6wIW4cVTnAZrkxeXra743Yx50eQqeN2mYe5k0WMp_v_hGU9BoXkDazLlxoCIHDjPiVjnMrAi2V297VAUJasl8LPWegFrAZ1KSwi6LJ8HaPhB3d-VRKZmwL8ZrMQmkmgpniL8IqIrerMKD2h9ycCw_JBBbL6hXFpG8qtmZXou-0fi7HnKllbmpBfijUSjoXrfeUTAAnahzsBQTtPeWy-a36ggji9kSrpWF1jWg4LowcrvGGKP91XERQlmKAqw6uwIR7CRb9Yl-gHrE-MiwEvlsefRntXasgGYj5dx5VYGCp9kjQBsmTREgKMtaOKUUZ1tbM8RNoII9wC58XBGVlQ3s9bhgv9k--QC84eCpFaAf2LbBJMsWXw4PqwvJnhtV_dIEHu50jG05vDGna_nOtyCzPIU3MeqoAEovpzz150VIkzPdatD0n65Xyx3gMSjDAug4d_iKRlBqY31KRgRGxTIXErSSb02YjiewKR2i2QhzxkHRjPvztOlG1sVD_0p09dVexWgUSPj4ApVrA5D2WP_N8V7-0G4pxwtn6O8xtFPsFiX_DvCAo1pe1HKjyQ9Aqkkyzw6emYuuaxKaqcvuZPi0thMH_ZrBm3SuR2hVy_9iGSDQdKA43mk-vhve37BfTiX5pvS9WxRjVKHWCYLFslzxl2EjTI9iH20oi0ZeYnJcbFx-GBRaDZBbiEksGKGseF2yXAr894nBn-hKD8bcvbU7z0uN5CYlON455HEaUlX_0JT1qpBtMbGph8FcFsoCulzRGe5YPxbh4aaP0otrSspfAWjikMv8Ck4y6UQIGRpE68pV5Mu9LA7BK2ZzYM3RLUlYQTSwfDNC4qQ4_WX9GWkVr1uB7PkIC78yqRLjkpZWLuRlg1pm0LQc841bRNyeN2NXCC5mpj94lpLdhgG1IbYjWQQ6-aOGjV0qlOewrwVbSnnJolhRoEFhYjugR4WxymzhhT0Pb4YpcmSVEzi28tvDxg9cHJhv6Jb-SzTbUDoSataMDL2yDU"
+          }
+        ],
+        "authentication": [
+          "did:web:grade.example#key-1"
+        ],
+        "assertionMethod": [
+          "did:web:grade.example#key-1",
+          "did:web:grade.example#mldsa44-1"
+        ],
+        "service": [
+          {
+            "id": "did:web:grade.example#revocation",
+            "type": "BitstringStatusList",
+            "serviceEndpoint": "https://grade.example/credentials/status/1.json"
+          }
+        ]
+      },
+      "documents": {
+        "https://grade.example/credentials/status/1.json": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "id": "https://grade.example/credentials/status/1.json",
+          "type": [
+            "VerifiableCredential",
+            "BitstringStatusListCredential"
+          ],
+          "issuer": "did:web:grade.example",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2036-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "https://grade.example/credentials/status/1.json#list",
+            "type": "BitstringStatusList",
+            "statusPurpose": "revocation",
+            "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:grade.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5gpqPRJBj76Ub3w2kNg66Fam6BsTTXQUGGE9e3Te23TbLQgM9yJKhChCCLKuaAkQezdQm5zoYwEsNo1KoUYKZXCD"
+          }
+        }
+      },
+      "cards": [
+        null
+      ],
+      "fetchedAs": {
+        "card 0": "TOO_MANY_VALUES"
+      },
+      "expected": {
+        "has_did": true,
+        "has_verification_method": true,
+        "did": "did:web:grade.example",
+        "method": "did:web, Ed25519 (JWK)",
+        "pq_ready": true,
+        "has_revocation": true,
+        "has_card_identity": false,
+        "card_identity": "no",
+        "reasons": {
+          "has_did": "DID document id is did:web:grade.example",
+          "has_verification_method": "verification method #key-1",
+          "pq_ready": "ML-DSA-44 key #mldsa44-1 in assertionMethod",
+          "has_revocation": "status list https://grade.example/credentials/status/1.json is signed by #key-1, valid until 2036-01-01T00:00:00Z",
+          "card_identity": "agent card holds more than 500 values"
+        }
+      },
+      "scored": {
+        "score": 100,
+        "grade": "A",
+        "breakdown": {
+          "resolvable_did": 60,
+          "valid_verification_method": 40
+        }
+      }
+    },
+    {
+      "name": "status-list-too-many-values",
+      "description": "A status list of more than 500 values.",
+      "did": "did:web:grade.example",
+      "didDocument": {
+        "@context": [
+          "https://www.w3.org/ns/did/v1",
+          "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:grade.example",
+        "verificationMethod": [
+          {
+            "id": "did:web:grade.example#key-1",
+            "type": "JsonWebKey2020",
+            "controller": "did:web:grade.example",
+            "publicKeyJwk": {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "cO48mdEjAGSm4LalEktQtXM3YaYTahJvQfceAEj6eFk"
+            }
+          },
+          {
+            "id": "did:web:grade.example#mldsa44-1",
+            "type": "Multikey",
+            "controller": "did:web:grade.example",
+            "publicKeyMultibase": "ukCQ0gfN8A6s7y0ZQrmy3X-SSRfXj4ey88eChXcgd3NT70OaPeX6WSSvA848KTUuqbf-K6mxEI8NGBEhOoINIPK8JDzTfGeU-YViEPt7qzZO77y4DWv1mVFkrz6r8xpIwUdsF6cHh755l_DYfET5xiKnAFr4uBMB_MiqfxPd_dnCh_TMenaJt0IG-Tl2d5hTxP1RybYRHXXN8PCjfc4kCVoJai_R-x_y0CbRXKzOvmOqbPvB2jJBwepwskkh_QuqZ4vISo5UJ2auRxazXvdFi0fVoukhNy-c7OmNdTZB-WfVwC4We_DVXr701yOd54CkcObK0ZjduNwq91Pc_HHNN8keiyK8Fc-LG51YIOiCEcbOFKstwcbhT40EGrr9Rpq9GqKJrNDQqCZKaYoo9zhNASipFwWKMjJ8aEKbweOClxnjfKiAayYt-O-WryYXvbTkgZ-oiPaDUJKdrDQZDIiUfczSuvlWiKCDmqPidYlXIDlpLJu351XYjtrp27NDoLWZ61ju9d2ew0Aslcn1hrpcrh1HHZqFUvFdxSEtX14bpy1duYPOsuSNGZmhaxo0od4DvHMABUJZELp86HaJsGfccW0fZLng0Q5-t-2Xod2y0_JqpXHKuVsS_dK-vN-WobEn_CzCCahNgMN5CRZj7kPMRqGq9SOQFfMk_PEF6BnqYCrdZSWsSGKbTesvf3YLt0a_9a4B33Tp2L4YAkdbHx6azalP7mCwCMO0nftn9m6wIW4cVTnAZrkxeXra743Yx50eQqeN2mYe5k0WMp_v_hGU9BoXkDazLlxoCIHDjPiVjnMrAi2V297VAUJasl8LPWegFrAZ1KSwi6LJ8HaPhB3d-VRKZmwL8ZrMQmkmgpniL8IqIrerMKD2h9ycCw_JBBbL6hXFpG8qtmZXou-0fi7HnKllbmpBfijUSjoXrfeUTAAnahzsBQTtPeWy-a36ggji9kSrpWF1jWg4LowcrvGGKP91XERQlmKAqw6uwIR7CRb9Yl-gHrE-MiwEvlsefRntXasgGYj5dx5VYGCp9kjQBsmTREgKMtaOKUUZ1tbM8RNoII9wC58XBGVlQ3s9bhgv9k--QC84eCpFaAf2LbBJMsWXw4PqwvJnhtV_dIEHu50jG05vDGna_nOtyCzPIU3MeqoAEovpzz150VIkzPdatD0n65Xyx3gMSjDAug4d_iKRlBqY31KRgRGxTIXErSSb02YjiewKR2i2QhzxkHRjPvztOlG1sVD_0p09dVexWgUSPj4ApVrA5D2WP_N8V7-0G4pxwtn6O8xtFPsFiX_DvCAo1pe1HKjyQ9Aqkkyzw6emYuuaxKaqcvuZPi0thMH_ZrBm3SuR2hVy_9iGSDQdKA43mk-vhve37BfTiX5pvS9WxRjVKHWCYLFslzxl2EjTI9iH20oi0ZeYnJcbFx-GBRaDZBbiEksGKGseF2yXAr894nBn-hKD8bcvbU7z0uN5CYlON455HEaUlX_0JT1qpBtMbGph8FcFsoCulzRGe5YPxbh4aaP0otrSspfAWjikMv8Ck4y6UQIGRpE68pV5Mu9LA7BK2ZzYM3RLUlYQTSwfDNC4qQ4_WX9GWkVr1uB7PkIC78yqRLjkpZWLuRlg1pm0LQc841bRNyeN2NXCC5mpj94lpLdhgG1IbYjWQQ6-aOGjV0qlOewrwVbSnnJolhRoEFhYjugR4WxymzhhT0Pb4YpcmSVEzi28tvDxg9cHJhv6Jb-SzTbUDoSataMDL2yDU"
+          }
+        ],
+        "authentication": [
+          "did:web:grade.example#key-1"
+        ],
+        "assertionMethod": [
+          "did:web:grade.example#key-1",
+          "did:web:grade.example#mldsa44-1"
+        ],
+        "service": [
+          {
+            "id": "did:web:grade.example#revocation",
+            "type": "BitstringStatusList",
+            "serviceEndpoint": "https://grade.example/credentials/status/1.json"
+          }
+        ]
+      },
+      "documents": {},
+      "cards": [],
+      "fetchedAs": {
+        "https://grade.example/credentials/status/1.json": "TOO_MANY_VALUES"
+      },
+      "expected": {
+        "has_did": true,
+        "has_verification_method": true,
+        "did": "did:web:grade.example",
+        "method": "did:web, Ed25519 (JWK)",
+        "pq_ready": true,
+        "has_revocation": false,
+        "has_card_identity": false,
+        "card_identity": "no",
+        "reasons": {
+          "has_did": "DID document id is did:web:grade.example",
+          "has_verification_method": "verification method #key-1",
+          "pq_ready": "ML-DSA-44 key #mldsa44-1 in assertionMethod",
+          "has_revocation": "status list https://grade.example/credentials/status/1.json holds more than 500 values",
+          "card_identity": "no agent card"
+        }
+      },
+      "scored": {
+        "score": 100,
+        "grade": "A",
+        "breakdown": {
+          "resolvable_did": 60,
+          "valid_verification_method": 40
+        }
+      }
+    },
+    {
+      "name": "methods-8-are-read",
+      "description": "8 verification methods, the most the grader reads.",
+      "did": "did:web:grade.example",
+      "didDocument": {
+        "@context": [
+          "https://www.w3.org/ns/did/v1",
+          "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:grade.example",
+        "verificationMethod": [
+          {
+            "id": "did:web:grade.example#key-1",
+            "type": "JsonWebKey2020",
+            "controller": "did:web:grade.example",
+            "publicKeyJwk": {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "cO48mdEjAGSm4LalEktQtXM3YaYTahJvQfceAEj6eFk"
+            }
+          },
+          {
+            "id": "did:web:grade.example#mldsa44-1",
+            "type": "Multikey",
+            "controller": "did:web:grade.example",
+            "publicKeyMultibase": "ukCQ0gfN8A6s7y0ZQrmy3X-SSRfXj4ey88eChXcgd3NT70OaPeX6WSSvA848KTUuqbf-K6mxEI8NGBEhOoINIPK8JDzTfGeU-YViEPt7qzZO77y4DWv1mVFkrz6r8xpIwUdsF6cHh755l_DYfET5xiKnAFr4uBMB_MiqfxPd_dnCh_TMenaJt0IG-Tl2d5hTxP1RybYRHXXN8PCjfc4kCVoJai_R-x_y0CbRXKzOvmOqbPvB2jJBwepwskkh_QuqZ4vISo5UJ2auRxazXvdFi0fVoukhNy-c7OmNdTZB-WfVwC4We_DVXr701yOd54CkcObK0ZjduNwq91Pc_HHNN8keiyK8Fc-LG51YIOiCEcbOFKstwcbhT40EGrr9Rpq9GqKJrNDQqCZKaYoo9zhNASipFwWKMjJ8aEKbweOClxnjfKiAayYt-O-WryYXvbTkgZ-oiPaDUJKdrDQZDIiUfczSuvlWiKCDmqPidYlXIDlpLJu351XYjtrp27NDoLWZ61ju9d2ew0Aslcn1hrpcrh1HHZqFUvFdxSEtX14bpy1duYPOsuSNGZmhaxo0od4DvHMABUJZELp86HaJsGfccW0fZLng0Q5-t-2Xod2y0_JqpXHKuVsS_dK-vN-WobEn_CzCCahNgMN5CRZj7kPMRqGq9SOQFfMk_PEF6BnqYCrdZSWsSGKbTesvf3YLt0a_9a4B33Tp2L4YAkdbHx6azalP7mCwCMO0nftn9m6wIW4cVTnAZrkxeXra743Yx50eQqeN2mYe5k0WMp_v_hGU9BoXkDazLlxoCIHDjPiVjnMrAi2V297VAUJasl8LPWegFrAZ1KSwi6LJ8HaPhB3d-VRKZmwL8ZrMQmkmgpniL8IqIrerMKD2h9ycCw_JBBbL6hXFpG8qtmZXou-0fi7HnKllbmpBfijUSjoXrfeUTAAnahzsBQTtPeWy-a36ggji9kSrpWF1jWg4LowcrvGGKP91XERQlmKAqw6uwIR7CRb9Yl-gHrE-MiwEvlsefRntXasgGYj5dx5VYGCp9kjQBsmTREgKMtaOKUUZ1tbM8RNoII9wC58XBGVlQ3s9bhgv9k--QC84eCpFaAf2LbBJMsWXw4PqwvJnhtV_dIEHu50jG05vDGna_nOtyCzPIU3MeqoAEovpzz150VIkzPdatD0n65Xyx3gMSjDAug4d_iKRlBqY31KRgRGxTIXErSSb02YjiewKR2i2QhzxkHRjPvztOlG1sVD_0p09dVexWgUSPj4ApVrA5D2WP_N8V7-0G4pxwtn6O8xtFPsFiX_DvCAo1pe1HKjyQ9Aqkkyzw6emYuuaxKaqcvuZPi0thMH_ZrBm3SuR2hVy_9iGSDQdKA43mk-vhve37BfTiX5pvS9WxRjVKHWCYLFslzxl2EjTI9iH20oi0ZeYnJcbFx-GBRaDZBbiEksGKGseF2yXAr894nBn-hKD8bcvbU7z0uN5CYlON455HEaUlX_0JT1qpBtMbGph8FcFsoCulzRGe5YPxbh4aaP0otrSspfAWjikMv8Ck4y6UQIGRpE68pV5Mu9LA7BK2ZzYM3RLUlYQTSwfDNC4qQ4_WX9GWkVr1uB7PkIC78yqRLjkpZWLuRlg1pm0LQc841bRNyeN2NXCC5mpj94lpLdhgG1IbYjWQQ6-aOGjV0qlOewrwVbSnnJolhRoEFhYjugR4WxymzhhT0Pb4YpcmSVEzi28tvDxg9cHJhv6Jb-SzTbUDoSataMDL2yDU"
+          },
+          {
+            "id": "did:web:grade.example#extra-0",
+            "type": "Multikey",
+            "controller": "did:web:grade.example"
+          },
+          {
+            "id": "did:web:grade.example#extra-1",
+            "type": "Multikey",
+            "controller": "did:web:grade.example"
+          },
+          {
+            "id": "did:web:grade.example#extra-2",
+            "type": "Multikey",
+            "controller": "did:web:grade.example"
+          },
+          {
+            "id": "did:web:grade.example#extra-3",
+            "type": "Multikey",
+            "controller": "did:web:grade.example"
+          },
+          {
+            "id": "did:web:grade.example#extra-4",
+            "type": "Multikey",
+            "controller": "did:web:grade.example"
+          },
+          {
+            "id": "did:web:grade.example#extra-5",
+            "type": "Multikey",
+            "controller": "did:web:grade.example"
+          }
+        ],
+        "authentication": [
+          "did:web:grade.example#key-1"
+        ],
+        "assertionMethod": [
+          "did:web:grade.example#key-1",
+          "did:web:grade.example#mldsa44-1"
+        ],
+        "service": [
+          {
+            "id": "did:web:grade.example#revocation",
+            "type": "BitstringStatusList",
+            "serviceEndpoint": "https://grade.example/credentials/status/1.json"
+          }
+        ]
+      },
+      "documents": {
+        "https://grade.example/credentials/status/1.json": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "id": "https://grade.example/credentials/status/1.json",
+          "type": [
+            "VerifiableCredential",
+            "BitstringStatusListCredential"
+          ],
+          "issuer": "did:web:grade.example",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2036-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "https://grade.example/credentials/status/1.json#list",
+            "type": "BitstringStatusList",
+            "statusPurpose": "revocation",
+            "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:grade.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5gpqPRJBj76Ub3w2kNg66Fam6BsTTXQUGGE9e3Te23TbLQgM9yJKhChCCLKuaAkQezdQm5zoYwEsNo1KoUYKZXCD"
+          }
+        }
+      },
+      "cards": [],
+      "expected": {
+        "has_did": true,
+        "has_verification_method": true,
+        "did": "did:web:grade.example",
+        "method": "did:web, Ed25519 (JWK)",
+        "pq_ready": true,
+        "has_revocation": true,
+        "has_card_identity": false,
+        "card_identity": "no",
+        "reasons": {
+          "has_did": "DID document id is did:web:grade.example",
+          "has_verification_method": "verification method #key-1",
+          "pq_ready": "ML-DSA-44 key #mldsa44-1 in assertionMethod",
+          "has_revocation": "status list https://grade.example/credentials/status/1.json is signed by #key-1, valid until 2036-01-01T00:00:00Z",
+          "card_identity": "no agent card"
+        }
+      },
+      "scored": {
+        "score": 100,
+        "grade": "A",
+        "breakdown": {
+          "resolvable_did": 60,
+          "valid_verification_method": 40
+        }
+      }
+    },
+    {
+      "name": "methods-9-are-too-many",
+      "description": "9 verification methods.",
+      "did": "did:web:grade.example",
+      "didDocument": {
+        "@context": [
+          "https://www.w3.org/ns/did/v1",
+          "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:grade.example",
+        "verificationMethod": [
+          {
+            "id": "did:web:grade.example#key-1",
+            "type": "JsonWebKey2020",
+            "controller": "did:web:grade.example",
+            "publicKeyJwk": {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "cO48mdEjAGSm4LalEktQtXM3YaYTahJvQfceAEj6eFk"
+            }
+          },
+          {
+            "id": "did:web:grade.example#mldsa44-1",
+            "type": "Multikey",
+            "controller": "did:web:grade.example",
+            "publicKeyMultibase": "ukCQ0gfN8A6s7y0ZQrmy3X-SSRfXj4ey88eChXcgd3NT70OaPeX6WSSvA848KTUuqbf-K6mxEI8NGBEhOoINIPK8JDzTfGeU-YViEPt7qzZO77y4DWv1mVFkrz6r8xpIwUdsF6cHh755l_DYfET5xiKnAFr4uBMB_MiqfxPd_dnCh_TMenaJt0IG-Tl2d5hTxP1RybYRHXXN8PCjfc4kCVoJai_R-x_y0CbRXKzOvmOqbPvB2jJBwepwskkh_QuqZ4vISo5UJ2auRxazXvdFi0fVoukhNy-c7OmNdTZB-WfVwC4We_DVXr701yOd54CkcObK0ZjduNwq91Pc_HHNN8keiyK8Fc-LG51YIOiCEcbOFKstwcbhT40EGrr9Rpq9GqKJrNDQqCZKaYoo9zhNASipFwWKMjJ8aEKbweOClxnjfKiAayYt-O-WryYXvbTkgZ-oiPaDUJKdrDQZDIiUfczSuvlWiKCDmqPidYlXIDlpLJu351XYjtrp27NDoLWZ61ju9d2ew0Aslcn1hrpcrh1HHZqFUvFdxSEtX14bpy1duYPOsuSNGZmhaxo0od4DvHMABUJZELp86HaJsGfccW0fZLng0Q5-t-2Xod2y0_JqpXHKuVsS_dK-vN-WobEn_CzCCahNgMN5CRZj7kPMRqGq9SOQFfMk_PEF6BnqYCrdZSWsSGKbTesvf3YLt0a_9a4B33Tp2L4YAkdbHx6azalP7mCwCMO0nftn9m6wIW4cVTnAZrkxeXra743Yx50eQqeN2mYe5k0WMp_v_hGU9BoXkDazLlxoCIHDjPiVjnMrAi2V297VAUJasl8LPWegFrAZ1KSwi6LJ8HaPhB3d-VRKZmwL8ZrMQmkmgpniL8IqIrerMKD2h9ycCw_JBBbL6hXFpG8qtmZXou-0fi7HnKllbmpBfijUSjoXrfeUTAAnahzsBQTtPeWy-a36ggji9kSrpWF1jWg4LowcrvGGKP91XERQlmKAqw6uwIR7CRb9Yl-gHrE-MiwEvlsefRntXasgGYj5dx5VYGCp9kjQBsmTREgKMtaOKUUZ1tbM8RNoII9wC58XBGVlQ3s9bhgv9k--QC84eCpFaAf2LbBJMsWXw4PqwvJnhtV_dIEHu50jG05vDGna_nOtyCzPIU3MeqoAEovpzz150VIkzPdatD0n65Xyx3gMSjDAug4d_iKRlBqY31KRgRGxTIXErSSb02YjiewKR2i2QhzxkHRjPvztOlG1sVD_0p09dVexWgUSPj4ApVrA5D2WP_N8V7-0G4pxwtn6O8xtFPsFiX_DvCAo1pe1HKjyQ9Aqkkyzw6emYuuaxKaqcvuZPi0thMH_ZrBm3SuR2hVy_9iGSDQdKA43mk-vhve37BfTiX5pvS9WxRjVKHWCYLFslzxl2EjTI9iH20oi0ZeYnJcbFx-GBRaDZBbiEksGKGseF2yXAr894nBn-hKD8bcvbU7z0uN5CYlON455HEaUlX_0JT1qpBtMbGph8FcFsoCulzRGe5YPxbh4aaP0otrSspfAWjikMv8Ck4y6UQIGRpE68pV5Mu9LA7BK2ZzYM3RLUlYQTSwfDNC4qQ4_WX9GWkVr1uB7PkIC78yqRLjkpZWLuRlg1pm0LQc841bRNyeN2NXCC5mpj94lpLdhgG1IbYjWQQ6-aOGjV0qlOewrwVbSnnJolhRoEFhYjugR4WxymzhhT0Pb4YpcmSVEzi28tvDxg9cHJhv6Jb-SzTbUDoSataMDL2yDU"
+          },
+          {
+            "id": "did:web:grade.example#extra-0",
+            "type": "Multikey",
+            "controller": "did:web:grade.example"
+          },
+          {
+            "id": "did:web:grade.example#extra-1",
+            "type": "Multikey",
+            "controller": "did:web:grade.example"
+          },
+          {
+            "id": "did:web:grade.example#extra-2",
+            "type": "Multikey",
+            "controller": "did:web:grade.example"
+          },
+          {
+            "id": "did:web:grade.example#extra-3",
+            "type": "Multikey",
+            "controller": "did:web:grade.example"
+          },
+          {
+            "id": "did:web:grade.example#extra-4",
+            "type": "Multikey",
+            "controller": "did:web:grade.example"
+          },
+          {
+            "id": "did:web:grade.example#extra-5",
+            "type": "Multikey",
+            "controller": "did:web:grade.example"
+          },
+          {
+            "id": "did:web:grade.example#extra-6",
+            "type": "Multikey",
+            "controller": "did:web:grade.example"
+          }
+        ],
+        "authentication": [
+          "did:web:grade.example#key-1"
+        ],
+        "assertionMethod": [
+          "did:web:grade.example#key-1",
+          "did:web:grade.example#mldsa44-1"
+        ],
+        "service": [
+          {
+            "id": "did:web:grade.example#revocation",
+            "type": "BitstringStatusList",
+            "serviceEndpoint": "https://grade.example/credentials/status/1.json"
+          }
+        ]
+      },
+      "documents": {
+        "https://grade.example/credentials/status/1.json": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "id": "https://grade.example/credentials/status/1.json",
+          "type": [
+            "VerifiableCredential",
+            "BitstringStatusListCredential"
+          ],
+          "issuer": "did:web:grade.example",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2036-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "https://grade.example/credentials/status/1.json#list",
+            "type": "BitstringStatusList",
+            "statusPurpose": "revocation",
+            "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:grade.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5gpqPRJBj76Ub3w2kNg66Fam6BsTTXQUGGE9e3Te23TbLQgM9yJKhChCCLKuaAkQezdQm5zoYwEsNo1KoUYKZXCD"
+          }
+        }
+      },
+      "cards": [],
+      "expected": {
+        "has_did": false,
+        "has_verification_method": false,
+        "did": null,
+        "method": null,
+        "pq_ready": false,
+        "has_revocation": false,
+        "has_card_identity": false,
+        "card_identity": "no",
+        "reasons": {
+          "has_did": "DID document has more than 8 verification methods",
+          "has_verification_method": "DID document has more than 8 verification methods",
+          "pq_ready": "DID document has more than 8 verification methods",
+          "has_revocation": "DID document has more than 8 verification methods",
+          "card_identity": "no agent card"
+        }
+      },
+      "scored": {
+        "score": 0,
+        "grade": "F",
+        "breakdown": {
+          "resolvable_did": 0,
+          "valid_verification_method": 0
+        }
+      }
+    },
+    {
+      "name": "embedded-methods-count-too",
+      "description": "Two listed verification methods and 7 written out in assertionMethod.",
+      "did": "did:web:grade.example",
+      "didDocument": {
+        "@context": [
+          "https://www.w3.org/ns/did/v1",
+          "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:grade.example",
+        "verificationMethod": [
+          {
+            "id": "did:web:grade.example#key-1",
+            "type": "JsonWebKey2020",
+            "controller": "did:web:grade.example",
+            "publicKeyJwk": {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "cO48mdEjAGSm4LalEktQtXM3YaYTahJvQfceAEj6eFk"
+            }
+          },
+          {
+            "id": "did:web:grade.example#mldsa44-1",
+            "type": "Multikey",
+            "controller": "did:web:grade.example",
+            "publicKeyMultibase": "ukCQ0gfN8A6s7y0ZQrmy3X-SSRfXj4ey88eChXcgd3NT70OaPeX6WSSvA848KTUuqbf-K6mxEI8NGBEhOoINIPK8JDzTfGeU-YViEPt7qzZO77y4DWv1mVFkrz6r8xpIwUdsF6cHh755l_DYfET5xiKnAFr4uBMB_MiqfxPd_dnCh_TMenaJt0IG-Tl2d5hTxP1RybYRHXXN8PCjfc4kCVoJai_R-x_y0CbRXKzOvmOqbPvB2jJBwepwskkh_QuqZ4vISo5UJ2auRxazXvdFi0fVoukhNy-c7OmNdTZB-WfVwC4We_DVXr701yOd54CkcObK0ZjduNwq91Pc_HHNN8keiyK8Fc-LG51YIOiCEcbOFKstwcbhT40EGrr9Rpq9GqKJrNDQqCZKaYoo9zhNASipFwWKMjJ8aEKbweOClxnjfKiAayYt-O-WryYXvbTkgZ-oiPaDUJKdrDQZDIiUfczSuvlWiKCDmqPidYlXIDlpLJu351XYjtrp27NDoLWZ61ju9d2ew0Aslcn1hrpcrh1HHZqFUvFdxSEtX14bpy1duYPOsuSNGZmhaxo0od4DvHMABUJZELp86HaJsGfccW0fZLng0Q5-t-2Xod2y0_JqpXHKuVsS_dK-vN-WobEn_CzCCahNgMN5CRZj7kPMRqGq9SOQFfMk_PEF6BnqYCrdZSWsSGKbTesvf3YLt0a_9a4B33Tp2L4YAkdbHx6azalP7mCwCMO0nftn9m6wIW4cVTnAZrkxeXra743Yx50eQqeN2mYe5k0WMp_v_hGU9BoXkDazLlxoCIHDjPiVjnMrAi2V297VAUJasl8LPWegFrAZ1KSwi6LJ8HaPhB3d-VRKZmwL8ZrMQmkmgpniL8IqIrerMKD2h9ycCw_JBBbL6hXFpG8qtmZXou-0fi7HnKllbmpBfijUSjoXrfeUTAAnahzsBQTtPeWy-a36ggji9kSrpWF1jWg4LowcrvGGKP91XERQlmKAqw6uwIR7CRb9Yl-gHrE-MiwEvlsefRntXasgGYj5dx5VYGCp9kjQBsmTREgKMtaOKUUZ1tbM8RNoII9wC58XBGVlQ3s9bhgv9k--QC84eCpFaAf2LbBJMsWXw4PqwvJnhtV_dIEHu50jG05vDGna_nOtyCzPIU3MeqoAEovpzz150VIkzPdatD0n65Xyx3gMSjDAug4d_iKRlBqY31KRgRGxTIXErSSb02YjiewKR2i2QhzxkHRjPvztOlG1sVD_0p09dVexWgUSPj4ApVrA5D2WP_N8V7-0G4pxwtn6O8xtFPsFiX_DvCAo1pe1HKjyQ9Aqkkyzw6emYuuaxKaqcvuZPi0thMH_ZrBm3SuR2hVy_9iGSDQdKA43mk-vhve37BfTiX5pvS9WxRjVKHWCYLFslzxl2EjTI9iH20oi0ZeYnJcbFx-GBRaDZBbiEksGKGseF2yXAr894nBn-hKD8bcvbU7z0uN5CYlON455HEaUlX_0JT1qpBtMbGph8FcFsoCulzRGe5YPxbh4aaP0otrSspfAWjikMv8Ck4y6UQIGRpE68pV5Mu9LA7BK2ZzYM3RLUlYQTSwfDNC4qQ4_WX9GWkVr1uB7PkIC78yqRLjkpZWLuRlg1pm0LQc841bRNyeN2NXCC5mpj94lpLdhgG1IbYjWQQ6-aOGjV0qlOewrwVbSnnJolhRoEFhYjugR4WxymzhhT0Pb4YpcmSVEzi28tvDxg9cHJhv6Jb-SzTbUDoSataMDL2yDU"
+          }
+        ],
+        "authentication": [
+          "did:web:grade.example#key-1"
+        ],
+        "assertionMethod": [
+          "did:web:grade.example#key-1",
+          "did:web:grade.example#mldsa44-1",
+          {
+            "id": "did:web:grade.example#extra-0",
+            "type": "Multikey",
+            "controller": "did:web:grade.example"
+          },
+          {
+            "id": "did:web:grade.example#extra-1",
+            "type": "Multikey",
+            "controller": "did:web:grade.example"
+          },
+          {
+            "id": "did:web:grade.example#extra-2",
+            "type": "Multikey",
+            "controller": "did:web:grade.example"
+          },
+          {
+            "id": "did:web:grade.example#extra-3",
+            "type": "Multikey",
+            "controller": "did:web:grade.example"
+          },
+          {
+            "id": "did:web:grade.example#extra-4",
+            "type": "Multikey",
+            "controller": "did:web:grade.example"
+          },
+          {
+            "id": "did:web:grade.example#extra-5",
+            "type": "Multikey",
+            "controller": "did:web:grade.example"
+          },
+          {
+            "id": "did:web:grade.example#extra-6",
+            "type": "Multikey",
+            "controller": "did:web:grade.example"
+          }
+        ],
+        "service": [
+          {
+            "id": "did:web:grade.example#revocation",
+            "type": "BitstringStatusList",
+            "serviceEndpoint": "https://grade.example/credentials/status/1.json"
+          }
+        ]
+      },
+      "documents": {
+        "https://grade.example/credentials/status/1.json": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "id": "https://grade.example/credentials/status/1.json",
+          "type": [
+            "VerifiableCredential",
+            "BitstringStatusListCredential"
+          ],
+          "issuer": "did:web:grade.example",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2036-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "https://grade.example/credentials/status/1.json#list",
+            "type": "BitstringStatusList",
+            "statusPurpose": "revocation",
+            "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:grade.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5gpqPRJBj76Ub3w2kNg66Fam6BsTTXQUGGE9e3Te23TbLQgM9yJKhChCCLKuaAkQezdQm5zoYwEsNo1KoUYKZXCD"
+          }
+        }
+      },
+      "cards": [],
+      "expected": {
+        "has_did": false,
+        "has_verification_method": false,
+        "did": null,
+        "method": null,
+        "pq_ready": false,
+        "has_revocation": false,
+        "has_card_identity": false,
+        "card_identity": "no",
+        "reasons": {
+          "has_did": "DID document has more than 8 verification methods",
+          "has_verification_method": "DID document has more than 8 verification methods",
+          "pq_ready": "DID document has more than 8 verification methods",
+          "has_revocation": "DID document has more than 8 verification methods",
+          "card_identity": "no agent card"
+        }
+      },
+      "scored": {
+        "score": 0,
+        "grade": "F",
+        "breakdown": {
+          "resolvable_did": 0,
+          "valid_verification_method": 0
+        }
+      }
+    },
+    {
+      "name": "base58-key-text-of-1800-is-read",
+      "description": "A private-key Multikey of 1,800 base58btc characters, the longest the grader reads: read, and refused as a private key.",
+      "did": "did:web:grade.example",
+      "didDocument": {
+        "@context": [
+          "https://www.w3.org/ns/did/v1",
+          "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:grade.example",
+        "verificationMethod": [
+          {
+            "id": "did:web:grade.example#key-1",
+            "controller": "did:web:grade.example",
+            "type": "Multikey",
+            "publicKeyMultibase": "zTaNFEfQq6fQ3iUtkeVPfM9U5xFqXnBV8pGPTZiESj1wu6jBqzF7Y7xXSDV5SnaDSs31st6aQZrZmesPFaAJ9DTUxCXTqVDicCHFs5GCpgd55JmB2dxHA781NYC7aYyEjt2DLzeo2Ls6ZKR3rL2vWWhtEcez4mFAf3VXxHDFD9WoqDKSaheQCmi6ABBvF2XUhqJjMaNXk23VmjKSp4hw46TowA7vjTW1bzUjvRtNVNGLSkpiYYk5T9iyPSe2unSbnjwTDMtF13EShNZryjVHLHRwZruZTA3UPbz6AXayzdN5YBCeiaUi5bseeMUvayF2sBo7iFaM2gA3bmGAbsDry7tRqXj6scWb6KGSSrvp6mLmJQ6eAqnk57wDsqMDyXS94JMAPggq61KxSM9gSWwW2BzcnpUyZ1WfG77u5vhBTcJTA3SUQaJx2xe8CAnbQTsEpNQvgDkYPErLiZNHSaP4kG4GtXPJub8fqBk8HhwKU9DWmzG7JwHNjgN7L9o2VVN3tVv38DXh2CdfCPiNGy82HjtbZHZB6qceyWigMtNGnivpdqqcY5hjda47X11M6T7vx7GQa7hkDrjs6aLZbqKmynAhpSFSgHqKx6RHayVpozf2HRaoGcf4SjAW9dsDjspZwNEU9LCj1HZJgzPJoSjc3gpfMUifpFw6GJV58hZJT6PsTsqhdVmbWa7iYoA2EtGmyLS3h1VGNea67hUKVefVK1pfmgHJEGbyenKdHVH5i3v1Zdt6caB3d5LsxdbsGZvYudPqrLCcamJ8mjL37A5xoQiSzJKPvyNYAdkejfFrQ2GguAVDcsGzH1wnXBNkA9tANx14yieXzMpTxb5ZhkZTBU4n9eXgZYBMtkpayAQ193XrhriNqx47AEEiuMMt2ENftWwDn5LKj7irySpzdqEcUjVnD53eMRa91A2UzsmSf33gTwdZdMPzrT9deNDeg6G7vyfWqfCAvyFAsmw4MXKdw5EVK4Zz4HMR7bHuvbT9rCLmvUEQk1eTo6CJaFmyWCura99RpiBjw8wJjvq72MxYZanu8bgpwUm7H9XVKD2u1Gi6ihDjn9PBTmcMRKPNGncJ7pQc9dnER46yxuawXAfUMurmPWmSc6kWCWfM3k4yw3GaXWfdtdoTNYcqYmZGtDq5G1qoSnwo5pdp8bvArv34ravSnyKum91L6ngBtsiPptMy5W444cv6KMqamTUarn7fZdWqHxSLRcESFme6PbVatRhyX34Lm4vnuT8oF96LupaTMMkev1a1wqXhBpZ2bPzMc49dRVBxCQ9v7KDepG54TG2oisRH9FezQ9MXoYogu7a1rGSMbFRZcMC3QLYXKJgYdx7Ra9JFimF86v5rkHFJqjSAATHn75aE29mxLigrmugNj1kszoHDDx5VEEuCQ75un8Bbxs4iSkQkYuqS94XFTqGyd5wV6VyfMK86VbqFAtcHNsdviRRpMSzCd6rEisenwpDrQ64iiKpL26K55Bag1x6TeerxYWDqxaFLQ7ZHapxcNapwKT1ve1rugr1BLGKeVzAJ4ZJ39bPCqtQVyckTL9PU37m3HJiHTBfnnJHSg5814NDJY5QdBeERTktwv6HwrnwdcAL1Qf4hXQJr5RRr714DphPVH2AUQ2gwZrYa5smVX5TxwMQo2ppgkCJp9E9y9ASuYtFFPQz6D6ZinCcbhiXRi2K6jnVBcWAVPJsd3jsrY5GnBb3ZaZpn2SGXaWYxvv6LJfAidKGeizEDiB1RJVMKJeMMpH9hLSL5QodvUyv9Tzuk4BPgfnrycV5um3vnapwUAr7Ee"
+          }
+        ],
+        "authentication": [
+          "did:web:grade.example#key-1"
+        ],
+        "assertionMethod": [
+          "did:web:grade.example#key-1"
+        ]
+      },
+      "documents": {
+        "https://grade.example/credentials/status/1.json": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "id": "https://grade.example/credentials/status/1.json",
+          "type": [
+            "VerifiableCredential",
+            "BitstringStatusListCredential"
+          ],
+          "issuer": "did:web:grade.example",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2036-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "https://grade.example/credentials/status/1.json#list",
+            "type": "BitstringStatusList",
+            "statusPurpose": "revocation",
+            "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:grade.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5gpqPRJBj76Ub3w2kNg66Fam6BsTTXQUGGE9e3Te23TbLQgM9yJKhChCCLKuaAkQezdQm5zoYwEsNo1KoUYKZXCD"
+          }
+        }
+      },
+      "cards": [],
+      "expected": {
+        "has_did": true,
+        "has_verification_method": false,
+        "did": "did:web:grade.example",
+        "method": null,
+        "pq_ready": false,
+        "has_revocation": false,
+        "has_card_identity": false,
+        "card_identity": "no",
+        "reasons": {
+          "has_did": "DID document id is did:web:grade.example",
+          "has_verification_method": "verification method #key-1 holds a private key",
+          "pq_ready": "no ML-DSA-44 verification method",
+          "has_revocation": "no service in the DID document",
+          "card_identity": "no agent card"
+        }
+      },
+      "scored": {
+        "score": 60,
+        "grade": "C",
+        "breakdown": {
+          "resolvable_did": 60,
+          "valid_verification_method": 0
+        }
+      }
+    },
+    {
+      "name": "base58-key-text-too-long",
+      "description": "The same codec in 1,802 characters, longer than the grader reads: not read.",
+      "did": "did:web:grade.example",
+      "didDocument": {
+        "@context": [
+          "https://www.w3.org/ns/did/v1",
+          "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:grade.example",
+        "verificationMethod": [
+          {
+            "id": "did:web:grade.example#key-1",
+            "controller": "did:web:grade.example",
+            "type": "Multikey",
+            "publicKeyMultibase": "z32JGmqJYBHzUiz67ReUK2FvNYrtVCrRHBVcv8FNzLYTBJxHCsDfHrMi5LJ6vcp9bw9qtsaXcT21me69PDKN2fFytNdsTT1Z8eLnkc1p7BTtCz1PyGE6zKC1ve4g4367DeGCMVFTp8vg7XeH9aj1VBG7T96NescHXcuzwczZ3icaZhoNPukQ5QxLMmVyBzujXHEDFwpJ2gsc1zRnQvjMfaf7LA3FaAPy3fShSSpqjrCrgpgRcNF78eRWFt4ATRyZzYtXLhZBAoArLRCC3bQXq67X5r3GzESuutmQyo3zzZMW32c2RUWmJKJvZ9sQFWwEwEWeYd5LBQPpvUSMwNtfmYhPzdCcpvPjbUTd9K9NWtSiEXnwu4SLu7BcKqNQGGVKxZZZzT8AoF6SfgswK5d9Z6FXJyEaUcHFusg1StjzMASp2SumRy42DuearkJCErZajz5Wbv7HBXA8n2RrwZtLPXwTT8R7U37erPgRMAjgkWoGERZjgrAbGwNkAwXp9akBukJd6NrJTeJLobHFauUhzgtJjXW51amaNcSAxjBitgp4ZFcZZrBkoAQtjmR2Xh4Hb8Ef13AaqmkYC7c9LtkHsXcMqANSkLRJJeAvCCxNE2RUpfVWBDvNzCZ6wf7ifEFJxNxiSomkkQG5b5WHTZzb3grmNHPLvKaukEYAuEz1a2AowjdPxL5yqKXAePLipUHJdVemYsb9krYq3aZdadTEsxWdQ8CNw3ZsP3m3D9moynBryV3nXn1RLaEAjvYYtsiKMqHdpcjkG42WdJRq2JB6uHqfwhuSCDDp4ZXDfZHrZ2ccF7EsYhJuZohAovCnyVQCpPsmJZLpfnAtVzMR9LsGEZCTgHAeRcccjDSR2vtUXcWBCPLRdR3ziBjRZx4sACS2eeP8KPx8Hetfma8zqPZu5bQa2YGrfs9TGKgqYaT5AEt2qBv8P1T2WMGR6jveqHYDjbF6zhmaJqDFYb7KboaqG1fgXxikaqVB7S6MebZ4S494HH1CBnqrMGRvtZnDWPuaHoGxCZanQVx2hJUbKb1WAJp9b6Y6nbTXgiGdZyN7NYCLQF2XDpFzuB9u38L9itgJnZ6FC97LeDAhQRm6oe9eomJJevNPA1vP1sovFV76aHX1kyfwXpuS3Q6ZBHDfT75dBoGiPzqnrQHFV2Z7gXK681ritqucTspLTJYby5xqhkMhYWsEUWyXLU2yS3DrkSi8RD2Ag9qgpjcWJUC2injFAZz3rTa5kDWLRcWMR7Qiat8zfJrbgLyWjB3CUNktN2pU9wiu5m5RLdKCMQsQqubWvEuLyDoYAFRggM9scxTP571zikT8utAfQw27jc1G8oo3Ye6FMTHd9yLHLM7JSa2i9k6J3Sj345qBeU5jRG2zvhDWntSLg67GYxA6obSMPJyrfxAhoKZyPvebqDrCmxaYWqS5WvGoV1Gu6GezKFEjwYenjHYVz5ppY1FhUJLpKZpZonwRj2uMR7Q3twpSkyThdDCB6dC7WA3yh6HkGd1wWCJgT8GJakRq5kNoHYsHnc2dJWwJ2JhYCUvm1GmtittnoDW2ALLqP4yBDca6D4wHaKTBuFrdJQATGhyLEy6kHPLMo8mn8aCAtoR1KsBsmcWpfjVFDbXGFoi8oveTHr1gM2X5Nski1tu62B45UReud5K4ao2hLwjBtVvryzPZRQWG8AiHJ44ntKqmPqhitHTtS76FTe9reRjGJo9ssjLXXxuS5ryLYCwTtjHe5WKbM6jArGC8fnsrrsgHP2noCU4qy4WDaNAbo32s86DRascxfsRvQCJbQvTkXCS"
+          }
+        ],
+        "authentication": [
+          "did:web:grade.example#key-1"
+        ],
+        "assertionMethod": [
+          "did:web:grade.example#key-1"
+        ]
+      },
+      "documents": {
+        "https://grade.example/credentials/status/1.json": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "id": "https://grade.example/credentials/status/1.json",
+          "type": [
+            "VerifiableCredential",
+            "BitstringStatusListCredential"
+          ],
+          "issuer": "did:web:grade.example",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2036-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "https://grade.example/credentials/status/1.json#list",
+            "type": "BitstringStatusList",
+            "statusPurpose": "revocation",
+            "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:grade.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5gpqPRJBj76Ub3w2kNg66Fam6BsTTXQUGGE9e3Te23TbLQgM9yJKhChCCLKuaAkQezdQm5zoYwEsNo1KoUYKZXCD"
+          }
+        }
+      },
+      "cards": [],
+      "expected": {
+        "has_did": true,
+        "has_verification_method": false,
+        "did": "did:web:grade.example",
+        "method": null,
+        "pq_ready": false,
+        "has_revocation": false,
+        "has_card_identity": false,
+        "card_identity": "no",
+        "reasons": {
+          "has_did": "DID document id is did:web:grade.example",
+          "has_verification_method": "the grader can't read this key's format (verification method #key-1)",
+          "pq_ready": "no ML-DSA-44 verification method",
+          "has_revocation": "no service in the DID document",
+          "card_identity": "no agent card"
+        }
+      },
+      "scored": {
+        "score": 60,
+        "grade": "C",
+        "breakdown": {
+          "resolvable_did": 60,
+          "valid_verification_method": 0
+        }
+      }
+    },
+    {
+      "name": "status-list-decodes-to-64-kb",
+      "description": "An encodedList of 64 KB once decoded, the most the grader reads.",
+      "did": "did:web:grade.example",
+      "didDocument": {
+        "@context": [
+          "https://www.w3.org/ns/did/v1",
+          "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:grade.example",
+        "verificationMethod": [
+          {
+            "id": "did:web:grade.example#key-1",
+            "type": "JsonWebKey2020",
+            "controller": "did:web:grade.example",
+            "publicKeyJwk": {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "cO48mdEjAGSm4LalEktQtXM3YaYTahJvQfceAEj6eFk"
+            }
+          },
+          {
+            "id": "did:web:grade.example#mldsa44-1",
+            "type": "Multikey",
+            "controller": "did:web:grade.example",
+            "publicKeyMultibase": "ukCQ0gfN8A6s7y0ZQrmy3X-SSRfXj4ey88eChXcgd3NT70OaPeX6WSSvA848KTUuqbf-K6mxEI8NGBEhOoINIPK8JDzTfGeU-YViEPt7qzZO77y4DWv1mVFkrz6r8xpIwUdsF6cHh755l_DYfET5xiKnAFr4uBMB_MiqfxPd_dnCh_TMenaJt0IG-Tl2d5hTxP1RybYRHXXN8PCjfc4kCVoJai_R-x_y0CbRXKzOvmOqbPvB2jJBwepwskkh_QuqZ4vISo5UJ2auRxazXvdFi0fVoukhNy-c7OmNdTZB-WfVwC4We_DVXr701yOd54CkcObK0ZjduNwq91Pc_HHNN8keiyK8Fc-LG51YIOiCEcbOFKstwcbhT40EGrr9Rpq9GqKJrNDQqCZKaYoo9zhNASipFwWKMjJ8aEKbweOClxnjfKiAayYt-O-WryYXvbTkgZ-oiPaDUJKdrDQZDIiUfczSuvlWiKCDmqPidYlXIDlpLJu351XYjtrp27NDoLWZ61ju9d2ew0Aslcn1hrpcrh1HHZqFUvFdxSEtX14bpy1duYPOsuSNGZmhaxo0od4DvHMABUJZELp86HaJsGfccW0fZLng0Q5-t-2Xod2y0_JqpXHKuVsS_dK-vN-WobEn_CzCCahNgMN5CRZj7kPMRqGq9SOQFfMk_PEF6BnqYCrdZSWsSGKbTesvf3YLt0a_9a4B33Tp2L4YAkdbHx6azalP7mCwCMO0nftn9m6wIW4cVTnAZrkxeXra743Yx50eQqeN2mYe5k0WMp_v_hGU9BoXkDazLlxoCIHDjPiVjnMrAi2V297VAUJasl8LPWegFrAZ1KSwi6LJ8HaPhB3d-VRKZmwL8ZrMQmkmgpniL8IqIrerMKD2h9ycCw_JBBbL6hXFpG8qtmZXou-0fi7HnKllbmpBfijUSjoXrfeUTAAnahzsBQTtPeWy-a36ggji9kSrpWF1jWg4LowcrvGGKP91XERQlmKAqw6uwIR7CRb9Yl-gHrE-MiwEvlsefRntXasgGYj5dx5VYGCp9kjQBsmTREgKMtaOKUUZ1tbM8RNoII9wC58XBGVlQ3s9bhgv9k--QC84eCpFaAf2LbBJMsWXw4PqwvJnhtV_dIEHu50jG05vDGna_nOtyCzPIU3MeqoAEovpzz150VIkzPdatD0n65Xyx3gMSjDAug4d_iKRlBqY31KRgRGxTIXErSSb02YjiewKR2i2QhzxkHRjPvztOlG1sVD_0p09dVexWgUSPj4ApVrA5D2WP_N8V7-0G4pxwtn6O8xtFPsFiX_DvCAo1pe1HKjyQ9Aqkkyzw6emYuuaxKaqcvuZPi0thMH_ZrBm3SuR2hVy_9iGSDQdKA43mk-vhve37BfTiX5pvS9WxRjVKHWCYLFslzxl2EjTI9iH20oi0ZeYnJcbFx-GBRaDZBbiEksGKGseF2yXAr894nBn-hKD8bcvbU7z0uN5CYlON455HEaUlX_0JT1qpBtMbGph8FcFsoCulzRGe5YPxbh4aaP0otrSspfAWjikMv8Ck4y6UQIGRpE68pV5Mu9LA7BK2ZzYM3RLUlYQTSwfDNC4qQ4_WX9GWkVr1uB7PkIC78yqRLjkpZWLuRlg1pm0LQc841bRNyeN2NXCC5mpj94lpLdhgG1IbYjWQQ6-aOGjV0qlOewrwVbSnnJolhRoEFhYjugR4WxymzhhT0Pb4YpcmSVEzi28tvDxg9cHJhv6Jb-SzTbUDoSataMDL2yDU"
+          }
+        ],
+        "authentication": [
+          "did:web:grade.example#key-1"
+        ],
+        "assertionMethod": [
+          "did:web:grade.example#key-1",
+          "did:web:grade.example#mldsa44-1"
+        ],
+        "service": [
+          {
+            "id": "did:web:grade.example#revocation",
+            "type": "BitstringStatusList",
+            "serviceEndpoint": "https://grade.example/credentials/status/1.json"
+          }
+        ]
+      },
+      "documents": {
+        "https://grade.example/credentials/status/1.json": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "id": "https://grade.example/credentials/status/1.json",
+          "type": [
+            "VerifiableCredential",
+            "BitstringStatusListCredential"
+          ],
+          "issuer": "did:web:grade.example",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2036-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "https://grade.example/credentials/status/1.json#list",
+            "type": "BitstringStatusList",
+            "statusPurpose": "revocation",
+            "encodedList": "uH4sIAAAAAAAC_-3BAQEAAACAkP6v7ggKAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAauuOl9cAAAEA"
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:grade.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5fh3joUCypQQVjoc7SypdcY71DZYfdqqwJ4CqyhrgeBTCZkaimUzak1eRy1Eshyca4xyZ7qYZBTQWPeem5ew2P2D"
+          }
+        }
+      },
+      "cards": [],
+      "expected": {
+        "has_did": true,
+        "has_verification_method": true,
+        "did": "did:web:grade.example",
+        "method": "did:web, Ed25519 (JWK)",
+        "pq_ready": true,
+        "has_revocation": true,
+        "has_card_identity": false,
+        "card_identity": "no",
+        "reasons": {
+          "has_did": "DID document id is did:web:grade.example",
+          "has_verification_method": "verification method #key-1",
+          "pq_ready": "ML-DSA-44 key #mldsa44-1 in assertionMethod",
+          "has_revocation": "status list https://grade.example/credentials/status/1.json is signed by #key-1, valid until 2036-01-01T00:00:00Z",
+          "card_identity": "no agent card"
+        }
+      },
+      "scored": {
+        "score": 100,
+        "grade": "A",
+        "breakdown": {
+          "resolvable_did": 60,
+          "valid_verification_method": 40
+        }
+      }
+    },
+    {
+      "name": "status-list-decodes-past-64-kb",
+      "description": "An encodedList one byte over 64 KB once decoded.",
+      "did": "did:web:grade.example",
+      "didDocument": {
+        "@context": [
+          "https://www.w3.org/ns/did/v1",
+          "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:grade.example",
+        "verificationMethod": [
+          {
+            "id": "did:web:grade.example#key-1",
+            "type": "JsonWebKey2020",
+            "controller": "did:web:grade.example",
+            "publicKeyJwk": {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "cO48mdEjAGSm4LalEktQtXM3YaYTahJvQfceAEj6eFk"
+            }
+          },
+          {
+            "id": "did:web:grade.example#mldsa44-1",
+            "type": "Multikey",
+            "controller": "did:web:grade.example",
+            "publicKeyMultibase": "ukCQ0gfN8A6s7y0ZQrmy3X-SSRfXj4ey88eChXcgd3NT70OaPeX6WSSvA848KTUuqbf-K6mxEI8NGBEhOoINIPK8JDzTfGeU-YViEPt7qzZO77y4DWv1mVFkrz6r8xpIwUdsF6cHh755l_DYfET5xiKnAFr4uBMB_MiqfxPd_dnCh_TMenaJt0IG-Tl2d5hTxP1RybYRHXXN8PCjfc4kCVoJai_R-x_y0CbRXKzOvmOqbPvB2jJBwepwskkh_QuqZ4vISo5UJ2auRxazXvdFi0fVoukhNy-c7OmNdTZB-WfVwC4We_DVXr701yOd54CkcObK0ZjduNwq91Pc_HHNN8keiyK8Fc-LG51YIOiCEcbOFKstwcbhT40EGrr9Rpq9GqKJrNDQqCZKaYoo9zhNASipFwWKMjJ8aEKbweOClxnjfKiAayYt-O-WryYXvbTkgZ-oiPaDUJKdrDQZDIiUfczSuvlWiKCDmqPidYlXIDlpLJu351XYjtrp27NDoLWZ61ju9d2ew0Aslcn1hrpcrh1HHZqFUvFdxSEtX14bpy1duYPOsuSNGZmhaxo0od4DvHMABUJZELp86HaJsGfccW0fZLng0Q5-t-2Xod2y0_JqpXHKuVsS_dK-vN-WobEn_CzCCahNgMN5CRZj7kPMRqGq9SOQFfMk_PEF6BnqYCrdZSWsSGKbTesvf3YLt0a_9a4B33Tp2L4YAkdbHx6azalP7mCwCMO0nftn9m6wIW4cVTnAZrkxeXra743Yx50eQqeN2mYe5k0WMp_v_hGU9BoXkDazLlxoCIHDjPiVjnMrAi2V297VAUJasl8LPWegFrAZ1KSwi6LJ8HaPhB3d-VRKZmwL8ZrMQmkmgpniL8IqIrerMKD2h9ycCw_JBBbL6hXFpG8qtmZXou-0fi7HnKllbmpBfijUSjoXrfeUTAAnahzsBQTtPeWy-a36ggji9kSrpWF1jWg4LowcrvGGKP91XERQlmKAqw6uwIR7CRb9Yl-gHrE-MiwEvlsefRntXasgGYj5dx5VYGCp9kjQBsmTREgKMtaOKUUZ1tbM8RNoII9wC58XBGVlQ3s9bhgv9k--QC84eCpFaAf2LbBJMsWXw4PqwvJnhtV_dIEHu50jG05vDGna_nOtyCzPIU3MeqoAEovpzz150VIkzPdatD0n65Xyx3gMSjDAug4d_iKRlBqY31KRgRGxTIXErSSb02YjiewKR2i2QhzxkHRjPvztOlG1sVD_0p09dVexWgUSPj4ApVrA5D2WP_N8V7-0G4pxwtn6O8xtFPsFiX_DvCAo1pe1HKjyQ9Aqkkyzw6emYuuaxKaqcvuZPi0thMH_ZrBm3SuR2hVy_9iGSDQdKA43mk-vhve37BfTiX5pvS9WxRjVKHWCYLFslzxl2EjTI9iH20oi0ZeYnJcbFx-GBRaDZBbiEksGKGseF2yXAr894nBn-hKD8bcvbU7z0uN5CYlON455HEaUlX_0JT1qpBtMbGph8FcFsoCulzRGe5YPxbh4aaP0otrSspfAWjikMv8Ck4y6UQIGRpE68pV5Mu9LA7BK2ZzYM3RLUlYQTSwfDNC4qQ4_WX9GWkVr1uB7PkIC78yqRLjkpZWLuRlg1pm0LQc841bRNyeN2NXCC5mpj94lpLdhgG1IbYjWQQ6-aOGjV0qlOewrwVbSnnJolhRoEFhYjugR4WxymzhhT0Pb4YpcmSVEzi28tvDxg9cHJhv6Jb-SzTbUDoSataMDL2yDU"
+          }
+        ],
+        "authentication": [
+          "did:web:grade.example#key-1"
+        ],
+        "assertionMethod": [
+          "did:web:grade.example#key-1",
+          "did:web:grade.example#mldsa44-1"
+        ],
+        "service": [
+          {
+            "id": "did:web:grade.example#revocation",
+            "type": "BitstringStatusList",
+            "serviceEndpoint": "https://grade.example/credentials/status/1.json"
+          }
+        ]
+      },
+      "documents": {
+        "https://grade.example/credentials/status/1.json": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "id": "https://grade.example/credentials/status/1.json",
+          "type": [
+            "VerifiableCredential",
+            "BitstringStatusListCredential"
+          ],
+          "issuer": "did:web:grade.example",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2036-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "https://grade.example/credentials/status/1.json#list",
+            "type": "BitstringStatusList",
+            "statusPurpose": "revocation",
+            "encodedList": "uH4sIAAAAAAAC_-3BAQEAAACCIP-vriFAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwA3zQw3lAQABAA"
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:grade.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3m4AUqJPxAw5U25XLd55JVGEd4MZDppiMWA8SxNodUmu2frgRYx954zTjhdie8C3SEhT7dJQESxXLrKFxSoiaY7J"
+          }
+        }
+      },
+      "cards": [],
+      "expected": {
+        "has_did": true,
+        "has_verification_method": true,
+        "did": "did:web:grade.example",
+        "method": "did:web, Ed25519 (JWK)",
+        "pq_ready": true,
+        "has_revocation": false,
+        "has_card_identity": false,
+        "card_identity": "no",
+        "reasons": {
+          "has_did": "DID document id is did:web:grade.example",
+          "has_verification_method": "verification method #key-1",
+          "pq_ready": "ML-DSA-44 key #mldsa44-1 in assertionMethod",
+          "has_revocation": "status list https://grade.example/credentials/status/1.json has an encodedList larger than 64 KB once decoded",
+          "card_identity": "no agent card"
+        }
+      },
+      "scored": {
+        "score": 100,
+        "grade": "A",
+        "breakdown": {
+          "resolvable_did": 60,
+          "valid_verification_method": 40
+        }
+      }
+    },
+    {
+      "name": "third-status-list-is-not-fetched",
+      "description": "Three status-list services; only the first two are fetched.",
+      "did": "did:web:grade.example",
+      "didDocument": {
+        "@context": [
+          "https://www.w3.org/ns/did/v1",
+          "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:grade.example",
+        "verificationMethod": [
+          {
+            "id": "did:web:grade.example#key-1",
+            "type": "JsonWebKey2020",
+            "controller": "did:web:grade.example",
+            "publicKeyJwk": {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "cO48mdEjAGSm4LalEktQtXM3YaYTahJvQfceAEj6eFk"
+            }
+          },
+          {
+            "id": "did:web:grade.example#mldsa44-1",
+            "type": "Multikey",
+            "controller": "did:web:grade.example",
+            "publicKeyMultibase": "ukCQ0gfN8A6s7y0ZQrmy3X-SSRfXj4ey88eChXcgd3NT70OaPeX6WSSvA848KTUuqbf-K6mxEI8NGBEhOoINIPK8JDzTfGeU-YViEPt7qzZO77y4DWv1mVFkrz6r8xpIwUdsF6cHh755l_DYfET5xiKnAFr4uBMB_MiqfxPd_dnCh_TMenaJt0IG-Tl2d5hTxP1RybYRHXXN8PCjfc4kCVoJai_R-x_y0CbRXKzOvmOqbPvB2jJBwepwskkh_QuqZ4vISo5UJ2auRxazXvdFi0fVoukhNy-c7OmNdTZB-WfVwC4We_DVXr701yOd54CkcObK0ZjduNwq91Pc_HHNN8keiyK8Fc-LG51YIOiCEcbOFKstwcbhT40EGrr9Rpq9GqKJrNDQqCZKaYoo9zhNASipFwWKMjJ8aEKbweOClxnjfKiAayYt-O-WryYXvbTkgZ-oiPaDUJKdrDQZDIiUfczSuvlWiKCDmqPidYlXIDlpLJu351XYjtrp27NDoLWZ61ju9d2ew0Aslcn1hrpcrh1HHZqFUvFdxSEtX14bpy1duYPOsuSNGZmhaxo0od4DvHMABUJZELp86HaJsGfccW0fZLng0Q5-t-2Xod2y0_JqpXHKuVsS_dK-vN-WobEn_CzCCahNgMN5CRZj7kPMRqGq9SOQFfMk_PEF6BnqYCrdZSWsSGKbTesvf3YLt0a_9a4B33Tp2L4YAkdbHx6azalP7mCwCMO0nftn9m6wIW4cVTnAZrkxeXra743Yx50eQqeN2mYe5k0WMp_v_hGU9BoXkDazLlxoCIHDjPiVjnMrAi2V297VAUJasl8LPWegFrAZ1KSwi6LJ8HaPhB3d-VRKZmwL8ZrMQmkmgpniL8IqIrerMKD2h9ycCw_JBBbL6hXFpG8qtmZXou-0fi7HnKllbmpBfijUSjoXrfeUTAAnahzsBQTtPeWy-a36ggji9kSrpWF1jWg4LowcrvGGKP91XERQlmKAqw6uwIR7CRb9Yl-gHrE-MiwEvlsefRntXasgGYj5dx5VYGCp9kjQBsmTREgKMtaOKUUZ1tbM8RNoII9wC58XBGVlQ3s9bhgv9k--QC84eCpFaAf2LbBJMsWXw4PqwvJnhtV_dIEHu50jG05vDGna_nOtyCzPIU3MeqoAEovpzz150VIkzPdatD0n65Xyx3gMSjDAug4d_iKRlBqY31KRgRGxTIXErSSb02YjiewKR2i2QhzxkHRjPvztOlG1sVD_0p09dVexWgUSPj4ApVrA5D2WP_N8V7-0G4pxwtn6O8xtFPsFiX_DvCAo1pe1HKjyQ9Aqkkyzw6emYuuaxKaqcvuZPi0thMH_ZrBm3SuR2hVy_9iGSDQdKA43mk-vhve37BfTiX5pvS9WxRjVKHWCYLFslzxl2EjTI9iH20oi0ZeYnJcbFx-GBRaDZBbiEksGKGseF2yXAr894nBn-hKD8bcvbU7z0uN5CYlON455HEaUlX_0JT1qpBtMbGph8FcFsoCulzRGe5YPxbh4aaP0otrSspfAWjikMv8Ck4y6UQIGRpE68pV5Mu9LA7BK2ZzYM3RLUlYQTSwfDNC4qQ4_WX9GWkVr1uB7PkIC78yqRLjkpZWLuRlg1pm0LQc841bRNyeN2NXCC5mpj94lpLdhgG1IbYjWQQ6-aOGjV0qlOewrwVbSnnJolhRoEFhYjugR4WxymzhhT0Pb4YpcmSVEzi28tvDxg9cHJhv6Jb-SzTbUDoSataMDL2yDU"
+          }
+        ],
+        "authentication": [
+          "did:web:grade.example#key-1"
+        ],
+        "assertionMethod": [
+          "did:web:grade.example#key-1",
+          "did:web:grade.example#mldsa44-1"
+        ],
+        "service": [
+          {
+            "id": "did:web:grade.example#revocation",
+            "type": "BitstringStatusList",
+            "serviceEndpoint": "https://grade.example/credentials/status/1.json"
+          },
+          {
+            "id": "did:web:grade.example#suspension",
+            "type": "BitstringStatusList",
+            "serviceEndpoint": "https://grade.example/credentials/status/2.json"
+          },
+          {
+            "id": "did:web:grade.example#third",
+            "type": "BitstringStatusList",
+            "serviceEndpoint": "https://grade.example/credentials/status/3.json"
+          }
+        ]
+      },
+      "documents": {
+        "https://grade.example/credentials/status/3.json": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "id": "https://grade.example/credentials/status/1.json",
+          "type": [
+            "VerifiableCredential",
+            "BitstringStatusListCredential"
+          ],
+          "issuer": "did:web:grade.example",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2036-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "https://grade.example/credentials/status/1.json#list",
+            "type": "BitstringStatusList",
+            "statusPurpose": "revocation",
+            "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:grade.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5gpqPRJBj76Ub3w2kNg66Fam6BsTTXQUGGE9e3Te23TbLQgM9yJKhChCCLKuaAkQezdQm5zoYwEsNo1KoUYKZXCD"
+          }
+        }
+      },
+      "cards": [],
+      "expected": {
+        "has_did": true,
+        "has_verification_method": true,
+        "did": "did:web:grade.example",
+        "method": "did:web, Ed25519 (JWK)",
+        "pq_ready": true,
+        "has_revocation": false,
+        "has_card_identity": false,
+        "card_identity": "no",
+        "reasons": {
+          "has_did": "DID document id is did:web:grade.example",
+          "has_verification_method": "verification method #key-1",
+          "pq_ready": "ML-DSA-44 key #mldsa44-1 in assertionMethod",
+          "has_revocation": "status list https://grade.example/credentials/status/2.json could not be fetched",
+          "card_identity": "no agent card"
+        }
+      },
+      "scored": {
+        "score": 100,
+        "grade": "A",
+        "breakdown": {
+          "resolvable_did": 60,
+          "valid_verification_method": 40
+        }
+      }
     }
   ],
   "declaredCases": [
@@ -17107,6 +18493,32 @@
       "agent.example.com/",
       "agent.example.com",
       null
+    ]
+  ],
+  "valueCounts": [
+    [
+      "[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]",
+      false
+    ],
+    [
+      "[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]",
+      true
+    ],
+    [
+      "{},,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
+      false
+    ],
+    [
+      "{\"a\": \",,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,\"}",
+      false
+    ],
+    [
+      "{\"a\": \",,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,\"}",
+      true
+    ],
+    [
+      "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[",
+      true
     ]
   ]
 }

@@ -24,12 +24,27 @@ def _case(name):
 
 @pytest.mark.parametrize("case", VECTOR["cases"], ids=[c["name"] for c in VECTOR["cases"]])
 def test_shared_vector(case):
-    document = case["didDocument"]
+    # fetchedAs names what the fetch refused, by where it was.
+    markers = {"TOO_LARGE": g.TOO_LARGE, "TOO_MANY_VALUES": g.TOO_MANY_VALUES}
+    marked = {where: markers[what] for where, what in case.get("fetchedAs", {}).items()}
+    document = marked.get("didDocument", case["didDocument"])
     if "didDocumentBody" in case:
         document = g.parse_json(case["didDocumentBody"].encode("utf-8"))
-    got = g.did_signals(case["did"], document, case["cards"], case["documents"].get, NOW)
+    cards = [marked.get(f"card {i}", c) for i, c in enumerate(case["cards"])]
+
+    def fetch(url):
+        return marked[url] if url in marked else case["documents"].get(url)
+
+    got = g.did_signals(case["did"], document, cards, fetch, NOW)
     assert got == case["expected"]
     assert g.score_signals(got) == case["scored"]
+
+
+@pytest.mark.parametrize("body,over", VECTOR["valueCounts"])
+def test_shared_value_counts(body, over):
+    from vouch.net import ssrf
+
+    assert ssrf._too_many_values(body.encode(), g.MAX_VALUES) is over
 
 
 @pytest.mark.parametrize(
@@ -333,15 +348,20 @@ def test_an_mldsa_key_in_base58_does_not_count():
 def test_encoded_list_rejects_oversized_expansion():
     bomb = gzip.compress(bytes(g.STATUS_LIST_MAX_DECODED_BYTES + 1024), mtime=0)
     encoded = "u" + base64.urlsafe_b64encode(bomb).rstrip(b"=").decode()
-    assert not g._encoded_list_decodes(encoded)
+    assert g._encoded_list_problem(encoded) == ("has an encodedList larger than 64 KB once decoded")
+    whole = gzip.compress(bytes(g.STATUS_LIST_MAX_DECODED_BYTES), mtime=0)
+    assert (
+        g._encoded_list_problem("u" + base64.urlsafe_b64encode(whole).rstrip(b"=").decode()) == ""
+    )
 
 
 def test_encoded_list_rejects_bad_alphabet_and_truncation():
     ok = "u" + base64.urlsafe_b64encode(gzip.compress(bytes(16384), mtime=0)).rstrip(b"=").decode()
-    assert g._encoded_list_decodes(ok)
-    assert not g._encoded_list_decodes("z" + ok[1:])
-    assert not g._encoded_list_decodes(ok + "!")
-    assert not g._encoded_list_decodes(ok[:-12])
+    bad = "has an encodedList that does not decode"
+    assert g._encoded_list_problem(ok) == ""
+    assert g._encoded_list_problem("z" + ok[1:]) == bad
+    assert g._encoded_list_problem(ok + "!") == bad
+    assert g._encoded_list_problem(ok[:-12]) == bad
 
 
 def test_inspect_domain_uses_injected_fetch_and_keeps_the_score():
@@ -754,7 +774,7 @@ def _b64u(raw: bytes) -> str:
             "publicKeyJwk": {"kty": "OKP", "crv": "Ed25519", "x": "AA", "d": "AA"},
         },
         {"type": "Multikey", "publicKeyMultibase": "z" + _b58(bytes([0x80, 0x26]) + bytes(32))},
-        {"type": "Multikey", "publicKeyMultibase": "z" + _b58(bytes([0x97, 0x26]) + bytes(2560))},
+        {"type": "Multikey", "publicKeyMultibase": "u" + _b64u(bytes([0x97, 0x26]) + bytes(2560))},
         {"type": "Multikey", "publicKeyMultibase": "u" + _b64u(bytes([0x9D, 0x26]) + bytes(64))},
     ],
     ids=["jwk-with-d", "ed25519-priv", "mldsa44-priv", "slhdsa128-priv"],
