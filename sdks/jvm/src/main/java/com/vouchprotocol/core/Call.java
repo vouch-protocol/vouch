@@ -1,6 +1,7 @@
 package com.vouchprotocol.core;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +30,7 @@ public final class Call {
     private String spiffeBinding;
     private String arguments;
     private List<byte[]> peerCertificate;
+    private List<String> callersByName;
 
     /**
      * A call.
@@ -169,6 +171,19 @@ public final class Call {
         return this;
     }
 
+    /**
+     * The DIDs your own code gives something to, outside the policy (a role for
+     * one DID, say). The guard checks a call by one of them as it does one by a
+     * DID its policy names.
+     *
+     * @param dids the DIDs
+     * @return this call
+     */
+    public Call callersByName(Collection<String> dids) {
+        this.callersByName = dids == null ? null : new ArrayList<>(dids);
+        return this;
+    }
+
     List<byte[]> certificate() {
         return peerCertificate;
     }
@@ -197,6 +212,8 @@ public final class Call {
         putGiven(call, "peerSpiffeId", peerSpiffeId);
         String binding = spiffeBinding;
         if (binding != null) call.put("spiffeBinding", JsonReader.parseStrict(binding));
+        List<String> named = callersByName;
+        if (named != null && !named.isEmpty()) call.put("callersByName", new ArrayList<>(named));
         return call;
     }
 

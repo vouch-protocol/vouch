@@ -24,7 +24,7 @@ import java.util.Map;
  *
  * <pre>
  *   String card = owner.jobCard("Look up 20 customers", new AgentIdentity.JobCardOptions()
- *       .to(agent.did()).tools("[{\"name\":\"crm_lookup\",\"arguments\":[\"customer_id\"]}]")
+ *       .to(agent.agentLine()).tools("[{\"name\":\"crm_lookup\",\"arguments\":[\"customer_id\"]}]")
  *       .target("acme-dev").store(store).approve((screen, body) -&gt; showAndAsk(screen)));
  *   String resource = Job.callResource(cardId, "{\"customer_id\":\"C1\"}");
  * </pre>
@@ -110,6 +110,31 @@ public final class Job {
                 + LimitRules.object(credentialJson, "credential") + "}";
         Object job = JsonReader.objectStrict(call(request)).get("job");
         return job == null ? null : GuardNative.write(job);
+    }
+
+    /**
+     * The post-quantum keys of the vitals service that a job card is counted at.
+     *
+     * <p>Give it a card that you have verified. A key you give stands first. A
+     * key the card names counts only when its owner signed the card with an
+     * ML-DSA key you already had. Take no key for the service from anywhere
+     * else: not from a pass, not from its own answers.
+     *
+     * @param cardJson the verified job card, as JSON text
+     * @param ownerMldsaPublicKey the ML-DSA key you have for the card's owner,
+     *     as a Multikey, or null
+     * @param givenJson the keys you have for the service itself, as JSON text
+     *     ({@code {"mldsa","slhdsa128"}}, one or both), or null
+     * @return {@code {"vitals","keys","namedBy"}} as JSON text, or
+     *     {@code {"problem":"job_vitals_key_mismatch"}} when the card names
+     *     another key than the one you gave: refuse the call
+     * @throws Vouch.VouchException when the core refuses the request
+     */
+    public static String vitalsKeys(String cardJson, String ownerMldsaPublicKey, String givenJson) {
+        String request = "{\"fn\":\"job.vitalsKeys\",\"card\":" + LimitRules.object(cardJson, "card")
+                + ",\"ownerMldsaPublicKey\":" + GuardNative.write(ownerMldsaPublicKey)
+                + ",\"given\":" + (givenJson == null ? "null" : LimitRules.object(givenJson, "given")) + "}";
+        return call(request);
     }
 
     /**

@@ -407,7 +407,7 @@ whole number, or a root or a step is not a 32-byte hash.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">sign_tree_head</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">log_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">log</span><span class="p">:</span> <span class="n"><a href="#TransparencyLog">TransparencyLog</a></span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">log_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">timestamp</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credential_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">sign_tree_head</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">log_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">log</span><span class="p">:</span> <span class="n"><a href="#TransparencyLog">TransparencyLog</a></span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">log_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">timestamp</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credential_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -420,10 +420,13 @@ logs (shards, a test log next to a production one), and a verifier tells
 them apart only by this name, so each log needs its own. Pass the signer's
 DID when the key signs for exactly one log.</p>
 
+<p><code>post_quantum=False</code> signs with the Ed25519 key alone.</p>
+
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>TransparencyError:</strong>  When <code>log_id</code> is not a non-empty string.</li>
+<li><strong>TransparencyError:</strong>  When <code>log_id</code> is not a non-empty string, or the
+signer holds no ML-DSA key and <code>post_quantum</code> is True.</li>
 </ul>
 </div>
 
@@ -433,7 +436,7 @@ DID when the key signs for exactly one log.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_tree_head</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">sth</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">log_public_key</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span>:</span></span>
+        <span class="name">verify_tree_head</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">sth</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">log_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">log_mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span>:</span></span>
 
         
     </div>
@@ -443,7 +446,11 @@ DID when the key signs for exactly one log.</p>
 
 <p>The proof must name a key of the head's <code>issuer</code> and verify under
 <code>log_public_key</code>; for a did:key issuer that must be the key the DID
-holds. Anything malformed is <code>(False, None)</code>, never an exception.</p>
+holds. With <code>log_mldsa_public_key</code>, the log's ML-DSA key (raw bytes or a
+"u" Multikey), the head must carry both proofs.
+<code>require_post_quantum=False</code> checks the Ed25519 proof alone, for a head
+made with an older version. Anything malformed is <code>(False, None)</code>, never an
+exception.</p>
 </div>
 
 
@@ -452,7 +459,7 @@ holds. Anything malformed is <code>(False, None)</code>, never an exception.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">check_inclusion</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">entry</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">index</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">sth</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">proof</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">log_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+        <span class="name">check_inclusion</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">entry</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">index</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">sth</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">proof</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">log_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">log_mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -467,7 +474,9 @@ this log signed the head. Without it, the proof of a did:key log is checked
 with the key its DID holds. For any other log nothing can check the
 signature, so the answer is never None: it is
 <code>REASON_LOG_KEY_REQUIRED</code> (<code>log_public_key_required</code>) when
-everything else holds, and the reason that fails when something else does.</p>
+everything else holds, and the reason that fails when something else does.
+<code>log_mldsa_public_key</code> and <code>require_post_quantum</code> are those of
+<code><a href="#verify_tree_head">verify_tree_head()</a></code>.</p>
 </div>
 
 
@@ -476,7 +485,7 @@ everything else holds, and the reason that fails when something else does.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">check_consistency</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">old_sth</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">new_sth</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">proof</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">log_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+        <span class="name">check_consistency</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">old_sth</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">new_sth</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">proof</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">log_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">log_mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
 
         
     </div>

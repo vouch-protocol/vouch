@@ -118,6 +118,18 @@ fn what_is_saved_is_opened_again_and_keeps_its_keys() {
 }
 
 #[test]
+fn every_key_in_a_key_files_text_comes_along() {
+    let rules = |request| vouch_core::identity::rules_json(&request).unwrap();
+    let made = rules(json!({
+        "fn": "create", "postQuantumSuites": ["mldsa44-jcs-2024", "slhdsa128-jcs-2024"],
+    }));
+    let text = rules(json!({"fn": "writeKeyFile", "keys": made["keys"]}));
+    let home = Home::new("inline");
+    let got = home.call(json!({"fn": "load"}), &json!({"VOUCH_KEY": text["text"]}));
+    assert_eq!(got["keys"], made["keys"], "{got}");
+}
+
+#[test]
 fn a_save_never_goes_through_a_link() {
     let home = Home::new("link");
     let keys = vouch_core::identity::rules_json(&json!({"fn": "create"})).unwrap()["keys"].clone();

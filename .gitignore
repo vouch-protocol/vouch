@@ -162,4 +162,4 @@ BREAKING.md
 
 # The audit trail a guard writes by default, and its lock (tests make them too)
 vouch-audit.jsonl
-vouch-audit.jsonl.lock
+vouch-audit.jsonl.lock*

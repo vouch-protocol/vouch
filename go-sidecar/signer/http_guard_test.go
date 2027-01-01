@@ -149,6 +149,7 @@ func TestHTTPCallVector(t *testing.T) {
 				Amount   string
 
 				BodyHasNoAmount bool
+				BodyCredential  bool
 			}
 			Amount *float64
 			Sent   int
@@ -156,6 +157,7 @@ func TestHTTPCallVector(t *testing.T) {
 				Allowed        bool
 				Reason, Detail string
 				Status         int
+				LookedInBody   bool
 			}
 		}
 	}
@@ -238,7 +240,7 @@ func TestHTTPCallVector(t *testing.T) {
 			}
 			body := ""
 			if c.Request.Body != nil {
-				body = *c.Request.Body
+				body = strings.ReplaceAll(*c.Request.Body, "@credential@", string(signed))
 			}
 			var sent io.Reader = strings.NewReader(body)
 			if c.Request.BodyFails {
@@ -275,7 +277,7 @@ func TestHTTPCallVector(t *testing.T) {
 				r.ContentLength = -1
 			}
 			route := signer.HTTPRoute{Action: vector.Action, UnboundBody: !c.Route.BindBody, Amount: c.Route.Amount,
-				BodyHasNoAmount: c.Route.BodyHasNoAmount}
+				BodyHasNoAmount: c.Route.BodyHasNoAmount, BodyCredential: c.Route.BodyCredential}
 			if c.Route.Resource != nil {
 				route.Resource = *c.Route.Resource
 			}
@@ -299,6 +301,9 @@ func TestHTTPCallVector(t *testing.T) {
 			got := guard.Check(r, route)
 			if got.Allowed != c.Expect.Allowed {
 				t.Fatalf("allowed %v: %+v", got.Allowed, got.GuardDecision)
+			}
+			if got.Allowed && got.LookedInBody != c.Expect.LookedInBody {
+				t.Fatalf("looked in the body: %v", got.LookedInBody)
 			}
 			if !got.Allowed && c.Expect.Reason != "" && (got.Reason != c.Expect.Reason || got.Detail != c.Expect.Detail || got.Status != c.Expect.Status) {
 				t.Fatalf("got %d %q %q, want %d %q %q", got.Status, got.Reason, got.Detail,

@@ -374,6 +374,24 @@ def test_delegate_refuses_a_delegatee_that_is_not_a_did(own, monkeypatch, to):
     assert out == "Error issuing delegation: 'to' must be a DID."
 
 
+def test_delegate_takes_the_line_of_an_agent_and_names_its_keys(own, monkeypatch):
+    from vouch import AgentIdentity
+
+    did, _, tmp_path = own
+    helper = AgentIdentity.from_keypair(generate_identity(post_quantum=True))
+    _rules(monkeypatch, tmp_path, {did: [_READ], helper.did: [_READ]})
+    asked = {"action": "read", "target": "calendar", "resource": "calendar/work"}
+    intent = json.loads(notary.delegate(**asked, to=helper.agent_line))["credentialSubject"][
+        "intent"
+    ]
+    assert intent["delegatee"] == helper.did
+    assert intent["delegateeKeys"]["mldsa"] == helper._signer.public_key_mldsa_multikey()
+    # The rules are asked about the DID in the line.
+    stranger = AgentIdentity(persist=False)
+    assert _refusal(notary.delegate(**asked, to=stranger.agent_line))["delegatee"] == stranger.did
+    assert "Error issuing delegation" in notary.delegate(**asked, to=helper.agent_line[:-9])
+
+
 def test_delegate_needs_a_rule_covering_every_depth_under_the_resource(own, monkeypatch):
     did, _, tmp_path = own
     one_level = {"action": "read", "target": "calendar", "resource": "calendar/work/*"}
@@ -655,6 +673,27 @@ def test_authority_epoch_survives_a_restart_with_a_state_folder(state):
             key=lambda e: (e["issuer"], e["subject"]),
         ),
     }
+
+
+def test_the_record_of_epochs_is_not_waited_for_without_end(state, monkeypatch):
+    from vouch.policy import _edit
+
+    fcntl = pytest.importorskip("fcntl")
+    folder = state[1]
+    assert _epoch(notary.create_authority_state(1)) == 1
+    whole = _edit.LOCK_SECONDS
+    monkeypatch.setattr(_edit, "LOCK_SECONDS", 0.2)
+    busy = (
+        f"Error: another program keeps the folder {folder} locked. Nothing was changed. "
+        "Try again when it is done; nothing was published."
+    )
+    with (folder / "authority-epochs.lock").open("rb") as other:
+        fcntl.flock(other, fcntl.LOCK_EX)
+        assert notary.create_authority_state(2) == busy
+    with notary._authority_epochs_lock:
+        assert notary.create_authority_state(2) == busy
+    monkeypatch.setattr(_edit, "LOCK_SECONDS", whole)
+    assert _epoch(notary.create_authority_state(2)) == 2
 
 
 @posix_only

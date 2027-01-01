@@ -126,6 +126,7 @@ describe('governor vectors', () => {
       target: c.target,
       anchors: c.anchors,
       now: new Date(c.now),
+      postQuantum: true,
     });
     expect(call.credential.credentialSubject).toMatchObject(c.credentialSubject);
     // Both proofs, and the justification added without dropping the ML-DSA one.

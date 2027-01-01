@@ -193,8 +193,25 @@ fn left(deadline: Instant) -> Result<Duration, String> {
 /// answered with one that is refused.
 pub(crate) enum Answer {
     Got(String),
-    Refused { why: String, status: Option<u16> },
+    Refused {
+        why: String,
+        status: Option<u16>,
+        unusable: bool,
+    },
 }
+
+/// The server answered, and what it sent is no document or log. A guard
+/// refuses it whatever keys are pinned, as it does for an empty answer.
+#[derive(Debug)]
+pub(crate) struct UnusableAnswer(String);
+
+impl std::fmt::Display for UnusableAnswer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for UnusableAnswer {}
 
 /// One rule of the core, as its answer.
 pub(crate) fn rule(request: Value) -> Result<Value, String> {
@@ -237,6 +254,7 @@ pub(crate) fn exchange(
             return Ok(Answer::Refused {
                 why: why.into(),
                 status: answer["status"].as_u64().map(|s| s as u16),
+                unusable: answer["unusable"] == true,
             });
         }
         if let Some(text) = answer["text"].as_str() {
@@ -278,6 +296,11 @@ fn fetch(request: Value, kind: &str, network: &Network) -> Result<String, BoxErr
     let stream = network.open(&found, port, host, true, deadline)?;
     match exchange(stream, &bytes, kind, deadline)? {
         Answer::Got(text) => Ok(text),
+        Answer::Refused {
+            why,
+            unusable: true,
+            ..
+        } => Err(Box::new(UnusableAnswer(why))),
         Answer::Refused { why, .. } => Err(why.into()),
     }
 }

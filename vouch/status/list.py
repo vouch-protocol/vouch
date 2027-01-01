@@ -612,22 +612,6 @@ def _coerce_ed25519(key: Any) -> Any:
         return None
 
 
-def _coerce_mldsa(key: Any) -> Optional[bytes]:
-    """An ML-DSA public key of any level: raw bytes or a "u" Multikey."""
-    from vouch.crypto import multikey
-
-    if isinstance(key, (bytes, bytearray)) and multikey.mldsa_algorithm_of_length(len(key)):
-        return bytes(key)
-    if isinstance(key, str) and key.startswith("u"):
-        try:
-            alg, decoded = multikey.decode(key)
-        except (ValueError, TypeError):
-            return None
-        if alg in multikey.MLDSA_ALGORITHMS:
-            return decoded
-    return None
-
-
 def _coerce_slhdsa128(key: Any) -> Optional[bytes]:
     """An SLH-DSA-SHA2-128s public key: 32 raw bytes or a Multikey string."""
     if isinstance(key, (bytes, bytearray)) and len(key) == 32:
@@ -863,7 +847,9 @@ def _list_keys(
             except Exception:  # noqa: BLE001 - a failed lookup is "no key"
                 key = None
         if suite in hybrid.MLDSA_LEVEL_OF_SUITE:
-            raw = _coerce_mldsa(key)
+            from vouch.verifier import _coerce_mldsa_public_key
+
+            raw = _coerce_mldsa_public_key(key)
             if raw is None:
                 found.missing = True
             elif found.mldsa is None:
@@ -929,7 +915,9 @@ def verify_status_list_signature(
     required: Tuple[bool, List[str]] = (False, [])
     pin: Optional[bytes] = None
     if mldsa_keys is not None and issuer in mldsa_keys:
-        pin = _coerce_mldsa(mldsa_keys[issuer])
+        from vouch.verifier import _coerce_mldsa_public_key
+
+        pin = _coerce_mldsa_public_key(mldsa_keys[issuer])
         if pin is None:
             return False  # a pin that is not an ML-DSA key checks nothing
         from vouch.crypto.data_integrity_hybrid import mldsa_suite_of_public

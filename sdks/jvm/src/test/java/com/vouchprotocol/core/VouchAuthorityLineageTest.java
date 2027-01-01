@@ -29,7 +29,7 @@ class VouchAuthorityLineageTest {
                 Files.readString(Path.of("../../test-vectors/authority-state/vector.json")));
         Map<String, Object> binding = obj(v.get("issuer_binding_cases"));
         String request = "{\"trustedAuthorities\":" + Json.write(binding.get("trusted_authorities"))
-                + ",\"nowIso\":\"" + binding.get("now") + "\",\"clockSkewSeconds\":30}";
+                + ",\"nowIso\":\"" + binding.get("now") + "\",\"clockSkewSeconds\":30,\"requirePostQuantum\":false}";
         for (Object c : list(binding.get("cases"))) {
             Map<String, Object> cs = obj(c);
             Map<String, Object> got = Json.parseObject(
@@ -52,7 +52,7 @@ class VouchAuthorityLineageTest {
                 + "\"authorityIssuer\":\"did:web:treasury.example.com\"}}";
         String attach = "{\"trustedAuthorities\":" + Json.write(binding.get("trusted_authorities"))
                 + ",\"livePass\":" + livePass + ",\"caller\":\"did:web:treasury.example.com\","
-                + "\"nowIso\":\"" + binding.get("now") + "\"}";
+                + "\"nowIso\":\"" + binding.get("now") + "\",\"requirePostQuantum\":false}";
         assertEquals(Boolean.TRUE, Json.parseObject(Vouch.checkAttachedAuthorityState(good, attach)).get("ok"));
         assertEquals("authority_state_missing",
                 Json.parseObject(Vouch.checkAttachedAuthorityState(null, attach)).get("reason"));

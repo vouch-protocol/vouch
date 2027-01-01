@@ -47,6 +47,9 @@
                                 <a class="function" href="#SigningRefusedError.__init__">SigningRefusedError</a>
                         </li>
                         <li>
+                                <a class="variable" href="#SigningRefusedError.decision">decision</a>
+                        </li>
+                        <li>
                                 <a class="variable" href="#SigningRefusedError.help">help</a>
                         </li>
                         <li>
@@ -134,8 +137,8 @@ itself, and the SDK reports its refusal the way it reports any tool error.</p>
             <div class="docstring"><p>Sign-wrap a list of OpenAI tools.</p>
 
 <p>Each plain callable is wrapped with <code><a href="#signed_tool">signed_tool()</a></code>. An Agents SDK
-<code>FunctionTool</code> is signed in place: the model's JSON arguments are signed
-under the tool's name before the SDK runs it. A tool that is signed
+<code>FunctionTool</code> comes back as a signed copy: the model's JSON arguments are
+signed under the tool's name before the SDK runs it. A tool that is signed
 already keeps every setting you do not give here. Anything else raises
 <code>TypeError</code>, so a tool is never passed through unsigned.</p>
 
@@ -153,7 +156,7 @@ tools = sign_tools([get_weather, send_email])
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">signed_tool</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">fn</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../../vouch.html#Signer">vouch.Signer</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">str</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">str</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">on_signed</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent_credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">amount</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">Any</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">signed_tool</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">fn</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../../vouch.html#Signer">vouch.Signer</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">str</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">str</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">on_signed</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent_credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">amount</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">Any</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">guard</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../../vouch.html#Guard">vouch.Guard</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -187,6 +190,13 @@ over the cap is refused.</p>
 <p>Each call carries both proofs, Ed25519 and ML-DSA. <code>post_quantum=False</code>
 signs with the Ed25519 key alone, for a verifier that takes it.</p>
 
+<p>Pass a helper made with <code><a href="../../vouch.html#AgentIdentity.helper">vouch.AgentIdentity.helper()</a></code> itself as
+<code>signer</code>, and each call is signed under the job card it holds: for the
+hash of its arguments (<code>resource</code> is not used).
+<code>guard</code> checks each call under a job card right here, before the tool
+runs (see <code><a href="../../vouch.html#signed">vouch.autosign.signed()</a></code>). Leave it out when a server with
+its own guard checks the call.</p>
+
 <p>Example::</p>
 
 <pre><code>from <a href="">vouch.integrations.openai</a> import signed_tool
@@ -208,7 +218,7 @@ def read_day(user: str, day: str) -&gt; str: ...
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">sign_tool_call</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">tool_call</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../../vouch.html#Signer">vouch.Signer</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">publish</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">dict</span><span class="p">]</span>:</span></span>
+        <span class="name">sign_tool_call</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">tool_call</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../../vouch.html#Signer">vouch.Signer</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">publish</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">dict</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -225,11 +235,16 @@ the parsed arguments (<code><a href="../guard.html#call_resource">vouch.guard.ca
 <h6 id="arguments">Arguments:</h6>
 
 <ul>
+<li><strong>signer:</strong>  who signs. A helper made with
+<code><a href="../../vouch.html#AgentIdentity.helper">vouch.AgentIdentity.helper()</a></code> signs under the job card it holds.</li>
 <li><strong>target:</strong>  the receiving service's target (its policy's <code>target</code>);
-default the target of the grant <code>VOUCH_GRANT</code> names, else
-<code>openai:tool</code>.</li>
+default the target of the grant <code>signer</code> holds, or the one
+<code>VOUCH_GRANT</code> names, else <code>openai:tool</code>.</li>
 <li><strong>resource:</strong>  a resource string to sign instead of the arguments' JCS (the
-receiver must compute the same string).</li>
+receiver must compute the same string). Not used under a job card,
+where a call is signed for the hash of its arguments.</li>
+<li><strong>post_quantum:</strong>  True signs with both proofs, Ed25519 and ML-DSA, False
+with the Ed25519 key alone. Default: both proofs.</li>
 </ul>
 
 <p>Returns None only when the call cannot be signed and the computer's
@@ -282,7 +297,7 @@ fixed word when a grant is the reason, for example <code>scope_exceeds_parent</c
                             <div id="SigningRefusedError.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">SigningRefusedError</span><span class="signature pdoc-code condensed">(<span class="param"><span class="o">*</span><span class="n">args</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">signer_said</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">SigningRefusedError</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span><span class="n">args</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">signer_said</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">decision</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../../vouch.html#Decision">vouch.Decision</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -290,9 +305,22 @@ fixed word when a grant is the reason, for example <code>scope_exceeds_parent</c
     
             <div class="docstring"><p><code>signer_said</code> is what the signer or the grant check itself said,
 when the message puts words around it. Only those words can give the
-code; words from anywhere else never do.</p>
+code; words from anywhere else never do. <code><a href="#SigningRefusedError.decision">decision</a></code> is the guard's,
+when a wrapper's own <code>guard=</code> refused the call: its help and code
+are this error's.</p>
 </div>
 
+
+                            </div>
+                            <div id="SigningRefusedError.decision" class="classattr">
+                                <div class="attr variable">
+            <span class="name">decision</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SigningRefusedError.decision"></a>
+    
+    
 
                             </div>
                             <div id="SigningRefusedError.help" class="classattr">
@@ -316,8 +344,9 @@ code; words from anywhere else never do.</p>
     </div>
     <a class="headerlink" href="#SigningRefusedError.code"></a>
     
-            <div class="docstring"><p>The fixed code when a grant is the reason, or None. It is spelled
-the same in every language.</p>
+            <div class="docstring"><p>The fixed code when a grant is the reason, or the guard given as
+<code>guard=</code> refused the call, or None. It is spelled the same in every
+language.</p>
 </div>
 
 

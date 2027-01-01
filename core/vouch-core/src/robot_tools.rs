@@ -1663,6 +1663,8 @@ fn signed_call_holds(
         "resolvedKeys": {robot: robot_mk},
         "mldsaKeys": joined(&trust.mldsa, own),
         "requirePostQuantum": both,
+        // The caller must be this one robot, by a key that is its own.
+        "callersByName": if both { vec![robot] } else { vec![] },
         "checkStatus": false,
     }));
     matches!(answer, Ok(a) if a["valid"] == true)
@@ -2415,6 +2417,15 @@ fn signed_record(request: &Value) -> Result<Value> {
         "text": text_,
         "signer": {"did": robot, "created": iso_seconds(ms), "seed": STANDARD.encode(&*seed)},
     });
+    let signer = o.get("robot").and_then(Value::as_object);
+    for name in ["mldsaSecretKey", "mldsaPublicKey"] {
+        if let Some(key) = signer.and_then(|r| r.get(name)) {
+            export_request["signer"][name] = key.clone();
+        }
+    }
+    if let Some(both) = o.get("postQuantum") {
+        export_request["signer"]["postQuantum"] = both.clone();
+    }
     let answer = crate::accountability_json::rules_json(&export_request);
     crate::jcs::wipe_strings(&mut export_request);
     let mut answer = answer?;

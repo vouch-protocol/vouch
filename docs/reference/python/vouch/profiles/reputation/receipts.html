@@ -65,6 +65,21 @@
 
             </li>
             <li>
+                    <a class="class" href="#ReceiptCheck">ReceiptCheck</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="variable" href="#ReceiptCheck.reason">reason</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="variable" href="#REPUTATION_POST_QUANTUM_REQUIRED">REPUTATION_POST_QUANTUM_REQUIRED</a>
+            </li>
+            <li>
+                    <a class="variable" href="#REPUTATION_MLDSA_KEY_MISSING">REPUTATION_MLDSA_KEY_MISSING</a>
+            </li>
+            <li>
                     <a class="class" href="#Signal">Signal</a>
                             <ul class="memberlist">
                         <li>
@@ -268,6 +283,60 @@ that mint the other two types.</p>
 
 
                 </section>
+                <section id="ReceiptCheck">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">ReceiptCheck</span><wbr>(<span class="base">builtins.tuple</span>):
+
+        
+    </div>
+    <a class="headerlink" href="#ReceiptCheck"></a>
+    
+            <div class="docstring"><p>The answer of a receipt check: unpacks as <code>(ok, subject)</code>, and
+carries <code><a href="#ReceiptCheck.reason">reason</a></code>, None when it holds. A refusal for the second
+signature is <code>reputation_post_quantum_required</code> (one signature, and
+both are asked for) or <code>reputation_mldsa_key_missing</code> (two, and no
+ML-DSA key to check one), as in the other languages.</p>
+</div>
+
+
+                            <div id="ReceiptCheck.reason" class="classattr">
+                                <div class="attr variable">
+            <span class="name">reason</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ReceiptCheck.reason"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="REPUTATION_POST_QUANTUM_REQUIRED">
+                    <div class="attr variable">
+            <span class="name">REPUTATION_POST_QUANTUM_REQUIRED</span>        =
+<span class="default_value">&#39;reputation_post_quantum_required&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#REPUTATION_POST_QUANTUM_REQUIRED"></a>
+    
+    
+
+                </section>
+                <section id="REPUTATION_MLDSA_KEY_MISSING">
+                    <div class="attr variable">
+            <span class="name">REPUTATION_MLDSA_KEY_MISSING</span>        =
+<span class="default_value">&#39;reputation_mldsa_key_missing&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#REPUTATION_MLDSA_KEY_MISSING"></a>
+    
+    
+
+                </section>
                 <section id="Signal">
                     <div class="attr class">
                     <div class="decorator decorator-dataclass">@dataclass</div>
@@ -366,7 +435,7 @@ that mint the other two types.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">build_state_receipt</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">relying_party_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">agent</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">interaction_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">result</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">sla_met</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_from</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">build_state_receipt</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">relying_party_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">agent</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">interaction_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">result</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">sla_met</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_from</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -375,6 +444,8 @@ that mint the other two types.</p>
             <div class="docstring"><p>Issue a StateReceipt signed by the relying party the agent acted on. <code>result</code>
 is "success" or "failure". The agent cannot mint this, so it is an admissible
 objective signal.</p>
+
+<p><code>post_quantum=False</code> signs with the Ed25519 key alone.</p>
 </div>
 
 
@@ -383,20 +454,27 @@ objective signal.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_state_receipt</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">receipt</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>, </span><span class="param"><span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">):</span></span>
+        <span class="name">verify_state_receipt</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">receipt</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n"><a href="#ReceiptCheck">ReceiptCheck</a></span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#verify_state_receipt"></a>
     
-    
+            <div class="docstring"><p>Check a StateReceipt. Returns (ok, subject).</p>
+
+<p><code>public_key</code> is the issuer's Ed25519 key. With its ML-DSA key in
+<code>mldsa_public_key</code> (raw bytes or a "u" Multikey) both proofs must be good.
+<code>require_post_quantum=False</code> checks the Ed25519 proof alone, for a record
+made with an older version. <code>reason</code> says why it is refused.</p>
+</div>
+
 
                 </section>
                 <section id="build_penalty_receipt">
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">build_penalty_receipt</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">authority_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">agent</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">interaction_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">kind</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">severity</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1.0</span>,</span><span class="param">	<span class="n">dimension</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'compliance'</span>,</span><span class="param">	<span class="n">valid_from</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">build_penalty_receipt</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">authority_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">agent</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">interaction_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">kind</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">severity</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1.0</span>,</span><span class="param">	<span class="n">dimension</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'compliance'</span>,</span><span class="param">	<span class="n">valid_from</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -405,6 +483,8 @@ objective signal.</p>
             <div class="docstring"><p>Issue a PenaltyReceipt signed by a vitals service or authority. <code>kind</code> is a label
 (revocation, slash, heartbeat-lapse, kill-switch, policy-violation);
 <code>severity</code> in [0, 1] sets the magnitude of the negative signal.</p>
+
+<p><code>post_quantum=False</code> signs with the Ed25519 key alone.</p>
 </div>
 
 
@@ -413,13 +493,20 @@ objective signal.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_penalty_receipt</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">receipt</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>, </span><span class="param"><span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">):</span></span>
+        <span class="name">verify_penalty_receipt</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">receipt</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n"><a href="#ReceiptCheck">ReceiptCheck</a></span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#verify_penalty_receipt"></a>
     
-    
+            <div class="docstring"><p>Check a PenaltyReceipt. Returns (ok, subject).</p>
+
+<p><code>public_key</code> is the issuer's Ed25519 key. With its ML-DSA key in
+<code>mldsa_public_key</code> (raw bytes or a "u" Multikey) both proofs must be good.
+<code>require_post_quantum=False</code> checks the Ed25519 proof alone, for a record
+made with an older version. <code>reason</code> says why it is refused.</p>
+</div>
+
 
                 </section>
                 <section id="receipt_subject">

@@ -177,8 +177,9 @@ def _parse_json(raw: bytes) -> Any:
     return json.loads(raw, parse_constant=_refuse_constant)
 
 
-#: The largest job pass request read, in bytes.
-MAX_JOB_PASS_REQUEST_BYTES = 8 * 1024
+#: The largest job pass request read, in bytes. It carries the whole job card,
+#: which names two or three ML-DSA keys of 1.8 KB each.
+MAX_JOB_PASS_REQUEST_BYTES = 128 * 1024
 #: The largest unfreeze read, in bytes: a job card and the owner's word.
 MAX_UNFREEZE_BYTES = 128 * 1024
 #: The action of the owner's signed word that lifts a job pass freeze.
@@ -1175,7 +1176,6 @@ def create_vitals_app(
                 return _refused("not_frozen", 409), "", ""
             named = proof_digest(proof)
             resource = f"agents/{did}/{named}"
-            # The owner's keys: pinned, or the ML-DSA key its card names.
             owner_rules = counter.owner_rules(card, signer.did)
             if owner_rules is None:
                 return _refused("not_the_owners_word", 403), "", ""
@@ -1717,12 +1717,18 @@ def _default_data_dir() -> str:
     return os.path.join(os.path.dirname(path_as_found(KeyManager().key_dir)), "vitals")
 
 
-# The data directories this process holds, each with its lock open for as
+# The data directories this process holds, each with its locks open for as
 # long as the process runs. The operating system lets go of a lock when its
 # holder exits, so a stopped vitals service never leaves its folder locked.
 DATA_DIR_LOCK_NAME = ".vitals.lock"
-_HELD_DATA_DIRS: Dict[str, int] = {}
+_HELD_DATA_DIRS: Dict[str, List[int]] = {}
 _HELD_DATA_DIRS_LOCK = threading.Lock()
+
+# The lock file holds a newline, then "pid:" and the holder's pid. Byte 0 is
+# the locked byte on Windows, which another process cannot read, so the pid
+# is read from byte 1. A 5.0.0 service wrote its bare pid from byte 0: that
+# reads without the "pid:" mark, so its pid is left out, never guessed.
+_PID_MARK = "pid:"
 
 
 def _lock_is_held_elsewhere(exc: OSError) -> bool:
@@ -1736,55 +1742,155 @@ def _lock_is_held_elsewhere(exc: OSError) -> bool:
     return exc.errno in busy
 
 
+def _lock_holder_pid(path: str) -> Optional[int]:
+    """The pid the lock holder wrote into the lock file, or None when there is
+    none that can be read for sure."""
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except OSError:
+        return None
+    try:
+        os.lseek(fd, 1, os.SEEK_SET)
+        text = os.read(fd, 32).decode("ascii", "replace").strip()
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    if not text.startswith(_PID_MARK):
+        return None
+    digits = text[len(_PID_MARK) :]
+    return int(digits) if digits.isdigit() else None
+
+
+def _in_use_message(data_dir: str, pid: Optional[int]) -> str:
+    """The refusal when another vitals service holds `data_dir`. Its pid is
+    the number its own computer or container gave it, so pid 1 (the first
+    program in a container) tells nothing and is left out."""
+    holder = f" (pid {pid} on its computer or in its container)" if pid and pid > 1 else ""
+    return (
+        f"another vitals service{holder} already uses {data_dir}. Stop it, or choose "
+        "another --data-dir: two services on one folder would overwrite each other's records"
+    )
+
+
+def _lock_file_is_held(path: str) -> bool:
+    """True when some process holds the lock on the vitals lock file. Looks
+    without writing: a missing file is not held, and a lock taken here to
+    look is let go at once."""
+    from vouch.keys import _try_lock, _unlock
+
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except OSError:
+        return False
+    try:
+        _try_lock(fd)
+    except OSError as e:
+        return _lock_is_held_elsewhere(e)
+    else:
+        _unlock(fd)
+        return False
+    finally:
+        os.close(fd)
+
+
+def _held_by_other_message(data_dir: str) -> str:
+    """The refusal when the folder is held but not by a vitals service's own
+    lock file: a command changing a file in it, such as ``vouch policy``, or
+    a vitals service whose lock file was deleted."""
+    return (
+        f"another program keeps the data directory {data_dir} locked: a command changing "
+        "a file in it, or a vitals service whose lock file was deleted. Try again when it is "
+        "done, or choose another --data-dir"
+    )
+
+
+def _check_policy_outside(data_dir: str, files: List[Optional[str]]) -> None:
+    """Refuse a policy file (or its revoked list) kept in the data directory
+    itself. ``vouch policy`` and ``vouch revoke`` lock the folder of the file
+    they change, and the vitals service holds its data directory the same
+    way for as long as it runs, so every such change would wait and fail."""
+    real = os.path.realpath(data_dir)
+    for file in files:
+        if file and os.path.dirname(os.path.realpath(file)) == real:
+            raise VitalsSetupError(
+                f"{file} is in the data directory {data_dir}. Keep the policy and its revoked "
+                "list in another folder: the vitals service holds its data directory while it "
+                "runs, so `vouch policy` and `vouch revoke` could not change them"
+            )
+
+
 def _hold_data_dir(data_dir: str) -> None:
     """Take the data directory for this process, or refuse when another
     process (another vitals service) holds it. Taking it again in this process is
     a no-op: revocations written from one process are merged, never lost.
 
-    The lock is an advisory file lock (flock), which only a local disk keeps
-    reliably: keep the data directory on a local disk, never on a network
-    share. A file system that cannot lock at all is refused with its own
-    error, never reported as "in use"."""
+    The locks are exclusive and non-blocking, taken before anything else is
+    written in the folder. On Linux and macOS the folder itself is locked
+    (flock), so deleting the lock file cannot let a second service in. The
+    lock file is locked too, which is what a 5.0.0 service checks, and on
+    Windows (msvcrt.locking) it is the lock: Windows does not let a file that
+    is open be deleted. The operating system lets go of every lock when the
+    holder exits, even on a crash, so a lock file left on disk never blocks a
+    fresh start. Only a local disk keeps such a lock reliably: keep the data
+    directory on a local disk, never on a network share. A file system that
+    cannot lock at all is refused with its own error, never reported as "in
+    use"."""
     from vouch.keys import _try_lock
 
     real = os.path.realpath(data_dir)
-    with _HELD_DATA_DIRS_LOCK:
-        if real in _HELD_DATA_DIRS:
-            return
-        path = os.path.join(real, DATA_DIR_LOCK_NAME)
-        try:
-            fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
-        except OSError as e:
-            raise VitalsSetupError(
-                f"cannot use the data directory {data_dir}: {_short(e)}"
-            ) from None
+    path = os.path.join(real, DATA_DIR_LOCK_NAME)
+
+    def take(fd: int, folder: bool = False) -> None:
         try:
             _try_lock(fd)
         except OSError as e:
-            os.close(fd)
+            for held in fds:
+                os.close(held)
             if not _lock_is_held_elsewhere(e):
                 raise VitalsSetupError(
                     f"cannot lock the data directory {data_dir} ({_short(e)}): the file "
                     "system may not support file locks. Keep the data directory on a local disk"
                 ) from None
-            raise VitalsSetupError(
-                f"the data directory {data_dir} is in use by another vouch vitals. Give "
-                "each vitals service its own --data-dir: two that share one would overwrite each "
-                "other's revocations"
-            ) from None
+            if folder and not _lock_file_is_held(path):
+                raise VitalsSetupError(_held_by_other_message(data_dir)) from None
+            raise VitalsSetupError(_in_use_message(data_dir, _lock_holder_pid(path))) from None
+
+    with _HELD_DATA_DIRS_LOCK:
+        if real in _HELD_DATA_DIRS:
+            return
+        fds: List[int] = []
+        if os.name != "nt":
+            try:
+                fds.append(os.open(real, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)))
+            except OSError as e:
+                raise VitalsSetupError(
+                    f"cannot use the data directory {data_dir}: {_short(e)}"
+                ) from None
+            take(fds[-1], folder=True)
         try:
-            os.ftruncate(fd, 0)
-            os.write(fd, f"{os.getpid()}\n".encode("ascii"))
+            fds.append(os.open(path, os.O_RDWR | os.O_CREAT, 0o600))
+        except OSError as e:
+            for held in fds:
+                os.close(held)
+            raise VitalsSetupError(
+                f"cannot write to the data directory {data_dir} ({_short(e)}): revocations "
+                "could not be kept across a restart"
+            ) from None
+        take(fds[-1])
+        try:
+            os.ftruncate(fds[-1], 0)
+            os.lseek(fds[-1], 0, os.SEEK_SET)
+            os.write(fds[-1], f"\n{_PID_MARK}{os.getpid()}\n".encode("ascii"))
         except OSError:
             pass  # the pid is only a hint for the operator
-        _HELD_DATA_DIRS[real] = fd
+        _HELD_DATA_DIRS[real] = fds
 
 
 def _check_data_dir(data_dir: str) -> None:
     """Refuse a data directory that is not safe or not usable: one that is
-    not a folder, belongs to another user, that other users can change (they
-    could swap the revocation file), or that this process cannot write to
-    (a revocation would then be lost at the next restart).
+    not a folder, belongs to another user, or that other users can change
+    (they could swap the revocation file). Nothing is written here.
 
     The owner and permission checks run on POSIX systems only: Windows keeps
     no POSIX owner or mode bits, so there the folder's access rules are the
@@ -1801,6 +1907,11 @@ def _check_data_dir(data_dir: str) -> None:
             f"cannot use the data directory {data_dir}: {problem}. Use a folder of your own "
             "that only you can change (chmod 700)"
         )
+
+
+def _check_data_dir_writable(data_dir: str) -> None:
+    """Refuse a data directory this process cannot write to: a revocation
+    would then be lost at the next restart. Runs once the folder is held."""
     probe = os.path.join(data_dir, f".write-probe.{os.getpid()}.{threading.get_ident()}")
     try:
         fd = os.open(probe, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -1819,7 +1930,8 @@ def _check_data_dir(data_dir: str) -> None:
 
 def _revocation_registry(data_dir: str) -> Tuple[RevocationRegistry, str]:
     """A local-only registry kept in `data_dir`, made (mode 0700) if missing.
-    The folder is checked and held for this process first."""
+    The folder is checked and held for this process first: a second vitals
+    service on the same folder is refused before it writes anything there."""
     try:
         os.makedirs(data_dir, mode=0o700, exist_ok=True)
     except OSError as e:
@@ -1828,6 +1940,7 @@ def _revocation_registry(data_dir: str) -> Tuple[RevocationRegistry, str]:
         raise VitalsSetupError(f"the data directory {data_dir} is not a directory")
     _check_data_dir(data_dir)
     _hold_data_dir(data_dir)
+    _check_data_dir_writable(data_dir)
     store = _FileRevocationStore(os.path.join(data_dir, REVOCATION_FILE_NAME))
     return RevocationRegistry(local_store=store, check_remote=False), store.path
 
@@ -2290,8 +2403,8 @@ _NO_KEY_MESSAGE = (
 )
 
 
-def _vitals_identity(args: Any) -> Tuple[str, str, Optional[str]]:
-    """The vitals service's own DID, its private JWK, and the DID of an identity made
+def _vitals_identity(args: Any) -> Tuple[Any, Optional[str]]:
+    """The vitals service's own identity, and the DID of an identity made
     just now (None when none was made)."""
     from vouch.keys import KeyManager, passphrase_from_env
     from vouch.servers.common import (
@@ -2337,7 +2450,7 @@ def _vitals_identity(args: Any) -> Tuple[str, str, Optional[str]]:
                 f"vouch vitals with --did <its DID> and {PASSPHRASE_ENV} set"
             )
         raise VitalsSetupError(message) from None
-    return resolved.did, resolved.private_jwk, created
+    return resolved, created
 
 
 def _accepts_text(agents: Any, any_did_key: bool) -> str:
@@ -2483,8 +2596,16 @@ def build_vitals(args: Any) -> Tuple[FastAPI, str]:
     allowed_hosts = list(policy.network.allowed_hosts)
     quorum_listed = list(settings.quorum_members)
 
-    did, private_jwk, created = _vitals_identity(args)
-    signer = Signer(private_key=private_jwk, did=did)
+    # Hold the data directory before anything is written: a second vitals
+    # service on the same folder is refused here, before it makes an identity.
+    data_dir = getattr(args, "data_dir", None) or _default_data_dir()
+    _check_policy_outside(
+        data_dir, [policy.file, None if revoked_list is None else revoked_list.path]
+    )
+    revocation, revocation_file = _revocation_registry(data_dir)
+    identity, created = _vitals_identity(args)
+    did, private_jwk = identity.did, identity.private_jwk
+    signer = Signer(private_key=private_jwk, did=did, mldsa_keypair=identity.mldsa)
     quorum_members: Optional[List[str]] = None
     if quorum_listed:
         if did not in quorum_listed:
@@ -2493,10 +2614,9 @@ def build_vitals(args: Any) -> Tuple[FastAPI, str]:
                 "list every vitals service of the quorum, this one included"
             )
         quorum_members = sorted(set(quorum_listed))
-    data_dir = getattr(args, "data_dir", None) or _default_data_dir()
-    revocation, revocation_file = _revocation_registry(data_dir)
     agent_keys = _AgentKeys(agents)
     trusted = _trusted_authorities(getattr(args, "trusted_authorities", None) or [])
+    pinned = _owner_keys(getattr(args, "mldsa_keys", None) or [], trusted)
     try:
         lineage = LineageRegistry(
             path=os.path.join(data_dir, LINEAGE_FILE_NAME), exempt=list(agents)
@@ -2519,7 +2639,10 @@ def build_vitals(args: Any) -> Tuple[FastAPI, str]:
             max_request_age_seconds=int(settings.max_request_age),
             max_clock_skew_seconds=int(policy.credential.clock_skew),
             require_action_leaf_hashes=settings.require_action_leaf_hashes,
-            trusted_authorities=trusted or None,
+            trusted_authorities={**trusted, **pinned} or None,
+            require_post_quantum_authority_states=getattr(
+                args, "require_post_quantum_states", True
+            ),
             max_authority_state_seconds=int(getattr(args, "max_authority_state_seconds", 3600)),
             session_lineage=getattr(args, "session_lineage", None) or "report",
             lapse_requires_reset=bool(getattr(args, "lapse_requires_reset", False)),
@@ -2603,10 +2726,6 @@ def _counter(
         )
     pinned = list(getattr(args, "mldsa_keys", None) or [])
     if not getattr(args, "counter", False):
-        if pinned:
-            raise VitalsSetupError(
-                "--mldsa-key pins the ML-DSA key of a job card owner counted here: give --counter"
-            )
         return None, count_token
     if not trusted:
         raise VitalsSetupError(
@@ -2628,8 +2747,8 @@ def _counter(
     owner_keys = _owner_keys(pinned, trusted)
     for owner in trusted:
         if owner not in owner_keys:
-            # Helpers sign with Ed25519 alone, and are counted only under the
-            # cards of an owner pinned with both keys.
+            # A card names its agent's keys on its owner's word, and that word
+            # counts only under a pinned ML-DSA key.
             logger.warning(
                 "vouch vitals: calls under the job cards of %s are refused until its ML-DSA "
                 "key is pinned: add --mldsa-key %s=KEY, with the key that "
@@ -2676,6 +2795,8 @@ def _counter(
             # The paused agents, kept the same way: a restart never lifts a
             # pause.
             pauses_file=folder + ".job-pauses.jsonl",
+            post_quantum_logs=getattr(args, "post_quantum_logs", True),
+            require_post_quantum_logs=getattr(args, "require_post_quantum_logs", True),
         )
         # The agents that get no job pass, kept next to the counter so a
         # restart never lifts a freeze.
@@ -2688,6 +2809,8 @@ def _counter(
             signer=signer,
             owner_key=getattr(members[0], "key_resolver", None) if members else None,
             anchor_folder=folder,
+            owner_keys=owner_keys,
+            **counter.log_rule,
         )
         for one in members:
             one.job_freezes = freezes
@@ -2786,7 +2909,21 @@ def vitals_server(app: Any, host: str, port: int, log_level: str = "warning") ->
 
         def handle_exit(self, sig: int, frame: Any) -> None:
             self._close_streams()
+            self._signalled = True
             super().handle_exit(sig, frame)
+
+        async def shutdown(self, sockets: Any = None) -> None:
+            await super().shutdown(sockets)
+            if getattr(self, "_signalled", False):
+                # uvicorn hands the signal back to Python next, and the process
+                # ends. Python's last garbage collections at exit walk every
+                # object in the vitals service, which takes a second or more on
+                # a busy machine. Nothing is left to collect that matters at
+                # exit, so those objects are set aside and the process ends at
+                # once. A stop by ``stop()`` keeps the process going: no change.
+                import gc
+
+                gc.freeze()
 
         def stop(self) -> None:
             self._close_streams()

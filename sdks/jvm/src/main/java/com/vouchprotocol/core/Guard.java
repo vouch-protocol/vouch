@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -326,6 +327,7 @@ public final class Guard {
         private String peerSpiffeId;
         private String spiffeBinding;
         private List<byte[]> peerCertificate;
+        private Collection<String> callersByName;
 
         /** As {@link Call#target(String)}. */
         public CheckCallOptions target(String value) {
@@ -385,6 +387,12 @@ public final class Guard {
             return this;
         }
 
+        /** As {@link Call#callersByName(Collection)}. */
+        public CheckCallOptions callersByName(Collection<String> dids) {
+            callersByName = dids;
+            return this;
+        }
+
         Call onto(Call call) {
             if (target != null) call.target(target);
             if (tier != null) call.tier(tier);
@@ -395,6 +403,7 @@ public final class Guard {
             if (peerSpiffeId != null) call.peerSpiffeId(peerSpiffeId);
             if (spiffeBinding != null) call.spiffeBinding(spiffeBinding);
             if (peerCertificate != null) call.peerCertificate(peerCertificate);
+            if (callersByName != null) call.callersByName(callersByName);
             return call;
         }
     }
@@ -408,6 +417,11 @@ public final class Guard {
      * @return the decision
      */
     public Decision checkCall(String request, CheckCallOptions options) {
+        return checkCall(request, options, List.of());
+    }
+
+    /** {@code after}: the other guards of the same tool that let this very credential through a moment ago. */
+    Decision checkCall(String request, CheckCallOptions options, List<Guard> after) {
         Map<String, Object> read;
         try {
             Object signed;
@@ -450,7 +464,8 @@ public final class Guard {
         // The arguments go to the job step, and to the tool when it is allowed.
         Map<String, Object>[] sent = holder();
         return spanned("function", sent, decided(call::action,
-                () -> decide(credential, sent[0] = callJson(call), arguments, arguments, null, null),
+                () -> decide(credential, sent[0] = callJson(call), arguments, arguments, null,
+                        after.isEmpty() ? null : new After(after)),
                 () -> shown(sent[0])));
     }
 
@@ -458,6 +473,28 @@ public final class Guard {
     interface LastCheck {
         /** The refusal, or null to go on. */
         Decision refusal(Decision ifFirst);
+    }
+
+    /**
+     * In the place of one more rule when other guards of the same tool let this
+     * very credential through a moment ago. A mark or a count they made in this
+     * guard's own store is no second use. It refuses nothing, and every other
+     * check is made as always.
+     */
+    private final class After implements LastCheck {
+        private final boolean marked;
+        private final boolean counted;
+
+        After(List<Guard> guards) {
+            marked = guards.stream().anyMatch(each -> each.store == store);
+            // Without a store of their own, two guards count in the same folder store.
+            counted = guards.stream().anyMatch(each -> each.jobStore == jobStore);
+        }
+
+        @Override
+        public Decision refusal(Decision ifFirst) {
+            return null;
+        }
     }
 
     /** {@link #check} with one more rule, asked after every other check passed. */
@@ -505,6 +542,14 @@ public final class Guard {
             return decide(credential, sent[0] = read, null, call.jobArguments(), amount, null);
         }, () -> shown(sent[0])));
     }
+
+    /**
+     * The A2A extension of Vouch Protocol. An agent card that declares it holds
+     * its credential in the {@code params} of that declaration, and a signed
+     * call goes in the {@code metadata} of an A2A message under it.
+     */
+    public static final String A2A_EXTENSION_URI =
+            "https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md";
 
     /**
      * Whether an A2A Agent Card's credential is good for the card. A card is
@@ -1154,7 +1199,11 @@ public final class Guard {
                 // The entry the policy requires must be writable before a slot
                 // or a yes is taken.
                 if (!auditReady()) return Decision.auditNotWritten(null);
-                job.put("taken", take(GuardNative.object(answer.get("take")), jobArguments, now, input));
+                Map<String, Object> taken = take(GuardNative.object(answer.get("take")), jobArguments, now, input);
+                if (last instanceof After && ((After) last).counted && "already_used".equals(taken.get("answer"))) {
+                    taken = new LinkedHashMap<>(Map.of("answer", "allowed"));
+                }
+                job.put("taken", taken);
                 continue;
             }
             Decision decision;
@@ -1277,7 +1326,7 @@ public final class Guard {
         } catch (Throwable e) {
             return new Decision(noted(answer.get("ifFailed"), nameOf(e)), null);
         }
-        if (!first) {
+        if (!first && !(jobMark && last instanceof After && ((After) last).marked)) {
             return ifUsed;
         }
         // A slow store can forget a key that ends while it answers, and then call it new.
@@ -1413,9 +1462,21 @@ public final class Guard {
                     got.put(what, from.get(what, livePass));
                 } catch (Exception e) {
                     // No answer: it stays null, and the core decides, as in Rust, Swift and .NET.
+                    // But a server that answered with no document or log did answer: the core
+                    // refuses an empty one.
+                    boolean ofDid = kind.getKey().equals("documents") || kind.getKey().equals("logs");
+                    if (ofDid && unusable(e)) got.put(what, "");
                 }
             }
         }
+    }
+
+    /** Whether a safe fetch said that the server sent no document or log. */
+    private static boolean unusable(Throwable e) {
+        for (int i = 0; e != null && i < 8; i++, e = e.getCause()) {
+            if (e instanceof VouchFetch.SafeFetchException) return ((VouchFetch.SafeFetchException) e).unusable;
+        }
+        return false;
     }
 
     /** The answers so far. A log goes with the newest version of it that was seen, as it is known now. */

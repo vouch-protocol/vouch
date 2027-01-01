@@ -701,7 +701,8 @@ class HeartbeatVitals:
         same trusted authorities too.
       trusted_authorities: The authorities whose AuthorityState this
         vitals service takes, as {authority DID: key} (or a list of did:key
-        DIDs). A heartbeat's state counts only when it verifies under the key
+        DIDs). An authority signs its states with two keys, so give {"ed25519":
+        key, "mldsa": "u..."} as its key, or its own identity. A heartbeat's state counts only when it verifies under the key
         of the DID it names as its issuer. Its digest, epoch, status and
         issuer then go into the live pass, whose validUntil is capped by the
         state's. Records of the highest epoch per (issuer, subject) are kept
@@ -711,6 +712,8 @@ class HeartbeatVitals:
         refuses every live pass (`authority_status_not_active`).
       max_authority_state_seconds: The longest lifetime (validUntil minus
         validFrom) of a state this vitals service takes.
+      require_post_quantum_authority_states: A state needs both proofs. False
+        checks the Ed25519 proof alone, for an authority on an older version.
       is_revoked: Tells whether this server revoked a DID itself. What an
         authority it names signed is refused (`authority_revoked`), and what
         that authority said earlier does not count. It may raise
@@ -794,13 +797,16 @@ class HeartbeatVitals:
     # after the session that followed it showed its secret). Give a
     # JobFreezes with a file to keep them across restarts.
     job_freezes: Optional[JobFreezes] = field(default=None, repr=False)
+    require_post_quantum_authority_states: bool = True
     _job_sessions: Optional[Dict[str, List[str]]] = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
-        from vouch.status.authority import trusted_authority_keys
+        from vouch.crypto.record_proofs import check_rule
+        from vouch.status.authority import trusted_authority_pins
 
         try:
-            self._trusted = trusted_authority_keys(self.trusted_authorities)
+            self._trusted = trusted_authority_pins(self.trusted_authorities)
+            check_rule(self.require_post_quantum_authority_states)
         except ValueError as e:
             raise HeartbeatError(str(e)) from None
         if self.session_lineage not in LINEAGE_MODES:
@@ -861,14 +867,16 @@ class HeartbeatVitals:
         more than `max_missed_intervals` intervals missed."""
         return (self.max_missed_intervals + 2) * float(self.interval_seconds)
 
-    def _overdue(self, since: Any, now: datetime) -> bool:
+    def _overdue(self, since: Any, now: datetime, lapse: Optional[float] = None) -> bool:
         """Whether a session last seen at `since` (ISO text) has lapsed by
-        the clock; a time that cannot be read counts as lapsed."""
+        the clock (quiet for `lapse` seconds, a lapse time by default); a
+        time that cannot be read counts as lapsed."""
         try:
             seen = _parse_iso(since)
         except (TypeError, ValueError):
             return True
-        return (now - seen).total_seconds() >= self._lapse_seconds()
+        limit = self._lapse_seconds() if lapse is None else lapse
+        return (now - seen).total_seconds() >= limit
 
     def _head_condition(self, did: str, head: Dict[str, Any]) -> Optional[str]:
         """The condition of `did`'s chain head when lapses hold until a reset:
@@ -898,7 +906,8 @@ class HeartbeatVitals:
             # it as seen when this vitals service started. Turning the setting on
             # then does not stop agents that are still beating.
             since = started
-        elif self._overdue(last, started):
+        elif self._overdue(last, started, self._restart_lapse_seconds()):
+            # The record may be up to an interval behind the last heartbeat.
             return "lapsed"
         else:
             since = max(_parse_iso(last), started)
@@ -912,21 +921,40 @@ class HeartbeatVitals:
             return True
         return did in getattr(self.store, "_exempt", ())
 
-    def _touch_head(self, did: str, session_id: str, now: datetime) -> None:
-        """Keep the lineage's record of when the agent's head session last
-        beat no more than a third of a lapse time old, so a restart can tell
-        a session that was still beating from one that had lapsed."""
+    def _touch_seconds(self) -> float:
+        """How old the lineage's record of a head's last heartbeat may get
+        before an accepted heartbeat writes it again: one interval. So the
+        journal gets at most one such line per agent per interval, and a
+        restart allows exactly that much (`_restart_lapse_seconds`)."""
+        return float(self.interval_seconds)
+
+    def _restart_lapse_seconds(self) -> float:
+        """How long before this vitals service started a head's recorded last
+        heartbeat may be for its session to count as still beating: a lapse
+        time, plus the interval the record may be behind the last heartbeat."""
+        return self._lapse_seconds() + self._touch_seconds()
+
+    def _touch_due(self, did: str, session_id: str, now: datetime) -> bool:
+        """Whether this heartbeat should be written down as the head's last
+        (`_touch_head`): it is the head's session and the record is at least
+        an interval old."""
         assert self.lineage is not None
         head = self.lineage.head(did)
         if head is None or head.get("session") != session_id:
-            return
+            return False
         last = head.get("seen") or head.get("at")
         try:
             age = (now - _parse_iso(last)).total_seconds()
         except (TypeError, ValueError):
-            age = float("inf")
-        if age >= self._lapse_seconds() / 3:
-            self.lineage.touch_head(did, session_id, _iso(now))
+            return True
+        return age >= self._touch_seconds()
+
+    def _touch_head(self, did: str, session_id: str, now: datetime) -> None:
+        """Write down in the lineage when the agent's head session last beat.
+        Called with no vitals lock held: the journal line is synced to disk
+        before the answer, outside every lock."""
+        assert self.lineage is not None
+        self.lineage.touch_head(did, session_id, _iso(now))
 
     def _room_full(self, now: datetime) -> HeartbeatValidationResult:
         """Refuse a new unlisted agent while the lineage's room is full of
@@ -1072,8 +1100,8 @@ class HeartbeatVitals:
             AUTHORITY_ISSUER_UNTRUSTED,
             AUTHORITY_STATE_MISSING,
             AuthorityStateError,
+            _checked_state,
             authority_state_digest,
-            verify_authority_state,
         )
 
         if not isinstance(state, dict) or not _fits(state, 2 * MAX_AUTHORITY_STATE_BYTES):
@@ -1090,11 +1118,15 @@ class HeartbeatVitals:
             return AUTHORITY_ISSUER_UNTRUSTED, None
         if self.is_revoked is not None and self.is_revoked(issuer):
             return "authority_revoked", None
-        ok, passport = verify_authority_state(
+        keys = self._trusted[issuer]
+        ok, passport = _checked_state(
             state,
-            trusted_authorities=self._trusted,
+            trusted_authorities={issuer: keys},
+            require_post_quantum=self.require_post_quantum_authority_states,
             at_time=now,
             clock_skew_seconds=min(self.max_clock_skew_seconds, 120),
+            option="require_post_quantum_authority_states=False "
+            "(vouch vitals --no-require-post-quantum-states)",
         )
         if not ok or passport is None:
             valid_until = state.get("validUntil")
@@ -1276,6 +1308,7 @@ class HeartbeatVitals:
 
         key = self._session_key(req.subject_did, req.session_id)
         live_pass_time = now
+        touch: Optional[Tuple[str, str, datetime]] = None
 
         with self._lock:
             assert self.lineage is not None
@@ -1533,8 +1566,11 @@ class HeartbeatVitals:
                     self._apply_lineage(
                         req.subject_did, key_mk, decision, _iso(now) if keeps else None
                     )
-                elif keeps:
-                    self._touch_head(req.subject_did, req.session_id, now)
+                if keeps and self._touch_due(req.subject_did, req.session_id, now):
+                    # Also the first heartbeat after a restart, which this
+                    # vitals service takes up again with no change of head.
+                    # Written once the vitals lock is let go.
+                    touch = (req.subject_did, req.session_id, now)
             if authority is not None:
                 self.lineage.put_authority(
                     authority["issuer"], req.subject_did, _stored_record(authority)
@@ -1543,6 +1579,9 @@ class HeartbeatVitals:
             # An epoch the agent reports on its own (`authorityEpoch`) is
             # never recorded and never put in a live pass.
 
+        if touch is not None:
+            # Synced to disk before the answer, with no vitals lock held.
+            self._touch_head(*touch)
         live_pass_authority = (
             {k: authority[k] for k in ("digest", "epoch", "status", "issuer", "valid_until")}
             if authority is not None

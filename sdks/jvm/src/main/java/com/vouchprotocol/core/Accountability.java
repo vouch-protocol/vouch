@@ -5,9 +5,16 @@ package com.vouchprotocol.core;
  *
  * <p>Each method takes one JSON object as text and answers in JSON text. A member that is a signed
  * record ("commitment", "treeHead" ...) is that record's JSON text, so no number in it changes on
- * the way. A signer is {"did", "verificationMethod", "created", "seed"}, the seed in standard
- * base64. A request that cannot be used, or a rule that refuses to sign, throws
+ * the way. A signer is {"did", "verificationMethod", "created", "seed", "mldsaSecretKey",
+ * "mldsaPublicKey"}, the keys in standard base64. A request that cannot be used, or a rule that refuses to sign, throws
  * {@link Vouch.VouchException}.
+ *
+ * <p>Each record carries two signatures, Ed25519 and ML-DSA (new in 5.1.0). A signer with no ML-DSA
+ * key is refused ({@code vouch init --add-post-quantum-key} adds one); "postQuantum": false in the
+ * signer signs with the Ed25519 key alone. A check takes the signer's ML-DSA key as
+ * "mldsaPublicKey", a "u" Multikey ("logMldsaPublicKey" for a tree head,
+ * "committerMldsaPublicKey" beside a commitment); "requirePostQuantum": false reads records of
+ * 5.0.0, which have one signature.
  */
 public final class Accountability {
 

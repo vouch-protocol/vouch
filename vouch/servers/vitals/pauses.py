@@ -125,10 +125,14 @@ class JobPauses:
       store_id: the counter's store id: the cards a word may be for.
       path: the log each pause and go-on is written to, or None to keep them
         in memory only.
-      signer: the vitals service's Signer (Ed25519), which signs the log.
+      signer: the vitals service's Signer, which signs the log with both keys.
         Needed with a file.
       anchor_folder: the job counter's store folder, which keeps a second
         signed copy of the log's head.
+      post_quantum: sign the log with both keys, Ed25519 and ML-DSA. False uses
+        the Ed25519 key alone.
+      require_post_quantum: False reads a log made with an older version, which has one
+        signature, and signs it again with both.
 
     Raises:
       ValueError: the log, its head or its anchor is not as this vitals
@@ -141,6 +145,9 @@ class JobPauses:
         path: Optional[str] = None,
         signer: Any = None,
         anchor_folder: Optional[str] = None,
+        *,
+        post_quantum: bool = True,
+        require_post_quantum: bool = True,
     ) -> None:
         self._store_id = store_id
         self._lock = threading.Lock()
@@ -168,7 +175,14 @@ class JobPauses:
 
             if getattr(signer, "_raw_priv", None) is None:
                 raise ValueError("a pause log needs the vitals service's Ed25519 key")
-            self._log = SignedLog(path, signer, anchor_folder, name="job-pauses")
+            self._log = SignedLog(
+                path,
+                signer,
+                anchor_folder,
+                name="job-pauses",
+                post_quantum=post_quantum,
+                require_post_quantum=require_post_quantum,
+            )
             for n, entry in enumerate(self._log.entries, 1):
                 self._apply(path, n, entry)
 

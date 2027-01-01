@@ -140,6 +140,26 @@ def scenarios(bases: dict) -> list:
         {"VOUCH_KEY": lock["multikey"]},
     )
     add("VOUCH_KEY is a private JWK", env={"VOUCH_KEY": a["privateJwk"]})
+    add(
+        "VOUCH_KEY is a key file's text, and its post-quantum key comes with it",
+        env={"VOUCH_KEY": a["keyFile"]},
+    )
+    add(
+        "VOUCH_KEY is a key file's text with no post-quantum key",
+        env={"VOUCH_KEY": b["keyFile"]},
+    )
+    add(
+        "VOUCH_KEY is a key file's text, with space around it",
+        env={"VOUCH_KEY": "\n  " + a["keyFile"] + "\n"},
+    )
+    add(
+        "VOUCH_KEY is a key file's text for a did:web",
+        env={"VOUCH_KEY": bases["web"]["keyFile"]},
+    )
+    add(
+        "VOUCH_KEY is a key file's text, cut short",
+        env={"VOUCH_KEY": a["keyFile"][:200]},
+    )
     add("VOUCH_KEY names a key file", key_file(a["keyFile"]), {"VOUCH_KEY": "~/key.json"})
     add(
         "the key file names a did:web",

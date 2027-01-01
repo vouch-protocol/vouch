@@ -3,12 +3,12 @@
  * trusted roots trusts no starting point, the same as passing one per call.
  */
 
-import * as crypto from 'crypto';
 
 import { Signer, Verifier, encodeEd25519Public } from '../src';
+import { newEd25519KeyPair } from '../src/ed25519-key';
 
 function party(): { did: string; signer: Signer } {
-  const { privateKey } = crypto.generateKeyPairSync('ed25519');
+  const { privateKey } = newEd25519KeyPair();
   const jwk = privateKey.export({ format: 'jwk' }) as { x: string };
   const did = `did:key:${encodeEd25519Public(new Uint8Array(Buffer.from(jwk.x, 'base64url')))}`;
   return { did, signer: new Signer({ privateKey: jwk as never, did }) };

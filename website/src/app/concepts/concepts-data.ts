@@ -1032,11 +1032,11 @@ def crm_lookup(customer_id: str) -> str:
 
 
 # 1. Your prompt becomes a card, and you say yes once.
-card = owner.job_card("Look up 2 customers", to=lead.did, tools=[crm_lookup],
+card = owner.job_card("Look up 2 customers", to=lead, tools=[crm_lookup],
                       target="acme-dev", approve=lambda screen, body: True, store=store)
 
 # 2. Your agent makes a helper. Both sign their calls under the one card.
-grant = lead.delegate(to=helper.did, action=["crm_lookup"], parent_credential=[card])
+grant = lead.delegate(to=helper, action=["crm_lookup"], parent_credential=[card])
 [by_lead] = sign_tools([crm_lookup], signer=lead.signer, parent_credential=[card])
 [by_helper] = sign_tools([crm_lookup], signer=helper.signer, parent_credential=[card, grant])
 
@@ -2496,7 +2496,6 @@ from vouch.accountability.audit_trail import AuditTrail, load_trail, signed_head
 from vouch.identity.root_of_trust import generate_did_key_identity
 
 keeper = Signer.from_keypair(generate_did_key_identity())  # the service that keeps the log
-key = keeper.get_public_key_multikey()
 
 trail = AuditTrail("audit.jsonl")
 for invoice in ["42", "43", "44"]:
@@ -2512,7 +2511,7 @@ print("edited in the middle:", load_trail("audit.jsonl").verify())
 
 open("audit.jsonl", "w").write("\\n".join(lines[:2]) + "\\n")  # someone cuts the last entry
 print("cut at the end, alone:", load_trail("audit.jsonl").verify())
-print("cut at the end, against the head:", verify_against_head(load_trail("audit.jsonl").entries, head, key))
+print("cut at the end, against the head:", verify_against_head(load_trail("audit.jsonl").entries, head, keeper))
 \`\`\`
 
 It prints this:
@@ -2625,7 +2624,7 @@ These are signatures. They make a record impossible to forge. They do not hide w
 
 - **The reason.** A few fixed words, such as \`no matching rule\`. They stay the same from release to release, so code that matches on them keeps working.
 - **The help.** One or two plain sentences on what to do next. It is fixed text, and never repeats what the caller sent, so a caller can't use it to slip words into your logs or your model.
-- **The code.** A short name for a problem with a chain of grants, or a credential used twice, such as \`scope_exceeds_parent\` or \`nonce_replay\`. There are 12, spelled the same in every language.
+- **The code.** A short name a program can match on. It names a problem with a chain of grants, a credential used twice, or a job card, such as \`scope_exceeds_parent\`, \`nonce_replay\` or \`job_full\`. There are 29, spelled the same in every language. [The help guide lists them all](/help/#refusal-codes).
 
 ## Where you see them
 

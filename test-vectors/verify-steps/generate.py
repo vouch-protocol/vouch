@@ -308,6 +308,7 @@ def run(case: Dict[str, Any], store: str) -> Tuple[Any, Host]:
         replay_store=host,
         max_depth=None,
         pin_did_key=True,
+        callers_by_name=(),
     )
     if host.unreadable:
         # The core is stricter here on purpose: the reference may read such a

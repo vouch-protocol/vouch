@@ -14,9 +14,9 @@
  * nor may any helper below it. The rule is the Rust core's.
  */
 
-import { AgentIdentity, heldChainOf, holdChain } from './agent';
-import { REPLICA_OF, grantChain } from './grant-chain';
-import { grantFor, grantedIntent, signChecked } from './operator-grant';
+import { AgentIdentity } from './agent';
+import { REPLICA_OF, delegateeMembers, grantChain } from './grant-chain';
+import { grantFor, grantedIntent, heldChainOf, holdChain, signChecked } from './operator-grant';
 import { signsPostQuantum } from './pq-defaults';
 import type { Signer } from './signer';
 import type { Intent, SignOptions } from './types';
@@ -128,15 +128,18 @@ export async function issueReplicaIdentity(
       }
     }
   }
+  const postQuantum = signsPostQuantum(options.postQuantum);
+  // The grant names the replica's post-quantum keys, so no server has to be
+  // told of a copy made a moment ago. With one signature it names none: a
+  // named key would ask for its proof.
   const intent: Record<string, unknown> = {
     action: under.parent === undefined ? options.action : replicaAction(options.action, under.parent),
     target: inherited(options.target, 'target', under.parent),
     resource: inherited(options.resource, 'resource', under.parent),
-    delegatee: replica.did,
+    ...delegateeMembers(postQuantum ? replica : replica.did),
     [REPLICA_OF]: parentDid,
   };
   const validSeconds = options.validSeconds ?? 86400;
-  const postQuantum = signsPostQuantum(options.postQuantum);
   if (under.parent === undefined) {
     const grant = await signChecked(own, { intent: intent as unknown as Intent, validSeconds, postQuantum });
     holdChain(replica, [grant]);

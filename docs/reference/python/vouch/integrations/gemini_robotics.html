@@ -643,7 +643,10 @@ before any check. The pixels themselves are never checked.</li>
 the robot's own controller (a vision-language-action model). The
 call is signed together with the robot's physical limits, so the
 controller checks each motor command itself
-(<code><a href="#check_motor_command">check_motor_command()</a></code>).</li>
+(<code><a href="#check_motor_command">check_motor_command()</a></code>). When another tool needs a person's
+approval, the order is narrowed to what the tools that run without
+a person may do, and setup refuses a tool set where that cannot
+keep a hand-off step from doing what the other tool waits for.</li>
 </ul>
 </div>
 
@@ -897,13 +900,14 @@ Live session only when this returns it.</p>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">signed_record</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">signed_record</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="o">*</span>, </span><span class="param"><span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#RobotTools.signed_record"></a>
     
-            <div class="docstring"><p>The whole audit trail, signed by the robot (a <code>VouchAuditTrailExport</code>).</p>
+            <div class="docstring"><p>The whole audit trail, signed by the robot (a <code>VouchAuditTrailExport</code>)
+with its two keys. <code>post_quantum=False</code> signs with the Ed25519 key alone.</p>
 </div>
 
 
@@ -989,7 +993,14 @@ refused;</li>
 <li><code>point</code> (meters, in the work area's frame) is inside the work area;</li>
 <li>the force, speed, people-near flag, zone and time of day fit the
 physical limits. A value the limits need but the command leaves out is
-refused, and <code>near_humans</code> left as None counts as a person near.</li>
+refused, and <code>near_humans</code> left as None counts as a person near;</li>
+<li>when another tool needs a person's approval, the order carries
+<code>handOffLimits</code>: the most force and speed the tools that run without
+a person may use. The command must fit them too, and those reasons start
+with <code>hand_off_limits:</code>. A hand-off order under a grant that names
+tools needing approval (<code>needs_approval</code> in
+<code><a href="#issue_robot_grant">issue_robot_grant()</a></code>) and carries no such limits is refused as
+<code>order_not_verified</code>.</li>
 </ul>
 
 <p><code>post_quantum=False</code> is the opt-out, for a robot whose guard runs with
@@ -1088,7 +1099,7 @@ an ML-DSA key still needs that proof.</li>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">issue_robot_grant</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">operator</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">tools</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">area</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">limits</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">rate</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">grant_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">issue_robot_grant</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">operator</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">tools</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">area</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">limits</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">rate</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">needs_approval</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">grant_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -1103,7 +1114,10 @@ features and both for the robot's DID <code>robot</code>:</p>
 <li><code>toolGrant</code>: a delegation grant naming the tools the robot may call
 (its actions), on the resource <code>resource</code> (default <code>robot/&lt;DID&gt;</code>),
 and, when given, the call <code>rate</code> (for example
-<code>{"limit": 30, "window": "PT1M"}</code>: at most 30 calls a minute);</li>
+<code>{"limit": 30, "window": "PT1M"}</code>: at most 30 calls a minute) and
+the tools in <code>needs_approval</code> (for example <code>["grip"]</code>): every guard
+under the grant asks a person before they run, and a step it hands to
+the robot's controller may do only what its other tools may do;</li>
 <li><code>areaGrant</code>: a geoscoped grant with the work area (a box, sphere or
 altitude band in meters) and, when given, the physical <code>limits</code>
 (<code>maxForceN</code>, <code>maxSpeedMps</code>, <code>maxSpeedNearHumansMps</code>,

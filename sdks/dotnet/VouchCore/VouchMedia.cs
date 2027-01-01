@@ -144,7 +144,14 @@ public sealed class MediaHost
     public Func<string, string?>? FetchDocument { get; init; }
 }
 
-/// <summary>Signed media, covenants, and who made what.</summary>
+/// <summary>
+/// Signed media, covenants, and who made what. A signed record carries two
+/// signatures, Ed25519 and ML-DSA: with "seedB64" give "mldsaSecretKey" and
+/// "mldsaPublicKey" (standard base64), or "postQuantum": false. A check asks
+/// for both: give the signer's "mldsaPublicKey" ("u" Multikey; attribution
+/// takes "humanMldsaKey" and "aiMldsaKey"), or "requirePostQuantum": false to
+/// read records made with 5.0.0 or older.
+/// </summary>
 public static class VouchMedia
 {
     private static JsonObject Run(string fn, JsonObject members, bool needsNow) =>
@@ -405,7 +412,13 @@ public static class VouchTransport
     public static JsonObject InboxUrl(string did) => Run("inbox", new JsonObject { ["did"] = did }, false);
 }
 
-/// <summary>Signed tools, checks for a set of tools, and the key scan.</summary>
+/// <summary>
+/// Signed tools, checks for a set of tools, and the key scan. A signed tool
+/// carries two signatures. SignTool takes the signer's
+/// "mldsaSecretKey" and "mldsaPublicKey", or "postQuantum": false. CheckTool
+/// takes "publishers" as {DID: {"ed25519", "mldsa"}}, or "requirePostQuantum":
+/// false for records made with 5.0.0 or older.
+/// </summary>
 public static partial class VouchTools
 {
     private static JsonObject Run(string fn, JsonObject members, bool needsNow) =>

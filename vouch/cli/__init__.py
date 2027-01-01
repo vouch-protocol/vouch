@@ -590,6 +590,7 @@ def _keep_existing_identity(did: str, args: argparse.Namespace) -> int:
     except Exception as e:
         print(f"❌ Error reading identity: {e}", file=sys.stderr)
         return 1
+    added = not had_key
     if had_key:
         print("It already has a post-quantum key.")
     else:
@@ -606,10 +607,16 @@ def _keep_existing_identity(did: str, args: argparse.Namespace) -> int:
         if had_slh:
             print("It already has an SLH-DSA key.")
         else:
+            added = True
             print(
                 "✅ Added an SLH-DSA key (SLH-DSA-SHA2-128s, #key-3) and saved it with the "
                 "identity."
             )
+    if added and did.startswith("did:key:"):
+        print(
+            "   Grants it holds do not name the new key. Ask for each of them again, with the line "
+            "that vouch whoami --keys prints now. A server that pins its keys needs that line too."
+        )
     print(f"Saved at: {km._get_filename(did)}")
     # A key file written before the post-quantum key was added gets it now.
     try:
@@ -669,9 +676,10 @@ def _print_did_web_hosting(did: str, saved: bool, file=None, several: bool = Fal
 def _print_did_key_note(file=None) -> None:
     """Say what a did:key identity needs: nothing hosted."""
     file = file or sys.stdout
+    print("\nThis DID needs nothing hosted.", file=file)
     print(
-        "\nThis DID carries its own public key, so it needs nothing hosted. Anyone can "
-        "verify what it signs, offline.",
+        "   To be given permission by someone, send them the file this makes: "
+        "vouch whoami --keys > agent.txt",
         file=file,
     )
     print("   For an identity on your own domain, run: vouch init --domain your.domain", file=file)
@@ -1968,6 +1976,7 @@ def cmd_delegate(args: argparse.Namespace) -> int:
     (--parent, or the file VOUCH_GRANT names) it signs a sub-grant and writes
     the grant chain to hand the delegatee (a JSON list, root first).
     """
+    from vouch.cli._agent_line import read_named
     from vouch.delegation.grants import grant_chain
 
     actions = [a.strip() for a in args.action.split(",") if a.strip()]
@@ -1980,18 +1989,24 @@ def cmd_delegate(args: argparse.Namespace) -> int:
     if identity is None:
         return 1
     private_key, did = identity
-    if not args.to.startswith("did:"):
-        print(
-            "Error: --to takes the agent's DID, which starts with did: (vouch whoami prints it, "
-            "run by that agent)",
-            file=sys.stderr,
-        )
+    try:
+        to = read_named(args.to)
+        if to is None:
+            raise ValueError(
+                "--to takes the agent's DID, the line vouch whoami --keys prints for it, or a "
+                ".txt file with that line"
+            )
+    except (OSError, ValueError) as e:
+        print(f"Error: {e}", file=sys.stderr)
         return 1
+    args.to_did = to.did
     intent: Dict[str, Any] = {
         "action": actions[0] if len(actions) == 1 else actions,
         "resource": resource,
-        "delegatee": args.to,
+        "delegatee": to.did,
     }
+    if to.keys and getattr(args, "post_quantum", None) is not False:
+        intent["delegateeKeys"] = to.keys
     if args.target:
         intent["target"] = args.target
     if getattr(args, "max_spend", None) is not None:
@@ -2039,7 +2054,7 @@ def cmd_delegate(args: argparse.Namespace) -> int:
             return 1
         kind = "Grant" if parent is None else "Grant chain"
         say = sys.stderr if _is_a_stream(args.out) else sys.stdout
-        print(f"{kind} for {args.to} written to: {args.out}", file=say)
+        print(f"{kind} for {to.did} written to: {args.out}", file=say)
     else:
         print(json.dumps(out, separators=(",", ":")))
     start, end = (
@@ -2057,9 +2072,44 @@ def cmd_delegate(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
     print(f"   It ends {grant['validUntil'][:16].replace('T', ' ')} UTC{longer}", file=sys.stderr)
+    if to.needs_key and _has_post_quantum_proof(grant):
+        print(
+            "   A server must pin this agent's ML-DSA key, as the grant does not name it. To avoid "
+            f"that, run vouch whoami --keys > agent.txt where the agent is, then: "
+            f"{_delegate_command(args)}",
+            file=sys.stderr,
+        )
     for line in listed:
         print(f"   {line}", file=sys.stderr)
     return 0
+
+
+def _has_post_quantum_proof(credential: Dict[str, Any]) -> bool:
+    proof = credential.get("proof")
+    proofs = proof if isinstance(proof, list) else [proof]
+    return any(p.get("cryptosuite") != "eddsa-jcs-2022" for p in proofs if isinstance(p, dict))
+
+
+def _delegate_command(args: argparse.Namespace) -> str:
+    """The ``vouch delegate`` this run was, with the agent's line in place of
+    its bare DID."""
+    words = ["vouch", "delegate", "--to", "agent.txt", "--action", args.action]
+    words += ["--resource", args.resource]
+    for flag, value in (
+        ("--target", args.target),
+        ("--parent", getattr(args, "parent", None)),
+        ("--valid-for", args.valid_for),
+        ("--max-spend", getattr(args, "max_spend", None)),
+        ("--status-list", args.status_list),
+        ("--key", getattr(args, "key", None)),
+        ("--did", getattr(args, "did", None)),
+        ("--out", args.out),
+    ):
+        if value is not None:
+            words += [flag, str(value)]
+    if getattr(args, "no_parent", False):
+        words.append("--no-parent")
+    return " ".join(shlex.quote(w) for w in words)
 
 
 def _grant_with_a_slot(
@@ -2105,7 +2155,7 @@ def _grant_with_a_slot(
             grant = signer.sign(**terms, credential_status=held.entry(slot))
             ends = parse_protocol_time(grant["validUntil"])
             held.open[slot] = {
-                "to": args.to,
+                "to": args.to_did,
                 "until": grant["validUntil"],
                 "grant": _rule("contentDigest", grant=grant),
             }
@@ -2126,7 +2176,7 @@ def _grant_with_a_slot(
             f"Servers take that file until {held.good_until:%Y-%m-%d}. Before then, sign it "
             "again: vouch revoke --refresh"
         )
-    named = args.out if args.out and args.out.endswith(".json") else args.to
+    named = args.out if args.out and args.out.endswith(".json") else args.to_did
     lines.append(f"To stop it on every server later: vouch revoke {shlex.quote(named)}")
     return grant, lines
 
@@ -2690,14 +2740,18 @@ def cmd_verify(args: argparse.Namespace) -> int:
     lookups = _policy_lookups(policy)
     network = None if policy is None else policy.network
     try:
-        pins = _mldsa_pins(getattr(args, "mldsa_key", None))
-    except ValueError as e:
+        pins = _key_pins(getattr(args, "mldsa_key", None))
+    except (OSError, ValueError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
     if pins:
         # The policy's own pins come first; then the ones given here.
         lookups = dict(lookups) if lookups else {"key_resolver": lambda did: None}
-        lookups["mldsa_key_resolver"] = _first_answer(lookups.get("mldsa_key_resolver"), pins.get)
+        for kind in ("mldsa", "slhdsa128"):
+            given = {did: keys[kind] for did, keys in pins.items() if kind in keys}
+            name = f"{kind}_key_resolver"
+            if given:
+                lookups[name] = _first_answer(lookups.get(name), given.get)
     try:
         try:
             from vouch.keys import _load_json_text
@@ -2898,7 +2952,10 @@ def cmd_verify(args: argparse.Namespace) -> int:
                     notes.append(f"   DID log for {did} read from {where}")
             return notes
 
-        from vouch.verifier import _policy_refusal, _policy_status_fetch
+        from vouch.policy._names import callers_by_name, names_document
+        from vouch.verifier import _agents_of, _policy_refusal, _policy_status_fetch
+
+        by_name = callers_by_name(names_document(policy)) if policy is not None else []
 
         # The rules a server has for a call. A grant is no call, and the
         # personal policy is no server's.
@@ -2914,7 +2971,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 broken = _within_policy(policy, grant, True)
                 if isinstance(broken, str):
                     return broken
-                return _policy_refusal(policy, grant["credentialSubject"].get("intent"), "", True)
+                intent = grant["credentialSubject"].get("intent")
+                return _policy_refusal(policy, intent, "", True, chain=())
 
             held: Optional[Callable[[Any], Optional[str]]] = None
             if a_server and credential:
@@ -2932,6 +2990,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 from_keystore=from_keystore,
                 policy_refusal=held,
                 grant_limit=grant_limit,
+                by_name=by_name,
             )
             if not args.json:
                 for note in keystore_notes(code == 0):
@@ -2966,6 +3025,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 status_fetch=status_fetch,
                 # Named below, with the lines that pin the ML-DSA key.
                 _mldsa_key_error=True,
+                _callers_by_name=by_name,
             )
         except MissingMLDSAKeyError:
             # --key gave the Ed25519 key alone, and the credential carries an
@@ -2989,7 +3049,13 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 )
         if (servers or servers_grant) and valid and passport is not None:
             # The policy's target and rules, as a server reading it applies them.
-            refusal = _policy_refusal(policy, passport.intent, passport.issuer, bool(servers_grant))
+            refusal = _policy_refusal(
+                policy,
+                passport.intent,
+                passport.issuer,
+                bool(servers_grant),
+                chain=_agents_of(passport),
+            )
             if refusal is not None:
                 return _print_refused(refusal, issuer, args.json)
         if public_key:
@@ -3015,6 +3081,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 }
                 if passport.delegation_chain:
                     result["delegation_root"] = passport.delegation_chain[0].issuer
+                if passport.key_named_by is not None:
+                    result["key_named_by"] = passport.key_named_by
                 if passport.parent_grant_digest is not None:
                     result["parent_grant_digest"] = passport.parent_grant_digest
                 if grant_delegatee is not None:
@@ -3035,6 +3103,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 if passport.delegation_chain:
                     print(f"   Chain:   starts at {_plain(passport.delegation_chain[0].issuer)}")
                 print(f"   Signature checked against {key_source}")
+                if passport.key_named_by is not None:
+                    print(f"   Its second key was named by {_plain(passport.key_named_by)}")
                 if not lookups.get("check_status", True) and _status_lists_of(credential):
                     print(_REVOCATION_OFF)
                 for note in keystore_notes(True):
@@ -3270,6 +3340,7 @@ def _verify_grant_chain(
     from_keystore: Sequence[str] = (),
     policy_refusal: Optional[Callable[[Any], Optional[str]]] = None,
     grant_limit: Optional[float] = None,
+    by_name: Sequence[str] = (),
 ) -> int:
     """`vouch verify` on a grant chain: a JSON list of grants, root first, as
     `vouch delegate --parent` writes it. Every grant is checked, from a root
@@ -3303,6 +3374,7 @@ def _verify_grant_chain(
             lookups,
             replay_store=False,
             grants_only=True,
+            callers_by_name=by_name,
         )
         leaf = result.leaf if result.ok else None
         if leaf is None:
@@ -3443,6 +3515,40 @@ def _cli_policy(path: Optional[str] = None) -> Optional[Any]:
         raise
 
 
+def _short_root(given: str) -> str:
+    """A root as a person can type it again: the file for a long line."""
+    return "root.txt" if "=" in given else shlex.quote(given)
+
+
+def _say_no_such_file(given: str) -> None:
+    """Say that a root written like a file was taken as a domain."""
+    from vouch.cli._agent_line import reads_as_domain
+
+    if reads_as_domain(given):
+        name = _plain(given.strip())
+        print(f"   There is no file {name} here, so this trusts the web domain {name}")
+
+
+def _say_roots_without_a_key(policy: Any, dids: Iterable[str]) -> None:
+    """For each root in ``dids`` whose ML-DSA key the policy does not pin: say
+    that calls stay refused until it is added, and the line that adds it."""
+    if not policy.credential.require_post_quantum:
+        return
+    missing = set(_names_without_a_key(policy))
+    for did in dict.fromkeys(dids):
+        if did not in missing:
+            continue
+        print(
+            f"   Calls stay refused until this policy also has the second key of {did}: it signs "
+            "with two keys, and its DID names only one"
+        )
+        print(
+            f"   To add it: vouch trust --mldsa-key {shlex.quote(did)}=KEY"
+            f"{_policy_option(policy.source)}"
+        )
+        print("   KEY is what vouch whoami --mldsa-key prints where that identity is")
+
+
 def _trust_command(args: argparse.Namespace, *, name: str = "", yes: bool = False) -> str:
     """The trust (or untrust) command this run was, for a message to repeat."""
     words = ["vouch", name or args.command, args.root]
@@ -3464,24 +3570,33 @@ def cmd_trust(args: argparse.Namespace) -> int:
     """Save, list or remove trusted starting points for delegation chains, in
     the policy in use here: --policy, VOUCH_POLICY,
     ./vouch-policy.json, else the personal one ($VOUCH_DIR/policy.json).
-    --mldsa-key DID=KEY pins a did:key's ML-DSA key there too, so its
-    post-quantum proof can be checked."""
+    A did:key root is trusted with its post-quantum key: its line (or a file
+    with it) tells the key, or the identity is saved on this computer.
+    --mldsa-key pins the key of anyone else."""
+    from vouch.cli._agent_line import read_named, reads_as_domain
     from vouch.policy import load_policy
     from vouch.policy._edit import change_root, policy_in_use, root_argument
 
     add = args.command != "untrust"
     try:
-        pins = _mldsa_pins(getattr(args, "mldsa_key", None))
-    except ValueError as e:
+        pins = _key_pins(getattr(args, "mldsa_key", None))
+        a_name = args.root is not None and not reads_as_domain(args.root)
+        named = read_named(args.root) if a_name else None
+    except (OSError, ValueError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
+    root = args.root if named is None else named.did
+    if add and named is not None and named.keys:
+        if pins.setdefault(named.did, named.keys) != named.keys:
+            print(f"Error: two different keys are given for {named.did}", file=sys.stderr)
+            return 1
     try:
         path, personal = policy_in_use(args.policy)
         _reach(path)
         if not personal and not os.path.lexists(path):
-            named = "--policy" if args.policy else "VOUCH_POLICY"
-            wanted = shlex.quote(args.root) if args.root and add else "yourcompany.com"
-            print(f"Error: there is no file {path} ({named} names it)", file=sys.stderr)
+            says = "--policy" if args.policy else "VOUCH_POLICY"
+            wanted = _short_root(args.root) if args.root and add else "yourcompany.com"
+            print(f"Error: there is no file {path} ({says} names it)", file=sys.stderr)
             print(
                 f"   To make it: vouch policy init {shlex.quote(path)} --root {wanted}",
                 file=sys.stderr,
@@ -3498,7 +3613,7 @@ def cmd_trust(args: argparse.Namespace) -> int:
             for did in saved:
                 print(f"   {did}")
             return 0
-        change = change_root(args.root, add=add, path=args.policy, confirmed=args.yes)
+        change = change_root(root, add=add, path=args.policy, confirmed=args.yes)
     except PolicyError as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
@@ -3521,16 +3636,18 @@ def cmd_trust(args: argparse.Namespace) -> int:
             if add
             else f"{change.root} was not trusted ({path})."
         )
-        if add and pins:
-            return _pin_in_policy(path, pins)
+        if add and pins and _pin_in_policy(path, pins):
+            return 1
+        if add:
+            _say_roots_without_a_key(load_policy(path, env={}), [change.root])
         return 0 if add else 1
     print(f"Trusted: {change.root}" if add else f"No longer trusted: {change.root}")
     print(f"   Saved in {path}")
-    if pins:
-        return _pin_in_policy(path, pins)
+    if pins and _pin_in_policy(path, pins):
+        return 1
     if change.anyone:
         print("   It may still call, as anyone may: trust.allowAnyIssuer is on in that file.")
-    if add and not root_argument(args.root).startswith("did:"):
+    if add and not root_argument(root).startswith("did:"):
         print(
             "   A bare domain means its did:web. A did:webvh identity on that domain "
             "is trusted by its exact DID: vouch trust did:webvh:..."
@@ -3538,13 +3655,18 @@ def cmd_trust(args: argparse.Namespace) -> int:
     if not personal:
         print("   A server that is running reads it when it starts again.")
     elif add:
-        print(f"   For a server: vouch policy init --root {shlex.quote(root_argument(args.root))}")
+        given = args.root if named is not None and named.keys else root_argument(root)
+        print(f"   For a server: vouch policy init --root {_short_root(given)}")
+    if add:
+        _say_no_such_file(args.root)
+        _say_roots_without_a_key(load_policy(path, env={}), [change.root])
     return 0
 
 
-def _pin_in_policy(path: str, pins: Dict[str, str]) -> int:
-    """Pin the ML-DSA keys in ``pins`` in the policy at ``path``, and say so."""
-    from vouch.policy._edit import in_turns, is_personal, one_at_a_time, pin_mldsa_keys
+def _pin_in_policy(path: str, pins: Dict[str, Dict[str, str]]) -> int:
+    """Pin the post-quantum keys in ``pins`` in the policy at ``path``, and say
+    so."""
+    from vouch.policy._edit import in_turns, is_personal, one_at_a_time, pin_keys
 
     try:
         if is_personal(path):
@@ -3552,7 +3674,7 @@ def _pin_in_policy(path: str, pins: Dict[str, str]) -> int:
 
         def pin() -> List[str]:
             with one_at_a_time(path):
-                return pin_mldsa_keys(path, pins)
+                return pin_keys(path, pins)
 
         changed = in_turns(pin)
     except PolicyError as e:
@@ -4593,8 +4715,15 @@ def _policy_init_usage(args: argparse.Namespace) -> int:
 
 
 def _policy_init(args: argparse.Namespace) -> int:
+    from vouch.cli._agent_line import Named, read_named, reads_as_domain
     from vouch.policy import Policy
-    from vouch.policy._edit import allow_signing, is_personal, one_at_a_time, replace_text
+    from vouch.policy._edit import (
+        allow_signing,
+        is_personal,
+        one_at_a_time,
+        pin_entry,
+        replace_text,
+    )
     from vouch.policy._file import DEFAULT_POLICY_FILES, parse_policy_text
     from vouch.policy._textedit import document_text
 
@@ -4634,11 +4763,18 @@ def _policy_init(args: argparse.Namespace) -> int:
         )
         return 1
     try:
-        roots = list(dict.fromkeys(_root_did(r) for r in args.root or []))
+        named = [
+            (None if reads_as_domain(r) else read_named(r)) or Named(_root_did(r), None)
+            for r in args.root or []
+        ]
+        roots = list(dict.fromkeys(_root_did(root.did) for root in named))
         starter = _starter_policy(args, roots, own)
+        pins = {root.did: pin_entry(root.did, root.keys) for root in named if root.keys}
+        if pins:
+            starter["trust"]["keys"] = pins
         is_yaml = path.lower().endswith((".yaml", ".yml"))
         text = document_text(starter, yaml=is_yaml)
-        Policy.from_dict(
+        policy = Policy.from_dict(
             parse_policy_text(text.encode(), path, yaml=is_yaml)[0], source=path, env={}
         )
         os.makedirs(os.path.dirname(os.path.realpath(path)), exist_ok=True)
@@ -4671,7 +4807,7 @@ def _policy_init(args: argparse.Namespace) -> int:
                     starter.setdefault("checks", {})["revokedList"] = kept
                     text = document_text(starter, yaml=is_yaml)
                 replace_text(path, text, private=True)
-    except (PolicyError, TrustedRootError) as e:
+    except (PolicyError, TrustedRootError, ValueError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
     except OSError as e:
@@ -4776,16 +4912,20 @@ def _policy_init(args: argparse.Namespace) -> int:
         print("   Start your server in this folder. It reads the file by itself.")
     else:
         print(f"   Start your server with VOUCH_POLICY={shlex.quote(path_as_found(path))}")
+    for given in args.root or []:
+        _say_no_such_file(given)
+    _say_roots_without_a_key(policy, roots)
     if roots:
         # A root is a company's domain (did:web) or any other DID, so the
         # line names it instead of calling it a company.
         signer = roots[0] if len(roots) == 1 else "one of the identities above"
+        print("   Each agent sends its keys: vouch whoami --keys > agent.txt")
         print(f"   Then give each agent a grant, signed as {signer}:")
         resource = next(filter(None, map(_under_pattern, args.resource or [])), "TOOL")
         action = ",".join(args.action) if args.action else "TOOL"
         target = f" --target {shlex.quote(args.target)}" if args.target else ""
         print(
-            f"   vouch delegate --to AGENT_DID --action {shlex.quote(action)}{target} "
+            f"   vouch delegate --to agent.txt --action {shlex.quote(action)}{target} "
             f"--resource {shlex.quote(resource)} --out grant.json"
         )
         if getattr(args, "excepts", None):
@@ -4803,8 +4943,29 @@ def _policy_exists(path: str, args: argparse.Namespace) -> int:
     if args.root:
         print("   To add to it instead:", file=sys.stderr)
         for given in args.root:
-            print(f"   vouch trust {shlex.quote(given)}{_policy_option(path)}", file=sys.stderr)
+            print(f"   vouch trust {_short_root(given)}{_policy_option(path)}", file=sys.stderr)
     return 1
+
+
+def _names_without_a_key(policy: Any) -> List[str]:
+    """Each did:key that signs under the policy with nobody above it to name
+    its ML-DSA key, and that the policy pins none for: the roots, and with no
+    roots the callers it names."""
+    trust = policy.trust
+    alone = trust.roots or tuple(sorted({*trust.issuers, *trust.keys}))
+    return [
+        did
+        for did in alone
+        if did.startswith("did:key:") and not getattr(trust.keys.get(did), "mldsa", None)
+    ]
+
+
+def _key_command(policy: Any, did: str) -> str:
+    """How the key of ``did`` gets into the policy, in one line."""
+    if did in policy.trust.roots:
+        command = f"vouch trust --mldsa-key {did}=KEY{_policy_option(policy.source)}"
+        return f"Run {command}, with the KEY that vouch whoami --mldsa-key prints there"
+    return 'Add it there as "mldsa": vouch whoami --mldsa-key prints it where that identity is'
 
 
 def cmd_policy(args: argparse.Namespace) -> int:
@@ -4845,6 +5006,13 @@ def cmd_policy(args: argparse.Namespace) -> int:
                 "no target: an MCP server uses its own name, any other server needs one",
                 file=notes,
             )
+        if policy.credential.require_post_quantum:
+            for did in _names_without_a_key(policy):
+                print(
+                    f"{did} is a did:key with no ML-DSA key in trust.keys, so what it signs is "
+                    f"refused. {_key_command(policy, did)}",
+                    file=notes,
+                )
         also = callers_without_a_grant(policy.trust) if policy.trust.roots else ()
         if also and not policy.chain_required():
             print(
@@ -4986,6 +5154,7 @@ def cmd_history(args: argparse.Namespace) -> int:
             keys=keys,
             log_public_key=args.log_key,
             mldsa_keys=mldsa_keys,
+            require_post_quantum=args.require_post_quantum,
         )
     except ValueError as e:
         print(f"Error: {e}", file=sys.stderr)
@@ -5002,94 +5171,123 @@ def cmd_whoami(args: argparse.Namespace) -> int:
 
     That is the identity `vouch sign` and `vouch delegate` use: --did or
     VOUCH_DID, else the DID of the key VOUCH_KEY names, else the saved
-    identity in the keystore folder: the only one there. With --mldsa-key it
-    prints that identity's ML-DSA public key instead (a Multikey that starts
-    with "u"), for a verifier to pin: a did:key names its Ed25519 key alone.
+    identity in the keystore folder: the only one there. A did:key names its
+    Ed25519 key alone, so --keys prints one line with the DID and every
+    post-quantum public key it signs with, for whoever gives it permission or
+    trusts it. --mldsa-key prints the ML-DSA key alone (a Multikey that starts
+    with "u").
     """
     did = _own_did(getattr(args, "did", None))
     if did is None:
         return 1
-    if not getattr(args, "mldsa_key", False):
+    from vouch.delegation.grants import agent_line
+
+    keys_line = getattr(args, "keys", False)
+    if not (keys_line or getattr(args, "mldsa_key", False)):
         print(did)
         return 0
+    if keys_line and not did.startswith("did:key:"):
+        print(did)
+        print(
+            "   Its DID document lists its keys, so its DID is all anyone needs.", file=sys.stderr
+        )
+        return 0
     try:
-        key = _own_mldsa_key(did)
-    except (OSError, ValueError, IdentityError) as e:
+        keys = _own_keys(did)
+        if keys is None:
+            return 1
+        print(agent_line(did, **keys) if keys_line else keys["mldsa"])
+    except (OSError, ValueError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
-    if key is None:
-        return 1
-    print(key)
     return 0
 
 
-def _own_mldsa_key(did: str) -> Optional[str]:
-    """The ML-DSA public Multikey of the identity ``did`` the CLI signs as:
-    from the key VOUCH_KEY names, else from the saved identity. None when
-    there is none (the reason is already printed)."""
-    from vouch.crypto import multikey as vouch_multikey
-    from vouch.keys.source import key_spec, load_keys
+def _own_keys(did: str) -> Optional[Dict[str, str]]:
+    """The post-quantum public keys (``{"mldsa", "slhdsa128"}``, Multikey text)
+    of the identity ``did`` the CLI signs as: from the key VOUCH_KEY names,
+    else from the saved identity. None when it holds no ML-DSA key (the reason
+    is already printed)."""
+    from vouch.cli._agent_line import keys_here
 
-    spec = key_spec()
-    if spec is not None and spec.kind in ("inline", "file", "keyring"):
-        _, _, mldsa, _ = load_keys(spec, passphrase_from_env())
-        if mldsa is not None:
-            return vouch_multikey.encode_mldsa_public(mldsa[0])
-    km = KeyManager()
-    if km.get_public_key(did) is None:
+    try:
+        keys = keys_here(did, own=True)
+    except IdentityLockedError:
+        print(
+            f"Error: {did} is locked: set VOUCH_KEY_PASSPHRASE to read its ML-DSA key",
+            file=sys.stderr,
+        )
+        return None
+    if not keys or "mldsa" not in keys:
         print(
             f"Error: {did} holds no post-quantum key here. Add one with "
             "vouch init --add-post-quantum-key",
             file=sys.stderr,
         )
         return None
-    locked = km.is_locked(did)
-    passphrase = passphrase_from_env() if locked else None
-    if locked and not passphrase:
-        print(
-            f"Error: {did} is locked: set VOUCH_KEY_PASSPHRASE to read its ML-DSA key",
-            file=sys.stderr,
-        )
+    return keys
+
+
+def _saved_mldsa_key(did: str) -> Optional[str]:
+    """The ML-DSA public Multikey of ``did`` when it is an identity saved here,
+    else None. For one's own records, which need no key given."""
+    try:
+        km = KeyManager()
+        if km.get_public_key(did) is None:
+            return None
+        return km.post_quantum_public_key(did, passphrase_from_env() if km.is_locked(did) else None)
+    except (OSError, ValueError):
         return None
-    key = km.post_quantum_public_key(did, passphrase)
-    if key is None:
-        print(
-            f"Error: {did} holds no post-quantum key. Add one with "
-            "vouch init --add-post-quantum-key",
-            file=sys.stderr,
-        )
-    return key
 
 
-def _mldsa_pins(given: Optional[Sequence[str]], flag: str = "--mldsa-key") -> Dict[str, str]:
-    """``DID=KEY`` values, each an ML-DSA public Multikey ("u") pinned for
-    that DID, by DID.
+def _key_pins(
+    given: Optional[Sequence[str]], flag: str = "--mldsa-key"
+) -> Dict[str, Dict[str, str]]:
+    """The post-quantum keys to pin, by DID: ``{"mldsa": ..., "slhdsa128":
+    ...}``, the second when it is given. Each value is ``DID=KEY``, the line
+    ``vouch whoami --keys`` prints, or a ``.txt`` file with it.
 
     Raises:
-      ValueError: a value is not DID=KEY, its key is not an ML-DSA public
-        key, or a DID is named twice with different keys.
+      ValueError: a value is none of them, holds no ML-DSA public key, or a
+        DID is named twice with different keys.
+      OSError: a file cannot be read.
     """
+    from vouch.cli._agent_line import text_of_file, is_file_name
     from vouch.crypto import multikey as vouch_multikey
 
-    pins: Dict[str, str] = {}
+    pins: Dict[str, Dict[str, str]] = {}
     for value in given or ():
-        did, sep, key = value.partition("=")
-        did, key = did.strip(), key.strip()
-        if not sep or not did.startswith("did:") or not key:
+        text = text_of_file(value.strip()) if is_file_name(value.strip()) else value
+        did, sep, rest = text.partition("=")
+        did = did.strip()
+        if not sep or not did.startswith("did:") or not rest.strip():
             raise ValueError(
-                f"{flag} takes DID=KEY: the DID, then the ML-DSA key that `vouch whoami "
-                "--mldsa-key` prints for it"
+                f"{flag} takes the line that `vouch whoami --keys` prints for the signer "
+                "(DID=KEY), or a .txt file with it"
             )
-        try:
-            algorithm, raw = vouch_multikey.decode(key)
-        except ValueError as e:
-            raise ValueError(f"{flag} for {did}: {e}") from None
-        if vouch_multikey.mldsa_algorithm_of_length(len(raw)) != algorithm:
-            raise ValueError(f"{flag} for {did}: the key is not an ML-DSA public key")
-        if pins.get(did, key) != key:
+        keys: Dict[str, str] = {}
+        for key in (k.strip() for k in rest.split(",")):
+            try:
+                algorithm, raw = vouch_multikey.decode(key)
+            except ValueError as e:
+                raise ValueError(f"{flag} for {did}: {e}") from None
+            name = "slhdsa128" if algorithm == vouch_multikey.SLHDSA128 else "mldsa"
+            if name == "mldsa" and vouch_multikey.mldsa_algorithm_of_length(len(raw)) != algorithm:
+                raise ValueError(f"{flag} for {did}: the key is not an ML-DSA public key")
+            if keys.get(name, key) != key:
+                raise ValueError(f"{flag} for {did}: it holds two different keys of one kind")
+            keys[name] = key
+        if "mldsa" not in keys:
+            raise ValueError(f"{flag} for {did}: there is no ML-DSA public key in it")
+        if pins.get(did, keys) != keys:
             raise ValueError(f"{flag} names {did} twice, with two different keys")
-        pins[did] = key
+        pins[did] = keys
     return pins
+
+
+def _mldsa_pins(given: Optional[Sequence[str]]) -> Dict[str, str]:
+    """The ML-DSA keys of :func:`_key_pins`, by DID."""
+    return {did: keys["mldsa"] for did, keys in _key_pins(given).items()}
 
 
 _UNSIGNED_SAYS = {
@@ -5637,7 +5835,7 @@ def cmd_root_verify_chain(args: argparse.Namespace) -> int:
 
     try:
         pins = _mldsa_pins(getattr(args, "mldsa_key", None))
-    except ValueError as e:
+    except (OSError, ValueError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
     result = verify_identity_chain(
@@ -5805,7 +6003,7 @@ def cmd_agent_verify(args: argparse.Namespace) -> int:
         return 1
     try:
         given = _mldsa_pins(getattr(args, "mldsa_key", None))
-    except ValueError as e:
+    except (OSError, ValueError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
     # The ML-DSA keys the policy pins, then the ones given here.
@@ -6327,10 +6525,7 @@ def _cmd_media_sign_native(args: argparse.Namespace) -> int:
         if identity is None:
             return 1
         private_key_json, did = identity
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
-        key = jwk.JWK.from_json(private_key_json)
-        private_key = Ed25519PrivateKey.from_private_bytes(base64.urlsafe_b64decode(key.d + "=="))
+        signer = _cli_signer(private_key_json, did)
 
         # Sign the image
         output_path = (
@@ -6339,12 +6534,13 @@ def _cmd_media_sign_native(args: argparse.Namespace) -> int:
 
         result = sign_image_native(
             source_path=source_path,
-            private_key=private_key,
+            private_key=signer,
             did=did,
             display_name=display_name,
             email=email,
             credential_type="PRO" if args.pro else "FREE",
             output_path=output_path,
+            **_post_quantum_choice(args),
         )
 
         if result.success:
@@ -6368,6 +6564,19 @@ def _cmd_media_sign_native(args: argparse.Namespace) -> int:
             print(f"   Depth:  {result.signature.chain_depth}")
             print(f"   Trust:  {result.signature.chain_strength:.0%}")
             print(f"\n🔗 Verify: {generate_verify_shortlink(result.signature)}")
+            if result.signature.mldsa_signature and did.startswith("did:key:"):
+                # A did:key names the Ed25519 key alone. A throwaway key is
+                # printed whole here, or nobody could check the record later.
+                key = "KEY"
+                print("\n🔑 To check it, others need your second key too.")
+                if _saved_mldsa_key(did) is None:
+                    key = signer.public_key_mldsa_multikey()
+                else:
+                    print("   Send them KEY, which this prints: vouch whoami --mldsa-key")
+                print(
+                    f"   They run: vouch media verify {shlex.quote(Path(result.output_path).name)} "
+                    f"--mldsa-key {did}={key}"
+                )
             return 0
         else:
             print(f"❌ Error signing image: {result.error}", file=sys.stderr)
@@ -6453,6 +6662,7 @@ def _cmd_media_sign_c2pa(args: argparse.Namespace) -> int:
             identity,
             vouch_signer=_cli_signer(private_key_json, did),
             tsa_url=None,
+            **_post_quantum_choice(args),
         )
         result = signer.sign_image(source_path, output_path, title=args.title)
         if not result.success:
@@ -6518,16 +6728,33 @@ def cmd_media_verify(args: argparse.Namespace) -> int:
 def _cmd_media_verify_native(args: argparse.Namespace) -> int:
     """Verify an image's native Vouch signature."""
     try:
-        from vouch.profiles.media.native import verify_image_native, truncate_did
+        from vouch.profiles.media.native import _verify_image, truncate_did
+        from vouch.crypto.record_proofs import mldsa_raw
 
         image_path = Path(args.image)
         if not image_path.exists():
             print(f"❌ Error: File not found: {image_path}", file=sys.stderr)
             return 1
 
+        try:
+            pins = _mldsa_pins(args.mldsa_key)
+        except ValueError as e:
+            print(f"Error: {e}", file=sys.stderr)
+            return 1
+
         # --min-version refuses records in an older format (for example 3.2:
         # only records that cover the whole file).
-        result = verify_image_native(image_path, min_version=getattr(args, "min_version", None))
+        result = _verify_image(
+            image_path,
+            None,
+            public_key=None,
+            allow_did_resolution=True,
+            timeout=10.0,
+            min_version=getattr(args, "min_version", None),
+            mldsa_key_of=lambda did: mldsa_raw(pins.get(did) or _saved_mldsa_key(did)),
+            require_post_quantum=args.require_post_quantum,
+            option=f"vouch media verify {shlex.quote(str(args.image))} --no-require-post-quantum",
+        )
 
         # Only a valid record is shown: the DID's key signed every field of
         # it. Everything but the DID is the signer's own claim.
@@ -6630,7 +6857,7 @@ def _cmd_media_verify_c2pa(args: argparse.Namespace) -> int:
                 return 1
         try:
             pins = _mldsa_pins(getattr(args, "mldsa_key", None))
-        except ValueError as e:
+        except (OSError, ValueError) as e:
             print(f"Error: {e}", file=sys.stderr)
             return 1
         verifier = MediaVerifier(trust_anchors=trust_anchors, mldsa_keys=pins or None)
@@ -7410,11 +7637,17 @@ def _run_command(argv: "list[str] | None") -> int:
         help="The saved identity to print, which must be saved "
         "(default: VOUCH_DID, or the only saved identity)",
     )
-    p_whoami.add_argument(
+    whoami_keys = p_whoami.add_mutually_exclusive_group()
+    whoami_keys.add_argument(
+        "--keys",
+        action="store_true",
+        help="Print one line with the DID and its post-quantum public keys, to send to whoever "
+        "gives this identity permission or trusts it: vouch whoami --keys > agent.txt",
+    )
+    whoami_keys.add_argument(
         "--mldsa-key",
         action="store_true",
-        help="Print the identity's ML-DSA public key instead, for a verifier to pin with "
-        "--mldsa-key DID=KEY",
+        help="Print the identity's ML-DSA public key alone",
     )
 
     # unsigned: what a signed call does when it cannot be signed
@@ -7494,7 +7727,14 @@ def _run_command(argv: "list[str] | None") -> int:
     p_delegate = subparsers.add_parser(
         "delegate", help="Grant another agent's DID part of what you may do"
     )
-    p_delegate.add_argument("--to", required=True, metavar="DID", help="The delegatee's DID")
+    p_delegate.add_argument(
+        "--to",
+        required=True,
+        metavar="AGENT",
+        help="Who gets the grant: the .txt file the agent made with vouch whoami --keys, the line "
+        "in it, or a DID. The line names the agent's post-quantum key, so a server needs to know "
+        "yours alone",
+    )
     p_delegate.add_argument(
         "--action", required=True, help="The action, or a comma-separated list of actions"
     )
@@ -7673,7 +7913,16 @@ def _run_command(argv: "list[str] | None") -> int:
     p_history.add_argument(
         "--audit-head-key",
         metavar="KEY",
-        help="The public key (Multikey or JWK) the audit heads are checked with",
+        help="The public key (Multikey or JWK) the audit heads are checked with. A "
+        "head has two signatures, so give the signer's ML-DSA key too: "
+        "--key DID=mldsa:MULTIKEY",
+    )
+    p_history.add_argument(
+        "--require-post-quantum",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Count an audit head or a log head only when it carries both signatures (on by "
+        "default); use --no-require-post-quantum for heads made with an older version, which have one",
     )
     p_history.add_argument(
         "--audit-head-signer",
@@ -7728,19 +7977,23 @@ def _run_command(argv: "list[str] | None") -> int:
         "trust", help="Trust a starting point for delegation chains, or list the trusted ones"
     )
     p_trust.add_argument(
-        "root", nargs="?", help="A DID or a domain (yourcompany.com means did:web:yourcompany.com)"
+        "root",
+        nargs="?",
+        help="A domain (yourcompany.com means did:web:yourcompany.com), a DID, or for a did:key "
+        "the .txt file its owner made with vouch whoami --keys",
     )
     p_trust.add_argument(
         "--mldsa-key",
         action="append",
         metavar="DID=KEY",
         help=(
-            "Pin a did:key's ML-DSA public key, so its post-quantum proof can be checked "
-            "(repeatable). The signer prints it with vouch whoami --mldsa-key"
+            "Pin the post-quantum key of a did:key that is not a root (repeatable): the line "
+            "that vouch whoami --keys prints for it, or a .txt file with it. A grant that names "
+            "the key needs no pin"
         ),
     )
     p_untrust = subparsers.add_parser("untrust", help="Stop trusting a delegation starting point")
-    p_untrust.add_argument("root", help="The DID or domain to remove")
+    p_untrust.add_argument("root", help="The DID, domain or .txt file to remove")
     for p_roots in (p_trust, p_untrust):
         p_roots.add_argument(
             "--policy",
@@ -7827,10 +8080,10 @@ def _run_command(argv: "list[str] | None") -> int:
     p_policy_init.add_argument(
         "--root",
         action="append",
-        metavar="DOMAIN",
-        help="Whose grants count: a DID or a domain (yourcompany.com means "
-        "did:web:yourcompany.com); repeatable. Enough on its own: callers may then do what "
-        "their grant allows",
+        metavar="ROOT",
+        help="Whose grants count: a domain (yourcompany.com means did:web:yourcompany.com), a "
+        "DID, or for a did:key the .txt file its owner made with vouch whoami --keys; "
+        "repeatable. Enough on its own: callers may then do what their grant allows",
     )
     p_policy_init.add_argument(
         "--action",
@@ -7920,6 +8173,7 @@ def _run_command(argv: "list[str] | None") -> int:
         action="store_true",
         help="Set the credential's type label to PRO (FREE otherwise); a plain marker",
     )
+    _add_post_quantum_option(p_media_sign, "record")
     p_media_sign.add_argument(
         "--c2pa", action="store_true", help="Use C2PA industry standard (requires certificates)"
     )
@@ -7960,10 +8214,17 @@ def _run_command(argv: "list[str] | None") -> int:
         action="append",
         metavar="DID=KEY",
         help=(
-            "With --c2pa: the signer's ML-DSA public key, to check the post-quantum proof of its "
-            "identity with (repeatable). A did:key names its Ed25519 key alone: the signer "
-            "prints the other one with vouch whoami --mldsa-key"
+            "The signer's ML-DSA public key, to check the second signature with (repeatable). A "
+            "did:key names its Ed25519 key alone: the signer prints the other one with vouch "
+            "whoami --mldsa-key. An identity saved here needs no key given"
         ),
+    )
+    p_media_verify.add_argument(
+        "--require-post-quantum",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Native records only: ask for both signatures (on by default). Use "
+        "--no-require-post-quantum for a record made with an older version, which has one",
     )
     p_media_verify.add_argument(
         "--min-version",

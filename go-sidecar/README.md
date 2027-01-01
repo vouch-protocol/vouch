@@ -114,7 +114,7 @@ A request carries `intent`, and may add `validSeconds` (a whole number above zer
 
 To sign under a grant, send the grant (or the grant chain, root first) as `parentCredential`. The sidecar checks the intent against it with the same rules the SDKs apply when they sign, builds the delegation links itself, and refuses anything outside the grant with the SDK's reason. It never signs links sent to it. For an action that spends, put the amount in the intent (`"amount": 50`). A grant with a spending cap needs it on every action, 0 for one that spends nothing.
 
-To sign every credential under one grant, start the sidecar with `VOUCH_GRANT=grant.json` and leave `parentCredential` out. The file is read again for each request. While it is set, a request that brings a grant of its own gets a 403, and so does every request when the file cannot be used. When the intent names a `delegatee`, the answer is the whole grant chain (a JSON list, root first), so the helper can use it as it is.
+To sign every credential under one grant, start the sidecar with `VOUCH_GRANT=grant.json` and leave `parentCredential` out. The file is read again for each request. While it is set, a request that brings a grant of its own gets a 403, and so does every request when the file cannot be used. When the intent names a `delegatee`, the answer is the whole grant chain (a JSON list, root first), so the helper can use it as it is. The `delegatee` can be the agent's DID or the line `vouch whoami --keys` prints. With the line, the grant names the agent's ML-DSA key, and a server that trusts you needs no pin for that agent.
 
 A refusal is plain text with the reason. The `Vouch-Help` header says what to do next. When a grant is the problem, the `Vouch-Code` header has one fixed word, such as `scope_exceeds_parent`, spelled the same in every language, so your program can match on it. A header is left out when there is nothing to put in it.
 
@@ -251,6 +251,7 @@ mux.Handle("POST /charge", h.Protect(chargeHandler, signer.HTTPRoute{Action: "ch
 
 A few things to know:
 
+- Many servers stop a header at 8 KB, and a credential can be larger. So a request with a JSON body can carry it there, as `{"vouchProtocol": {"credential": {...}}, ...}`, with `livePass` and `sessionProof` beside it (new in 5.1.0). The credential then names the URL and `#sha256:` with the SHA-256 of the other members in canonical form (RFC 8785). A request that uses the body and a header is refused. On a route with its own `Resource` or with `UnboundBody`, the signature does not cover the body, so the guard does not look in it, and `LookedInBody` in the answer is false: use nothing from `vouchProtocol` there. Set `BodyCredential: true` to take a credential from the body there too. The guard then refuses a body it cannot read whole as JSON.
 - What the credential must name is the whole path the client asked for. A router that takes a prefix off, such as `/admin`, still counts: a credential for `/x` does not open `/admin/x`.
 - `path:total` is `r.PathValue("total")`, and `body:total` is a member of the JSON body. Write the place your handler reads. Plain `total` works too, and the guard then looks in the path, then in the JSON body, or in the query on a `GET`. When it reads the amount outside the path, it logs once what to write. For the query, write `query:total`, and read it with `r.URL.Query().Get("total")`. `r.FormValue` looks into a form first. A request that also says the amount somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused.
 - On another router, set the path value before the guard: `r.SetPathValue("total", chi.URLParam(r, "total"))`.
@@ -296,7 +297,9 @@ Save a program as `main.go` in `myagent`, then run `go mod tidy && go run .`.
 
 ### Sign, verify, delegate and guard
 
-(`NewAgentIdentity`, `Delegate`, `policy.NewRules` and its options are new in sidecar 1.0.0)
+Tell the guard both keys of the one at the start of the chain. Each grant names the keys of the agent it is for, when you give `Delegate` that agent's `AgentLine`. A company with fifty agents gives a server its own two keys, once.
+
+(`NewAgentIdentity`, `Delegate`, `policy.NewRules` and its options are new in sidecar 1.0.0. `AgentLine` comes in the next version.)
 
 ```go
 package main
@@ -315,7 +318,7 @@ func check(err error) {
     }
 }
 
-// pin gives a policy both public keys of an agent. A did:key names only
+// pin gives a policy both public keys of the boss. A did:key names only
 // the Ed25519 key, so the ML-DSA key is pinned too.
 func pin(a *signer.AgentIdentity) policy.RulesOption {
     ed, err := a.Signer().PublicKeyMultikey()
@@ -340,8 +343,10 @@ func main() {
     // Delegate: the boss hands the helper a smaller permission
     helper, err := signer.NewAgentIdentity("")
     check(err)
+    line, err := helper.AgentLine() // its name and its public keys
+    check(err)
     grant, err := boss.Delegate(signer.DelegateOptions{
-        Action: "read", Target: "files", Resource: "reports", To: helper.DID()})
+        Action: "read", Target: "files", Resource: "reports", To: line})
     check(err)
     cred, err := helper.Sign(signer.SignOptions{
         Action: "read", Target: "files", Resource: "reports/q3", ParentChain: grant})
@@ -349,7 +354,7 @@ func main() {
 
     // Guard: only calls that start from the boss and match a rule may run
     g, err := policy.NewRules(policy.WithTarget("files"), policy.WithTrustedRoot(boss.DID()),
-        pin(boss), pin(helper)).
+        pin(boss)).
         Allow("read", "reports/**").
         Guard(signer.WithAudit(signer.Audit{Off: true})) // leave this out to keep a record
     check(err)
@@ -357,6 +362,10 @@ func main() {
     fmt.Println(d.Allowed) // true
 }
 ```
+
+`d.Passport.KeyNamedBy` says who named the caller's second key, when the guard has it from a grant alone. An agent that your policy names itself needs a key you pinned, or one that the company's own grant names.
+
+A `signer.GuardPolicy` that you write yourself, without a `policy.Policy`, should say in `RuleDIDs` which agents its rules name (an empty list for nobody). Without it, the guard takes a second key from the company's own grant and from no grant further down.
 
 ### Why a check failed, grant limits and exceptions
 
@@ -414,7 +423,7 @@ func main() {
     fmt.Println(out.RevokedEntry) // set when your own revoked list refused it
 
     // A limit on how long a grant may last, and an "except" rule
-    keys, err := json.Marshal(map[string]any{boss.DID(): keysOf(boss), helper.DID(): keysOf(helper)})
+    keys, err := json.Marshal(map[string]any{boss.DID(): keysOf(boss)}) // the grant names the helper's
     check(err)
     check(os.WriteFile("vouch-policy.json", []byte(`{
   "version": 1, "target": "files", "audit": false,
@@ -429,9 +438,11 @@ func main() {
     g, err := p.Guard()
     check(err)
 
+    line, err := helper.AgentLine()
+    check(err)
     try := func(grantSeconds int, resource string) {
         grant, err := boss.Delegate(signer.DelegateOptions{
-            Action: "read", Target: "files", Resource: "reports", To: helper.DID(), ValidSeconds: grantSeconds})
+            Action: "read", Target: "files", Resource: "reports", To: line, ValidSeconds: grantSeconds})
         check(err)
         cred, err := helper.Sign(signer.SignOptions{
             Action: "read", Target: "files", Resource: resource, ParentChain: grant})
@@ -649,8 +660,13 @@ oa := g.CheckOpenAIToolCall(call, sign("pay", "invoice/5"), signer.OpenAIToolCal
 fmt.Println(oa.Allowed)
 
 // A signed A2A agent card (this one carries no credential, so it is refused)
+// A card that lists signer.A2AExtensionURI has its credential in that entry.
 card := []byte(`{"name":"Helper","url":"https://helper.example.com/a2a"}`)
 fmt.Println(g.CheckAgentCard(card, false).Reason)
+
+// Sign a card of your own, exactly as you will serve it. Every address in it must be yours.
+mine := must(agent.SignAgentCard(card, signer.AgentCardOptions{}))
+fmt.Println(mine["vouchCredential"] != nil)
 
 // Hasura: give a role to a request whose credential passes the guard
 hook := must(signer.NewHasuraWebhook(g, signer.HasuraOptions{
@@ -667,9 +683,11 @@ http.Handle("/hasura-auth", hook)
 A revocation registry, grant epochs, a SPIFFE workload check and a live session.
 
 ```go
-// import: context, crypto/ed25519, fmt, time, signer, policy, spiffe
+// import: context, crypto/ed25519, fmt, time, signer, policy, spiffe,
+// github.com/cloudflare/circl/sign
 agent := must(signer.NewAgentIdentity(""))
 ownerKey, ownerPriv, _ := ed25519.GenerateKey(nil)
+ownerMLDSA, ownerMLDSAPriv, _ := signer.GenerateMLDSAKey("") // the second key
 owner := must(signer.DIDKeyFromEd25519(ownerKey))
 
 // Refuse a DID that a revocation registry lists
@@ -677,12 +695,15 @@ registry := signer.NewRevocationRegistry(signer.NewMemoryRevocationStore(), nil)
 must(registry.Revoke(context.Background(), agent.DID(), "key lost", owner, time.Time{}))
 
 // Cancel every permission given before a moment: the authority publishes
-// a signed AuthorityState with a higher epoch
-epochs := must(signer.NewAuthorityEpochs(map[string]ed25519.PublicKey{owner: ownerKey}))
+// a signed AuthorityState with a higher epoch. It carries two signatures
+epochs := must(signer.NewAuthorityEpochs(map[string]ed25519.PublicKey{owner: ownerKey},
+    signer.AuthorityChecking{MLDSAKeys: map[string]sign.PublicKey{owner: ownerMLDSA}}))
 state := must(signer.BuildAuthorityState(signer.BuildAuthorityStateOptions{
     IssuerDID: owner, AuthorityEpoch: 2, ValidSeconds: 300}))
-state["proof"] = must(signer.BuildDataIntegrityProof(state, signer.BuildProofOptions{
-    PrivateKey: ownerPriv, VerificationMethod: signer.SignerVerificationMethod(owner)}))
+state["proof"] = must(signer.BuildDualProof(state, signer.BuildProofSetOptions{
+    Ed25519PrivateKey: ownerPriv, MLDSAPrivateKey: ownerMLDSAPriv,
+    Ed25519VerificationMethod: signer.SignerVerificationMethod(owner),
+    MLDSAVerificationMethod:   owner + "#key-mldsa44-1"}))
 must(epochs.Publish(state))
 
 // Tie a caller's workload (SPIFFE ID) to its credential
@@ -836,6 +857,8 @@ fmt.Println(result.IsValid(), must(signer.ReadAuthorityStatus(state)))
 
 The first part opens `audit.jsonl`. The package `rand` here is `crypto/rand`.
 
+Every signed record carries two signatures (new in 5.1.0), Ed25519 and ML-DSA, and a check needs both of the signer's public keys. To sign with one, say `"postQuantum": false`. To read a record made with 5.0.0 or older, say `"requirePostQuantum": false`. Functions that take options instead of a map have the same two settings: `signer.RecordSigning{PostQuantum: signer.Bool(false)}` and `signer.RecordChecking{RequirePostQuantum: signer.Bool(false)}`.
+
 ```go
 // import: crypto/ed25519, crypto/rand, encoding/base64, encoding/json, fmt, time, signer
 // A log where a changed or missing line shows
@@ -844,13 +867,18 @@ must(trail.Append(signer.AuditEntry{Action: "pay", Actor: "did:web:agent.example
 fmt.Println(must(trail.Verify("", ""))["ok"])
 
 // These calls take and give maps, with the same names in every language.
-// A signer is a DID, a key id, a 32 byte seed and a time.
+// A signer is a DID, a key id, a 32 byte seed, an ML-DSA key pair and a time.
 seed := make([]byte, ed25519.SeedSize)
 rand.Read(seed)
 pub := base64.StdEncoding.EncodeToString(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey))
 did := "did:web:agent.example"
+mlPub, mlKey, _ := signer.GenerateMLDSAKey("") // the second key
+mlRaw, mlSecret := must(mlPub.MarshalBinary()), must(mlKey.MarshalBinary())
+mldsa := must(signer.EncodeMLDSAPublic(mlRaw)) // what a checker is given
 me := map[string]any{"did": did, "verificationMethod": did + "#key-1",
-    "seed": base64.StdEncoding.EncodeToString(seed), "created": time.Now().UTC().Format(time.RFC3339)}
+    "seed": base64.StdEncoding.EncodeToString(seed),
+    "mldsaSecretKey": base64.StdEncoding.EncodeToString(mlSecret),
+    "mldsaPublicKey": base64.StdEncoding.EncodeToString(mlRaw), "created": time.Now().UTC().Format(time.RFC3339)}
 now := me["created"].(string)
 text := func(r map[string]any) string { // the signed document as JSON text
     if s, ok := r["document"].(string); ok {
@@ -865,7 +893,8 @@ commit := must(signer.CommitOutcome(map[string]any{"signer": me, "claim": map[st
 attested := must(signer.AttestOutcome(map[string]any{"signer": me, "commitment": text(commit),
     "outcome": map[string]any{"price": 11}, "secret": commit["secret"]}))
 fmt.Println(must(signer.VerifyAttestation(map[string]any{"attestation": text(attested),
-    "publicKey": pub, "commitment": text(commit), "committerPublicKey": pub}))["ok"])
+    "publicKey": pub, "mldsaPublicKey": mldsa, "commitment": text(commit),
+    "committerPublicKey": pub, "committerMldsaPublicKey": mldsa}))["ok"])
 
 // A permission with limits, checked against what is asked
 link := must(signer.BuildCapability(map[string]any{"signer": me, "to": "did:web:helper.example",
@@ -875,11 +904,12 @@ link := must(signer.BuildCapability(map[string]any{"signer": me, "to": "did:web:
     "validFrom": now, "now": now}))
 multikey := must(signer.EncodeEd25519Public(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)))
 keyOf := func(string) (string, error) { return multikey, nil }
+mldsaKeyOf := func(string) (string, error) { return mldsa, nil }
 revoked := func(string) (bool, error) { return false, nil }
 for _, amount := range []int{50, 500} {
     got := must(signer.VerifyCapability(map[string]any{"chain": []any{text(link)},
         "context":    map[string]any{"action": "pay", "amount": amount},
-        "rootIssuer": did, "now": now}, keyOf, revoked))
+        "rootIssuer": did, "now": now}, keyOf, revoked, mldsaKeyOf))
     fmt.Println(amount, got["ok"])
 }
 
@@ -891,14 +921,16 @@ intent := must(signer.CommitIntent(map[string]any{"signer": me,
 time.Sleep(2 * time.Second)
 later := time.Now().UTC().Format(time.RFC3339)
 done := must(signer.Execute(map[string]any{"signer": me, "intentCredential": text(intent),
-    "intentPublicKey": pub, "closedAt": later}))
+    "intentPublicKey": pub, "intentMldsaPublicKey": mldsa, "closedAt": later}))
 ask := map[string]any{"executeCredential": text(done), "intentCredential": text(intent),
-    "executorPublicKey": pub, "intentPublicKey": pub, "now": later,
+    "executorPublicKey": pub, "executorMldsaPublicKey": mldsa,
+    "intentPublicKey": pub, "intentMldsaPublicKey": mldsa, "now": later,
     "seenAt": now} // when you first saw the announcement, by your own clock
 fmt.Println(must(signer.CheckExecution(ask))["ok"])
 veto := must(signer.VetoIntent(map[string]any{"signer": me, "intentCredential": text(intent),
-    "intentPublicKey": pub, "validFrom": now}))
+    "intentPublicKey": pub, "intentMldsaPublicKey": mldsa, "validFrom": now}))
 ask["vetoes"], ask["vetoPublicKeys"] = []any{text(veto)}, map[string]any{did: pub}
+ask["vetoMldsaPublicKeys"] = map[string]any{did: mldsa}
 fmt.Println(must(signer.CheckExecution(ask)))
 ```
 
@@ -1172,7 +1204,7 @@ The full guide, with approvals, stops, image points and hand-off tools, is [Gemi
 The type goes outside the function.
 
 ```go
-// import: context, fmt, signer, media, transport
+// import: context, encoding/base64, fmt, signer, media, transport
 // demoRoute is one way to reach a peer. Yours would send over the network.
 type demoRoute struct{}
 
@@ -1184,8 +1216,13 @@ func (demoRoute) Send(context.Context, string, string) (any, error) { return nil
 // Sign a picture or a sound file, and check who made it
 key := must(signer.GenerateIdentity("")) // a new did:key and its seed
 file := []byte("picture bytes")
-signed := must(media.SignImageNative(file, key.Seed, media.Members{"did": key.DID, "displayName": "Ana"}))
-got := must(media.VerifyImageNative(file, signed["record"].(string), nil, media.Host{}))
+mlPub, mlKey, _ := signer.GenerateMLDSAKey("") // the record carries two signatures
+mlRaw, mlSecret := must(mlPub.MarshalBinary()), must(mlKey.MarshalBinary())
+signed := must(media.SignImageNative(file, key.Seed, media.Members{"did": key.DID, "displayName": "Ana",
+    "mldsaSecretKey": base64.StdEncoding.EncodeToString(mlSecret),
+    "mldsaPublicKey": base64.StdEncoding.EncodeToString(mlRaw)}))
+got := must(media.VerifyImageNative(file, signed["record"].(string),
+    media.Members{"mldsaPublicKey": must(signer.EncodeMLDSAPublic(mlRaw))}, media.Host{}))
 fmt.Println(got["valid"])
 
 // Send a message to an agent by its DID, whatever the route
@@ -1243,8 +1280,9 @@ One signed card for a whole job. It says what your agent, and every helper it ma
 
 ```go
 store := must(signer.NewMemoryJobStore("")) // or signer.OpenFileJobStore(id, "", true), shared on this computer
+line := must(agent.AgentLine()) // names the agent's two keys
 card := must(owner.JobCard("Look up 20 customers and email asha@acme.com", signer.JobCardOptions{
-	To: agent.DID(), Tools: []signer.JobTool{{Name: "crm_lookup", Arguments: []string{"customer_id"}}},
+	To: line, Tools: []signer.JobTool{{Name: "crm_lookup", Arguments: []string{"customer_id"}}},
 	Target: "acme-dev", Store: store,
 	Approve: func(screen string, _ map[string]any) bool { fmt.Println(screen); return true },
 }))
@@ -1271,9 +1309,30 @@ request := must(helper.SignCall("crm_lookup", map[string]any{"customer_id": "C1"
 decision := guard.CheckCall(request, signer.CheckCallOptions{LivePass: pass}) // at the tool's server; run the tool with request["arguments"]
 ```
 
-A helper's grant and its calls carry the Ed25519 proof alone by default. A helper is made while the job runs, so no guard can pin its ML-DSA key. The guard lets these calls through under its default policy when it pins the card's owner with both keys in `trust.keys`, and the card itself still needs both proofs. Set `PostQuantum: signer.Bool(true)` in `HelperOptions` or `SignCallOptions` for an agent whose ML-DSA key the guard pins: a pinned key always needs its proof. When a call fails because the policy pins no ML-DSA key for a did:key it trusts, the guard's log line says so and shows the `trust.keys` entry to add. The caller is told no more than before.
+A helper's grant and its calls carry both signatures, Ed25519 and ML-DSA. A helper gets both keys when it is made, and its grant names them. The job card names the lead's keys when you make it for the text of `agent.AgentLine()`. So a guard has to know one thing: the owner's two keys, in `trust.keys`. A card for a DID alone, or a helper made with 5.0.0, names no second key: when the guard pins the owner with both keys, it checks that agent's Ed25519 signature, and the log and the answer (`OneSignature`) name the agent. When the owner is not pinned this way, the guard refuses the call. To take one signature for every call, set `requirePostQuantum` to false in the policy's `credential`, make the card for the DID alone, and set `PostQuantum: signer.Bool(false)` in `HelperOptions` and `SignCallOptions`. When a call fails because the policy pins no ML-DSA key for a did:key it trusts, the guard's log line says so and shows the `trust.keys` entry to add. The caller is told no more than before.
 
 The lead keeps the card it was given once, so its next `Helper` or `SignCall` needs no `ParentChain`. `CheckCall` works out the resource from the arguments that came, so changed arguments are refused. Pass what else came with the call, such as the live pass, in `CheckCallOptions`. `IssueReplica` gives back the replica and the chain it works under, root first: the replica grant alone, or under a card the whole chain with the replica grant last. The replica remembers that chain. Under a card it may make helpers, never another replica.
+
+### A helper with wrapped tools (new in 5.1.0)
+
+Wrap your own functions once with `SignTools`, and give it the helper. Each call is signed under the card the helper holds, and says exactly which arguments it is for:
+
+```go
+tools := must(signer.SignTools(helper, map[string]signer.ToolFunc{
+	"crm_lookup": func(ctx context.Context, arguments, credential map[string]any) (any, error) {
+		return lookUp(arguments["customer_id"]) // your function
+	},
+}, signer.SignToolsOptions{Guard: guard}))
+customer, err := tools["crm_lookup"](ctx, map[string]any{"customer_id": "C1"})
+```
+
+`helper.Call(ctx, session, "crm_lookup", arguments)` does the same for a tool on a guarded MCP server.
+
+A call the card does not allow, or outside the helper's own grant, is not signed and does not run. Each call carries both signatures, Ed25519 and ML-DSA. A helper's do too: its grant names its ML-DSA key. `PostQuantum: signer.Bool(false)` signs with Ed25519 alone. A grant you pass in (`ParentChain`) is used first, then the one the helper holds, then the one `VOUCH_GRANT` names. With `Guard`, the guard checks and counts each call before the function runs. Leave it out when the tool's server has a guard of its own, or the call is counted twice. A tool with a guard inside another one with a guard: the same guard checks and counts the call once, and two different guards both check it, so the tool runs only when both say yes. Guards that share a job store count the call once, and guards with a store each count it in each.
+
+A card counted at a vitals service (`countedAt.vitals`) needs a live session. Start it at that service, and each MCP call under the card sends its job pass and session proof by itself, and so does a wrapped tool with a `Guard`: `helper.StartHeartbeatsAt("http://127.0.0.1:8088", signer.HeartbeatsAtOptions{})`. `JobPass` and `SessionProof` give the two for a call you send yourself. New in 5.1.0.
+
+The tool runs with exactly the arguments that were signed. When a server lists what a tool takes, a call with an argument the tool does not take is refused. When the card's line goes by an argument, a tool that takes any argument gets only the ones it lists. One that lists none gets the ones that line names. A function you give a `Guard` here is such a tool. A lead keeps the job card it made a helper under, and signs everything under it. A call outside the card does not run. To sign an ordinary call, load the lead again and use that one: it holds no card. A replica's tools sign under the replica's grant, and a call outside that grant does not run. Handing on a part of the card (`Delegate`) gives back the whole chain, for the other agent to sign with. When a call the guard counted then fails, the error or the log says that it still counts.
 
 ### More examples
 

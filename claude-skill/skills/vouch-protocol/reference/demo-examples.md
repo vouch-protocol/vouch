@@ -115,7 +115,59 @@ if vouch verify edited.json --trust "$ALICE" $PINS > /dev/null; then echo "shoul
 echo "grant edited to cover everything: refused (signature does not match)"
 ```
 
-## Step 6: Stop an agent with one command
+## Step 4: Trust one company, check every helper
+
+An agent's grant writes down its helper's keys. The server knows the company alone, takes the helper's call with both signatures, and refuses a forged one.
+
+Demo: https://vouch-protocol.org/demos/named-keys/ . Example file: `examples/demos/named-keys.sh`.
+
+```bash
+# Your server knows Acme and nobody else. Acme's agent makes a helper, and the
+# server checks the helper's call with keys it reads in the grants.
+set -euo pipefail
+
+# The server must refuse this call, and for this reason.
+refused() {
+  if SAID=$(vouch verify "$1" --policy vouch-policy.json); then echo "should have failed"; exit 1; fi
+  case "$SAID" in *"$2"*) ;; *) echo "refused for another reason: $SAID"; exit 1 ;; esac
+}
+
+VOUCH_DIR=acme vouch init --yes > /dev/null
+VOUCH_DIR=agent vouch init --yes > /dev/null
+VOUCH_DIR=helper vouch init --yes > /dev/null
+# Each file holds a name and its public keys. Nothing in it is secret.
+VOUCH_DIR=acme vouch whoami --keys > acme.txt
+VOUCH_DIR=agent vouch whoami --keys > agent.txt
+VOUCH_DIR=helper vouch whoami --keys > helper.txt
+
+# 1. The server is told Acme's keys, and no others.
+vouch policy init --root acme.txt --target reports-api > /dev/null
+
+# 2. Acme gives its agent a grant, and the agent gives its helper a smaller one.
+#    Each grant names the keys of the one it is for.
+VOUCH_DIR=acme vouch delegate --to agent.txt --action read --target reports-api --resource reports --valid-for 1h --out grant.json > /dev/null
+VOUCH_DIR=agent vouch delegate --to helper.txt --action read --target reports-api --resource reports/q3 --valid-for 30m --parent grant.json --out chain.json > /dev/null
+
+# 3. The helper signs its call with both of its keys, and the server takes it.
+CALL='{"action": "read", "target": "reports-api", "resource": "reports/q3"}'
+VOUCH_DIR=helper vouch sign "$CALL" --json --parent chain.json > call.json
+vouch verify call.json --policy vouch-policy.json > /dev/null
+echo "the helper reads reports/q3: accepted"
+
+# 4. A call with one signature is refused.
+VOUCH_DIR=helper vouch sign "$CALL" --json --parent chain.json --no-post-quantum > one.json
+refused one.json "a post-quantum proof is required"
+echo "the same call with one signature: refused"
+
+# 5. A grant for the helper's name alone tells the server no second key.
+HELPER=$(VOUCH_DIR=helper vouch whoami)
+VOUCH_DIR=agent vouch delegate --to "$HELPER" --action read --target reports-api --resource reports/q3 --valid-for 30m --parent grant.json --out bare.json > /dev/null
+VOUCH_DIR=helper vouch sign "$CALL" --json --parent bare.json > unnamed.json
+refused unnamed.json "no ML-DSA key to check the post-quantum proof with"
+echo "a grant that names no keys: refused"
+```
+
+## Step 7: Stop an agent with one command
 
 An agent goes wrong. One command stops it at your server from the next call on, and every agent it passed its permission on to.
 
@@ -179,7 +231,7 @@ if vouch verify agent.json > /dev/null 2>&1; then echo "should have failed"; exi
 echo "the agent, with a damaged list: refused"
 ```
 
-## Step 7: Show who stands behind an agent
+## Step 8: Show who stands behind an agent
 
 An organisation vouches for an agent through a chain a verifier can check by pinning one name.
 
@@ -230,7 +282,7 @@ if vouch root verify-chain --identity stranger-identity.json --recognition recog
 echo "identity from an issuer the root never recognized: refused (identity_not_from_recognized_issuer)"
 ```
 
-## Step 8: Keep an identity safe across devices
+## Step 9: Keep an identity safe across devices
 
 Revoke a lost device, rebuild an identity from shares, and sign without the full key ever existing in one place.
 
@@ -323,7 +375,7 @@ except ValueError:
     print("custodian A alone: refused (below the threshold of 2)")
 ```
 
-## Step 11: Stop an agent the moment its authority changes
+## Step 12: Stop an agent the moment its authority changes
 
 Suspend an agent, and a guard that requires a live pass and has the new authority counter refuses old passes for sensitive and critical actions.
 
@@ -349,15 +401,18 @@ from vouch.status.authority import (
 # The treasury is the authority. The agent's live pass was minted under epoch 5,
 # and it stays time-valid the whole way through.
 kp = generate_identity(domain="treasury.example.com")
-treasury = Signer(private_key=kp.private_key_jwk, did=kp.did)
+treasury = Signer.from_keypair(kp)
 quorum = generate_key(min_signers=2, max_signers=3)  # three custodians, any two can sign
 LIVE_PASS_EPOCH = 5
 
 
 def publish(epoch, status):
-    """The treasury signs its current state, and the verifier checks the signature."""
+    """The treasury signs its current state with both keys, and the verifier checks both."""
     state = sign_authority_state(treasury, epoch, status=status)
-    ok, passport = verify_authority_state(state, kp.public_key_jwk, issuer_did=kp.did)
+    ml_key = treasury.public_key_mldsa_multikey()
+    ok, passport = verify_authority_state(
+        state, kp.public_key_jwk, issuer_did=kp.did, mldsa_public_key=ml_key
+    )
     assert ok
     return passport
 
@@ -400,7 +455,7 @@ check("sensitive transfer, after the fraud signal", "sensitive", suspended, expe
 check("critical transfer, after the fraud signal", "critical", suspended, expect=False)
 ```
 
-## Step 12: Run one agent as many copies
+## Step 13: Run one agent as many copies
 
 Give each copy an identity of its own, watch a copy refused when it reaches too far, and cut one off while the others keep working.
 
@@ -478,7 +533,7 @@ assert not read(3, stop_copy_3).valid
 print("after copy 3 is stopped: copies 1 and 2 allowed, copy 3 refused")
 ```
 
-## Step 19: Make every action say why
+## Step 20: Make every action say why
 
 The agent states its reason before it acts, and can't change it afterwards.
 
@@ -555,7 +610,7 @@ assert not good
 print(f"rewritten after acting: refused ({why})")
 ```
 
-## Step 20: Make irreversible actions wait for a veto
+## Step 21: Make irreversible actions wait for a veto
 
 A risky action waits for a short window, and you can stop it.
 
@@ -578,10 +633,13 @@ from vouch.profiles.reasoning.deliberation import (
 )
 
 agent_kp = generate_identity(domain="agent.example.com")
-agent = Signer(private_key=agent_kp.private_key_jwk, did=agent_kp.did)
+agent = Signer.from_keypair(agent_kp)
 boss_kp = generate_identity(domain="controller.example.com")
-controller = Signer(private_key=boss_kp.private_key_jwk, did=boss_kp.did)
+controller = Signer.from_keypair(boss_kp)
 veto_keys = {controller.get_did(): boss_kp.public_key_jwk}
+# Both sign with an ML-DSA key too, and the verifier has those public keys as well.
+ml_key = agent.public_key_mldsa_multikey()
+veto_ml_keys = {controller.get_did(): controller.public_key_mldsa_multikey()}
 
 # 1. The agent commits its intent: wire $5,000, wait 15 minutes, the controller may veto.
 start = datetime.now(timezone.utc)
@@ -606,6 +664,8 @@ def try_execute(label, minutes, vetoes, expect_ok):
         agent_kp.public_key_jwk,
         vetoes=vetoes,
         veto_public_keys=veto_keys,
+        executor_mldsa_public_key=ml_key,
+        veto_mldsa_public_keys=veto_ml_keys,
         seen_at=seen_at,
         now=now,
     )
@@ -624,7 +684,7 @@ veto = veto_intent(controller, intent_credential=intent, reason="over unattended
 try_execute("execute after the controller's veto", 20, [veto], expect_ok=False)
 ```
 
-## Step 21: Keep a rule binding two hops down
+## Step 22: Keep a rule binding two hops down
 
 A limit set at the top still holds for an agent two steps down the chain.
 
@@ -648,8 +708,9 @@ from vouch.profiles.reasoning.caveats import (
 ids = {
     name: generate_identity(domain=f"{name}.example.com") for name in ("ceo", "manager", "agent")
 }
-people = {name: Signer(private_key=kp.private_key_jwk, did=kp.did) for name, kp in ids.items()}
+people = {name: Signer.from_keypair(kp) for name, kp in ids.items()}
 keys = {kp.did: kp.public_key_jwk for kp in ids.values()}
+ml_keys = {who.get_did(): who.public_key_mldsa_multikey() for who in people.values()}
 refunds = {"action": "refund", "target": "store"}
 
 # The CEO lets the manager refund, but only for shipped orders.
@@ -679,6 +740,7 @@ def refund(label, chain, amount, hour, shipped, expect_ok):
         keys.get,
         {**refunds, "amount": amount, "hour": hour, "shipped": shipped},
         root_issuer=people["ceo"].get_did(),
+        mldsa_key_resolver=ml_keys.get,
     )
     assert (why is None) == expect_ok, why
     print(f"{label}: {'allowed' if why is None else 'refused (' + why + ')'}")
@@ -694,7 +756,7 @@ refund("$120 refund at 22:00", full, 120, 22, True, expect_ok=False)
 refund("agent hides the CEO's rule", [manager_grant], 120, 11, False, expect_ok=False)
 ```
 
-## Step 22: Recheck intent at the moment of action
+## Step 23: Recheck intent at the moment of action
 
 An agent can't seal its intent early and use that seal much later.
 
@@ -770,7 +832,7 @@ resealed = reseal_intent(agent, intent=intent, anchors=reasons, escrow=escrow, n
 check("resealed now", resealed, expect_ok=True)
 ```
 
-## Step 23: A log nobody can rewrite
+## Step 24: A log nobody can rewrite
 
 Every action goes on a log that can't be hidden or edited later.
 
@@ -790,8 +852,12 @@ from vouch.accountability.transparency import (
 )
 
 log_kp = generate_identity(domain="log.example.com")
-log_signer = Signer(private_key=log_kp.private_key_jwk, did=log_kp.did)
-log_key = log_kp.public_key_jwk
+log_signer = Signer.from_keypair(log_kp)
+# The log signs with two keys, and whoever checks it has both public keys.
+log_keys = {
+    "log_public_key": log_kp.public_key_jwk,
+    "log_mldsa_public_key": log_signer.public_key_mldsa_multikey(),
+}
 
 actions = [
     {"action": "transfer_funds", "resource": "usd:5000"},
@@ -806,13 +872,13 @@ for a in actions:
 head = sign_tree_head(log_signer, log, log_id=log_kp.did)
 
 # 2. A verifier asks for proof that action #0 is in the log.
-why = check_inclusion(actions[0], 0, head, log.inclusion_proof(0), log_public_key=log_key)
+why = check_inclusion(actions[0], 0, head, log.inclusion_proof(0), **log_keys)
 assert why is None
 print("action #0 is in the log: verified")
 
 # 3. Someone claims an action that was never logged, reusing #0's proof.
 never_logged = {"action": "exfiltrate", "resource": "customer-db"}
-why = check_inclusion(never_logged, 0, head, log.inclusion_proof(0), log_public_key=log_key)
+why = check_inclusion(never_logged, 0, head, log.inclusion_proof(0), **log_keys)
 assert why is not None
 print(f"action that was never logged: caught ({why})")
 
@@ -820,7 +886,7 @@ print(f"action that was never logged: caught ({why})")
 refund = {"action": "refund", "resource": "usd:120"}
 log.append(refund)
 new_head = sign_tree_head(log_signer, log, log_id=log_kp.did)
-why = check_consistency(head, new_head, log.consistency_proof(3), log_public_key=log_key)
+why = check_consistency(head, new_head, log.consistency_proof(3), **log_keys)
 assert why is None
 print("new tree head extends the old one: verified")
 
@@ -830,12 +896,12 @@ forged.append({"action": "transfer_funds", "resource": "usd:50"})
 for a in actions[1:] + [refund]:
     forged.append(a)
 forged_head = sign_tree_head(log_signer, forged, log_id=log_kp.did)
-why = check_consistency(head, forged_head, forged.consistency_proof(3), log_public_key=log_key)
+why = check_consistency(head, forged_head, forged.consistency_proof(3), **log_keys)
 assert why is not None
 print(f"log rewrote an old entry: caught ({why})")
 ```
 
-## Step 27: Prove where an output came from
+## Step 28: Prove where an output came from
 
 Show that an output came from this model, on this input.
 
@@ -856,7 +922,7 @@ from vouch.profiles.media.provenance import (
 )
 
 agent_kp = generate_identity(domain="agent.example.com")
-agent = Signer(private_key=agent_kp.private_key_jwk, did=agent_kp.did)
+agent = Signer.from_keypair(agent_kp)
 
 # Stand-ins for the model's weights and the sources the agent read.
 model = weights_hash(b"llama-3-8b weights")
@@ -872,8 +938,11 @@ credential = sign_inference_provenance(
     sampler={"seed": 42, "temperature": 0.0},
 )
 
-# 2. The auditor checks the signature.
-ok, subject = verify_inference_provenance(credential, agent_kp.public_key_jwk)
+# 2. The auditor checks both signatures, with both of the agent's public keys.
+ml_key = agent.public_key_mldsa_multikey()
+ok, subject = verify_inference_provenance(
+    credential, agent_kp.public_key_jwk, mldsa_public_key=ml_key
+)
 assert ok
 
 # Same sources, same model, same output on re-run: everything matches.
@@ -892,7 +961,7 @@ assert why is not None
 print(f"swapped the model: mismatch ({why})")
 ```
 
-## Step 28: Mark AI-made content
+## Step 29: Mark AI-made content
 
 Sign a disclosure that a piece of text was made by AI, and watch it fail when one character changes.
 
@@ -951,7 +1020,7 @@ forged["credentialSubject"]["intent"]["resource"] = digest(edited)
 check("disclosure edited to cover the new text", edited, forged, False)
 ```
 
-## Step 30: Robots that check before they act
+## Step 31: Robots that check before they act
 
 A door that checks a robot's grant offline, a worn robot that slows itself down, consent from bystanders, and more.
 
@@ -1019,7 +1088,7 @@ ask("Robot B presents Robot A's grant", robot_b, "open", grant, False)
 ask("Robot A's open request sent a second time", robot_a, "open", grant, False, request=opened)
 ```
 
-## Step 35: A robot’s safety black box
+## Step 36: A robot’s safety black box
 
 Record a robot's safety events, seal them, and watch a tampered record get refused.
 

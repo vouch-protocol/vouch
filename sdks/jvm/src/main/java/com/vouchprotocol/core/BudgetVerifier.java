@@ -13,7 +13,8 @@ import java.util.Map;
  *
  * <pre>
  *   BudgetVerifier verifier = new BudgetVerifier(budget, principalKey, agent.did(),
- *       new FileLimitStore(Path.of("/var/lib/myapp/limits.json")));
+ *       new FileLimitStore(Path.of("/var/lib/myapp/limits.json")), null,
+ *       new RecordChecking().mldsaPublicKey(principalMldsaKey));
  *   BudgetVerdict v = verifier.checkAndRecord(new BudgetVerifier.Payment("40").currency("USD"));
  * </pre>
  *
@@ -99,6 +100,7 @@ public final class BudgetVerifier {
     private final String agentDid;
     private final String issuerDid;
     private final LimitStore store;
+    private final RecordChecking checking;
 
     /** As {@link #BudgetVerifier(String, String, String, LimitStore, String)}, with the process's own store. */
     public BudgetVerifier(String credential, String publicKey, String agentDid) {
@@ -120,6 +122,19 @@ public final class BudgetVerifier {
      * @param issuerDid the issuer whose key {@code publicKey} is, or null; any other issuer is refused
      */
     public BudgetVerifier(String credential, String publicKey, String agentDid, LimitStore store, String issuerDid) {
+        this(credential, publicKey, agentDid, store, issuerDid, null);
+    }
+
+    /**
+     * {@link #BudgetVerifier(String, String, String, LimitStore, String)}, checking both signatures of the
+     * budget (new in 5.1.0). The shorter forms have no ML-DSA key, so they refuse a budget with two
+     * signatures.
+     *
+     * @param checking the issuer's ML-DSA key, or the opt-out for a budget of 5.0.0
+     */
+    public BudgetVerifier(String credential, String publicKey, String agentDid, LimitStore store, String issuerDid,
+            RecordChecking checking) {
+        this.checking = checking;
         if (issuerDid != null && issuerDid.isEmpty()) {
             throw new IllegalArgumentException("issuerDid must be a DID, or left out");
         }
@@ -134,6 +149,7 @@ public final class BudgetVerifier {
         Map<String, Object> request = LimitRules.request("fn", fn, "credential", credential,
                 "publicKey", publicKey, "agentDid", agentDid, "issuerDid", issuerDid,
                 "now", LimitRules.time(now), "payment", payment);
+        RecordChecking.addTo(checking, request);
         return LimitRules.run(store, request);
     }
 

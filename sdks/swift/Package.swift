@@ -24,8 +24,8 @@ let package = Package(
         // no local Mac. To rebuild locally, swap back to a `path:` binaryTarget.
         .binaryTarget(
             name: "vouch_coreFFI",
-            url: "https://github.com/vouch-protocol/vouch/releases/download/swift-v5.0.0/vouch_coreFFI.xcframework.zip",
-            checksum: "53d4c7557a334dd1630bd40d222616f6a4c62f13b38b870b42f36cdf8970aaf4"
+            url: "https://github.com/vouch-protocol/vouch/releases/download/swift-v5.1.0/vouch_coreFFI.xcframework.zip",
+            checksum: "7a097a8a55934f9412108967e374df4d477e4cd968a9cbabbb94b1dd170154e5"
         ),
         .target(
             name: "VouchCore",
@@ -58,6 +58,7 @@ let package = Package(
             // revoked-list-edit.json links test-vectors/revoked-list-edit/vector.json,
             // replica-identity.json links test-vectors/replica-identity/vector.json,
             // live-cosign.json links test-vectors/live-cosign/vector.json,
+            // delegatee-keys.json links test-vectors/delegatee-keys/vector.json,
             // did-webvh.json links test-vectors/did-webvh/vector.json,
             // guard-audit.json links test-vectors/guard-audit/vector.json,
             // heartbeat-vitals.json and heartbeat-vitals-random.json link
@@ -95,6 +96,7 @@ let package = Package(
                 .process("Resources/status-list.json"),
                 .process("Resources/replica-identity.json"),
                 .process("Resources/live-cosign.json"),
+                .process("Resources/delegatee-keys.json"),
                 .process("Resources/did-webvh.json"),
                 .process("Resources/mt-vec1.json"),
                 .process("Resources/mt-vec2.json"),

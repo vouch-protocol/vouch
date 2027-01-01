@@ -16,9 +16,9 @@ use sha2::{Digest, Sha256};
 
 use crate::error::Result;
 use crate::reputation_records::{
-    finite, named, signed_by_issuer, subject_id, window, window_reason, DEFAULT_SKEW, MALFORMED,
-    OUTCOME_ATTESTATION, PENALTY_RECEIPT, REVIEW, SNAPSHOT, STATE_RECEIPT, SUBJECT_MISMATCH,
-    WINDOW_UNREADABLE,
+    finite, named, signed_by_issuer, subject_id, window, window_reason, IssuerKeys, DEFAULT_SKEW,
+    MALFORMED, OUTCOME_ATTESTATION, PENALTY_RECEIPT, REVIEW, SNAPSHOT, STATE_RECEIPT,
+    SUBJECT_MISMATCH, WINDOW_UNREADABLE,
 };
 use crate::rule_request::{
     has_type, object, optional_text, present, protocol_time, record_text, record_text_list, refuse,
@@ -263,10 +263,10 @@ impl Admitted {
 }
 
 /// Every check a receipt passes before it may count.
-fn admit(receipt: Value, key: Option<&Value>) -> core::result::Result<Admitted, &'static str> {
+fn admit(receipt: Value, keys: IssuerKeys<'_>) -> core::result::Result<Admitted, &'static str> {
     let agent = subject_id(&receipt).ok_or(NO_AGENT)?.to_string();
     let issuer = named(receipt.get("issuer")).ok_or(NO_ISSUER)?.to_string();
-    let key = signed_by_issuer(&receipt, key)?;
+    let key = signed_by_issuer(&receipt, keys)?;
 
     // The agent wrote it, or rated itself in it: a claim, not evidence.
     let mut writers = vec![issuer.as_str()];
@@ -309,15 +309,26 @@ fn admit(receipt: Value, key: Option<&Value>) -> core::result::Result<Admitted, 
 
 /// Whether a receipt may count.
 ///
-/// `{"fn": "reputation.admit", "receipt": text, "publicKey": key | null}` to
+/// `{"fn": "reputation.admit", "receipt": text, "publicKey": key | null,
+/// "mldsaPublicKey"?, "requirePostQuantum"?}` to
 /// `{"allowed", "reasons", "numbers": null}` and, when allowed, `"agent"`,
 /// `"issuer"`, `"id"` (text or null), `"digest"`, `"wholeDigest"` and
 /// `"idKey"` (text or null). A ledger ignores a receipt whose `digest` or
 /// `idKey` it already holds.
 pub(crate) fn admit_json(request: &Value) -> Result<Value> {
-    let members = object(request, &["fn", "receipt", "publicKey"])?;
+    let members = object(
+        request,
+        &[
+            "fn",
+            "receipt",
+            "publicKey",
+            "mldsaPublicKey",
+            "requirePostQuantum",
+        ],
+    )?;
+    let keys = IssuerKeys::read(members)?;
     let admitted = match record_text(members, "receipt") {
-        Ok(Some(receipt)) => admit(receipt, members.get("publicKey")),
+        Ok(Some(receipt)) => admit(receipt, keys),
         _ => Err(MALFORMED),
     };
     Ok(match admitted {
@@ -379,7 +390,8 @@ fn round(x: f64, places: usize) -> f64 {
 /// The score of a set of receipts.
 ///
 /// `{"fn": "reputation.score", "agent", "receipts": [text], "publicKeys":
-/// {issuer: key}, "at", "halfLifeDays"?, "baseline"?, "span"?,
+/// {issuer: key}, "mldsaPublicKeys"?: {issuer: key}, "requirePostQuantum"?,
+/// "at", "halfLifeDays"?, "baseline"?, "span"?,
 /// "typeWeights"?: {type: n}, "issuerWeights"?: {issuer: n}, "excludedIds"?:
 /// [text], "excludedDigests"?: [text], "excludedClaims"?: [text]}` to `{"score": {"version",
 /// "composite", "dimensions", "support", "count"}, "receiptCount",
@@ -396,6 +408,8 @@ pub(crate) fn score_json(request: &Value) -> Result<Value> {
             "agent",
             "receipts",
             "publicKeys",
+            "mldsaPublicKeys",
+            "requirePostQuantum",
             "at",
             "halfLifeDays",
             "baseline",
@@ -421,6 +435,16 @@ pub(crate) fn score_json(request: &Value) -> Result<Value> {
         Some(Value::Object(keys)) => keys,
         _ => return refuse("publicKeys must be an object of one key per issuer"),
     };
+    let empty = Map::new();
+    let mldsa_keys = match present(members, "mldsaPublicKeys") {
+        None => &empty,
+        Some(Value::Object(keys)) => keys,
+        _ => return refuse("mldsaPublicKeys must be an object of one key per issuer"),
+    };
+    for key in mldsa_keys.values() {
+        crate::hybrid::mldsa_public_member(Some(key), "mldsaPublicKeys")?;
+    }
+    let second = crate::signed_record::SecondProof::from_json(members.get("requirePostQuantum"))?;
 
     let mut left_out = Vec::new();
     let mut seen_digests = BTreeSet::new();
@@ -437,10 +461,19 @@ pub(crate) fn score_json(request: &Value) -> Result<Value> {
                 if subject_id(&receipt) != Some(agent) {
                     return Err(OTHER_AGENT);
                 }
-                let key = named(receipt.get("issuer"))
-                    .and_then(|i| keys.get(i))
-                    .cloned();
-                admit(receipt, key.as_ref())
+                let issuer = named(receipt.get("issuer")).map(str::to_owned);
+                let of = |keys: &'_ Map<String, Value>| {
+                    issuer.as_deref().and_then(|i| keys.get(i)).cloned()
+                };
+                let (key, mldsa) = (of(keys), of(mldsa_keys));
+                admit(
+                    receipt,
+                    IssuerKeys {
+                        key: key.as_ref(),
+                        mldsa: mldsa.as_ref(),
+                        second,
+                    },
+                )
             })
             .collect();
     let is_excluded = |a: &Admitted| {
@@ -620,7 +653,8 @@ impl Policy {
 /// `{"fn": "reputation.evaluate", "subject": did, "at", "policy":
 /// {"minComposite"?, "minDimensions"?: {name: n}, "maxAgeSeconds"?} |
 /// "stakes": "high" | "medium" | "low", and either "snapshot": text with
-/// "publicKey", or "computedScore": {"composite", "dimensions"}}` to
+/// "publicKey", "mldsaPublicKey"? and "requirePostQuantum"?, or
+/// "computedScore": {"composite", "dimensions"}}` to
 /// `{"allowed", "reasons", "numbers": {"composite", "below": [{"dimension",
 /// "got", "required"}]}}`.
 ///
@@ -638,9 +672,12 @@ pub(crate) fn evaluate_json(request: &Value) -> Result<Value> {
             "stakes",
             "snapshot",
             "publicKey",
+            "mldsaPublicKey",
+            "requirePostQuantum",
             "computedScore",
         ],
     )?;
+    let keys = IssuerKeys::read(members)?;
     let subject = text_member(members, "subject")?;
     if subject.is_empty() {
         return refuse("subject is required");
@@ -659,7 +696,7 @@ pub(crate) fn evaluate_json(request: &Value) -> Result<Value> {
     let score: Option<Value> = match (members.get("snapshot"), present(members, "computedScore")) {
         (Some(_), None) => match record_text(members, "snapshot") {
             Ok(Some(snapshot)) if has_type(&snapshot, SNAPSHOT) => {
-                if let Err(reason) = signed_by_issuer(&snapshot, members.get("publicKey")) {
+                if let Err(reason) = signed_by_issuer(&snapshot, keys) {
                     reasons.push(reason);
                     None
                 } else if subject_id(&snapshot) != Some(subject) {

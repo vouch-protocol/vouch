@@ -250,12 +250,30 @@ request = helper.sign_call("look_up_customer", customer_id="C1")
 decision = guard.check_call(request)
 \`\`\`
 
-Both lines sign with Ed25519 alone by default. The guard needs one thing: your keys, both of them, in its \`trust.keys\`. See "Are helper calls under a job card post-quantum?".
+Both lines sign with two keys, Ed25519 and ML-DSA-44. The guard needs one thing: your keys, both of them, in its \`trust.keys\`. See "Are helper calls under a job card post-quantum?".
 
 \`helper\` makes a new identity with a grant for those actions under the card. Its calls count against the card's limits with the whole family's. \`sign_call\` finds the card and signs the call for exactly these arguments. On the tool's server, \`check_call\` gives the same answer as \`check\`, and a changed argument is refused.
 
 The names are the same in every language, in its own style: \`helper\`, \`signCall\` and \`checkCall\` in TypeScript, Java and Swift, \`Helper\`, \`SignCall\` and \`CheckCall\` in Go and .NET, \`helper\`, \`sign_call\` and \`check_call\` in Rust and C++.`,
         helpLinks: [{ label: 'Copies of an agent', href: '/help/#replica-identities' }],
+      },
+      {
+        q: 'Can a helper use my LangChain, OpenAI or Pydantic AI tools under a job card?',
+        a: `Yes, from 5.1.0. Pass the helper as the signer:
+
+\`\`\`python
+from vouch import sign_tools
+
+helper = lead.helper(actions=["look_up_customer"], parent_credential=card)
+tools = sign_tools([look_up_customer], signer=helper, guard=guard)
+\`\`\`
+
+Each call is signed under the card the helper holds, so you pass no grant. It works the same in every framework wrapper: LangChain, LangGraph, CrewAI, AutoGen, OpenAI, Google ADK, Pydantic AI, Microsoft Agent Framework, Strands, LlamaIndex and the Claude Agent SDK. In TypeScript, use \`signTools\`, \`signAiSdkTools\` or \`signMastraTools\` (SDK 6.1.0).
+
+You can sign the same tools for several helpers. Each gets its own list back, and signs its own calls.
+
+\`guard\` is optional. With it, each call is checked and counted before the tool runs, in your own program. Leave it out when the tool's server has a guard of its own.`,
+        helpLinks: [{ label: 'Write a job card', href: '/help/#job-card-limits' }],
       },
       {
         q: 'Who writes the limits on a job card?',
@@ -856,7 +874,7 @@ It uses a small helper program, \`vouch-ebpf\`, and needs administrator rights t
       },
       {
         q: 'Can someone who copies my agent\'s key file work under its job card?',
-        a: `Not when the card is counted at your vitals service. Name it in the card: \`countedAt: {"vitals": "<its DID>"}\`.
+        a: `Not when the card is counted at your vitals service. Name it in the card: \`countedAt: {"vitals": "<its DID>"}\`. If the service also has a post-quantum key, the card can name that too, in \`vitalsKeys\` beside it (new in 5.1.0).
 
 Then every call under the card needs two more things:
 
@@ -1024,7 +1042,34 @@ Then pin it on the server, with the agent's DID and that key:
 vouch trust --mldsa-key DID=KEY
 \`\`\`
 
-Do the same for a did:key owner who gives grants. If both keys are already pinned, the credential was changed after signing, has run out of time, or was signed with another key. The server's log says which check failed.`,
+Do the same for a did:key owner who gives grants. From 5.1.0 on, pinning the owner is enough when its grants name the agents' keys. If both keys are already pinned, the credential was changed after signing, has run out of time, or was signed with another key. The server's log says which check failed.`,
+        helpLinks: [{ label: 'Pin a did:key\'s second key', href: '/help/#two-keys' }],
+      },
+      {
+        q: 'Do I have to tell my server the keys of every agent?',
+        a: `No. From 5.1.0 on, your server needs the company's keys and no others.
+
+Say Acme has fifty agents, and each one signs with two keys. Your server is told Acme's two keys, once. Each grant Acme gives names the keys of the agent it is for. So the server checks both signatures of all fifty, and of the next agent Acme adds.
+
+The agent writes down its name and its public keys, and sends the file to Acme. Nothing in it is secret:
+
+\`\`\`bash
+vouch whoami --keys > agent.txt
+\`\`\`
+
+Acme gives its grant to that file:
+
+\`\`\`bash
+vouch delegate --to agent.txt --action read --target acme --resource docs --out grant.json
+\`\`\`
+
+Your server names Acme once, with the same kind of file from Acme:
+
+\`\`\`bash
+vouch policy init --root owner.txt --target acme
+\`\`\`
+
+The server and the one who gives the grant both need 5.1.0. The log says who named an agent's key.`,
         helpLinks: [{ label: 'Pin a did:key\'s second key', href: '/help/#two-keys' }],
       },
       {
@@ -1328,8 +1373,36 @@ All of them are in every language since 5.0.0.`,
         helpLinks: [{ label: 'Tool-call governor', href: '/help/#tool-governor' }],
       },
       {
+        q: 'Is Vouch Protocol an A2A extension?',
+        a: `Yes, from 5.1.0. A2A lets an agent card list extensions, and each one keeps its own data in its own place. List [our extension](https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md) in the card's \`capabilities.extensions\`, and \`sign_agent_card\` puts the credential there. Every language can sign a card and check one.
+
+An A2A message can also carry a signed call, in the message's \`metadata\`. A card that does not list the extension works as before.`,
+        helpLinks: [{ label: 'The A2A extension', href: '/help/#a2a-extension' }],
+      },
+      {
+        q: 'How long does a signed agent card last?',
+        a: `30 days, when the card lists the Vouch Protocol A2A extension and you do not say another time. That is also the most a guard takes by default. \`sign_agent_card(agent, card, valid_seconds=86400)\` makes it one day.
+
+A card you replaced still passes until its credential ends. So choose a shorter time if your addresses change often. New in 5.1.0.`,
+        helpLinks: [{ label: 'The A2A extension', href: '/help/#a2a-extension' }],
+      },
+      {
+        q: 'Why does my signed agent card not match after my A2A library served it?',
+        a: `The library wrote the card in another way. For example, A2A's Python library adds a \`url\` when the card also lists an older interface. That makes it another card.
+
+Give \`sign_agent_card(agent, card)\` the library's own \`AgentCard\`, and serve the JSON it returns. It signs the card the way the library serves it. On the other side, check the text of the card as you received it.`,
+        helpLinks: [{ label: 'The A2A extension', href: '/help/#a2a-extension' }],
+      },
+      {
+        q: 'Can my agent card have an A2A signature too?',
+        a: `Yes, when the card lists the Vouch Protocol extension. Sign with Vouch Protocol first, then with your A2A library, because A2A's signature covers the whole card.
+
+The Vouch Protocol check does not verify A2A's \`signatures\`, and someone can add or remove them without breaking the credential. If you rely on them, verify them with your A2A library.`,
+        helpLinks: [{ label: 'The A2A extension', href: '/help/#a2a-extension' }],
+      },
+      {
         q: 'What does a signed agent card have to get right?',
-        a: `Its addresses must be the signer's own, written as plain \`https\`. A card signed by \`did:web:agents.acme.com\` can list \`https://agents.acme.com/a2a\`, and an address on another host is refused unless your policy lists the signer, or a grant from one of your trusted roots names that address. This check is in the Python SDK.`,
+        a: `Its addresses must be the signer's own, written as plain \`https\`. A card signed by \`did:web:agents.acme.com\` can list \`https://agents.acme.com/a2a\`, and an address on another host is refused unless your policy lists the signer, or a grant from one of your trusted roots names that address. Every language checks this.`,
         helpLinks: [{ label: 'A protected web endpoint', href: '/help/#protect-an-endpoint' }],
       },
       {
@@ -1920,26 +1993,53 @@ The key a card names for itself counts only when the guard opts out with \`"cred
       },
       {
         q: 'Are helper calls under a job card post-quantum?',
-        a: `No. Helper calls are signed with Ed25519 alone by default. A helper is made while the job runs, so no guard can pin its ML-DSA key.
+        a: `Yes. Every call a helper makes carries both signatures, Ed25519 and ML-DSA-44.
 
-They work under the default policy. The only setup is your own pin in the guard's policy, with both keys:
+A helper gets both keys when it is made, and its grant names them. Your job card names the lead agent's keys in the same way. So the only setup is your own pin in the guard's policy, with both keys:
 
 \`\`\`json
 "trust": {"keys": {"did:key:z6Mk...": {"ed25519": "z6Mk...", "mldsa": "u..."}}}
 \`\`\`
 
-The guard takes an Ed25519-only call just under a card whose owner is pinned this way, when the card names the same ML-DSA key. Your card is still checked with both signatures. Every other call still needs both.
+The guard reads all other keys from the card and the grants. Make twenty helpers, and no server has to be told of one of them.
 
-If the guard pins an agent's own ML-DSA key, that agent passes \`post_quantum=True\` to \`sign_call\` (\`postQuantum: true\` in TypeScript).
+A helper made with 5.0.0 has no second key in its grant, and a card for a DID alone names none either. Under a card whose owner is pinned with both keys, the guard then checks that agent's Ed25519 signature. The log and the answer (\`one_signature\`, \`oneSignature\` in TypeScript) name the agent. Make the helper or the card again, and both signatures are checked. When the owner is not pinned this way, the guard refuses the call.
 
-This goes for the lead agent too. Under a job card, the agents' own calls carry Ed25519 alone, unless the guard pins that agent with an ML-DSA key. The card limits what those calls can do, and the card itself has both signatures.`,
+A key that a grant does name always needs its signature, also when the card above it names none. An agent with a \`did:web\` or \`did:webvh\` name publishes its keys in a DID document: when your server cannot get that document, the call is refused, unless you pin both of the agent's keys. An answer that is not the agent's own document is always refused, also when both keys are pinned. A \`did:webvh\` log that fails its checks, or that says the DID is deactivated, is refused in the same way.
+
+Do you want one signature for every call? Say so in the policy, with \`"credential": {"requirePostQuantum": false}\`. Then make the card for the agent's DID alone, and pass \`post_quantum=False\` to \`helper\` and \`sign_call\` (\`postQuantum: false\` in TypeScript).`,
         helpLinks: [{ label: 'Job cards and post-quantum', href: '/help/#hybrid-pq' }],
       },
       {
-        q: 'Which messages stay Ed25519?',
-        a: `Count answers, freezes, live passes, vitals answers and sidecar heartbeats.
+        q: 'Do audit exports, budgets and receipts carry two signatures?',
+        a: `Yes, by default, in every language. Each record carries an Ed25519 signature and an ML-DSA one, and a check needs both:
 
-They last seconds and are checked within seconds. Post-quantum signatures protect records that must stay trustworthy for years.`,
+\`\`\`python
+from vouch import Signer, generate_identity
+from vouch.accountability.audit_trail import AuditTrail, signed_export, verify_export
+
+signer = Signer.from_keypair(generate_identity(domain="agent.example.com"))
+trail = AuditTrail()
+trail.append("read", actor=signer.get_did(), resource="customers/7", decision="allow")
+
+export = signed_export(trail, signer)
+ok, reasons = verify_export(export, signer)
+print(ok)  # True
+\`\`\`
+
+To check someone else's record, give their two public keys, for example \`verify_export(export, their_key, mldsa_public_key=their_mldsa_key)\`. They print both with \`vouch whoami\`. If signing says that your signer has no ML-DSA key, run \`vouch init --add-post-quantum-key\`, or sign with \`post_quantum=False\`.`,
+        helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
+      },
+      {
+        q: 'Can I still read a record made with an older version?',
+        a: `Yes. Most of them have one signature, so say that you accept that: \`verify_export(old_export, their_key, require_post_quantum=False)\`. On the command line, use \`vouch history --no-require-post-quantum\` or \`vouch attribute verify --no-require-post-quantum\`. For a signed picture, use \`vouch media verify photo.jpg --no-require-post-quantum\`. For the job logs of your own vitals service, start it once with \`vouch vitals --no-require-post-quantum-logs\`, and it signs them again with both. A service that signs new records can keep the default for those.`,
+        helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
+      },
+      {
+        q: 'Which messages stay Ed25519?',
+        a: `Count answers, live passes, vitals answers and sidecar heartbeats. They last seconds and are checked within seconds. Post-quantum signatures protect records that must stay trustworthy for years.
+
+The entries of a did:webvh log stay Ed25519 too, because the did:webvh standard allows only that there. The DID document inside the log can list your ML-DSA key, so your credentials still carry both signatures.`,
         helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
       },
       {
@@ -1983,7 +2083,35 @@ The verifier needs the ML-DSA-44 public key too. It comes from the issuer's DID 
 
 The bigger change is size. A credential grows from about 1 KB to about 4.5 KB with ML-DSA-44, and by about 10.5 KB more with SLH-DSA.
 
-Guards read the credential from the \`Vouch-Credential\` header and accept up to \`credential.maxBytes\` (256 KiB by default). So make sure every server and proxy on the path accepts a header that large.`,
+Guards read the credential from the \`Vouch-Credential\` header and accept up to \`credential.maxBytes\` (256 KiB by default). So make sure every server and proxy on the path accepts a header that large. Or send the credential in the JSON body.`,
+      },
+      {
+        q: 'My web server says the header is too large. What do I do?',
+        a: `Send the credential in the request body instead. No header limit applies there.
+
+Many servers stop a header at 8 KB. A call under a job card is about 13.5 KB, and even with one signature it is just over 8 KB.
+
+If your request has a JSON body, add one member to it:
+
+\`\`\`python
+from vouch import AgentIdentity
+from vouch.guard import http_resource
+
+agent = AgentIdentity.load()
+url = "https://api.example.com/charge"
+body = {"amount": 5}
+credential = agent.sign(
+    action="charge", target="shop", resource=http_resource("POST", url, body)
+)
+to_send = {**body, "vouchProtocol": {"credential": credential}}  # POST this to url, as JSON
+\`\`\`
+
+The signature still covers the rest of the body, so nobody can change the amount on the way. Use one place: a request with a credential in the body and in a header is refused.
+
+One thing to set: a route with its own \`resource\`, or with \`bind_body=False\`, does not look in the body, because the signature does not cover it there. Write \`body_credential=True\` on that route. The guard then takes the credential from the body, and refuses a body it can't read whole as JSON.
+
+A GET has no body, so there you raise the limit of the server. In nginx that is \`large_client_header_buffers 4 64k;\`. (New in 5.1.0.)`,
+        helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
       },
       {
         q: 'Can I load the key file `vouch init` made straight into the signer?',
@@ -2004,7 +2132,7 @@ A wrong DID, a locked identity file or a post-quantum key from another identity 
 
 An identity whose lock is in the OS vault, or that is locked with a passphrase, has no key file. Its file is the one \`vouch init\` printed after \`Identity saved to:\`, in \`~/.vouch/keys\`. Open it by its path: \`from vouch.keys import load_identity_file\`, then \`Signer.from_keypair(load_identity_file(path))\`, adding the passphrase for one saved with a passphrase. \`path\` is that file's full path.
 
-Giving \`Signer\` a key file is Python only for now. In TypeScript, \`readKeyFile\` reads a key file's text. The other SDKs read key files through \`VOUCH_KEY\` or the saved identity.`,
+Giving \`Signer\` a key file is Python only for now. In TypeScript, \`readKeyFile\` reads a key file's text. The other SDKs read key files through \`VOUCH_KEY\`, which takes the file's path or its text, or the saved identity. Every key in the file comes along, so the agent goes on signing with both.`,
         helpLinks: [{ label: 'Load the key file', href: '/help/#load-key-file' }],
       },
       {
@@ -2692,7 +2820,7 @@ It prints the grade and how to raise it. The [Agent Trust Index](/help/#agent-tr
       },
       {
         q: 'Can I sign a photo or a sound and see if it changed?',
-        a: `Yes. After \`pip install "vouch-protocol[media]"\`, \`vouch media sign\` signs a picture and \`vouch media verify\` checks it, so a changed picture fails. The signature goes in a small file next to the picture, so keep the two together. Python can also write C2PA Content Credentials, the industry label for where a picture came from. For sound, a watermark shows that it was marked, and a signed record says who made it.`,
+        a: `Yes. After \`pip install "vouch-protocol[media]"\`, \`vouch media sign\` signs a picture and \`vouch media verify\` checks it, so a changed picture fails. The signature goes in a small file next to the picture, so keep the two together. The file has two signatures, so send people your second key as well: \`vouch whoami --mldsa-key\` prints it, and \`vouch media sign\` shows the command they run. Python can also write C2PA Content Credentials, the industry label for where a picture came from. For sound, a watermark shows that it was marked, and a signed record says who made it.`,
         helpLinks: [{ label: 'Signed media', href: '/help/#signed-media' }],
       },
       {

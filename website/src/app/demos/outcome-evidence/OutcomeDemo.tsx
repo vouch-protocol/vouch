@@ -17,6 +17,8 @@ const signer = (by: Identity, at: Date) => ({
   verificationMethod: methodOf(by),
   created: iso(at),
   seed: by.seed_b64,
+  mldsaSecretKey: by.mldsa.secret_b64,
+  mldsaPublicKey: by.mldsa.public_b64,
 });
 
 /** An hour ago, so the settlement below clearly comes later. */
@@ -50,8 +52,10 @@ function settle(core: Core, world: World, at: Date, extra: Json): Row {
       fn: 'verifyAttestation',
       attestation,
       publicKey: world.station.public_b64,
+      mldsaPublicKey: world.station.mldsa.multikey,
       commitment: world.commitment,
       committerPublicKey: world.agent.public_b64,
+      committerMldsaPublicKey: world.agent.mldsa.multikey,
     });
     return {
       what,

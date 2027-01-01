@@ -56,9 +56,12 @@ pub struct AgentIdentity {
     trusted_mldsa: BTreeMap<String, Vec<u8>>,
     store: Arc<dyn ReplayStore>,
     /// The grant chain this identity works under (root first), when it was
-    /// made by [`AgentIdentity::helper`] or as a replica, or was given its
-    /// job card once.
+    /// made by [`AgentIdentity::helper`] or as a replica.
     pub(super) held: std::sync::Mutex<Option<Value>>,
+    /// The job card given once to `helper` or `sign_call` (root first). Those
+    /// two use it, and any call that is one for the card. Whatever else this
+    /// identity signs stays as it was.
+    pub(super) kept_card: std::sync::Mutex<Option<Value>>,
 }
 
 /// A function that signs for a key that never enters this program: it gets
@@ -82,7 +85,8 @@ pub struct SignOptions<'a> {
     /// How long the credential lasts, in place of the identity's own default.
     pub valid_seconds: Option<i64>,
     /// The grant you sign under: a grant, or a chain from [`grant_chain`].
-    /// Left out, it is the grant `VOUCH_GRANT` names, when there is one.
+    /// Left out, it is the grant this identity holds (a helper's), else the
+    /// one `VOUCH_GRANT` names, when there is one.
     pub parent_credential: Option<&'a str>,
     /// Add a post-quantum proof for each post-quantum key the identity holds.
     /// On by default; `false` signs with the Ed25519 key alone. It never
@@ -153,6 +157,32 @@ impl Default for DelegateOptions<'_> {
     fn default() -> Self {
         DelegateOptions {
             max_spend: None,
+            valid_seconds: None,
+            parent_credential: None,
+            post_quantum: true,
+        }
+    }
+}
+
+/// What [`AgentIdentity::sign_agent_card_with`] can also say.
+#[derive(Debug, Clone)]
+pub struct AgentCardOptions<'a> {
+    /// How long the credential lasts. Left out, 30 days for a card that lists
+    /// the extension (the most a guard takes by default), and the identity's own default
+    /// for any other card.
+    pub valid_seconds: Option<i64>,
+    /// The grant you sign under: a grant, or a chain from [`grant_chain`]. Left
+    /// out, the card is signed under none: the one `VOUCH_GRANT` names is for
+    /// calls.
+    pub parent_credential: Option<&'a str>,
+    /// Add a post-quantum proof for each post-quantum key held. On by
+    /// default; `false` signs with the Ed25519 key alone.
+    pub post_quantum: bool,
+}
+
+impl Default for AgentCardOptions<'_> {
+    fn default() -> Self {
+        AgentCardOptions {
             valid_seconds: None,
             parent_credential: None,
             post_quantum: true,
@@ -388,6 +418,7 @@ impl AgentIdentity {
             trusted_mldsa: BTreeMap::new(),
             store: default_replay_store(),
             held: std::sync::Mutex::new(None),
+            kept_card: std::sync::Mutex::new(None),
         }
     }
 
@@ -424,6 +455,12 @@ impl AgentIdentity {
         identity::decode_b64(text, "mldsaPublicKey")
             .ok()
             .map(|k| k.to_vec())
+    }
+
+    /// [`AgentIdentity::mldsa_public_key`] as a "u" Multikey, the form
+    /// [`crate::sdk::SecondSignature::with_key`] takes.
+    pub fn public_key_mldsa_multikey(&self) -> Option<String> {
+        crate::multikey::encode_mldsa_public(&self.mldsa_public_key()?).ok()
     }
 
     /// The Ed25519 public key.
@@ -463,7 +500,7 @@ impl AgentIdentity {
     ///
     /// // The helper may pay from this one account, at most 50 each time.
     /// let grant = boss.delegate_with(
-    ///     helper.did(), "pay", "bank", "accounts/7",
+    ///     &helper.agent_line()?, "pay", "bank", "accounts/7",
     ///     DelegateOptions { max_spend: Some(50.0), ..Default::default() },
     /// )?;
     /// let pay = |amount| helper.sign_with(
@@ -487,30 +524,84 @@ impl AgentIdentity {
         if let Some(amount) = options.amount {
             intent["amount"] = spend(amount, "amount")?;
         }
-        let parent = self.parent_of(options.parent_credential)?;
+        let parent = self.parent_of(options.parent_credential, resource)?;
         self.issue(intent, options.valid_seconds, parent, options.post_quantum)
     }
 
-    /// The grant to sign under: the one given, else the one `VOUCH_GRANT` names.
-    pub(super) fn parent_of(&self, given: Option<&str>) -> Result<Option<Value>> {
+    /// Sign an A2A Agent Card. `card` is the card as JSON text, as it will be
+    /// served. What comes back is the card with this identity's credential on
+    /// it: in the extension [`A2A_EXTENSION_URI`](crate::agent_card::A2A_EXTENSION_URI)
+    /// when the card declares it, else as its `vouchCredential`.
+    ///
+    /// ```
+    /// use vouch_core::sdk::AgentIdentity;
+    ///
+    /// # fn main() -> vouch_core::Result<()> {
+    /// let agent = AgentIdentity::create()?;
+    /// let card = r#"{"name": "Billing agent", "url": "https://agents.example.com/a2a"}"#;
+    /// let signed = agent.sign_agent_card(card)?;
+    /// assert!(signed.contains("vouchCredential"));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn sign_agent_card(&self, card: &str) -> Result<String> {
+        self.sign_agent_card_with(card, AgentCardOptions::default())
+    }
+
+    /// [`Self::sign_agent_card`], and more about it.
+    ///
+    /// An error says which address in the card is not this identity's, and what
+    /// to do ([`intent_to_sign`](crate::agent_card::intent_to_sign)).
+    pub fn sign_agent_card_with(&self, card: &str, options: AgentCardOptions) -> Result<String> {
+        let parent = options.parent_credential.map(read_grant).transpose()?;
+        let (intent, lasts) = crate::agent_card::intent_to_sign(card, &self.did, parent.as_ref())?;
+        let valid_seconds = options.valid_seconds.or(lasts);
+        let credential = self.issue(intent, valid_seconds, parent, options.post_quantum)?;
+        let credential = read(&credential, "the credential")?;
+        Ok(crate::agent_card::with_credential(card, credential)?.to_string())
+    }
+
+    /// The grant to sign under: the one given, else the job card or grant under
+    /// one this identity was made with (a helper's), else the card it keeps when `resource` is on that,
+    /// else the one `VOUCH_GRANT` names.
+    pub(super) fn parent_of(&self, given: Option<&str>, resource: &str) -> Result<Option<Value>> {
         if let Some(grant) = given {
-            // A grant is a credential or a chain: `null` is no grant, and is
-            // refused rather than read as "no parent".
-            let grant = read(grant, "parent_credential")?;
-            if !(grant.is_object() || grant.is_array()) {
-                return Err(refused(
-                    "parent_credential is not a grant or a chain of grants",
-                ));
-            }
-            return Ok(Some(grant));
+            return read_grant(grant).map(Some);
+        }
+        let own = self.held_card();
+        if let Some(own) = own.or_else(|| self.kept_for(&json!({ "resource": resource }))) {
+            return Ok(Some(own));
         }
         let mut answer = store(json!({"fn": "grant", "did": self.did}))?;
         Ok(Some(answer["parentCredential"].take()).filter(|v| !v.is_null()))
     }
 
+    /// The line this agent hands to whoever gives it permission: its DID and,
+    /// for a `did:key`, every post-quantum key it signs with, as public text
+    /// (`did:key:z6Mk...=uZg...`). `vouch whoami --keys` prints the same line.
+    /// Give it to [`Self::delegate`] as `to`, and a server that trusts the
+    /// owner needs to be told nothing about this agent.
+    pub fn agent_line(&self) -> Result<String> {
+        let held = |name: &str| -> Result<Option<Vec<u8>>> {
+            let text = self.post_quantum.get(name).and_then(Value::as_str);
+            text.map(|text| Ok(identity::decode_b64(text, name)?.to_vec()))
+                .transpose()
+        };
+        crate::delegatee_keys::write_line(
+            &self.did,
+            held("mldsaPublicKey")?.as_deref(),
+            held("slhdsa128PublicKey")?.as_deref(),
+        )
+    }
+
     /// Give another agent a permission: `to` may do this action, at this
     /// service, on this and what is under it. What comes back is a grant. Hand
     /// it over, and `to` signs with it as its `parent_credential`.
+    ///
+    /// `to` is the agent's line ([`Self::agent_line`]). The grant then names
+    /// its post-quantum key, and a server that trusts you takes the agent's
+    /// calls with nothing more to set up. A DID alone works too: a server must
+    /// then have the agent's ML-DSA key in its policy.
     ///
     /// ```
     /// use vouch_core::sdk::{AgentIdentity, SignOptions};
@@ -518,7 +609,7 @@ impl AgentIdentity {
     /// # fn main() -> vouch_core::Result<()> {
     /// let boss = AgentIdentity::create()?;
     /// let helper = AgentIdentity::create()?;
-    /// let grant = boss.delegate(helper.did(), "read_customer", "crm", "customers")?;
+    /// let grant = boss.delegate(&helper.agent_line()?, "read_customer", "crm", "customers")?;
     ///
     /// let under = || SignOptions { parent_credential: Some(&grant), ..Default::default() };
     /// assert!(helper.sign_with("read_customer", "crm", "customers/7", under()).is_ok());
@@ -549,15 +640,15 @@ impl AgentIdentity {
             intent["policy"] = json!({"maxSpend": spend(most, "max_spend")?});
         }
         let under_operator = options.parent_credential.is_none();
-        let parent = self.parent_of(options.parent_credential)?;
+        let parent = self.parent_of(options.parent_credential, resource)?;
         let made = self.issue(
             intent,
             options.valid_seconds,
             parent.clone(),
             options.post_quantum,
         )?;
-        // Under VOUCH_GRANT the caller never held the grant above, so the
-        // whole chain comes back.
+        // Under VOUCH_GRANT, or the chain this identity holds, the caller did
+        // not name the grant above, so the whole chain comes back.
         match parent.filter(|_| under_operator) {
             Some(parent) => Ok(Value::Array(crate::grant_chain::grant_chain(
                 &parent,
@@ -588,7 +679,21 @@ impl AgentIdentity {
         post_quantum: bool,
         credential_status: Option<Value>,
     ) -> Result<String> {
-        let said = telemetry::enabled().then(|| intent.clone());
+        let mut plain = intent.clone();
+        if let Value::Object(members) = &mut plain {
+            crate::delegatee_keys::split_delegatee(members)?;
+        }
+        // The rule that signs with both keys reads an agent's line itself.
+        let intent = match post_quantum {
+            true => intent,
+            false => plain.clone(),
+        };
+        let said = telemetry::enabled().then_some(plain);
+        let mut mldsa = BTreeMap::new();
+        if let (Some(_), Some(own)) = (&parent_credential, self.mldsa_public_key()) {
+            // A grant that names another key for this agent is no use to it.
+            mldsa.insert(self.did.clone(), own);
+        }
         let request = IssueRequest {
             issuer_did: self.did.clone(),
             intent,
@@ -598,6 +703,7 @@ impl AgentIdentity {
             credential_status,
             known_keys: KnownGrantKeys {
                 ed25519: self.keys(),
+                mldsa,
                 ..Default::default()
             },
             ..Default::default()
@@ -928,6 +1034,8 @@ impl AgentIdentity {
             "trustedKeys": keys,
             "mldsaKeys": mldsa_keys,
             "requireTrustedIssuer": true,
+            // No policy names anybody beside the trusted keys above.
+            "callersByName": [],
         }));
         let Ok(answer) = answer else {
             return VerifyOutcome::refused(NOT_VERIFIED);
@@ -1014,6 +1122,18 @@ fn store(request: Value) -> Result<Value> {
         Some(said) => Err(refused(said)),
         None => Ok(answer),
     }
+}
+
+/// A grant is a credential or a chain: `null` is no grant, and is refused
+/// rather than read as "no parent".
+fn read_grant(grant: &str) -> Result<Value> {
+    let grant = read(grant, "parent_credential")?;
+    if !(grant.is_object() || grant.is_array()) {
+        return Err(refused(
+            "parent_credential is not a grant or a chain of grants",
+        ));
+    }
+    Ok(grant)
 }
 
 fn read(text: &str, name: &str) -> Result<Value> {

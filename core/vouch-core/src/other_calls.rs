@@ -218,13 +218,19 @@ const CREDENTIAL_HEADER: &str = "Vouch-Credential";
 const TWO_CREDENTIALS: &str = "more than one credential header";
 
 /// `{"fn": "hasuraCall", "headers": [[name, value], ...], "resource": the
-/// address of the GraphQL endpoint, "header": "Vouch-Credential"}` to
-/// `{"credential": text | null, "call": {...}}`, for `step`.
+/// address of the GraphQL endpoint, "header": "Vouch-Credential", "roles":
+/// {...} | null}` to `{"credential": text | null, "call": {...}}`, for `step`.
+///
+/// `roles` is what `hasuraSession` takes. A role in its `didRoles` is for that
+/// one agent, so the guard is told those names.
 ///
 /// `headers` holds every header line of the request, in order. One line only
 /// may carry a credential.
 pub fn hasura_call_json(request: &Value) -> Result<Value> {
-    let members = object(request, &["fn", "headers", "resource", "header"])?;
+    let members = object(request, &["fn", "headers", "resource", "header", "roles"])?;
+    let roles = Roles::read(members.get("roles").unwrap_or(&Value::Null))?;
+    let named: Vec<&str> = roles.dids.iter().map(|(did, _)| *did).collect();
+
     let filled = |name: &str| members.get(name)?.as_str().filter(|t| !t.is_empty());
     let resource = filled("resource").ok_or_else(|| {
         bad("\"resource\" must be the address of the GraphQL endpoint that agents sign for")
@@ -253,7 +259,12 @@ pub fn hasura_call_json(request: &Value) -> Result<Value> {
             [one] => Some(one),
             _ => Some(TWO_CREDENTIALS),
         },
-        "call": { "action": HASURA_ACTION, "resource": resource, "logResource": resource },
+        "call": {
+            "action": HASURA_ACTION,
+            "resource": resource,
+            "logResource": resource,
+            "callersByName": named,
+        },
     }))
 }
 
@@ -308,6 +319,12 @@ fn session(passport: &Value, roles: &Roles) -> Option<Value> {
     let signer = passport["issuer"].as_str()?;
     let chain = passport["delegationChain"].as_array()?;
     let mut out = Map::new();
+    // Who said which post-quantum key is the signer's, when this server has it
+    // from a grant alone. A role for one DID needs the root's own word.
+    let named_by = passport["keyNamedBy"].as_str();
+    if named_by.is_some() && chain.len() > 1 && roles.dids.iter().any(|(did, _)| *did == signer) {
+        return None;
+    }
     let role = roles.role(signer, !chain.is_empty());
     out.insert("X-Hasura-Role".into(), json!(role));
     out.insert("X-Hasura-User-Id".into(), json!(signer));
@@ -316,6 +333,11 @@ fn session(passport: &Value, roles: &Roles) -> Option<Value> {
         out.insert("X-Hasura-Vouch-Delegation-Depth".into(), json!(depth));
         let root = first["issuer"].as_str()?;
         out.insert("X-Hasura-Vouch-Root-Issuer".into(), json!(root));
+    }
+    if let Some(who) = named_by {
+        // A row rule on X-Hasura-User-Id can ask for a caller whose keys this
+        // server knows itself: this variable is then absent.
+        out.insert("X-Hasura-Vouch-Key-Named-By".into(), json!(who));
     }
     let intent = &passport["intent"];
     if !intent.as_object()?.is_empty() {

@@ -34,6 +34,11 @@ EXAMPLES: Dict[str, List[Example]] = {
     ],
     "whoami": [
         Example("vouch whoami", "Print the DID of the saved identity.", True),
+        Example(
+            "vouch whoami --keys > agent.txt",
+            "Write the line that names you and your keys, for whoever gives you permission.",
+            True,
+        ),
     ],
     "unsigned": [
         Example(
@@ -153,6 +158,10 @@ EXAMPLES: Dict[str, List[Example]] = {
             "Trust delegation chains that start at did:web:acme.com. In a folder with a "
             "vouch-policy.json, that file is changed; anywhere else, your own policy.",
             True,
+        ),
+        Example(
+            "vouch trust root.txt",
+            "Trust the did:key identity whose owner made root.txt with vouch whoami --keys.",
         ),
         Example("vouch trust", "List the roots you trust.", True),
     ],

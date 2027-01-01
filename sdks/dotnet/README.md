@@ -52,13 +52,13 @@ var helper = AgentIdentity.Create();   // the agent you give work to
 string signed = boss.Sign("read", "crm", "customers/7");
 Console.WriteLine(boss.Verify(signed));   // True
 
-// give the helper part of your permission; the helper signs under it
-string grant = boss.Delegate(helper.Did, "read", "crm", "customers");
+// give the helper part of your permission; the helper signs under it. Its line
+// holds its DID and its ML-DSA key, so nobody has to pin that key
+string grant = boss.Delegate(helper.AgentLine(), "read", "crm", "customers");
 string underGrant = helper.Sign("read", "crm", "customers/7",
     new SignOptions { ParentCredential = grant });
 
-// check it, naming who may start the chain; the helper's ML-DSA key is pinned first
-boss.Trust(helper.Did, helper.PublicKeyB64, helper.MldsaPublicKeyB64);
+// check it, naming who may start the chain
 VerifyOutcome outcome = boss.VerifyWithOptions(underGrant,
     new AgentVerifyOptions { TrustedRoot = new[] { boss.Did }, ExpectedResource = "customers/7" });
 Console.WriteLine(outcome.Valid ? "yes" : outcome.Reason);
@@ -115,9 +115,9 @@ Console.WriteLine(d.Allowed ? "go ahead" : d.Help);   // Help says what to do ne
 - `gate.Run(credential, call, () => ReadCustomer(7))` runs your function only on a yes, and throws `RefusedException` otherwise. `RunAsync` does the same for an async function.
 - `gate.CheckToolCall(paramsJson, resource: "customers/{id}")` checks an MCP `tools/call`. Run the tool with the `Arguments` it gives back: those are what was checked. Hand over the tool's schema as `inputSchema` when it has defaults.
 - To accept callers who hold a grant from you, name yourself as the root: `new Rules(target: "crm", trustedRoot: boss.Did)`, and pin your ML-DSA key and theirs with `TrustKey`.
-- `TrustKey(did, ed25519Multikey, mldsaMultikey)` pins a DID's keys, or `TrustKey(identity)` for an identity you hold. The guard needs a did:key signer's ML-DSA key pinned to check its post-quantum proof. A DID's keys are pinned once.
+- `TrustKey(did, ed25519Multikey, mldsaMultikey)` pins a DID's keys, or `TrustKey(identity)` for an identity you hold. The guard needs a did:key signer's ML-DSA key pinned to check its post-quantum proof. An agent you gave a grant to needs no pin when the grant names its key: `boss.Delegate(helper.AgentLine(), ...)`. A DID's keys are pinned once.
 - Used credentials are remembered in this process. When several servers take the same calls, give them one shared `IReplayStore` in `GuardOptions`.
-- The guard can also check a revocation list (`RevocationRegistry`), authority epochs (`AuthorityEpochs`), the calling workload (`SpiffeBindings`), agent cards (`CheckAgentCard`), OpenAI tool calls (`CheckOpenAIToolCall`) and Hasura requests (`HasuraWebhook`), and hand each decision to your tracer (`GuardOptions.OnSpan`).
+- The guard can also check a revocation list (`RevocationRegistry`), authority epochs (`AuthorityEpochs`), the calling workload (`SpiffeBindings`), agent cards (`CheckAgentCard`), OpenAI tool calls (`CheckOpenAIToolCall`) and Hasura requests (`HasuraWebhook`), and hand each decision to your tracer (`GuardOptions.OnSpan`). A card that lists the Vouch Protocol A2A extension (`Guard.A2AExtensionUri`) has its credential in that entry: see [the guide](https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md).
 
 ### Where revocations are kept, and trace spans
 
@@ -158,6 +158,7 @@ new HttpRoute("charge") { Amount = "body:total" };
 
 A few things to know:
 
+- Many servers stop a header at 8 KB, and a credential can be larger. So a request with a JSON body can carry it there, as `{"vouchProtocol": {"credential": {...}}, ...}`, with `livePass` and `sessionProof` beside it (new in 5.1.0). The credential then names the URL and `#sha256:` with the SHA-256 of the other members in canonical form (RFC 8785). A request that uses the body and a header is refused. On a route with its own `Resource` or with `BindBody` off, the signature does not cover the body, so the guard does not look in it, and `LookedInBody` in the answer is false: use nothing from `vouchProtocol` there. Set `BodyCredential = true` to take a credential from the body there too. The guard then refuses a body it cannot read whole as JSON.
 - `Target` is the path and query as the client sent them, with the whole path: `RawTarget` in ASP.NET Core. A router that takes a prefix off, such as `/admin`, still counts: a credential for `/x` does not open `/admin/x`.
 - `path:total` is a path parameter in `Parameters`, and `body:total` is a member of the JSON body. Write the place your handler reads. Plain `total` works too, and the guard then looks in the path, then in the JSON body, or in the query on a `GET`. When it reads the amount outside the path, it logs once what to write. For the query, write `query:total`. In the handler, take the amount with `[FromRoute]`, `[FromBody]` or `[FromQuery]`, so that no other place can say another one. A request that also says the amount somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused.
 - Beside an amount in the URL, a body the guard cannot look into, such as an upload, is refused. Set `BodyHasNoAmount = true` when the handler never takes the amount from the body.
@@ -204,7 +205,7 @@ var store = new MemoryJobStore();     // where the calls are counted
 
 string card = owner.JobCard("Look up 20 customers", new JobCardOptions
 {
-    To = agent.Did,
+    To = agent.AgentLine(),
     Tools = """[{"name":"crm_lookup","arguments":["customer_id"]}]""",
     Target = "acme-dev",
     Store = store,
@@ -217,7 +218,7 @@ var gate = new Guard(Policy.Load(), new GuardOptions { JobStore = store });   //
 - `Approve` gets the card as plain text and as JSON, and returns true on yes. Without it nothing is signed. `Suggest` lets your own model propose the card, and the Vouch Protocol core still puts back anything it loosens.
 - The agent signs each call under the card with `ParentCredential = card`, for the resource `Job.CallResource(cardId, argumentsJson)`. `gate.CheckToolCall` finds that resource by itself. With `gate.Check`, give the call its `Arguments` too.
 - Helpers and calls in one line each. `agent.Helper(new[] { "crm_lookup" }, new HelperOptions { ParentCredential = card })` makes a helper with a grant for just those tools, under the card. `helper.SignCall("crm_lookup", """{"customer_id":"C1"}""")` signs one call and gives back the request to send, `{action, arguments, credential}`. On the server, `gate.CheckCall(request)` decides it; run the tool with `decision.Arguments`. What else came with the call, such as the live pass, goes in `new CheckCallOptions { LivePass = pass }`. The agent keeps the card it was given once, and a helper keeps its own chain, so later helpers and calls need no `ParentCredential`. Every call counts against the card's limits with the whole family's.
-- A helper's grant and its calls carry the Ed25519 proof alone by default. A helper is made while the job runs, so no guard can pin its ML-DSA key. The guard lets these calls through under its default policy when it pins the card's owner with both keys in `trust.keys`, and the card itself still needs both proofs. Set `PostQuantum = true` in `HelperOptions` or `SignCallOptions` for an agent whose ML-DSA key the guard pins: a pinned key always needs its proof.
+- A helper's grant and its calls carry both signatures, Ed25519 and ML-DSA. A helper gets both keys when it is made, and its grant names them. The job card names the lead's keys when you make it for `agent.AgentLine()`. So a guard has to know one thing: the owner's two keys, in `trust.keys`. A card for a DID alone, or a helper made with 5.0.0, names no second key: when the guard pins the owner with both keys, it checks that agent's Ed25519 signature, and the log names the agent. When the owner is not pinned this way, the guard refuses the call. To take one signature for every call, set `requirePostQuantum` to false in the policy's `credential`, make the card for the DID alone, and set `PostQuantum = false` in `HelperOptions` and `SignCallOptions`.
 - `agent.IssueReplica(action, target, resource)` gives back `(AgentIdentity Replica, string Grant)`. The replica remembers its grant, so it signs with no `ParentCredential`. Made by a helper, it works under the same card and may make helpers there, never another copy.
 - `MemoryJobStore` counts in this process. `FileJobStore(storeId, folder, create: true)` counts in a folder that every guard on this computer shares. Left out, `JobCard` makes a `FileJobStore` under `~/.vouch/jobs` (or `$VOUCH_DIR/jobs`) and keeps the card there.
 - `store.Read()` shows the counts and the calls that wait for you. Sign your yes to one of them with `owner.SignJobApproval(card, request)` and keep it with `store.Approve(n, approval, card)`. `owner.SignJobStop(card)` signs a stop of that card for `store.Stop(stop, card)`, and `store.Stop()` stops everything counted there.
@@ -226,6 +227,27 @@ var gate = new Guard(Policy.Load(), new GuardOptions { JobStore = store });   //
 - A card counted at a vitals service needs two things with each call: that card's job pass (`Call.LivePass`) and a session proof (`Call.SessionProof`), made with `Job.SessionProof(signedCall, sessionSeed)` by the session key the pass names. In MCP they go in `_meta`, the proof under `Job.SessionProofMetaKey`. `Job.SessionKeyOf`, `Job.SessionProofProblem` and `Job.PassContext` help the service and the caller check them.
 - Guards on several servers count one card at the vitals service it names (`vouch vitals --counter`): `new GuardOptions { JobStore = new VitalsJobStore("http://127.0.0.1:8088", vitalsDid, storeId) }`, where `storeId` is the card's `countedAt.store`, or the vitals DID when the card names `countedAt.vitals`. The guard sends each signed call to the vitals service, which checks it again, counts it and signs its answer. The guard believes only that service's answer to that very call, and asks once more, right before it allows the call, whether the job was stopped. Plain http goes only to this machine; use https for any other. When the counter cannot be reached, every call under the card is refused. A call can use a slot and still be refused, when its answer comes too late or the job was stopped in between, so a limit is never passed.
 - When the owner's key has an ML-DSA part, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44, and the guard checks both.
+
+### A helper with wrapped tools (new in 5.1.0)
+
+Wrap your own functions once with `VouchTools.SignTools`, and give it the helper. Each call is signed under the card the helper holds, and says exactly which arguments it is for:
+
+```csharp
+AgentIdentity helper = agent.Helper(new[] { "crm_lookup" }, new HelperOptions { ParentCredential = card });
+var tools = VouchTools.SignTools(helper, new Dictionary<string, Func<string, string, Task<string>>>
+{
+    ["crm_lookup"] = (arguments, credential) => LookUp(arguments),   // your function
+}, new SignToolsOptions { Guard = gate });
+string customer = await tools["crm_lookup"]("""{"customer_id":"C1"}""");
+```
+
+`helper.CallAsync(session, "crm_lookup", arguments)` does the same for a tool on a guarded MCP server.
+
+A call the card does not allow, or outside the helper's own grant, is not signed and does not run. Each call carries both signatures, Ed25519 and ML-DSA. A helper's do too: its grant names its ML-DSA key. `PostQuantum = false` signs with Ed25519 alone. A grant you pass in (`ParentCredential`) is used first, then the one the helper holds, then the one `VOUCH_GRANT` names. With `Guard`, the guard checks and counts each call before the function runs. Leave it out when the tool's server has a guard of its own, or the call is counted twice. A tool with a guard inside another one with a guard: the same guard checks and counts the call once, and two different guards both check it, so the tool runs only when both say yes. Guards that share a job store count the call once, and guards with a store each count it in each.
+
+A card counted at a vitals service (`countedAt.vitals`) needs a live session. Start it at that service, and each MCP call under the card sends its job pass and session proof by itself, and so does a wrapped tool with a `Guard`: `helper.StartHeartbeatsAt("http://127.0.0.1:8088")`. `JobPass` and `SessionProof` give the two for a call you send yourself. New in 5.1.0.
+
+The tool runs with exactly the arguments that were signed. When a server lists what a tool takes, a call with an argument the tool does not take is refused. When the card's line goes by an argument, a tool that takes any argument gets only the ones it lists. One that lists none gets the ones that line names. A function you give a `Guard` here is such a tool. A lead keeps the job card it made a helper under, and signs everything under it. A call outside the card does not run. To sign an ordinary call, load the lead again and use that one: it holds no card. A replica's tools sign under the replica's grant, and a call outside that grant does not run. Handing on a part of the card (`Delegate`) gives back the whole chain, for the other agent to sign with. When a call the guard counted then fails, the error or the log says that it still counts.
 
 ## Every decision is recorded (new in 5.0.0)
 
@@ -401,6 +423,28 @@ server.Trust(partnerDid, partnerPublicKeyB64, partnerMldsaPublicKeyB64);
 - Reasoned actions and escrow receipts carry the same two proofs. To sign one, give `mldsaSecretKey` and `mldsaPublicKey` beside the seed, or `"postQuantum": false`. To check one, give the signer's ML-DSA Multikey as `mldsaPublicKey` (the escrow's as `escrowMldsaPublicKey`), or `"requirePostQuantum": false` to accept the Ed25519 proof alone.
 - An ML-DSA key is written as a Multikey that starts with "u". The older "z" form is refused.
 
+## Signed records carry both signatures (new in 5.1.0)
+
+Budgets, reputation records, task grants, decision records, audit exports and
+the other signed records carry two signatures, one made with the Ed25519 key
+and one with the ML-DSA key. Signing does both, and a check asks for both. Give
+the check the signer's two public keys, from a place you trust.
+
+```csharp
+using System;
+using VouchProtocol.Core;
+
+var bank = AgentIdentity.Create();
+string key = Multikey.EncodeEd25519Public(Convert.FromBase64String(bank.PublicKeyB64));
+string mldsaKey = Multikey.EncodeMldsaPublic(Convert.FromBase64String(bank.MldsaPublicKeyB64!));
+
+string receipt = Reputation.BuildStateReceipt(bank, "did:web:agent.example", "order-1", "pay", "success");
+Console.WriteLine(Reputation.VerifyStateReceipt(receipt, key, mldsaKey).Allowed);   // True
+```
+
+- A signer with no ML-DSA key, or with its key held elsewhere, is refused. `vouch init --add-post-quantum-key` adds a key. `postQuantum: false` (or `PostQuantum = false` in the options) signs with the Ed25519 key alone.
+- To read records made with 5.0.0 or older, which carry one signature, pass `requirePostQuantum: false` to the check.
+
 ## Audit trail, history and actions that wait (new in 5.0.0)
 
 Keep a log where a changed or missing line shows, look back at what an agent
@@ -414,6 +458,7 @@ using VouchProtocol.Core;
 var trail = new AuditTrail("audit.jsonl");
 trail.Append("pay", "did:web:agent.example", "invoice-7");
 Console.WriteLine(trail.Verify()); // {"ok":true, ...}
+// A signed head carries two signatures: pass its signer's mldsaPublicKey with publicKey.
 ```
 
 ## Everything else, with examples
@@ -443,14 +488,14 @@ var helper = AgentIdentity.Create();
 string payment = boss.Sign("pay", "billing", "invoices/42",
     new SignOptions { Amount = 25, ValidSeconds = 60 });
 
-// give a helper part of your permission; the helper signs under it
-string grant = boss.Delegate(helper.Did, "read", "crm", "customers",
+// give a helper part of your permission; the helper signs under it. Its line
+// holds its DID and its ML-DSA key, so nobody has to pin that key
+string grant = boss.Delegate(helper.AgentLine(), "read", "crm", "customers",
     new DelegateOptions { ValidSeconds = 600 });
 string underGrant = helper.Sign("read", "crm", "customers/7",
     new SignOptions { ParentCredential = grant });
 
-// check it, naming who may start the chain; the helper's ML-DSA key is pinned first
-boss.Trust(helper.Did, helper.PublicKeyB64, helper.MldsaPublicKeyB64);
+// check it, naming who may start the chain
 VerifyOutcome outcome = boss.VerifyWithOptions(underGrant,
     new AgentVerifyOptions { TrustedRoot = new[] { boss.Did }, ExpectedResource = "customers/7" });
 
@@ -466,6 +511,18 @@ string doc = "{\"issuer\":\"" + didKey + "\",\"note\":\"hello\"}";
 string created = "2026-04-26T10:00:00Z";
 string proof = Vouch.BuildProof(doc, seedB64, didKey + "#key-1", created);        // the proof alone
 string signedDoc = Vouch.AttachProof(doc, seedB64, didKey + "#key-1", created);   // the document with its proof
+```
+
+### Signing an agent card
+
+```csharp
+using System;
+using VouchProtocol.Core;
+
+// The card exactly as you will serve it. Every address in it must be the agent's own.
+var billing = AgentIdentity.Create("agents.example.com");
+string signed = billing.SignAgentCard("{\"name\":\"Billing agent\",\"url\":\"https://agents.example.com/a2a\"}");
+Console.WriteLine(signed);
 ```
 
 ### Signing tool calls (new in 5.0.0)
@@ -509,7 +566,9 @@ var gate = new Guard(rules, new GuardOptions
 {
     ReplayStore = new MemoryReplayStore(),         // share one store between servers
     RevocationRegistry = registry.IsRevoked,
-    AuthorityEpochs = new AuthorityEpochs("[\"" + authority.Did + "\"]"),   // grant epochs from this authority
+    // grant epochs from this authority, pinned by both of its keys
+    AuthorityEpochs = new AuthorityEpochs("{\"" + authority.Did + "\":{\"ed25519\":\"" + authority.PublicKeyB64 + "\",\"mldsa\":\""
+        + Multikey.EncodeMldsaPublic(Convert.FromBase64String(authority.MldsaPublicKeyB64!)) + "\"}}"),
     LastPulse = did => DateTimeOffset.UtcNow,      // when this agent last checked in
     AuthoritySource = (did, livePass) => "{}",     // what you know about its authority
     OnSpan = span => Console.WriteLine(span),      // one span per decision
@@ -610,7 +669,8 @@ LivePass.Check live = LivePass.Verify(livePassJson, vitalsKey,
 // proof that one key signed two different things for the same step
 string equivocation = Vouch.VerifyEquivocationProof(proofJson, agentKey);
 
-// an authority state: the signed record of what a DID may do now, from an authority you trust
+// an authority state: the signed record of what a DID may do now, from an authority you trust.
+// trustedAuthoritiesJson names both keys: {DID: {"ed25519": base64 or null, "mldsa": Multikey}}
 string request = "{\"trustedAuthorities\":" + trustedAuthoritiesJson
     + ",\"nowIso\":\"" + nowIso + "\",\"clockSkewSeconds\":30}";
 string state = Vouch.VerifyAuthorityStateBound(stateJson, request);     // {"valid":true,"passport":{...}}
@@ -642,9 +702,11 @@ DateTimeOffset when = ProtocolTime.ParseProtocolTime("2026-04-26T10:00:00Z");
 ### Records and reasons (new in 5.0.0)
 
 ```csharp
-// Accountability and Reasoning take JSON and give JSON.
+// Accountability and Reasoning take JSON and give JSON. A record carries two signatures.
+var pq = System.Text.Json.Nodes.JsonNode.Parse(Vouch.GenerateMldsa())!;  // the signer's ML-DSA key pair
+string mldsaKeys = "\"mldsaSecretKey\":\"" + (string)pq["secret_b64"]! + "\",\"mldsaPublicKey\":\"" + (string)pq["public_b64"]! + "\"";
 string signer = "{\"did\":\"" + did + "\",\"verificationMethod\":\"" + did + "#key-1\","
-    + "\"created\":\"2026-01-01T00:00:00Z\",\"seed\":\"" + seed + "\"}";
+    + "\"created\":\"2026-01-01T00:00:00Z\",\"seed\":\"" + seed + "\"," + mldsaKeys + "}";
 
 // promise an outcome now, prove it later
 string committed = Accountability.CommitOutcome("{\"signer\":" + signer
@@ -660,7 +722,8 @@ string built = Reasoning.BuildCapability("{\"signer\":" + signer
 // link is the "document" of the answer above, as a JSON string
 string request = "{\"chain\":[" + link + "],\"context\":\"{\\\"action\\\":\\\"pay\\\",\\\"amount\\\":50}\","
     + "\"rootIssuer\":\"" + did + "\",\"now\":\"2026-01-01T00:10:00Z\"}";
-string allowed = Reasoning.VerifyCapability(request, issuer => multikey, id => false);  // keys, revoked
+string pin = "{\"ed25519\":\"" + multikey + "\",\"mldsa\":\"" + (string)pq["multikey"]! + "\"}";
+string allowed = Reasoning.VerifyCapability(request, issuer => pin, id => false);  // both keys, revoked
 
 // sign an action together with the reason for it
 string intent = "{\"action\":\"pay\",\"target\":\"account:9911\"}";
@@ -668,15 +731,13 @@ string anchor = Vouch.ReasoningRules("{\"fn\":\"evidenceAnchor\",\"claim\":\"the
     + "\"reference\":\"urn:msg:42\",\"evidence\":{\"text\":\"pay it\"},\"anchorType\":\"record\"}");
 string why = Vouch.ReasoningRules("{\"fn\":\"buildJustification\",\"intent\":" + intent
     + ",\"anchors\":[" + anchor + "]}");
-var pq = System.Text.Json.Nodes.JsonNode.Parse(Vouch.GenerateMldsa())!;  // the signer's ML-DSA key pair
-string reasoned = Reasoning.SignReasonedAction("{\"mldsaSecretKey\":\"" + (string)pq["secret_b64"]!
-    + "\",\"mldsaPublicKey\":\"" + (string)pq["public_b64"]! + "\",\"seed\":\"" + seed + "\",\"issuerDid\":\"" + did
+string reasoned = Reasoning.SignReasonedAction("{" + mldsaKeys + ",\"seed\":\"" + seed + "\",\"issuerDid\":\"" + did
     + "\",\"verificationMethod\":\"" + did + "#key-1\",\"intent\":" + intent + ",\"justification\":" + why
     + ",\"validFrom\":\"2026-07-01T12:00:00Z\",\"credentialId\":\"urn:uuid:1\"}");
 
 // announce a big action first, so someone can veto it while it waits
 string announced = Reasoning.CommitIntent("{\"signer\":{\"did\":\"" + did + "\",\"verificationMethod\":\""
-    + did + "#key-1\",\"created\":\"2026-07-01T12:00:00Z\",\"seed\":\"" + seed + "\"},\"intent\":" + intent
+    + did + "#key-1\",\"created\":\"2026-07-01T12:00:00Z\",\"seed\":\"" + seed + "\"," + mldsaKeys + "},\"intent\":" + intent
     + ",\"reversibilityClass\":\"irreversible-financial\",\"minSeconds\":600,"
     + "\"vetoAuthorities\":[\"did:web:boss.example\"],\"opensAt\":\"2026-07-01T12:00:00Z\"}");
 ```
@@ -771,9 +832,13 @@ string verdict = VouchRobotics.CheckSignedPhysicalAction(scope, "{\"speedMps\":0
 // a credential with the Ed25519 proof alone passes only with "{\"requirePostQuantum\":false}"
 
 // sign a file, then check it
-string record = (string)VouchMedia.SignImageNative(file, seedBytes,
-    new JsonObject { ["did"] = did, ["displayName"] = "Ana" })["record"]!;
-bool valid = (bool)VouchMedia.VerifyImageNative(file, record)["valid"]!;   // true
+string record = (string)VouchMedia.SignImageNative(file, seedBytes, new JsonObject
+{
+    ["did"] = did, ["displayName"] = "Ana",
+    ["mldsaSecretKey"] = (string)mldsa["secret_b64"]!, ["mldsaPublicKey"] = (string)mldsa["public_b64"]!,
+})["record"]!;
+bool valid = (bool)VouchMedia.VerifyImageNative(file, record,
+    new JsonObject { ["mldsaPublicKey"] = (string)mldsa["multikey"]! })["valid"]!;   // true
 
 // wrap a message, then try each way of delivering it in turn
 string wire = (string)VouchTransport.BuildEnvelope(new JsonObject
@@ -825,11 +890,11 @@ var helper = AgentIdentity.Create();
 
 var limited = new Rules(target: "crm", trustedRoot: boss.Did,
         sections: new JsonObject { ["credential"] = new JsonObject { ["maxGrantLifetime"] = "1h" } })
-    .TrustKey(boss).TrustKey(helper)
+    .TrustKey(boss)
     .Allow("read", resource: "customers/**", except: new[] { "customers/vip/**" });
 var door = new Guard(limited);
 
-string shortGrant = boss.Delegate(helper.Did, "read", "crm", "customers",
+string shortGrant = boss.Delegate(helper.AgentLine(), "read", "crm", "customers",
     new DelegateOptions { ValidSeconds = 600 });
 
 foreach (string name in new[] { "customers/7", "customers/vip/1" })

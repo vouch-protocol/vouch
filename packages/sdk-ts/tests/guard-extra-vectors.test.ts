@@ -7,8 +7,9 @@ import * as path from 'path';
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { checkAgentCard, checkToolCall, HasuraWebhook, type Call } from '../src/guard';
-import { cardDigest, cardIdentity } from '../src/guard/cards';
+import { A2A_EXTENSION_URI, checkAgentCard, checkToolCall, HasuraWebhook, type Call } from '../src/guard';
+import { readCard } from '../src/guard/cards';
+import { AgentIdentity } from '../src';
 import { sessionVars } from '../src/guard/hasura';
 import { readToolCall } from '../src/guard/openai';
 import { parsePyJson, PyFloat } from '../src/pycompat';
@@ -39,6 +40,8 @@ function compare(given: Obj, got: Obj): void {
 }
 
 describe('agent cards', () => {
+  test('the extension is named as in every SDK', () => expect(A2A_EXTENSION_URI).toBe(cards.extension));
+
   for (const given of (cards.cases as Obj[]).filter(mine)) {
     test(given.name, async () => {
       const made = makeGuard(given);
@@ -49,23 +52,43 @@ describe('agent cards', () => {
 
   for (const given of cards.digests as Obj[]) {
     test(`digest: ${given.name}`, () => {
-      const card = JSON.parse(given.card);
-      expect({ target: cardIdentity(card), digest: cardDigest(card) }).toEqual({
+      const { target, digest } = readCard(JSON.parse(given.card));
+      expect({ target, digest }).toEqual({
         target: given.target,
         digest: given.digest,
       });
     });
   }
 
+  for (const given of cards.signing as Obj[]) {
+    test(`signing: ${given.name}`, async () => {
+      const [d, x] = [given.seed, given.publicKey].map((key) => Buffer.from(key, 'base64').toString('base64url'));
+      const agent = AgentIdentity.load(JSON.stringify({ kty: 'OKP', crv: 'Ed25519', d, x }), given.issuer);
+      const signing = agent.signAgentCard(JSON.parse(given.card), {
+        parentCredential: given.parentCredential ?? undefined,
+        postQuantum: false,
+      });
+      if (given.error !== null) return expect(signing).rejects.toThrow(new Error(given.error));
+      const signed: Obj = await signing;
+      const entry = signed.capabilities?.extensions?.find?.((e: Obj) => e.uri === A2A_EXTENSION_URI);
+      const place: Obj = entry?.params ?? signed;
+      expect(place.vouchCredential.credentialSubject.intent).toEqual(given.intent);
+      place.vouchCredential = { id: 'urn:example:credential' };
+      expect(signed).toEqual(JSON.parse(given.signed));
+    });
+  }
+
   for (const given of cards.unreadable as Obj[]) {
     test(`unreadable: ${given.name}`, async () => {
       const made = makeGuard(given);
+      expect((await checkAgentCard(made.guard, given.card)).allowed).toBe(false);
       let card: unknown;
       try {
         card = JSON.parse(given.card);
       } catch {
         return; // no card at all
       }
+      if (typeof card === 'string') return; // the text of a good card, which is one form to give
       // A language that is given the card as an object cannot see a member named twice.
       let twice = false;
       try {

@@ -22,6 +22,14 @@ class LimitReputationTest {
         return Multikey.encodeEd25519Public(java.util.Base64.getDecoder().decode(who.publicKeyB64()));
     }
 
+    private static String mldsa(AgentIdentity who) {
+        return Multikey.encodeMldsaPublic(java.util.Base64.getDecoder().decode(who.mldsaPublicKeyB64()));
+    }
+
+    private static RecordChecking both(AgentIdentity who) {
+        return new RecordChecking().mldsaPublicKey(mldsa(who));
+    }
+
     /** Every member expected is there; numbers agree within 1e-12. */
     static void holds(Object want, Object got, String where) {
         if (want instanceof Map) {
@@ -51,12 +59,20 @@ class LimitReputationTest {
         for (Object o : (List<Object>) vector.get("cases")) {
             Map<String, Object> one = (Map<String, Object>) o;
             Map<String, Object> request = (Map<String, Object>) one.get("request");
+            // The shared receipts have the Ed25519 signature alone.
+            String fn = (String) request.get("fn");
+            if (fn.equals("reputation.score") || fn.equals("reputation.admit") || fn.equals("reputation.verify")
+                    || (fn.equals("reputation.evaluate") && request.containsKey("snapshot"))) {
+                request = new java.util.LinkedHashMap<>(request);
+                request.put("requirePostQuantum", false);
+            }
+            Map<String, Object> asked = request;
             Object got;
             try {
                 got = one.get("store") == null
-                        ? LimitRules.ask(request)
+                        ? LimitRules.ask(asked)
                         : LimitRules.run(stores.computeIfAbsent((String) one.get("store"),
-                                name -> new MemoryLimitStore()), request);
+                                name -> new MemoryLimitStore()), asked);
             } catch (Vouch.VouchException e) {
                 got = Map.of("error", e.getMessage());
             }
@@ -97,34 +113,35 @@ class LimitReputationTest {
         AgentIdentity bank = AgentIdentity.create(null);
         AgentIdentity arbiter = AgentIdentity.create(null);
         String agent = "did:web:agent.example";
-        ReputationLedger ledger = new ReputationLedger(did -> did.equals(bank.did()) ? key(bank) : null);
+        ReputationLedger ledger = new ReputationLedger(
+                did -> did.equals(bank.did()) ? key(bank) : null, did -> did.equals(bank.did()) ? mldsa(bank) : null);
         String receipt = Reputation.buildStateReceipt(bank, agent, "i-1", "pay", "success", true);
-        assertTrue(Reputation.verifyStateReceipt(receipt, key(bank)).allowed());
-        assertFalse(Reputation.verifyStateReceipt(receipt, key(arbiter)).allowed());
+        assertTrue(Reputation.verifyStateReceipt(receipt, key(bank), both(bank)).allowed());
+        assertFalse(Reputation.verifyStateReceipt(receipt, key(arbiter), both(bank)).allowed());
         assertTrue(ledger.append(receipt));
         assertFalse(ledger.append(receipt));
         assertThrows(LimitRefusedException.class, () -> ledger.append(receipt.replace("i-1", "i-2")));
         assertEquals(1, ledger.count(agent));
 
         String snapshot = ledger.snapshot(bank, agent, 600L);
-        RecordCheck check = Reputation.verifyReputationCredential(snapshot, key(bank), agent, null);
+        RecordCheck check = Reputation.verifyReputationCredential(snapshot, key(bank), agent, null, both(bank));
         assertTrue(check.allowed(), check.reasons().toString());
         assertTrue(Reputation.evaluateReputation(snapshot, key(bank),
-                new ReputationPolicy(1, null, null), agent, null).allowed());
+                new ReputationPolicy(1, null, null), agent, null, both(bank)).allowed());
         assertFalse(Reputation.evaluateReputation(snapshot, key(bank),
-                new ReputationPolicy(1, java.util.Map.of("safety", 90.0), null), agent, null).allowed());
+                new ReputationPolicy(1, java.util.Map.of("safety", 90.0), null), agent, null, both(bank)).allowed());
 
         String dispute = Reputation.buildDispute(arbiter, receipt, "not me");
-        assertTrue(Reputation.verifyDispute(dispute, key(arbiter)).allowed());
+        assertTrue(Reputation.verifyDispute(dispute, key(arbiter), both(arbiter)).allowed());
         String resolution = Reputation.buildDisputeResolution(arbiter, dispute, true, null);
         assertThrows(LimitRefusedException.class, () -> ledger.applyResolution(resolution, key(bank)));
-        assertTrue(ledger.applyResolution(resolution, key(arbiter)));
+        assertTrue(ledger.applyResolution(resolution, key(arbiter), both(arbiter)));
         assertEquals(0, ledger.count(agent));
         assertTrue(resolution.contains(Reputation.receiptDigest(receipt)), resolution);
 
         String proof = Reputation.buildReputationProof(bank, agent, "{\"composite\":80,\"dimensions\":{}}",
                 "[{\"path\":\"composite\",\"op\":\">=\",\"value\":70}]", null, null, 600L);
-        RecordCheck shown = Reputation.verifyReputationProof(proof, key(bank), agent, null, null, null);
+        RecordCheck shown = Reputation.verifyReputationProof(proof, key(bank), agent, null, null, null, both(bank));
         assertTrue(shown.allowed(), shown.reasons().toString());
     }
 
@@ -135,7 +152,8 @@ class LimitReputationTest {
         AgentIdentity arbiter = AgentIdentity.create(null);
         String agent = "did:web:agent.example";
         Map<String, String> keys = Map.of(bank.did(), key(bank), shop.did(), key(shop));
-        ReputationLedger ledger = new ReputationLedger(keys::get);
+        Map<String, String> second = Map.of(bank.did(), mldsa(bank), shop.did(), mldsa(shop));
+        ReputationLedger ledger = new ReputationLedger(keys::get, second::get);
         String original = Reputation.buildStateReceipt(bank, agent, "i-1", "pay", "failure", null);
         String resolution = Reputation.buildDisputeResolution(arbiter,
                 Reputation.buildDispute(arbiter, original, "not so"), true, null);
@@ -145,7 +163,7 @@ class LimitReputationTest {
                 Reputation.buildStateReceipt(shop, agent, "i-1", "pay", "failure", null))) {
             assertTrue(ledger.append(one));
         }
-        assertFalse(ledger.applyResolution(resolution, key(arbiter)));
+        assertFalse(ledger.applyResolution(resolution, key(arbiter), both(arbiter)));
         // Another receipt from the same issuer, and the other issuer's about the same interaction, still count.
         assertEquals(2, ledger.count(agent));
         List<?> leftOut = (List<?>) JsonReader.objectStrict(ledger.score(agent, null)).get("leftOut");

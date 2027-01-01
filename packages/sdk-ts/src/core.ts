@@ -149,7 +149,9 @@ export type RuleEntry =
   | 'mediaRules'
   | 'limitsRules'
   | 'jobRules'
-  | 'identityRules';
+  | 'identityRules'
+  | 'guardRules'
+  | 'policyRules';
 
 /**
  * Run one rule entry of the core (`{op, ...}` in, JSON out; bytes as standard

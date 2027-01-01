@@ -51,8 +51,12 @@ const readOrNull = (file: string): string | null => {
   }
 };
 
-afterEach(() => {
+afterEach(async () => {
   vi.restoreAllMocks();
+  // Many tests here wait for a lock without letting go of the thread, some for
+  // 20 seconds. One turn of the event loop after each lets the worker read
+  // Vitest's replies, so a minute of such tests in a row never starves it.
+  await new Promise((resolve) => setImmediate(resolve));
 });
 
 afterAll(() => {
@@ -359,6 +363,21 @@ describe('the files around the list', () => {
 
 // -- two processes at once -------------------------------------------------------
 
+// The build runs beside the test, so the test worker keeps answering Vitest
+// while tsup works.
+const buildRevoking = (out: string) =>
+  new Promise<[number | null, string]>((done) => {
+    const child = spawn(
+      path.join(SDK, 'node_modules', '.bin', 'tsup'),
+      ['src/guard/revoking.ts', '--format', 'cjs', '--out-dir', out, '--silent'],
+      { cwd: SDK },
+    );
+    let said = '';
+    child.stdout.on('data', (chunk) => (said += String(chunk)));
+    child.stderr.on('data', (chunk) => (said += String(chunk)));
+    child.on('close', (code) => done([code, said]));
+  });
+
 const WRITER = `
 const fs = require('fs');
 const sdk = require(process.argv[1]);
@@ -368,14 +387,10 @@ for (let n = 0; n < Number(count); n++) sdk.revoke('did:web:' + prefix + n + '.e
 `;
 
 describe('two processes at once', () => {
-  test('lose no entry', () => {
+  test('lose no entry', async () => {
     const out = newFolder();
-    const build = spawnSync(
-      path.join(SDK, 'node_modules', '.bin', 'tsup'),
-      ['src/guard/revoking.ts', '--format', 'cjs', '--out-dir', out, '--silent'],
-      { cwd: SDK, encoding: 'utf8' },
-    );
-    expect(build.status, `${build.stderr}${build.stdout}`).toBe(0);
+    const [built, buildSaid] = await buildRevoking(out);
+    expect(built, buildSaid).toBe(0);
     writePolicy({ revokedList: 'vouch-revoked.json' });
     write(path.join(dir, 'vouch-revoked.json'), emptyList);
     const start = path.join(dir, 'start');
@@ -449,6 +464,20 @@ describe('two processes at once', () => {
     expect(Date.now() - started).toBeGreaterThanOrEqual(1_500);
   }, 30_000);
 
+  test.skipIf(process.platform === 'win32')('a lock dated a moment after now is young too', () => {
+    writePolicy({ revokedList: 'vouch-revoked.json' });
+    write(path.join(dir, 'vouch-revoked.json'), emptyList);
+    const gone = spawnSync(process.execPath, ['-e', '']).pid;
+    const lock = path.join(dir, '.vouch-revoked.lock');
+    write(lock, `${gone}@${place()}/1/none/0\n`);
+    // A file's time keeps a fraction of a millisecond that Date.now() drops.
+    const soon = new Date(Date.now() + 500);
+    fs.utimesSync(lock, soon, soon);
+    const started = Date.now();
+    expect(revoke('did:web:agent.example', { policy: policyFile }).changed).toBe(true);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(1_500);
+  }, 30_000);
+
   /** When this program started, as the lock file holds it. */
   const start = (): string => fs.readFileSync('/proc/self/stat', 'latin1').split(') ').pop()!.split(' ')[19];
 
@@ -493,13 +522,13 @@ describe('two processes at once', () => {
     }
   }, 60_000);
 
-  test('a lock Node made in another container goes after ten minutes', () => {
+  test('a lock Node made in another container goes after a minute', () => {
     writePolicy({ revokedList: 'vouch-revoked.json' });
     write(path.join(dir, 'vouch-revoked.json'), emptyList);
     const lock = path.join(dir, '.vouch-revoked.lock');
     const text = '7@another-name/another-boot/1/1/node/0\n';
-    expect(refusedBy(lock, text, 540_000)).toMatch(/goes away by itself 10 minutes after it was made$/);
-    aged(lock, 660_000);
+    expect(refusedBy(lock, text, 20_000)).toMatch(/goes away by itself a minute after it was made$/);
+    aged(lock, 61_000);
     expect(revoke('did:web:agent.example', { policy: policyFile }).changed).toBe(true);
     expect(fs.existsSync(lock)).toBe(false);
   }, 60_000);
@@ -512,7 +541,7 @@ describe('two processes at once', () => {
     // with this name may share it, so it waits as for a lock Node made.
     const onDisk = ((fs.statSync(dir, { bigint: true }).dev >> 8n) & 0xfffn) !== 0n;
     write(lock, `7@${os.hostname()}/another-boot/1/1/flock/0\n`);
-    aged(lock, onDisk ? 5_000 : 660_000);
+    aged(lock, onDisk ? 5_000 : 61_000);
     const started = Date.now();
     expect(revoke('did:web:agent.example', { policy: policyFile }).changed).toBe(true);
     expect(Date.now() - started).toBeLessThan(1_000);
@@ -544,7 +573,7 @@ describe('two processes at once', () => {
     60_000,
   );
 
-  test.skipIf(process.platform !== 'linux')('without the flock command, such a lock goes after ten minutes', () => {
+  test.skipIf(process.platform !== 'linux')('without the flock command, such a lock goes after a minute', () => {
     writePolicy({ revokedList: 'vouch-revoked.json' });
     write(path.join(dir, 'vouch-revoked.json'), emptyList);
     const lock = path.join(dir, '.vouch-revoked.lock');
@@ -554,8 +583,8 @@ describe('two processes at once', () => {
       .spyOn(nodeFs, 'existsSync')
       .mockImplementation((file) => !String(file).endsWith('/flock') && real(file));
     try {
-      expect(refusedBy(lock, text, 540_000)).toMatch(/goes away by itself 10 minutes after it was made$/);
-      aged(lock, 660_000);
+      expect(refusedBy(lock, text, 20_000)).toMatch(/goes away by itself a minute after it was made$/);
+      aged(lock, 61_000);
       expect(revoke('did:web:agent.example', { policy: policyFile }).changed).toBe(true);
     } finally {
       spy.mockRestore();
@@ -744,7 +773,7 @@ describe('the list and the folder around it', () => {
     const names = {
       left: 'vouch-revoked.json.0123456789abcdef.tmp',
       link: 'vouch-revoked.json.0123456789abcde0.tmp',
-      upper: 'vouch-revoked.json.0123456789ABCDEF.tmp',
+      upper: 'vouch-revoked.json.FEDCBA9876543211.tmp',
       short: 'vouch-revoked.json.0123.tmp',
       other: 'notes.json.0123456789abcdef.tmp',
     };
@@ -824,14 +853,10 @@ describe('Node and Python at once', () => {
       ? `${PYTHON} cannot import vouch.policy from ${REPO}`
       : '';
 
-  test.skipIf(why !== '')(`lose no entry${why === '' ? '' : ` (skipped: ${why})`}`, () => {
+  test.skipIf(why !== '')(`lose no entry${why === '' ? '' : ` (skipped: ${why})`}`, async () => {
     const out = newFolder();
-    const build = spawnSync(
-      path.join(SDK, 'node_modules', '.bin', 'tsup'),
-      ['src/guard/revoking.ts', '--format', 'cjs', '--out-dir', out, '--silent'],
-      { cwd: SDK, encoding: 'utf8' },
-    );
-    expect(build.status, `${build.stderr}${build.stdout}`).toBe(0);
+    const [built, buildSaid] = await buildRevoking(out);
+    expect(built, buildSaid).toBe(0);
     writePolicy({ revokedList: 'vouch-revoked.json' });
     write(path.join(dir, 'vouch-revoked.json'), emptyList);
     const start = path.join(dir, 'start');

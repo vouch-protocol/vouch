@@ -133,6 +133,8 @@ const GUARD_DETAILS: &[&str] = &[
     crate::agent_card::DETAIL_CARD_CHANGED,
     crate::agent_card::DETAIL_CARD_ADDRESS,
     crate::agent_card::DETAIL_CARD_FOREIGN,
+    crate::agent_card::DETAIL_CARD_PLACE,
+    crate::agent_card::DETAIL_CARD_SIGNATURES,
 ];
 
 /// `{"fn": "span", "kind": ...}` to `{"name", "attributes": {...}, "events":
@@ -231,7 +233,23 @@ fn verify_span(request: &Value) -> Result<Value> {
             plain(intent.and_then(|i| i.get("action")), ACTION_STAND_IN),
         );
         let credential = document(members, "credential");
-        span.set(PROOF, credential.as_deref().and_then(proof_suites));
+        // An ML-DSA proof that the decision says was not checked is left out.
+        let issuer = passport.get("issuer").filter(|i| i.is_string());
+        let unchecked = decision
+            .get(crate::decision::MLDSA_NOT_CHECKED)
+            .and_then(Value::as_array)
+            .is_some_and(|dids| issuer.is_some_and(|issuer| dids.contains(issuer)));
+        let alone = credential
+            .as_deref()
+            .filter(|_| unchecked)
+            .and_then(crate::decision::with_ed25519_proof_only);
+        span.set(
+            PROOF,
+            alone
+                .as_ref()
+                .or(credential.as_deref())
+                .and_then(proof_suites),
+        );
     }
     Ok(span.finish())
 }

@@ -100,6 +100,18 @@
       ]
     },
     {
+      "id": "cl-aat-pop-share-full-code",
+      "source": "CHANGELOG.md",
+      "text": "**A full share says so.** When a share is full, the bridge refuses with `aat_pop_share_full`, not `aat_step_7i`.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_a_full_share_and_a_replay_are_told_apart",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_each_full_share_names_its_setting"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-grant-expired-says-when",
       "source": "CHANGELOG.md",
       "text": "**A grant that has ended now says when, and what to do.** For example: `Delegation refused: the parent grant has expired.",
@@ -138,12 +150,40 @@
       ]
     },
     {
+      "id": "cl-510-a-tool-gets-the-arguments-it-takes",
+      "source": "CHANGELOG.md",
+      "text": "**A guard refuses an argument the tool does not take, under a job card.** For example, a card that counts `cents` needs a tool that takes `cents`.",
+      "tests": [
+        "tests/test_job_card_mcp.py::test_an_argument_the_tool_does_not_take_is_refused_under_a_card",
+        "tests/test_job_card_mcp.py::test_a_wrapper_with_the_guard_refuses_it_too",
+        "packages/vouch-mcp-ts/src/job-card.test.ts::refuses an argument the tool does not list",
+        "packages/sdk-ts/tests/job-card-tools.test.ts::reads the tools the frameworks make",
+        "tests/test_job_card_tool_shapes.py::test_an_open_tool_gets_what_it_lists_or_what_the_card_names"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-robot-5-a-hand-over-counts-as-safe-only-against",
       "source": "CHANGELOG.md",
       "text": "**A hand-over counts as safe only against both a force limit and a speed limit.** A scope that limits only one of them, or only zones or times, never marks a hand-over as inside the safe envelope.",
       "tests": [
         "tests/test_robot_limits_given.py::test_a_scope_that_leaves_force_or_speed_open_is_never_an_envelope",
         "tests/test_robot_limits_given.py::test_a_signed_handover_against_a_speed_only_scope_is_not_in_envelope"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "changelog-named-helper-has-to-be-pinned",
+      "source": "CHANGELOG.md",
+      "text": "**A helper that your policy names has to be pinned.** When a line of your policy names one helper, the guard refuses its calls until you pin that helper's keys (`vouch trust --mldsa-key helper.txt`) or take the line out.",
+      "tests": [
+        "tests/test_callers_by_name.py::test_what_the_changelog_says_to_do_works",
+        "tests/test_callers_by_name.py::test_a_helper_the_policy_names_needs_its_own_key_there"
       ],
       "languages": [
         "python"
@@ -195,6 +235,20 @@
       ]
     },
     {
+      "id": "changelog-records-two-signatures-need-mldsa-key",
+      "source": "CHANGELOG.md",
+      "text": "**A record with two signatures needs the ML-DSA key.** Without it the check refuses with `mldsa_key_missing`, and the log says which key to give.",
+      "tests": [
+        "tests/test_record_proofs.py::test_the_check_of_each_record",
+        "tests/test_record_proofs.py::test_the_core_rule_of_each_record",
+        "tests/test_record_proofs.py::test_a_refusal_for_the_second_signature_says_what_to_do"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "cl-refusals-same-in-every-binding",
       "source": "CHANGELOG.md",
       "text": "**A refusal now reads the same in Python, TypeScript and the native SDKs.** The core takes `json error: ` off before any language sees the text.",
@@ -218,6 +272,17 @@
       ]
     },
     {
+      "id": "cl-mcp-own-credential-refused-before-spending",
+      "source": "CHANGELOG.md",
+      "text": "**A refused MCP call to a tool with its own `credential` argument spends nothing.** When the caller cannot see the tool in its list, the refusal now comes before a credential is marked used or a budget is counted.",
+      "tests": [
+        "tests/test_refusal_help_cases.py::test_a_refused_hidden_tool_spends_nothing"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-live-pass-detail",
       "source": "CHANGELOG.md",
       "text": "**A refused call says what was wrong with its live pass.** \"no live session\" now comes with one of five details: no live pass came, it has expired, it starts later, it is for another agent, or it did not verify.",
@@ -231,6 +296,17 @@
         "rust",
         "python",
         "go"
+      ]
+    },
+    {
+      "id": "cl-reputation-receipt-reason-python",
+      "source": "CHANGELOG.md",
+      "text": "**A refused reputation receipt says why in Python too.** `verify_state_receipt` and `verify_penalty_receipt` still unpack as `(ok, subject)`, and now also carry `.reason`, such as `reputation_post_quantum_required` or `reputation_mldsa_key_missing`, the same words Go and TypeScript use.",
+      "tests": [
+        "tests/test_receipts.py::test_a_refused_receipt_says_why_in_the_words_of_the_other_languages"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -347,6 +423,21 @@
       ]
     },
     {
+      "id": "cl-vitals-second-service-same-folder-refused",
+      "source": "CHANGELOG.md",
+      "text": "**A second vitals service on the same folder now refuses to start, before it writes anything.** Two `vouch vitals` services on one `--data-dir` would write the same records, so one could undo the other's.",
+      "tests": [
+        "tests/test_vitals_one_owner.py::test_a_second_start_on_one_folder_is_refused_and_names_the_first",
+        "tests/test_vitals_one_owner.py::test_the_refusal_writes_nothing_and_leaves_the_first_services_files",
+        "tests/test_vitals_one_owner.py::test_after_the_first_is_killed_a_new_start_works",
+        "tests/test_vitals_one_owner.py::test_two_different_folders_both_start",
+        "tests/test_wave2_r2_liveness_datadir.py::test_a_second_vitals_process_on_one_data_dir_is_refused"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-1820-a-slash-or-boost-that-is-not-finite-is-refused",
       "source": "CHANGELOG.md",
       "text": "**A slash or boost must be a finite number.** Infinity, NaN, or a whole number too large for a float is refused with a `ValueError`, and nothing is saved.",
@@ -373,6 +464,18 @@
         "python",
         "rust",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-task-grant-late-refusal-takes-no-call",
+      "source": "CHANGELOG.md",
+      "text": "**A task grant's call is counted only when the call is allowed.** In the Go sidecar, a call refused at the last step, such as one sent twice, no longer uses one of the grant's calls.",
+      "tests": [
+        "go-sidecar/signer::TestACallRefusedAfterTheGrantRuleTakesNoCall",
+        "go-sidecar/signer::TestManyCallsAtOnceNeverRunPastTheGrant"
+      ],
+      "languages": [
+        "go"
       ]
     },
     {
@@ -582,11 +685,35 @@
       ]
     },
     {
+      "id": "cl-aat-verify-presentation-no-store-refused",
+      "source": "CHANGELOG.md",
+      "text": "**Give `verify_presentation` a proof memory.** If you call `integrations.aat.verify_presentation` yourself with no `replay_store`, every call is now refused at step 7i.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_verify_presentation_needs_a_store_to_track_replays"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-go-seed-only-identity-refuses-post-quantum",
       "source": "CHANGELOG.md",
       "text": "**Go: an identity opened from a seed with no post-quantum key says so.** `LoadAgentIdentity` with a seed and no saved post-quantum key now refuses a post-quantum signature with a clear message and the command that adds a key, `vouch init --add-post-quantum-key`.",
       "tests": [
         "go-sidecar/signer::TestSeedOnlyIdentityRefusesPostQuantum"
+      ]
+    },
+    {
+      "id": "changelog-records-both-keys-both-signatures",
+      "source": "CHANGELOG.md",
+      "text": "**If you stored records made with an older version,** they have one signature, and a check now refuses them with `post_quantum_required`.",
+      "tests": [
+        "tests/test_record_proofs.py::test_the_check_of_each_record",
+        "tests/test_record_proofs.py::test_the_core_rule_of_each_record"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -625,6 +752,21 @@
         "packages/sdk-ts/tests/vitals-session-default.test.ts::a policy built in code with no tiers still asks for a live pass",
         "go-sidecar/signer::TestGuardVitalsServiceAsksForALivePass",
         "go-sidecar/signer::TestATierLeftOutAsksForALivePassWhenVitalsAreNamed"
+      ]
+    },
+    {
+      "id": "cl-one-signature-enough-checks-second-present",
+      "source": "CHANGELOG.md",
+      "text": "**One signature enough still checks a second one that is there.** With `require_post_quantum=False` and the signer's ML-DSA key given, a record whose ML-DSA signature is broken, or made by another key, is refused.",
+      "tests": [
+        "tests/test_receipts.py::test_one_signature_enough_still_checks_an_ml_dsa_proof_that_is_there",
+        "tests/test_signed_log.py::test_one_signature_enough_still_checks_a_second_one_that_is_there",
+        "tests/test_record_proofs.py::test_the_check_of_each_record",
+        "core/vouch-core/src/record_proof.rs::an_ml_dsa_proof_that_is_there_must_hold_under_a_known_key"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -769,6 +911,19 @@
       ]
     },
     {
+      "id": "cl-aat-pop-replay-refused-by-default",
+      "source": "CHANGELOG.md",
+      "text": "**The AAT bridge accepts each proof of possession once, by default.** Send the same signed proof twice and the second call is refused with `aat_step_7i`, before it uses any of the job's allowance.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_the_policy_tracks_pop_jti_by_default",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_the_bridge_refuses_a_replayed_pop_by_default",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_a_replay_is_refused_before_the_job_allowance_is_spent"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-aat-bridge-two-signatures",
       "source": "CHANGELOG.md",
       "text": "**The AAT bridge works with two signatures.** With 5.0.0, its example in `integrations/aat` refused every call, because it named only one of the owner's two keys.",
@@ -795,6 +950,17 @@
       ]
     },
     {
+      "id": "cl-refusals-page-counts-every-code",
+      "source": "CHANGELOG.md",
+      "text": "**The Refusals page counts every fixed code.** It now says there are 29, the job card codes included, and a test keeps that number in step with the list.",
+      "tests": [
+        "tests/test_refusal_code_tables.py::test_every_page_that_counts_the_codes_counts_them_all"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-185-the-rust-readers-nesting-parse-and-jcs-parse-d",
       "source": "CHANGELOG.md",
       "text": "**The Rust readers `nesting::parse` and `jcs::parse_deep` refuse such a number.** They are the readers to use for a document you check.",
@@ -806,11 +972,36 @@
       ]
     },
     {
+      "id": "changelog-guard-log-names-mldsa-pin-command",
+      "source": "CHANGELOG.md",
+      "text": "**The guard's log says how to pin a missing key.** When a guard refuses a call because it does not know a key, the log line shows the policy line to add and the command that prints the key: `vouch whoami --mldsa-key`.",
+      "tests": [
+        "tests/test_job_module_example.py::test_without_the_owner_pin_the_example_call_is_refused_with_the_fix",
+        "tests/test_job_helper_post_quantum.py::test_an_ed25519_call_outside_any_card_is_refused_with_a_note_on_the_pin"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-624-the-star-refusal-has-help",
       "source": "CHANGELOG.md",
       "text": "**The help guide explains the `*` refusal** and what to grant instead.",
       "tests": [
         "tests/test_refusal_help.py::test_every_reason_case_gets_its_help"
+      ]
+    },
+    {
+      "id": "changelog-counter-reason-in-the-log",
+      "source": "CHANGELOG.md",
+      "text": "**The log says why the job counter gave no answer.** Before, a call under a job card was refused with \"job counter unavailable\" and no cause.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::a_counter_that_cannot_say_leaves_its_reason_for_the_log",
+        "tests/test_vitals_count.py::test_a_slow_counter_times_out_into_a_refusal"
+      ],
+      "languages": [
+        "rust",
+        "python"
       ]
     },
     {
@@ -933,6 +1124,17 @@
       ],
       "languages": [
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-log-says-grant-names-no-key",
+      "source": "CHANGELOG.md",
+      "text": "**When a grant does not name an agent's second key, the log says what to do.** Before, the server refused the call and gave no hint.",
+      "tests": [
+        "tests/test_delegatee_keys.py::test_the_log_says_what_to_do_about_a_grant_that_names_no_key"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -1134,6 +1336,19 @@
       ]
     },
     {
+      "id": "changelog-a-refused-did-log-is-refused",
+      "source": "CHANGELOG.md",
+      "text": "A `did:webvh` log that fails its checks, or that says the DID is deactivated, is refused in the same way.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::a_refused_log_is_not_a_missing_one",
+        "tests/test_delegatee_keys_vector.py::test_the_guard_gives_the_answer"
+      ],
+      "languages": [
+        "rust",
+        "python"
+      ]
+    },
+    {
       "id": "cl-57-a-last-accepted-that-is-not-a-pace-record-is-refused",
       "source": "CHANGELOG.md",
       "text": "A `last_accepted` that is not a pace record is refused with a `PacingError`.",
@@ -1318,6 +1533,18 @@
       ]
     },
     {
+      "id": "cl-510-skipped-plain-data-is-refused-under-a-card",
+      "source": "CHANGELOG.md",
+      "text": "A call with plain data there is refused.",
+      "tests": [
+        "tests/test_job_card_shared_tools.py::test_plain_data_cannot_be_left_out_under_a_card",
+        "tests/test_job_card_shared_tools.py::test_an_object_can_be_left_out_and_so_can_anything_without_a_card"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-87-a-card-changed-after-signing-is-refused-with-the",
       "source": "CHANGELOG.md",
       "text": "A card changed after signing is refused with \"the card does not match its credential\".",
@@ -1339,6 +1566,36 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-a2a-extension-signatures-shape",
+      "source": "CHANGELOG.md",
+      "text": "A card that lists the extension and has `signatures` A2A could not have written is refused.",
+      "tests": [
+        "tests/test_a2a_extension.py::test_signatures_hold_nothing_but_signatures",
+        "tests/test_guard_extra_vectors.py::test_card_the_guard_decides_as_the_vector_says"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go"
+      ]
+    },
+    {
+      "id": "cl-a2a-extension-one-place",
+      "source": "CHANGELOG.md",
+      "text": "A card that lists the extension twice is refused, and so is one that also has a credential at the top.",
+      "tests": [
+        "tests/test_a2a_extension.py::test_a_credential_in_another_place_is_refused",
+        "tests/test_guard_extra_vectors.py::test_card_the_guard_decides_as_the_vector_says"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go"
       ]
     },
     {
@@ -2130,6 +2387,20 @@
       ]
     },
     {
+      "id": "cl-510-guard-adapters-check-job-card-calls",
+      "source": "CHANGELOG.md",
+      "text": "A guarded MCP server in Python, and the check for OpenAI tool calls in Python and TypeScript, refused every call under a job card.",
+      "tests": [
+        "tests/test_job_card_mcp.py::test_one_card_over_mcp_from_start_to_stop",
+        "tests/test_job_card_wrappers.py::test_the_check_for_openai_tool_calls_counts_a_call_under_a_card",
+        "packages/sdk-ts/tests/job-card-tools.test.ts::checkToolCall counts a call under a job card"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-179-a-guarded-handler-logs-the-arguments-digest-never-values",
       "source": "CHANGELOG.md",
       "text": "A guarded handler (`requireGuard`) shows the digest of its arguments, never their values.",
@@ -2187,6 +2458,19 @@
       ]
     },
     {
+      "id": "cl-aat-pop-per-holder-cap",
+      "source": "CHANGELOG.md",
+      "text": "A holder that sends more is refused until its older proofs run out, and every other holder carries on.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_one_holder_at_its_cap_is_refused_and_others_go_on",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_an_honest_holder_passes_while_another_is_at_its_cap",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_verify_presentation_counts_each_holder_on_its_own"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-129-a-key-file-is-held-to-the-policy-file-s-rule-a-f",
       "source": "CHANGELOG.md",
       "text": "A key file is held to the policy file's rule: a file that anyone other than its owner can change is refused, with group write allowed only on the owner's private group.",
@@ -2218,6 +2502,19 @@
       "text": "A key that is really a private key never counts.",
       "tests": [
         "tests/test_grade_evidence.py::test_a_verification_method_holding_a_private_key_never_counts"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-record-own-key-never-counts",
+      "source": "CHANGELOG.md",
+      "text": "A key that only the record names never counts.",
+      "tests": [
+        "tests/test_record_proofs.py::test_the_check_of_each_record",
+        "tests/test_record_proofs_more.py::test_a_vitals_service_takes_a_state_with_both_proofs",
+        "tests/test_vitals_count_post_quantum.py::test_a_card_naming_a_forgers_ml_dsa_key_gives_no_read"
       ],
       "languages": [
         "python"
@@ -2717,6 +3014,19 @@
       ]
     },
     {
+      "id": "cl-aat-pop-older-than-forgotten-refused",
+      "source": "CHANGELOG.md",
+      "text": "A proof older than the ones already let go is refused too.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_a_forgotten_pop_replayed_later_is_still_refused",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_a_new_pop_older_than_one_let_go_is_refused",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_the_bridge_refuses_a_new_pop_older_than_one_let_go"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-20-a-proof-that-carries-an-context-is-accep",
       "source": "CHANGELOG.md",
       "text": "A proof that carries an `@context` is accepted only when the document's `@context` starts with every value of the proof's, in the same order; any other proof `@context` is refused.",
@@ -2897,6 +3207,18 @@
       "languages": [
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-aat-pop-replay-still-7i",
+      "source": "CHANGELOG.md",
+      "text": "A replayed proof is still refused with `aat_step_7i`.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_a_full_share_and_a_replay_are_told_apart",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_the_bridge_refuses_a_replayed_pop_by_default"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -3472,6 +3794,17 @@
       ]
     },
     {
+      "id": "cl-ros2-same-id-stop-keeps-longer",
+      "source": "CHANGELOG.md",
+      "text": "A stop sent again under the same id never ends the earlier one sooner: the one that lasts longer is kept.",
+      "tests": [
+        "tests/test_ros2_examples.py::TestTwistGateStops::test_a_stop_under_the_same_id_never_ends_an_earlier_one_sooner"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-44-a-store-that-answers-with-anything-but-true",
       "source": "CHANGELOG.md",
       "text": "A store that answers with anything but `True` or `False` is a refusal.",
@@ -3566,6 +3899,17 @@
         "tests/test_signed_records.py::test_a_tree_head_with_no_signature_is_never_accepted",
         "tests/test_signed_records.py::test_a_commitment_with_no_signature_is_never_accepted",
         "tests/test_signed_records.py::test_a_record_counts_only_for_the_party_whose_key_signed_it"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-aat-pop-tree-share-refused",
+      "source": "CHANGELOG.md",
+      "text": "A tree that sends more is refused until its older proofs run out, and tokens from other root tokens carry on.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_fresh_delegated_keys_never_get_past_the_trees_share"
       ],
       "languages": [
         "python"
@@ -3828,6 +4172,17 @@
       ]
     },
     {
+      "id": "changelog-quorum-refuses-infinite-and-nan-weights",
+      "source": "CHANGELOG.md",
+      "text": "A weight that is infinite, or not a number at all (NaN), is refused.",
+      "tests": [
+        "tests/test_quorum.py::TestQuorumConstruction::test_weights_and_thresholds_are_positive_finite_numbers"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-127-a-whole-number-outside-the-64-bit-range-has-no-e",
       "source": "CHANGELOG.md",
       "text": "A whole number outside the 64-bit range has no exact reading, so a credential that carries one is refused.",
@@ -3865,6 +4220,17 @@
         "rust",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "cl-aat-pop-tree-share-fresh-keys",
+      "source": "CHANGELOG.md",
+      "text": "All the tokens made from one root token share at most 10,000 (`max_per_tree=...`), so making fresh keys and handing a token to each never gets past that.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_fresh_delegated_keys_never_get_past_the_trees_share"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -3991,6 +4357,19 @@
       ]
     },
     {
+      "id": "changelog-a-did-document-out-of-reach-is-refused",
+      "source": "CHANGELOG.md",
+      "text": "An agent with a `did:web` or `did:webvh` name publishes its keys in a DID document: when your server cannot get that document, the call is refused, unless you pin both of the agent's keys.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::a_did_document_that_is_not_here_is_no_word_that_it_names_no_key",
+        "tests/test_delegatee_keys_vector.py::test_the_guard_gives_the_answer"
+      ],
+      "languages": [
+        "rust",
+        "python"
+      ]
+    },
+    {
       "id": "cl-job-report-2",
       "source": "CHANGELOG.md",
       "text": "An agent's own code can report what it refused itself: `VitalsJobStore.self_report(agent, card, refused)`.",
@@ -4010,6 +4389,19 @@
         "tests/test_reputation_stores.py::test_slash_and_boost_refuse_what_is_not_a_number"
       ],
       "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "changelog-an-answer-that-is-no-own-did-document-is-refused",
+      "source": "CHANGELOG.md",
+      "text": "An answer that is not the agent's own document, such as an empty page, is always refused, also when both keys are pinned.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::a_did_document_that_is_not_here_is_no_word_that_it_names_no_key",
+        "tests/test_delegatee_keys_vector.py::test_the_guard_gives_the_answer"
+      ],
+      "languages": [
+        "rust",
         "python"
       ]
     },
@@ -4283,6 +4675,22 @@
       ]
     },
     {
+      "id": "cl-wasm-arg-types-refused",
+      "source": "CHANGELOG.md",
+      "text": "Anything else is refused with the same words the other languages use.",
+      "tests": [
+        "packages/sdk-ts/tests/wasm-arg-types.test.ts::evaluateAuthorityFreshness refuses a co-sign that is not true, false or null",
+        "packages/sdk-ts/tests/wasm-arg-types.test.ts::evaluateAuthorityFreshness refuses an epoch that is not a whole number",
+        "packages/sdk-ts/tests/wasm-arg-types.test.ts::reasoningVerifyIntentFreshness refuses a tier that is not a whole number",
+        "packages/sdk-ts/tests/wasm-arg-types.test.ts::roboticsVerifyRobotCredential refuses requirePostQuantum that is not a boolean",
+        "packages/sdk-ts/tests/wasm-arg-types.test.ts::signAuthorityState refuses postQuantum that is not a boolean",
+        "packages/sdk-ts/tests/wasm-arg-types.test.ts::thresholdGenerateKey and the recovery splits refuse counts that wrap or are not numbers"
+      ],
+      "languages": [
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-37-anything-less-is-refused-as-malformed-de",
       "source": "CHANGELOG.md",
       "text": "Anything less is refused as `malformed_delegation`.",
@@ -4406,6 +4814,19 @@
         "packages/sdk-ts/tests/credential.test.ts::undefined in a list is refused, never read as null"
       ],
       "languages": [
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-510-helpers-under-a-job-card-in-every-framework",
+      "source": "CHANGELOG.md",
+      "text": "Before, most tool wrappers ignored the card, so the guard refused the calls.",
+      "tests": [
+        "tests/test_job_card_wrappers.py::test_the_lead_and_its_helpers_share_the_number_on_the_card",
+        "packages/sdk-ts/tests/job-card-tools.test.ts::signs under the card the helper holds, and a default guard lets the call through"
+      ],
+      "languages": [
+        "python",
         "typescript"
       ]
     },
@@ -4901,6 +5322,18 @@
       ]
     },
     {
+      "id": "cl-wasm-arg-types-examples",
+      "source": "CHANGELOG.md",
+      "text": "For example, `reasoningVerifyIntentFreshness` refuses `\"critical\"` as the tier with `tier must be a whole number`, and `thresholdGenerateKey(70000, 3)` says which counts it takes.",
+      "tests": [
+        "packages/sdk-ts/tests/wasm-arg-types.test.ts::reasoningVerifyIntentFreshness refuses a tier that is not a whole number",
+        "packages/sdk-ts/tests/wasm-arg-types.test.ts::thresholdGenerateKey and the recovery splits refuse counts that wrap or are not numbers"
+      ],
+      "languages": [
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-name-dot-part-after-hash-examples",
       "source": "CHANGELOG.md",
       "text": "For example, `reports/a#b/../c` and `files/#a/%2e%2e/b` are refused.",
@@ -4933,6 +5366,17 @@
         "packages/sdk-ts/tests/policy-except.test.ts::the root's fence holds for a helper whose own rules are broader",
         "go-sidecar/signer::TestGuardHoldsTheRootsFenceForItsHelper",
         "go-sidecar/policy::TestTheSharedRuleCases"
+      ]
+    },
+    {
+      "id": "cl-mcp-own-credential-single-use-unspent",
+      "source": "CHANGELOG.md",
+      "text": "For example, a credential meant for one use is still unused after that refusal.",
+      "tests": [
+        "tests/test_refusal_help_cases.py::test_a_refused_hidden_tool_spends_nothing"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -5258,6 +5702,19 @@
       ]
     },
     {
+      "id": "changelog-own-invoke-without-a-signed-call",
+      "source": "CHANGELOG.md",
+      "text": "If a class has an `invoke` or `run` of its own that answers without a signed call, or keeps a refused call to itself, the log says so.",
+      "tests": [
+        "tests/test_job_card_tool_shapes.py::test_an_entry_of_your_own_may_come_to_the_signed_run_in_any_way",
+        "tests/test_job_card_tool_shapes.py::test_work_done_after_the_guard_refused_is_held_back",
+        "tests/test_job_card_tool_shapes.py::test_a_smaller_payment_after_a_refused_one_is_the_answer"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-44-if-a-grant-is-for-a-path-and-the",
       "source": "CHANGELOG.md",
       "text": "If a grant is for a path and the call was signed only for its arguments, the refusal now says what to write: a template such as `resource=\"{path}\"`.",
@@ -5286,6 +5743,19 @@
       ],
       "languages": [
         "go"
+      ]
+    },
+    {
+      "id": "changelog-job-resend-after-crash-refused-as-used",
+      "source": "CHANGELOG.md",
+      "text": "If a program stops in between, the same call sent again is refused as used, so the agent signs a new one, and that one takes the slot.",
+      "tests": [
+        "packages/sdk-ts/tests/job-file-processes.test.ts::count nothing when a program stopped after keeping the credential, and a new call takes the slot",
+        "core/vouch-core/src/job_store_tests.rs::a_take_that_ended_before_it_counted_counts_nothing_and_its_call_is_used"
+      ],
+      "languages": [
+        "rust",
+        "typescript"
       ]
     },
     {
@@ -5392,6 +5862,17 @@
       ]
     },
     {
+      "id": "changelog-records-failed-mldsa-lookup-refused",
+      "source": "CHANGELOG.md",
+      "text": "If the lookup fails, the record is refused.",
+      "tests": [
+        "tests/test_record_proofs_more.py::test_a_policy_reads_a_snapshot_with_both_keys"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "http-a-body-without-an-amount",
       "source": "CHANGELOG.md",
       "text": "If the route never reads the amount from its body, set `bodyHasNoAmount` (`body_has_no_amount` in Python, Rust and C++), and any body is fine.",
@@ -5471,6 +5952,17 @@
       ]
     },
     {
+      "id": "cl-aat-verify-presentation-needs-store",
+      "source": "CHANGELOG.md",
+      "text": "If you call `verify_presentation` yourself, pass `replay_store=PopReplayStore()`, or it refuses at step 7i.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_verify_presentation_needs_a_store_to_track_replays"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-44-if-you-name-an-argument-the-tool-does-not",
       "source": "CHANGELOG.md",
       "text": "If you name an argument the tool does not have, the log says so and the tool's calls are refused.",
@@ -5543,6 +6035,18 @@
         "python",
         "rust",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-510-a-tool-signed-for-two-agents-refuses",
+      "source": "CHANGELOG.md",
+      "text": "If you sign it for a second agent, that original tool refuses to run and says why: use the returned lists.",
+      "tests": [
+        "tests/test_job_card_shared_tools.py::test_your_own_tool_says_so_when_it_was_signed_for_two_agents",
+        "tests/test_job_card_shared_tools.py::test_each_agent_signs_its_own_calls_with_a_shared_tool"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -5652,6 +6156,18 @@
       "text": "In TypeScript, a core call that runs out of stack stops the core for the rest of the process.",
       "tests": [
         "packages/sdk-ts/src/core-stop.test.ts::refuses every later call"
+      ],
+      "languages": [
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-510-a-lead-outside-its-card-in-typescript",
+      "source": "CHANGELOG.md",
+      "text": "In TypeScript, it is refused, and the message now says how to sign it on purpose: `signer: lead.signer`.",
+      "tests": [
+        "packages/sdk-ts/tests/job-card-tools.test.ts::refuses a call a lead makes outside the card it keeps, and says how to sign it on purpose",
+        "packages/sdk-ts/tests/job-card-tools.test.ts::does not send a call of a lead outside the card it keeps, and says how to send it on purpose"
       ],
       "languages": [
         "typescript"
@@ -6023,6 +6539,18 @@
       ]
     },
     {
+      "id": "cl-ros2-twist-gate-refuses-without-fresh-pose",
+      "source": "CHANGELOG.md",
+      "text": "It refuses every drive command until a pose arrives, and again when the last pose is older than half a second (`maxPoseAgeSeconds`).",
+      "tests": [
+        "tests/test_ros2_examples.py::TestTwistGatePose::test_no_pose_fresh_pose_and_stale_pose",
+        "tests/test_ros2_examples.py::TestTwistGatePose::test_bad_poses_are_not_kept_and_clock_going_back_is_stale"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-119-it-refuses-what-landlock-does-not-check-",
       "source": "CHANGELOG.md",
       "text": "It refuses what Landlock does not check: changing a file's owner or extended attributes (and io_uring, which could), making, snapshotting or removing btrfs and bcachefs subvolumes, adding or removing fscrypt keys, changing a file's flags, version number, project id or encryption through a read-only descriptor, `file_setattr()` on Linux 6.17 and newer, System V IPC, POSIX message queues, the kernel keyring, and Unix sockets other than connected pairs, so the agent cannot ask a local service such as `systemd --user` to act outside the fence.",
@@ -6161,6 +6689,22 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "changelog-job-counter-counts-each-call-once",
+      "source": "CHANGELOG.md",
+      "text": "Never more than the limit runs.",
+      "tests": [
+        "packages/sdk-ts/tests/job-file-processes.test.ts::run exactly the limit, never more and never fewer (different: %s)",
+        "packages/sdk-ts/tests/job-file-processes.test.ts::count a call once when its program stopped in the middle of the take and it is sent again",
+        "packages/sdk-ts/tests/job-file-processes.test.ts::count nothing when a program stopped after keeping the credential, and a new call takes the slot",
+        "core/vouch-core/src/job_store_tests.rs::a_take_that_ended_before_it_counted_counts_nothing_and_its_call_is_used",
+        "core/vouch-core/src/job_store_tests.rs::a_hundred_helpers_at_once_on_the_file_store_take_exactly_twenty"
+      ],
+      "languages": [
+        "rust",
+        "typescript"
       ]
     },
     {
@@ -6896,6 +7440,20 @@
       ]
     },
     {
+      "id": "cl-crewai-signed-tool-not-restored",
+      "source": "CHANGELOG.md",
+      "text": "Restoring it is now refused, with an error that says so.",
+      "tests": [
+        "tests/test_integration_tool_signing_keeps_framework.py::test_crewai_signed_tool_is_not_restored_from_a_checkpoint",
+        "tests/test_integration_tool_signing_keeps_framework.py::test_crewai_signed_tool_class_never_takes_the_name_of_its_class",
+        "tests/test_integration_tool_signing_keeps_framework.py::test_crewai_restore_during_signing_in_another_thread_is_refused",
+        "tests/test_integration_tool_signing_keeps_framework.py::test_crewai_signed_tool_is_refused_in_a_new_run"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-129-robotics-json-inputs-over-1-mib-or-with-a-list-o",
       "source": "CHANGELOG.md",
       "text": "Robotics JSON inputs over 1 MiB, or with a list over 10,000 items, are refused.",
@@ -7107,6 +7665,21 @@
       ],
       "languages": [
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-autogen-signed-tool-not-saved",
+      "source": "CHANGELOG.md",
+      "text": "So `dump_component()` now refuses and says why.",
+      "tests": [
+        "tests/test_integration_tool_signing_keeps_framework.py::test_autogen_signed_function_tool_is_not_saved",
+        "tests/test_integration_tool_signing_keeps_framework.py::test_autogen_tool_made_from_a_signed_function_is_not_saved",
+        "tests/test_integration_tool_signing_keeps_framework.py::test_autogen_shaped_signed_tool_is_not_saved",
+        "tests/test_integration_tool_signing_keeps_framework.py::test_autogen_subclasses_refuse_to_save_a_signed_tool",
+        "tests/test_integration_tool_signing_keeps_framework.py::test_autogen_refuses_without_the_integration_imported"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -7336,6 +7909,20 @@
       ]
     },
     {
+      "id": "changelog-each-run-of-a-tool-keeps-its-own-answer",
+      "source": "CHANGELOG.md",
+      "text": "So when two calls of one tool run at the same time, in AutoGen too, an allowed one never lets out the answer of a refused one.",
+      "tests": [
+        "tests/test_job_card_concurrent_calls.py::test_a_refused_call_stays_held_back_beside_an_allowed_one_in_gather",
+        "tests/test_job_card_concurrent_calls.py::test_a_refused_call_stays_held_back_beside_an_allowed_one_in_threads",
+        "tests/test_job_card_concurrent_calls.py::test_calls_noted_while_a_tool_call_reads_them_are_no_error_of_ours",
+        "tests/test_job_card_tool_shapes.py::test_an_autogen_run_that_goes_on_to_another_tool_gives_its_answer"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-job-pass-2",
       "source": "CHANGELOG.md",
       "text": "Someone who copies the agent's key file has neither, so the guard refuses their calls.",
@@ -7374,6 +7961,17 @@
       "text": "Spent receipts that are not a list or a set of keys are refused too.",
       "tests": [
         "tests/test_pacing_state.py::TestSpentReceipts::test_spent_receipts_that_are_not_a_list_of_keys_are_refused"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "changelog-a2a-card-credential-at-the-top-refused",
+      "source": "CHANGELOG.md",
+      "text": "Such a card is now refused, and the message says where the credential goes.",
+      "tests": [
+        "tests/test_a2a_extension.py::test_the_refusal_of_a_card_from_5_0_0_says_where_the_credential_goes"
       ],
       "languages": [
         "python"
@@ -7429,6 +8027,25 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-wrappers-one-json-object-per-part",
+      "source": "CHANGELOG.md",
+      "text": "Text that is not is refused with a message that names it, such as `credentialJson must be a JSON object`.",
+      "tests": [
+        "sdks/cpp/test/test_request_parts.cpp::an extra member is refused in the keyed form",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/RequestPartsTest.java::verifyWithKeysRefusesTextAfterTheCredential",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/RequestPartsTest.java::auditTrailSignerMustBeOneObject",
+        "sdks/dotnet/VouchCore.Tests/RequestPartsTests.cs::VerifyWithKeysRefusesTextAfterTheCredential",
+        "sdks/dotnet/VouchCore.Tests/RequestPartsTests.cs::AuditTrailSignerMustBeOneObject",
+        "go-sidecar/internal/core::TestJobRulesWithSecretTakesOneJSONString"
+      ],
+      "languages": [
+        "cpp",
+        "java",
+        "dotnet",
+        "go"
       ]
     },
     {
@@ -8040,6 +8657,17 @@
       ]
     },
     {
+      "id": "cl-mcp-own-credential-reads-tool-arguments",
+      "source": "CHANGELOG.md",
+      "text": "The check reads the tool's own arguments, never the copy in the tool list.",
+      "tests": [
+        "tests/test_refusal_help_cases.py::test_the_tools_own_arguments_count_not_the_list"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-17-the-written-checks-take-the-credential-header-once",
       "source": "CHANGELOG.md",
       "text": "The checks `vouch onboard` writes for FastAPI, Express and Go refuse a request that sends the `Vouch-Credential` header twice.",
@@ -8104,6 +8732,17 @@
       "languages": [
         "python",
         "rust"
+      ]
+    },
+    {
+      "id": "changelog-a2a-card-credential-as-text-refused",
+      "source": "CHANGELOG.md",
+      "text": "The credential written as text is refused there.",
+      "tests": [
+        "tests/test_a2a_extension.py::test_a_credential_as_text_is_refused_in_the_extension"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -8384,6 +9023,17 @@
       "text": "The log line shows a digest of the call's arguments, never the arguments.",
       "tests": [
         "tests/test_guard_mcp.py::test_the_log_line_carries_a_digest_never_argument_values"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-vitals-owner-word-pin-line",
+      "source": "CHANGELOG.md",
+      "text": "The log prints the exact line when a word is refused.",
+      "tests": [
+        "tests/test_vitals_count_post_quantum.py::test_a_key_only_the_card_names_gives_no_read"
       ],
       "languages": [
         "python"
@@ -9368,6 +10018,19 @@
       ]
     },
     {
+      "id": "cl-er2-bridge-refuses-without-fresh-pose",
+      "source": "CHANGELOG.md",
+      "text": "Until a fresh pose arrives, and whenever the last one is stale, every call that moves the robot is refused.",
+      "tests": [
+        "tests/test_ros2_er2_bridge.py::TestEr2BridgePose::test_no_motion_until_a_fresh_pose_arrives",
+        "tests/test_ros2_er2_bridge.py::TestEr2BridgePose::test_a_stale_pose_stops_motion",
+        "tests/test_ros2_er2_bridge.py::TestEr2BridgePose::test_a_late_or_other_frame_pose_never_counts"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-163-vouch-key-and-the-replay-store-address-never-rea",
       "source": "CHANGELOG.md",
       "text": "VOUCH_KEY and the replay store address never reach a fenced agent.",
@@ -9475,6 +10138,18 @@
       ]
     },
     {
+      "id": "cl-aat-pop-store-full-refuses",
+      "source": "CHANGELOG.md",
+      "text": "When that many are still in their window, a new proof is refused until older ones run out.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_a_full_store_refuses_rather_than_forgets",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_a_full_bridge_store_refuses_new_pops_until_old_ones_expire"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-119-when-the-agent-ends-vouch-run-says-if-it",
       "source": "CHANGELOG.md",
       "text": "When the agent ends, `vouch run` says if it changed the workspace's `.git/config`, `.git/hooks` or `.gitmodules`, and records them as `gitChanged`.",
@@ -9496,6 +10171,20 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "changelog-unnamed-key-needs-a-pinned-owner",
+      "source": "CHANGELOG.md",
+      "text": "When the owner is not pinned this way, the guard refuses the call.",
+      "tests": [
+        "tests/test_job_helper_post_quantum.py::test_a_helper_call_under_a_card_whose_owner_is_not_pinned_with_its_key_is_refused",
+        "tests/test_job_helper_post_quantum.py::test_no_card_and_no_pinned_owner_still_refuse_an_agent_whose_key_nobody_names",
+        "go-sidecar/signer::TestJobCallsALeadsTwoSignaturesUnderAPinnedOwnersCard"
+      ],
+      "languages": [
+        "python",
+        "go"
       ]
     },
     {
@@ -9573,6 +10262,19 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "changelog-proofs-in-two-places",
+      "source": "CHANGELOG.md",
+      "text": "Where the signature covers the body, a request with a credential in both places is refused.",
+      "tests": [
+        "tests/test_guard_http_body.py::test_proofs_in_two_places_are_refused",
+        "packages/sdk-ts/tests/guard-http-body.test.ts::is refused beside a header"
+      ],
+      "languages": [
+        "python",
+        "typescript"
       ]
     },
     {
@@ -9676,6 +10378,17 @@
         "tests/test_robot_round2_hardening.py::TestH1AuthorityNeedsAKeySource::test_killswitch",
         "tests/test_robot_round2_hardening.py::TestH1AuthorityNeedsAKeySource::test_lease",
         "tests/claims/test_claims_verify.py::test_a_fresh_did_key_given_no_key_source_is_refused"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-root-with-no-second-key-says-what-to-add",
+      "source": "CHANGELOG.md",
+      "text": "With only a `did:key` name they write the policy as before, and now also say that calls stay refused until the second key is added, with the line that adds it.",
+      "tests": [
+        "tests/test_cli_keys_journey.py::test_a_did_alone_says_what_is_missing_and_the_command_that_works"
       ],
       "languages": [
         "python"
@@ -10612,6 +11325,21 @@
       ]
     },
     {
+      "id": "spec-a2a-extension-one-place",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A card that declares the extension twice, or that also has a credential at its top level, is refused.",
+      "tests": [
+        "tests/test_a2a_extension.py::test_a_credential_in_another_place_is_refused",
+        "tests/test_guard_extra_vectors.py::test_card_the_guard_decides_as_the_vector_says"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go"
+      ]
+    },
+    {
       "id": "spec-729-a-chain-is-rejected-with-scope-exceeds-parent-na",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A chain is rejected with `scope_exceeds_parent`, naming the offending dimension (for example `resource`), if any child is broader than its parent on any dimension.",
@@ -11236,6 +11964,45 @@
       ]
     },
     {
+      "id": "sp-delegatee-keys-are-a-duty",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A key that counts is a duty, in the same way as a key it was given: the delegatee's next grant, or its call, MUST carry a proof that verifies with it, also where the policy takes Ed25519 alone.",
+      "tests": [
+        "tests/test_delegatee_keys.py::test_a_named_key_is_a_duty_also_where_ed25519_alone_would_do",
+        "core/vouch-core/tests/delegatee_keys_vector.rs::every_case_gets_the_answer_python_gives"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-a-key-named-on-ed25519-is-asked-for",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A key that such a grant names for its agent makes that agent's proof under the key REQUIRED all the same, and it says nothing more: a verifier MUST NOT report the key as known from the grant, nor take it as its own knowledge of the agent.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::a_key_named_on_an_ed25519_proof_is_asked_for_and_vouches_for_nobody",
+        "tests/test_delegatee_keys_vector.py::test_the_guard_gives_the_answer"
+      ],
+      "languages": [
+        "rust",
+        "python"
+      ]
+    },
+    {
+      "id": "sp-vitals-keys-given-first",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A key the verifier was given itself for that service comes first, and a card that names another one is refused.",
+      "tests": [
+        "core/vouch-core/tests/delegatee_keys_vector.rs::a_card_names_the_keys_of_its_vitals_service",
+        "tests/test_delegatee_keys_vector.py::test_a_card_names_the_keys_of_its_vitals_service"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "spec-1114-a-lapsed-session-stays-refused-until-a-reset",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A lapsed session, like a session whose canary chain broke, stays refused until an operator resets it.",
@@ -11573,6 +12340,19 @@
       ]
     },
     {
+      "id": "sp-delegatee-keys-did-key-only",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A signer MUST NOT write `delegateeKeys` in a grant to any other kind of DID: a `did:web` or `did:webvh` publishes its keys, and that document stays the only word on them.",
+      "tests": [
+        "tests/test_delegatee_keys.py::test_a_did_web_agent_takes_no_keys_from_a_grant",
+        "core/vouch-core/tests/delegatee_keys_vector.rs::every_case_gets_the_answer_python_gives"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "spec-signer-may-add-the-policy-currency",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A signer that signs an amount, or a grant whose policy names no `currency`, under a policy that names one MAY add that currency before signing, and only when the intent (or that policy) has no `currency` member at all; it MUST NOT replace one that is there.",
@@ -11806,6 +12586,20 @@
       ]
     },
     {
+      "id": "sp-delegatee-keys-one-chain-alone",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A verifier MUST NOT keep it for another credential, and MUST NOT use it to check anything else, such as a session, an approval, an escrow receipt or the status list of another DID.",
+      "tests": [
+        "tests/test_delegatee_keys.py::test_a_key_counts_in_its_own_chain_alone",
+        "tests/test_delegatee_keys.py::test_a_named_key_checks_no_status_list_of_another",
+        "tests/test_delegatee_keys.py::test_a_named_key_checks_no_escrow_receipt",
+        "tests/test_delegatee_keys.py::test_a_vitals_service_of_the_policy_is_known_by_its_own_key"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "spec-472-a-verifier-must-not-report-a-credential-valid-wi",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A verifier MUST NOT report a credential valid without verifying its proof.",
@@ -11829,6 +12623,32 @@
         "core/vouch-core/src/job_pq_tests.rs::the_post_quantum_cases_play_on_the_core",
         "tests/test_job_post_quantum.py::test_a_card_that_lost_or_changed_its_mldsa44_proof_is_refused",
         "tests/test_job_vectors.py::test_the_post_quantum_cases_of_the_edge_vector"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "sp-delegatee-keys-from-the-grant-alone",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A verifier MUST read `delegateeKeys` from the signed grant in `parentCredential`, and never from a link.",
+      "tests": [
+        "tests/test_delegatee_keys.py::test_the_copy_of_an_intent_in_a_link_names_nothing",
+        "core/vouch-core/tests/delegatee_keys_vector.rs::every_case_gets_the_answer_python_gives"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "sp-vitals-keys-did-key-only",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A verifier MUST refuse a card with `vitalsKeys` beside any other `vitals`, because the DID document of a `did:web` publishes its keys.",
+      "tests": [
+        "core/vouch-core/tests/delegatee_keys_vector.rs::a_card_names_the_keys_of_its_vitals_service",
+        "tests/test_delegatee_keys_vector.py::test_a_card_names_the_keys_of_its_vitals_service"
       ],
       "languages": [
         "python",
@@ -11934,6 +12754,20 @@
       ]
     },
     {
+      "id": "sp-delegatee-keys-malformed",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A verifier MUST refuse the chain with `malformed_delegation` when the member is there and is not an object with at least one of `mldsa` and `slhdsa128`, holds any other member, holds a key of another algorithm or in another text form, or stands beside a `delegatee` that is not a `did:key`.",
+      "tests": [
+        "tests/test_delegatee_keys.py::test_a_malformed_field_refuses_the_chain",
+        "tests/test_delegatee_keys_vector.py::test_the_core_gives_the_answer",
+        "core/vouch-core/tests/delegatee_keys_vector.rs::every_case_gets_the_answer_python_gives"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "spec-488-a-verifier-must-refuse-the-following-each-with-a",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A verifier MUST refuse the following, each with a fixed error code (Section 6.1.3.7):",
@@ -11997,6 +12831,17 @@
       "languages": [
         "python",
         "go"
+      ]
+    },
+    {
+      "id": "sp-body-read-whole",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A verifier that does take a credential from such a body MUST read the whole body, whatever its content type.",
+      "tests": [
+        "tests/test_guard_http_body.py::test_a_route_that_looks_in_the_body_takes_one_place"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -12127,6 +12972,21 @@
         "rust",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "spec-an-unnamed-key-is-refused-outside-a-pinned-owners-card",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A verifier with `requirePostQuantum` true MUST refuse a call when neither it nor a grant names the ML-DSA key of a signer in the chain, with one exception.",
+      "tests": [
+        "tests/test_job_helper_post_quantum.py::test_no_card_and_no_pinned_owner_still_refuse_an_agent_whose_key_nobody_names",
+        "tests/test_job_helper_post_quantum.py::test_a_helper_the_policy_names_needs_its_key_under_a_pinned_owners_card_too",
+        "tests/test_job_helper_post_quantum.py::test_a_card_that_names_no_second_key_is_checked_on_ed25519_and_says_so",
+        "core/vouch-core/src/job_pq_tests.rs::an_unknown_mldsa_key_below_a_pinned_card_is_said_and_never_counted_as_checked"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -12469,6 +13329,17 @@
       ]
     },
     {
+      "id": "sp-agent-line-changed-on-the-way",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "Attacker changes the line an agent sends to the party that will grant to it. | The line holds the agent's DID and its public keys, and it is not signed. With other keys in it the agent's own calls are refused. With another DID in it the grant goes to that DID. So the line is sent the way a DID is sent that must be trusted.",
+      "tests": [
+        "tests/test_delegatee_keys.py::test_a_line_changed_on_the_way_helps_nobody_who_changed_it"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "spec-974-there-is-no-negotiation-surface-a-verifier-confi",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "Attacker downgrades the cryptosuite to a weaker algorithm. | The cryptosuite is declared explicitly in `proof.cryptosuite`. There is no negotiation surface; a verifier that requires the post-quantum proof (the default of the reference verifiers, Section 13.2) MUST reject any credential whose `proof` array does not include a valid ML-DSA proof. A verifier that knows the issuer's ML-DSA key MUST reject it even if it has opted out of the requirement.",
@@ -12584,6 +13455,21 @@
         "rust",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "sp-body-proofs-one-reading",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "Because the hash is over a canonical form and not over the bytes, a verifier MUST refuse such a body when it names a member twice at any depth, when it holds a whole number outside the 64-bit range, or when it is not valid JSON in UTF-8.",
+      "tests": [
+        "tests/test_guard_http_body.py::test_a_member_that_cannot_be_used_is_refused",
+        "tests/test_guard_http_body.py::test_the_shared_bodies",
+        "core/vouch-core/tests/http_body_vector.rs::each_body_is_read_as_the_vector_says",
+        "packages/sdk-ts/tests/guard-http-body.test.ts::is refused when it cannot be used"
+      ],
+      "languages": [
+        "python",
+        "typescript"
       ]
     },
     {
@@ -13068,12 +13954,34 @@
       ]
     },
     {
+      "id": "sp-body-not-whole-refused",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "It MUST refuse a body that is not JSON in UTF-8, a body that is larger than its limit, a body of a GET or another method that carries none, and a request that uses both places.",
+      "tests": [
+        "tests/test_guard_http_body.py::test_a_route_that_looks_in_the_body_refuses_one_it_cannot_read_whole"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-job-pass-6",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "It MUST refuse it when `sessionKey` is not the key the session's first heartbeat named, when the session has no live pass from this vitals service, is latched, or belongs to a revoked agent or authority, and when the card is stopped.",
       "tests": [
         "tests/test_job_pass_vitals.py::test_a_session_key_other_than_the_one_the_session_opened_with_gets_no_pass",
         "tests/test_vitals_stop_passes.py::test_a_job_pass_for_a_stopped_card_is_refused_whoever_holds_it"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "sp-body-not-looked-into",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "It MUST then tell the application that it did not look in the body, because nobody has checked a `vouchProtocol` member there.",
+      "tests": [
+        "tests/test_guard_http_body.py::test_a_body_the_signature_leaves_out_is_not_looked_into"
       ],
       "languages": [
         "python"
@@ -13116,6 +14024,19 @@
       ],
       "languages": [
         "go"
+      ]
+    },
+    {
+      "id": "cl-spec-unknown-mldsa-key-is-never-reported-as-checked",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "It then checks the Ed25519 proof, and it MUST NOT report the ML-DSA proof as checked.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::an_unknown_mldsa_key_below_a_pinned_card_is_said_and_never_counted_as_checked",
+        "tests/test_job_helper_post_quantum.py::test_an_unpinned_lead_that_signs_both_proofs_is_taken_and_the_answer_says_so"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -13390,6 +14311,20 @@
       ]
     },
     {
+      "id": "spec-a-named-key-needs-its-proof",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "Once a grant, a card or the verifier's own policy names a signer's ML-DSA key, that signer's proof under the key is REQUIRED, and a verifier MUST refuse a call or a grant without it.",
+      "tests": [
+        "tests/test_job_helper_post_quantum.py::test_a_call_or_a_grant_with_one_signature_is_refused_and_the_log_says_what_to_do",
+        "tests/test_job_helper_post_quantum.py::test_a_pinned_leads_ml_dsa_proof_is_always_checked",
+        "go-sidecar/signer::TestJobCallsTheDefaultPolicyAsksForBothSignatures"
+      ],
+      "languages": [
+        "python",
+        "go"
+      ]
+    },
+    {
       "id": "spec-947-once-a-state-was-seen-for-an-agent-a-heartbeat-t",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "Once a state was seen for an agent, a heartbeat that carries none, or an expired one, is refused (`authority_state_missing`).",
@@ -13464,6 +14399,22 @@
       "languages": [
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "sp-named-signer-needs-its-own-key",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "So where the verifier asks for a post-quantum proof, a signer that the policy names, and that is neither the root of this chain nor the delegatee of its first grant, MUST be checked with a key the verifier got for it another way.",
+      "tests": [
+        "tests/test_delegatee_keys.py::test_a_caller_with_rules_of_its_own_needs_a_key_of_its_own",
+        "tests/test_delegatee_keys.py::test_a_second_root_further_down_is_not_the_root_of_this_chain",
+        "tests/test_delegatee_keys.py::test_a_name_the_policy_knows_in_the_middle_of_a_chain_needs_its_own_key",
+        "tests/test_callers_by_name.py::test_every_part_of_the_policy_that_names_a_did_counts",
+        "core/vouch-core/tests/delegatee_keys_vector.rs::every_case_gets_the_answer_python_gives"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -13610,7 +14561,7 @@
       ]
     },
     {
-      "id": "cl-spec-job-card-is-the-first-grant-under-the-exception",
+      "id": "cl-spec-job-card-is-the-first-grant",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "The card MUST be the first grant of the chain.",
       "tests": [
@@ -14368,6 +15319,45 @@
       ]
     },
     {
+      "id": "spec-a-refused-did-log-is-refused",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "When the log of a did:webvh signer fails its checks, or says that the DID is deactivated, a verifier MUST refuse what that DID signed, whatever keys it holds.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::a_refused_log_is_not_a_missing_one",
+        "tests/test_delegatee_keys_vector.py::test_the_guard_gives_the_answer"
+      ],
+      "languages": [
+        "rust",
+        "python"
+      ]
+    },
+    {
+      "id": "spec-a-missing-did-document-under-a-card-is-refused",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "When the signer's DID is one that publishes its keys in a DID document, and the verifier holds no ML-DSA key for it, a verifier MUST refuse the call when that document is not available.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::a_did_document_that_is_not_here_is_no_word_that_it_names_no_key",
+        "tests/test_delegatee_keys_vector.py::test_the_guard_gives_the_answer"
+      ],
+      "languages": [
+        "rust",
+        "python"
+      ]
+    },
+    {
+      "id": "sp-delegatee-keys-differ-from-given",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "When the two differ, it MUST refuse the chain with `link_signature_invalid`: somebody is wrong, and a person has to look.",
+      "tests": [
+        "tests/test_delegatee_keys.py::test_a_pin_and_a_named_key_that_differ_refuse_the_call",
+        "core/vouch-core/tests/delegatee_keys_vector.rs::every_case_gets_the_answer_python_gives"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "spec-815-pq-pin-is-the-key",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "When the verifier's policy pins the owner's ML-DSA key, the pin is the key: a card made with another key is refused, and so is a card with the ML-DSA proof and the key name both removed, which leaves the Ed25519 proof alone.",
@@ -14380,6 +15370,44 @@
       "languages": [
         "python",
         "rust"
+      ]
+    },
+    {
+      "id": "spec-an-answer-that-is-no-own-did-document-is-refused",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "When what it got for that document is not a JSON object whose `id` is that DID, a verifier MUST refuse the call, also when it holds both keys.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::a_did_document_that_is_not_here_is_no_word_that_it_names_no_key",
+        "tests/test_delegatee_keys_vector.py::test_the_guard_gives_the_answer"
+      ],
+      "languages": [
+        "rust",
+        "python"
+      ]
+    },
+    {
+      "id": "sp-body-proofs-two-places",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "Where the resource covers the body, a verifier MUST refuse a request that carries `vouchProtocol` and any of the three headers.",
+      "tests": [
+        "tests/test_guard_http_body.py::test_proofs_in_two_places_are_refused",
+        "packages/sdk-ts/tests/guard-http-body.test.ts::is refused beside a header"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "sp-named-signer-without-a-key-refused",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "Without one the verifier MUST refuse the credential.",
+      "tests": [
+        "tests/test_callers_by_name.py::test_a_helper_the_policy_names_needs_its_own_key_there",
+        "tests/test_delegatee_keys.py::test_a_caller_with_rules_of_its_own_needs_a_key_of_its_own"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -14901,6 +15929,21 @@
         "rust",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "sp-body-proofs-members",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "`vouchProtocol` MUST be an object that holds `credential`, `livePass` and `sessionProof` only, each a JSON object, and each may be left out.",
+      "tests": [
+        "tests/test_guard_http_body.py::test_a_member_that_cannot_be_used_is_refused",
+        "tests/test_guard_http_body.py::test_the_shared_bodies",
+        "core/vouch-core/tests/http_body_vector.rs::each_body_is_read_as_the_vector_says",
+        "packages/sdk-ts/tests/guard-http-body.test.ts::is refused when it cannot be used"
+      ],
+      "languages": [
+        "python",
+        "typescript"
       ]
     },
     {

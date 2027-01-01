@@ -657,12 +657,12 @@ public sealed class RobotTools : IDisposable
     }
 
     // Run a rule that signs (check, readPeer and signedRecord) on req, a
-    // request from Base. The robot's seed and, with withMldsa, its ML-DSA key
+    // request from Base. The robot's seed and, when it has one, its ML-DSA key
     // pair go into the request's bytes only for the call
     // (VouchRules.RobotToolRulesSigned), so req never holds them, and the
     // copies taken here are wiped after the call. The lock keeps Dispose from
     // clearing a key while it is copied.
-    private JsonObject SignedRules(JsonObject req, bool withMldsa = true)
+    private JsonObject SignedRules(JsonObject req)
     {
         byte[] seed;
         byte[]? secret = null;
@@ -671,7 +671,7 @@ public sealed class RobotTools : IDisposable
             ThrowIfDisposed();
             seed = GC.AllocateUninitializedArray<byte>(_seed.Length, pinned: true);
             _seed.CopyTo(seed, 0);
-            if (withMldsa && _mldsaSecret != null)
+            if (_mldsaSecret != null)
             {
                 secret = GC.AllocateUninitializedArray<byte>(_mldsaSecret.Length, pinned: true);
                 _mldsaSecret.CopyTo(secret, 0);
@@ -835,13 +835,13 @@ public sealed class RobotTools : IDisposable
         lock (_mu) return _trailText.ToString();
     }
 
-    /// <summary>The whole audit trail, signed by the robot (a VouchAuditTrailExport).</summary>
+    /// <summary>The whole audit trail, signed by the robot (a VouchAuditTrailExport): two signatures,
+    /// or the Ed25519 one alone when the guard runs with PostQuantum false.</summary>
     public JsonObject? SignedRecord()
     {
         var req = Base("signedRecord");
         req["text"] = TrailText();
-        // The export is signed with the Ed25519 key alone.
-        JsonObject answer = SignedRules(req, withMldsa: false);
+        JsonObject answer = SignedRules(req);
         return answer["export"] is JsonObject export ? (JsonObject)export.DeepClone() : null;
     }
 

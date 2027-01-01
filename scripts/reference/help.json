@@ -91,7 +91,10 @@
     },
     "no credential": {
       "help": "This server only accepts signed requests. Sign this one and send it again, or tell the user if you cannot sign.",
-      "area": "guard"
+      "area": "guard",
+      "details": {
+        "the guard does not look for a credential in the body on this route": "No credential came in a header, and this route does not take one from the body. Send it in the header, or ask the server's owner to turn on the body credential option for this route."
+      }
     },
     "credential not readable": {
       "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
@@ -100,7 +103,13 @@
         "not valid JSON": "The credential is not valid JSON. Send it exactly as the signer gave it, with no character changed.",
         "nested too deeply": "The credential nests more levels than any real credential does. Send the credential the signer gave you, unchanged.",
         "credential must be a JSON object": "The credential is JSON, but not one object. Send the whole credential object the signer gave you.",
-        "credential too large": "The credential is larger than this server accepts. Sign a smaller one, for example under a shorter grant chain.",
+        "vouchProtocol in the body holds credential, livePass and sessionProof, each a JSON object": "The body has a vouchProtocol member that this server cannot use. Put the credential in it as an object, not as text, with nothing else beside a live pass and a session proof.",
+        "a body that carries vouchProtocol must be plain JSON, with each name once and each whole number within 64 bits": "The body can be read in more than one way, so its signature proves nothing. Send plain JSON with each name once, and write a very large number as text.",
+        "the request carries vouchProtocol in its body and a Vouch Protocol header too: send one of them": "The request says who is calling in two places. Put the credential, the live pass and the session proof all in the body, or all in headers.",
+        "this route also takes a credential from the body, so the body must be plain JSON in UTF-8": "This route may find the credential in the body, so the server has to read the whole body. Send it as plain JSON in UTF-8, not packed and not as a form or a file.",
+        "credential too large": "The credential is larger than this server accepts. Sign it under a shorter grant chain, send it in the JSON body as vouchProtocol.credential if a header limit is in the way, or ask the server's owner to raise credential.maxBytes and the web server's header limit (nginx: large_client_header_buffers).",
+        "the card must list the Vouch Protocol extension once, with its one credential in that entry's params.vouchCredential and none at the top": "The agent card has its credential in the wrong place, or in two places. Ask the agent's owner to list the Vouch Protocol extension once in the card, and to sign the card again.",
+        "the card's signatures are not written the way A2A writes them": "The signatures member of the agent card holds something that is not an A2A signature. Ask the agent's owner to have their A2A library write that member again, or to take it out.",
         "an address in the card is not a plain https address": "An address in the agent card is not a plain https address. Ask the agent's owner to write each address as https, a host and a path, and to sign the card again."
       }
     },
@@ -370,6 +379,16 @@
     },
     "no key to check the signature with": {
       "help": "The verifier has no key for the credential's issuer, so it cannot check the signature. Let the verifier look up the issuer's identity document, or pass the issuer's public key from a source you trust.",
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
+    },
+    "did_deactivated": {
+      "help": "The signer's identity has been shut down by its owner, so nothing it signs is accepted. Ask the owner which identity the agent uses now.",
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
+    },
+    "the signer's DID document could not be fetched, so its ML-DSA key is not known": {
+      "help": "The signer publishes its keys in a DID document, and the server could not read it, so it cannot tell which second key the signer has. Try again when the document can be reached, or pin both of the signer's keys on the server.",
       "area": "verifier",
       "grantCode": "link_signature_invalid"
     },
@@ -658,7 +677,7 @@
       "grantCode": null
     },
     "credential too large": {
-      "help": "The credential is larger than this server accepts. Sign a smaller one, for example under a shorter grant chain.",
+      "help": "The credential is larger than this server accepts. Sign it under a shorter grant chain, send it in the JSON body as vouchProtocol.credential if a header limit is in the way, or ask the server's owner to raise credential.maxBytes and the web server's header limit (nginx: large_client_header_buffers).",
       "area": "verifier"
     },
     "the public key given is not the key the policy pins for this issuer": {
@@ -1238,6 +1257,15 @@
       "help": "A step in the chain does not match its grant, so the grant was changed or swapped. Rebuild the chain from the grants exactly as they were issued.",
       "area": "delegation",
       "code": "delegation_parent_mismatch"
+    },
+    "intent.delegateeKeys is for a grant to a did:key": {
+      "help": "The grant names keys for an agent whose DID document already lists them. Leave delegateeKeys out of this grant and sign it again.",
+      "area": "delegation"
+    },
+    "delegation_key_mismatch": {
+      "help": "A grant names one post-quantum key for its agent, and the server was given another key for the same agent. Correct the key pinned on the server, or have the grant made again with the line the agent gets from vouch whoami --keys.",
+      "area": "delegation",
+      "code": "link_signature_invalid"
     },
     "delegation_no_delegatee": {
       "help": "A grant in the chain does not say whom it is for, so it hands authority to no one. Ask for a grant that names its holder, such as one made with vouch delegate --to.",
@@ -2386,6 +2414,23 @@
       "prefixes": [],
       "contains": [
         "post_quantum is True or False"
+      ]
+    },
+    "agent-line": {
+      "help": "This needs the line that holds the name and every public key of one identity. Run vouch whoami --keys where that identity is, save what it prints as agent.txt, bring the file here, and give its name in this command.",
+      "prefixes": [],
+      "contains": [
+        "does not hold one identity's line",
+        "Make it where that identity is: vouch whoami --keys",
+        "a line from vouch whoami --keys",
+        "a key in the line is not a post-quantum key"
+      ]
+    },
+    "grant-not-confirmed": {
+      "help": "This grant was not blocked, because its signature could not be checked. Give the file that holds the whole chain of grants, or block the agent by its name with the command shown above.",
+      "prefixes": [],
+      "contains": [
+        "could not be confirmed as its issuer signed it"
       ]
     },
     "mldsa-key-pin": {

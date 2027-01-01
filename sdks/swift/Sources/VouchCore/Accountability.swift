@@ -4,9 +4,17 @@
 // Each function takes one JSON object as text and answers in JSON text. A
 // member that is a signed record ("commitment", "credential", "context",
 // "treeHead" ...) is that record's JSON text, so no number in it changes on the
-// way. A signer is {"did", "verificationMethod", "created", "seed"}, the seed
-// in standard base64. A request that cannot be used, or a rule that refuses to
-// sign, throws.
+// way. A signer is {"did", "verificationMethod", "created", "seed",
+// "mldsaSecretKey", "mldsaPublicKey"}, the keys in standard base64. A request
+// that cannot be used, or a rule that refuses to sign, throws.
+//
+// Each record carries two signatures, Ed25519 and ML-DSA (new in 5.1.0). A
+// signer with no ML-DSA key is refused (`vouch init --add-post-quantum-key`
+// adds one); "postQuantum": false in the signer signs with the Ed25519 key
+// alone. A check takes the signer's ML-DSA key as "mldsaPublicKey", a "u"
+// Multikey ("logMldsaPublicKey" for a tree head, "committerMldsaPublicKey"
+// beside a commitment); "requirePostQuantum": false reads records of 5.0.0 or
+// older, which have one signature.
 
 import Foundation
 
@@ -32,6 +40,15 @@ private func ruleRequest(_ rule: String, _ paramsJson: String) throws -> String 
 private func quote(_ value: String) throws -> String {
     let data = try JSONSerialization.data(withJSONObject: [value], options: [.withoutEscapingSlashes])
     return String(String(decoding: data, as: UTF8.self).dropFirst().dropLast())
+}
+
+// Caller text goes in only when it reads as exactly one JSON object.
+private func objectText(_ text: String, _ name: String) throws -> String {
+    do {
+        return try AgentIdentity.objectPart(text, name)
+    } catch {
+        throw RequestRefused(description: "\(name) must be a JSON object")
+    }
 }
 
 private func nowText() -> String {
@@ -198,9 +215,12 @@ public enum Reasoning {
 
     /// May this chain of limited permissions do this action? The request is
     /// {"chain": [link text], "context": text, "now"?, "clockSkewSeconds"?,
-    /// "rootIssuer"? | "trustedRoot"?, "maxCaveats"?}; the answer is {"ok",
-    /// "reason"}. keyOf gives an issuer's key (a Multikey, or nil for none: a
-    /// did:key then uses the key it holds). revoked says whether a link id or a
+    /// "rootIssuer"? | "trustedRoot"?, "maxCaveats"?, "requirePostQuantum"?};
+    /// the answer is {"ok", "reason"}. A link carries two signatures and both
+    /// are checked; "requirePostQuantum": false reads links of 5.0.0 or older.
+    /// keyOf gives an issuer's keys as the JSON text {"ed25519": key, or null
+    /// for a did:key, "mldsa": "u" Multikey}. One key alone (a Multikey or a
+    /// JWK), or nil, serves only with the opt-out. revoked says whether a link id or a
     /// DID is revoked; left out, nothing is. A lookup that throws refuses.
     public static func verifyCapability(
         _ paramsJson: String, keyOf: ((String) throws -> String?)? = nil, revoked: ((String) throws -> Bool)? = nil
@@ -223,7 +243,11 @@ public enum Reasoning {
                 var found = "null"
                 if let keyOf {
                     do {
-                        if let key = try keyOf(did), !key.isEmpty { found = try quote(key) }
+                        if let key = try keyOf(did), !key.isEmpty {
+                            // Both keys come as one JSON object. Anything else is one key, as text.
+                            let both = (try? members(of: key)).map { $0["ed25519"] != nil || $0["mldsa"] != nil }
+                            found = both == true ? key : try quote(key)
+                        }
                     } catch { found = "false" }
                 }
                 keys[did] = found
@@ -262,9 +286,15 @@ public final class AuditTrail: @unchecked Sendable {
 
     /// Open (a missing file is a new trail) and check every line. With a signed
     /// head and its signer's key, the file must hold at least what the head covers.
-    public init(path: String, signedHead: String? = nil, publicKey: String? = nil) throws {
+    /// A head carries two signatures and both are checked (new in 5.1.0): give
+    /// `mldsaPublicKey`, the signer's ML-DSA key as a "u" Multikey, or
+    /// `requirePostQuantum: false` for a head of 5.0.0 or older.
+    public init(
+        path: String, signedHead: String? = nil, publicKey: String? = nil, mldsaPublicKey: String? = nil, requirePostQuantum: Bool = true
+    ) throws {
         self.path = path
-        let got = try members(of: Self.trail("open", try Self.request(path, signedHead, publicKey)))
+        let got = try members(of: Self.trail(
+            "open", try Self.request(path, signedHead, publicKey, mldsaPublicKey, requirePostQuantum)))
         file = got["file"] as? String ?? ""
         stateText = try Self.stateText(got)
         provenCount = (got["provenCount"] as? NSNumber)?.intValue ?? 0
@@ -283,8 +313,7 @@ public final class AuditTrail: @unchecked Sendable {
         }
         if let metadataJson {
             // One object, so it adds no other member to the entry.
-            _ = try members(of: metadataJson)
-            entry.append("\"metadata\":" + metadataJson)
+            entry.append("\"metadata\":" + (try objectText(metadataJson, "metadata_json")))
         }
         lock.lock()
         defer { lock.unlock() }
@@ -298,13 +327,19 @@ public final class AuditTrail: @unchecked Sendable {
     }
 
     /// Read the file and check every line now.
-    public func verify(signedHead: String? = nil, publicKey: String? = nil) throws -> String {
-        try Self.read(path, signedHead: signedHead, publicKey: publicKey)
+    public func verify(
+        signedHead: String? = nil, publicKey: String? = nil, mldsaPublicKey: String? = nil, requirePostQuantum: Bool = true
+    ) throws -> String {
+        try Self.read(
+            path, signedHead: signedHead, publicKey: publicKey, mldsaPublicKey: mldsaPublicKey,
+            requirePostQuantum: requirePostQuantum)
     }
 
-    /// The state, signed: keep it apart from the trail, so a trail that was cut short shows.
+    /// The state, signed with both keys (the signer's "mldsaSecretKey" and
+    /// "mldsaPublicKey", or "postQuantum": false): keep it apart from the trail,
+    /// so a trail that was cut short shows.
     public func signedHead(_ signerJson: String) throws -> String {
-        try VouchCore.accountabilityRules(requestJson: ruleRequest("signedHead", "{\"state\":\(state),\"signer\":\(signerJson)}"))
+        try VouchCore.accountabilityRules(requestJson: ruleRequest("signedHead", "{\"state\":\(state),\"signer\":\(try objectText(signerJson, "signer_json"))}"))
     }
 
     /// The whole trail as one signed document.
@@ -312,28 +347,37 @@ public final class AuditTrail: @unchecked Sendable {
         guard let text = try members(of: verify())["text"] as? String else {
             throw RequestRefused(description: "the trail does not read, so it is not exported")
         }
-        return try VouchCore.accountabilityRules(requestJson: ruleRequest("signedExport", "{\"text\":\(try quote(text)),\"signer\":\(signerJson)}"))
+        return try VouchCore.accountabilityRules(requestJson: ruleRequest("signedExport", "{\"text\":\(try quote(text)),\"signer\":\(try objectText(signerJson, "signer_json"))}"))
     }
 
     /// Check a trail you did not write: {"ok", "reasons", "brokenAt", "state", "text", ...}.
-    public static func read(_ path: String, signedHead: String? = nil, publicKey: String? = nil) throws -> String {
-        try trail("read", try request(path, signedHead, publicKey))
+    public static func read(
+        _ path: String, signedHead: String? = nil, publicKey: String? = nil, mldsaPublicKey: String? = nil, requirePostQuantum: Bool = true
+    ) throws -> String {
+        try trail("read", try request(path, signedHead, publicKey, mldsaPublicKey, requirePostQuantum))
     }
 
     /// Cut off a last line that a crash left half written. {"removed"}.
     public static func truncateTornTail(_ path: String) throws -> String {
-        try trail("truncateTornTail", try request(path, nil, nil))
+        try trail("truncateTornTail", try request(path, nil, nil, nil, true))
     }
 
     private static func trail(_ rule: String, _ paramsJson: String) throws -> String {
         try VouchCore.trailFile(requestJson: ruleRequest(rule, paramsJson))
     }
 
-    private static func request(_ path: String, _ signedHead: String?, _ publicKey: String?) throws -> String {
+    private static func request(
+        _ path: String, _ signedHead: String?, _ publicKey: String?, _ mldsaPublicKey: String?,
+        _ requirePostQuantum: Bool
+    ) throws -> String {
         var out: [String] = []
-        for (name, value) in [("path", Optional(path)), ("signedHead", signedHead), ("publicKey", publicKey)] {
+        for (name, value) in [
+            ("path", Optional(path)), ("signedHead", signedHead), ("publicKey", publicKey),
+            ("mldsaPublicKey", mldsaPublicKey),
+        ] {
             if let value { out.append("\"\(name)\":" + (try quote(value))) }
         }
+        if !requirePostQuantum { out.append("\"requirePostQuantum\":false") }
         return "{\(out.joined(separator: ","))}"
     }
 

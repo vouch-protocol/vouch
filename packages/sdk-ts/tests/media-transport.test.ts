@@ -1,5 +1,4 @@
 /** The media, transport and tool vectors (mt-vec1, mt-vec2), and the SDK's functions. */
-import { generateKeyPairSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -8,6 +7,7 @@ import { encodeEd25519Public } from '../src/multikey';
 import * as media from '../src/media';
 import * as tools from '../src/tools';
 import * as transport from '../src/transport';
+import { newEd25519KeyPair } from '../src/ed25519-key';
 
 const ENTRY = {
   media: 'mediaRules',
@@ -28,7 +28,7 @@ function testSound(samples: number): Uint8Array {
 }
 
 function agent() {
-  const pair = generateKeyPairSync('ed25519');
+  const pair = newEd25519KeyPair();
   const seed = pair.privateKey.export({ format: 'der', type: 'pkcs8' }).subarray(-32);
   const publicKey = pair.publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
   const did = encodeEd25519Public(new Uint8Array(publicKey));
@@ -39,12 +39,21 @@ function agent() {
   };
 }
 
+// The vectors hold records with one signature.
+const SIGNS = ['recordSign', 'recordFinish', 'provenanceSign', 'attributionRecord', 'attributionFinalize', 'toolSign'];
+const CHECKS = ['recordStep', 'provenanceVerify', 'replayCheck', 'attributionVerify', 'attributionBlame', 'toolCheck'];
+function oneSignature(request: any) {
+  if (SIGNS.includes(request.fn)) return { postQuantum: false, ...request };
+  if (CHECKS.includes(request.fn)) return { requirePostQuantum: false, ...request };
+  return request;
+}
+
 describe('shared vectors', () => {
   it.each(cases.map((c) => [c.name, c]))('%s', (_name, c: any) => {
     const run = () => {
       if (c.rules !== 'bytes')
         return {
-          answer: ruleCall(ENTRY[c.rules as keyof typeof ENTRY], c.request),
+          answer: ruleCall<any>(ENTRY[c.rules as keyof typeof ENTRY], oneSignature(c.request)),
         };
       const data = c.dataB64 ? new Uint8Array(Buffer.from(c.dataB64, 'base64')) : testSound(c.sound);
       const answer = JSON.parse(core().mediaBytes(JSON.stringify(c.request), data));
@@ -55,6 +64,8 @@ describe('shared vectors', () => {
       return;
     }
     const { answer, data } = run();
+    // The vectors are older than the member that names who was checked on one signature.
+    delete answer.oneSignature;
     expect(answer).toEqual(c.expect);
     if (c.markFound) {
       const found = media.detectWatermark(data!, {

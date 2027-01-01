@@ -13,12 +13,12 @@ import pytest
 
 from vouch.signer import Signer
 from vouch.credential import VC_CONTEXT_V2, VOUCH_CONTEXT_V1, VC_TYPE
+from vouch.crypto.record_proofs import sign_record
 from vouch.identity.root_of_trust import (
     ACTION_ISSUE_AGENT_IDENTITY,
     ACTION_ISSUE_ROBOT_IDENTITY,
     AGENT_IDENTITY_TYPE,
     RECOGNIZED_ISSUER_TYPE,
-    _sign,
     build_agent_identity_credential,
     build_recognized_issuer,
     build_root_of_trust,
@@ -241,7 +241,7 @@ def test_expired_recognition_rejected(chain):
     """A recognition whose validity window has passed is rejected."""
     root = chain["root"]
     issuer = chain["issuer"]
-    expired = _sign(
+    expired = sign_record(
         root,
         {
             "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
@@ -309,7 +309,7 @@ def _signed_recognition(
         "validUntil": valid_until,
         "credentialSubject": subject,
     }
-    return _sign(root, cred)
+    return sign_record(root, cred)
 
 
 def test_credential_subject_as_list_does_not_crash(chain):
@@ -368,7 +368,7 @@ def test_cross_issuer_key_confusion_rejected(chain):
         "validUntil": "2100-01-01T00:00:00Z",
         "credentialSubject": {"id": chain["agent"].did, "identity": {"owner": "x"}},
     }
-    forged = _sign(signer_y, cred)  # but signed by Y, so vm points at Y
+    forged = sign_record(signer_y, cred)  # but signed by Y, so vm points at Y
     result = verify_identity_chain(forged, chain["recognition"], trusted_root=chain["root"].did)
     assert not result.ok
     assert result.reason == "identity_vm_mismatch"
@@ -407,8 +407,6 @@ def test_register_recognized_issuer(chain):
 # An AgentIdentity Identity Credential's subject MUST NOT be its issuer: the builder
 # will not make one, and the chain walk refuses one made by hand.
 def test_an_identity_the_issuer_gave_itself_is_rejected(chain):
-    from vouch.identity.root_of_trust import _sign
-
     issuer = chain["issuer"]
     with pytest.raises(ValueError, match="must not be its issuer"):
         build_agent_identity_credential(
@@ -419,7 +417,7 @@ def test_an_identity_the_issuer_gave_itself_is_rejected(chain):
     )
     made.pop("proof")
     made["credentialSubject"]["id"] = issuer.did
-    identity = _sign(issuer, made)
+    identity = sign_record(issuer, made)
     result = verify_identity_chain(identity, chain["recognition"], trusted_root=chain["root"].did)
     assert not result.ok
     assert result.reason == "identity_self_issued"
@@ -435,7 +433,7 @@ def test_an_action_used_twice_has_the_replay_code(chain):
 
     store = MemoryReplayStore()
     without_id = {k: v for k, v in chain["action"].items() if k not in ("id", "proof")}
-    without_id = _sign(chain["agent"], without_id)
+    without_id = sign_record(chain["agent"], without_id)
     for action in (chain["action"], without_id):
         first = verify_identity_chain(
             chain["identity"],

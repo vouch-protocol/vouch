@@ -352,6 +352,11 @@ fn entry(members: &Map<String, Value>) -> Result<Value> {
     if let Some(id) = some_text(passport.and_then(|p| p.get("credentialId"))) {
         metadata.insert("credentialId".into(), json!(clean(id)));
     }
+    if let Some(by) = some_text(passport.and_then(|p| p.get("keyNamedBy"))) {
+        // Who said which post-quantum key is the agent's, when the server
+        // has it from a grant alone.
+        metadata.insert("keyNamedBy".into(), json!(clean(by)));
+    }
     if let Some(rule) = some_text(decision.get("ruleId")) {
         metadata.insert("ruleId".into(), json!(clean(rule)));
     }

@@ -35,6 +35,9 @@ import { canonicalizeExact, exactJsonText } from '../jcs';
 import { parseStrictJson } from '../policy/strict-json';
 import { decode } from '../multikey';
 import { policyFromObject, Policy } from '../policy';
+import { checkMembers, signRecord, type RecordChecking, type RecordSigning } from '../record-proofs';
+import { signsPostQuantum } from '../pq-defaults';
+import { signingMembers } from '../robotics/post-quantum-rule';
 import type { Signer } from '../signer';
 import { BudgetPublicKey, publicKeyMember } from './budgets';
 import {
@@ -71,23 +74,20 @@ interface Unsigned {
 }
 
 /**
- * Sign what a rule left to sign. The Ed25519 key stays in the signer; a
- * signer that holds an ML-DSA key hands it to the core, which adds the
- * ML-DSA proof beside the Ed25519 one, so the record carries both. With
- * `ed25519Only` (an authority state, which the tools check with the governor
- * key they were given) the record gets the Ed25519 proof alone.
+ * Sign what a rule left to sign, with both keys unless `postQuantum` is false.
+ * The Ed25519 key stays in the signer; the ML-DSA key goes to the core, which
+ * adds the ML-DSA proof beside the Ed25519 one.
+ *
+ * @throws Error two proofs are asked for, and the signer holds no ML-DSA key.
  */
-async function attach(signer: Signer, unsigned: Unsigned, ed25519Only = false): Promise<Json> {
+async function attach(signer: Signer, unsigned: Unsigned, postQuantum?: boolean): Promise<Json> {
+  const mldsa = signsPostQuantum(postQuantum) ? signingMembers(signer, true) : {};
   const input = unb64(unsigned.signingInput);
   const backend = signer['signFunc'];
   const signature = backend
     ? backend(input)
     : new Uint8Array(crypto.sign(null, input, await signer['rawPrivateKeyPromise']));
   const { rawKey } = decode(await signer.getPublicKeyMultikey());
-  const mldsaSecret: Uint8Array | undefined = signer['mldsaSecretKey'];
-  const mldsaPublic: Uint8Array | undefined = signer['mldsaPublicKey'];
-  const mldsa =
-    mldsaSecret && mldsaPublic && !ed25519Only ? { mldsaSecretKey: b64(mldsaSecret), mldsaPublicKey: b64(mldsaPublic) } : {};
   return ruleCall<{ credential: Json }>('identityRules', {
     fn: 'attach',
     prepared: unsigned.prepared,
@@ -201,13 +201,15 @@ export function inputResource(content: TaskContent): string {
   return input<{ resource: string }>('hash', contentMember(content)).resource;
 }
 
-interface SigningTime {
+interface SigningTime extends RecordSigning {
   validSeconds: number;
   now?: Date;
 }
 
-function signedInput(kind: string, signer: Signer, params: Json, now?: Date): Promise<Json> {
-  return attach(signer, input<Unsigned>(kind, { ...params, did: signer.getDid(), now: protocolNow(now) }));
+function signedInput(kind: string, signer: Signer, params: Json, options: SigningTime): Promise<Json> {
+  const { validSeconds, now, postQuantum } = options;
+  const request = { ...params, validSeconds, did: signer.getDid(), now: protocolNow(now) };
+  return attach(signer, input<Unsigned>(kind, request), postQuantum);
 }
 
 /**
@@ -231,8 +233,7 @@ export function signOwnerRequest(
   content: TaskContent,
   options: SigningTime & { governorDid: string },
 ): Promise<Json> {
-  const { governorDid, validSeconds, now } = options;
-  return signedInput('ownerRequest', owner, { ...contentMember(content), governor: governorDid, validSeconds }, now);
+  return signedInput('ownerRequest', owner, { ...contentMember(content), governor: options.governorDid }, options);
 }
 
 /**
@@ -257,8 +258,8 @@ export function peerGrant(
   peerDid: string,
   options: SigningTime & { scopes: string[]; governorDid: string },
 ): Promise<Json> {
-  const { scopes, governorDid, validSeconds, now } = options;
-  return signedInput('peerGrant', owner, { peer: peerDid, scopes, governor: governorDid, validSeconds }, now);
+  const { scopes, governorDid } = options;
+  return signedInput('peerGrant', owner, { peer: peerDid, scopes, governor: governorDid }, options);
 }
 
 /**
@@ -289,7 +290,7 @@ export function signPeerMessage(
   content: TaskContent,
   options: SigningTime & { scope: string; governorDid: string; anchors: unknown; grant?: Json | string },
 ): Promise<Json> {
-  const { scope, governorDid, anchors, grant, validSeconds, now } = options;
+  const { scope, governorDid, anchors, grant } = options;
   return signedInput(
     'peerMessage',
     peer,
@@ -299,9 +300,8 @@ export function signPeerMessage(
       governor: governorDid,
       anchors,
       grant: grant === undefined ? undefined : asText(grant),
-      validSeconds,
     },
-    now,
+    options,
   );
 }
 
@@ -414,13 +414,14 @@ export interface TaskPlan {
   validSeconds: number;
 }
 
-export interface CompileTaskOptions {
+export interface CompileTaskOptions extends RecordSigning {
   /** What your policy compiler returned. */
   tools: unknown;
   /** What {@link InputLevels.assign} said. */
   assignment: Json;
   /** The grant (or chain) the governor holds. */
   standing: Json | Json[] | string;
+  /** The worker's DID, or its line (`agentLine`), which also names its post-quantum key, so the tools need no pin for it. */
   worker: string;
   target: string;
   validSeconds?: number;
@@ -466,7 +467,7 @@ export interface CompileTaskOptions {
  * ```
  */
 export async function compileTask(governor: Signer, options: CompileTaskOptions): Promise<TaskPlan> {
-  const { standing, now, ...members } = options;
+  const { standing, now, postQuantum, ...members } = options;
   const standingText = asText(standing);
   const held = parsed(standingText) as Json | Json[];
   const out = limitsCall<{
@@ -483,7 +484,7 @@ export async function compileTask(governor: Signer, options: CompileTaskOptions)
   });
   const grants: Record<string, Json[]> = Object.create(null);
   for (const [tool, unsigned] of Object.entries(out.grants)) {
-    grants[tool] = grantChain<Json>(held, await attach(governor, unsigned));
+    grants[tool] = grantChain<Json>(held, await attach(governor, unsigned, postQuantum));
   }
   return { grants, sources: out.sources, policyHash: out.policyHash, validSeconds: out.validSeconds };
 }
@@ -498,7 +499,7 @@ export interface GovernedCall {
   reasonedAction: Json;
 }
 
-export interface GovernedCallOptions {
+export interface GovernedCallOptions extends RecordSigning {
   target: string;
   /** Why the worker makes this call. */
   anchors: unknown;
@@ -558,7 +559,7 @@ export async function signGovernedCall(
   args: Json | string,
   options: GovernedCallOptions,
 ): Promise<GovernedCall> {
-  const { escrow, now, ...members } = options;
+  const { escrow, now, postQuantum, ...members } = options;
   const request: Json = {
     ...members,
     fn: 'governor.prepareCall',
@@ -583,8 +584,8 @@ export async function signGovernedCall(
     step = limitsCall<Step>({ ...request, escrowReceipt: asText(receipt), signNow: protocolNow(now) });
   }
   return {
-    credential: await attach(worker, step),
-    reasonedAction: await attach(worker, step.reasonedAction),
+    credential: await attach(worker, step, postQuantum),
+    reasonedAction: await attach(worker, step.reasonedAction, postQuantum),
   };
 }
 
@@ -707,7 +708,14 @@ export class TaskGrantGuard {
     if (first.next !== 'call' || typeof first.resource !== 'string') {
       return recordRefusal(this.guard, answered(first.answer), { action: tool, resource: '' });
     }
-    const call: Call = { action: tool, resource: first.resource, logArgs: first.logArgs as string | undefined };
+    const call: Call = {
+      action: tool,
+      resource: first.resource,
+      logArgs: first.logArgs as string | undefined,
+      // A task grant counts for who signed it, so the guard checks the governor
+      // with a key it knows, wherever in the chain it stands.
+      callersByName: [this.options.governorDid],
+    };
     const decision: TaskDecision = await this.guard.checked(text, call, {
       then: async (allowed) => {
         const refusal = await this.refusal(text, tool, argumentsText);
@@ -809,7 +817,7 @@ export type PublishEpoch = (state: Json) => number[] | Promise<number[]>;
  *
  * const governorId = await generateDidKeyIdentity();
  * const governor = Signer.fromKeypair(governorId);
- * const tool = new AuthorityEpochs([governor.getDid()]);
+ * const tool = new AuthorityEpochs({ [governor.getDid()]: { ed25519: governorId.publicKeyMultikey, mldsa: governor.publicKeyMLDSA() } });
  * const publish = publishTo(tool);
  * console.log(await publish(await endWorkerAuthority(governor, 'did:example:worker', 0))); // [1]
  * ```
@@ -842,7 +850,7 @@ export function publishTo(...tools: AuthorityEpochs[]): PublishEpoch {
  * const governorId = await generateDidKeyIdentity();
  * const governor = Signer.fromKeypair(governorId);
  * const state = await endWorkerAuthority(governor, 'did:example:worker', 0);
- * const tool = new AuthorityEpochs([governor.getDid()]);
+ * const tool = new AuthorityEpochs({ [governor.getDid()]: { ed25519: governorId.publicKeyMultikey, mldsa: governor.publicKeyMLDSA() } });
  * console.log(tool.publish(state)); // 1: grants made under epoch 0 have ended
  * ```
  */
@@ -850,7 +858,7 @@ export function endWorkerAuthority(
   governor: Signer,
   workerDid: string,
   afterEpoch: number,
-  options: { validSeconds?: number; now?: Date } = {},
+  options: RecordSigning & { validSeconds?: number; now?: Date } = {},
 ): Promise<Json> {
   if (!Number.isSafeInteger(afterEpoch) || afterEpoch < 0) {
     throw new Error('afterEpoch must be a whole number of zero or more');
@@ -864,7 +872,7 @@ export function endWorkerAuthority(
     validSeconds: options.validSeconds ?? 300,
     subjectDid: workerDid,
   });
-  return governor.attachProof(state as unknown as Json, { created: options.now });
+  return signRecord(governor, state as unknown as Json, { postQuantum: options.postQuantum, created: options.now });
 }
 
 /** Cancels that could not be stored, for every object in this program: by governor and worker, the latest one. */
@@ -882,7 +890,7 @@ let cancels = 0;
  *
  * const governorId = await generateDidKeyIdentity();
  * const governor = Signer.fromKeypair(governorId);
- * const tool = new AuthorityEpochs([governor.getDid()]);
+ * const tool = new AuthorityEpochs({ [governor.getDid()]: { ed25519: governorId.publicKeyMultikey, mldsa: governor.publicKeyMLDSA() } });
  * const epochs = new IssuingEpochs(governor, publishTo(tool), { store: new MemoryLimitStore() });
  * console.log(await epochs.start('did:example:worker')); // 0
  * console.log(await epochs.cancel('did:example:worker')); // 1: the worker's tasks have ended
@@ -891,6 +899,7 @@ let cancels = 0;
 export class IssuingEpochs {
   private readonly store: LimitStore;
   private readonly validSeconds?: number;
+  private readonly postQuantum?: boolean;
   private readonly started = new Set<string>();
   /** For each worker, the highest epoch the tools answered this object. */
   private readonly seen = new Map<string, number>();
@@ -898,10 +907,11 @@ export class IssuingEpochs {
   constructor(
     private readonly governor: Signer,
     private readonly publish: PublishEpoch,
-    options: { store?: LimitStore; validSeconds?: number } = {},
+    options: RecordSigning & { store?: LimitStore; validSeconds?: number } = {},
   ) {
     this.store = limitStoreOrDefault(options.store);
     this.validSeconds = options.validSeconds;
+    this.postQuantum = options.postQuantum;
   }
 
   private markOf(worker: string): string {
@@ -1020,7 +1030,7 @@ export class IssuingEpochs {
           return step.ifFailed;
         }
       } else if (step.next === 'publish') {
-        const signed = await attach(this.governor, step as unknown as Unsigned, true);
+        const signed = await attach(this.governor, step as unknown as Unsigned, this.postQuantum);
         published = await this.told(signed);
         state = step.state;
         stored = undefined;
@@ -1121,7 +1131,7 @@ export function buildDecisionRecord(options: DecisionRecordOptions): Json {
 }
 
 /**
- * The record with the governor's proof.
+ * The record signed by the governor, with both its keys unless `postQuantum` is false.
  *
  * @example
  * ```ts
@@ -1152,15 +1162,16 @@ export function buildDecisionRecord(options: DecisionRecordOptions): Json {
  * console.log(signed.proof);
  * ```
  */
-export async function signDecisionRecord(record: Json, governor: Signer): Promise<Json> {
+export async function signDecisionRecord(record: Json, governor: Signer, options: RecordSigning = {}): Promise<Json> {
   if ('proof' in record) throw new Error('the record is signed already');
   if (record.governor !== governor.getDid()) throw new Error("the signer is not the record's governor");
-  return governor.attachProof(record);
+  return signRecord(governor, record, { postQuantum: options.postQuantum });
 }
 
 /**
- * Whether the record is well formed and holds the governor's own proof, and
- * why not. The key is `publicKey`, or the one a did:key governor names.
+ * Whether the record is well formed and the governor signed it, and why not.
+ * The Ed25519 key is `publicKey`, or the one a did:key governor names. Give
+ * the governor's ML-DSA key as `mldsaPublicKey`.
  *
  * @example
  * ```ts
@@ -1188,19 +1199,22 @@ export async function signDecisionRecord(record: Json, governor: Signer): Promis
  *   reasons: ['not asked for'],
  * });
  * const signed = await signDecisionRecord(record, governor);
- * console.log(verifyDecisionRecord(signed, governor.getDid())); // { ok: true, reason: null }
+ * const mldsaPublicKey = governor.publicKeyMLDSA();
+ * console.log(verifyDecisionRecord(signed, governor.getDid(), undefined, { mldsaPublicKey })); // { ok: true, reason: null }
  * ```
  */
 export function verifyDecisionRecord(
   record: Json | string,
   governorDid: string,
   publicKey?: BudgetPublicKey,
+  options: RecordChecking = {},
 ): { ok: boolean; reason: string | null } {
   const { ok, reason } = limitsCall<{ ok: boolean; reason?: string | null }>({
     fn: 'governor.verifyRecord',
     record: asText(record),
     governor: governorDid,
     publicKey: publicKey === undefined ? undefined : publicKeyMember(publicKey),
+    ...checkMembers(options),
   });
   return { ok: ok === true, reason: reason ?? null };
 }

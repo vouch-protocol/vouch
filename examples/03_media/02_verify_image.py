@@ -25,7 +25,12 @@ if not Path(image_path).exists():
     print("   Run 01_sign_image.py first to create a signed image")
     sys.exit(1)
 
-result = verify_image_native(image_path)
+# The signer gives you their second public key. Here 01_sign_image.py saved it.
+# A record made with an older version has one signature: read it with
+# require_post_quantum=False.
+key_file = Path(f"{image_path}.mldsa-key")
+key = key_file.read_text() if key_file.exists() else None
+result = verify_image_native(image_path, mldsa_public_key=key)
 
 # =============================================================================
 # Show results
@@ -68,7 +73,7 @@ else:
 
 print("""
 📝 VERIFICATION CHECKS:
-   ✓ Signature matches image hash (not tampered)
+   ✓ Both signatures match the image hash (not tampered)
    ✓ Signer's public key is valid
    ✓ Claim type (captured/signed/shared)
    ✓ Chain of custody (if reshared)

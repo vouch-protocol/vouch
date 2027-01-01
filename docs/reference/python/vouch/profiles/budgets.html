@@ -188,7 +188,7 @@ scope a payment check asks for when the caller names none.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">build_budget_credential</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">subject_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">currency</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">per_transaction</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">daily</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">monthly</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">per_counterparty</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">scope</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">86400</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">build_budget_credential</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">subject_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">currency</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">per_transaction</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">daily</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">monthly</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">per_counterparty</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">scope</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">86400</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -211,6 +211,8 @@ month's total carry on when the budget is renewed.</p>
 <p><code>scope</code> lists what the budget may be spent on (default <code>["payments"]</code>).
 Every payment check names the scope it needs, and a scope the credential
 does not list is refused.</p>
+
+<p><code>post_quantum=False</code> signs with the Ed25519 key alone.</p>
 </div>
 
 
@@ -347,12 +349,22 @@ refused with <code>budget_issuer_mismatch</code>. For any other kind of DID, pas
 as <code>public_key</code> the key you looked up for the credential's own issuer,
 and name that issuer in <code>issuer_did</code>.</p>
 
+<p>With the issuer's ML-DSA key in <code>mldsa_public_key</code>, the budget must carry
+both proofs, or it is refused with
+<code>budget_credential_post_quantum_required</code>. With no such key it is refused
+with <code>budget_credential_mldsa_key_missing</code>. <code>public_key</code> may also be the
+issuer's own identity, which holds both keys.</p>
+
 <h6 id="arguments">Arguments:</h6>
 
 <ul>
 <li><strong>credential:</strong>  The signed budget credential.</li>
 <li><strong>public_key:</strong>  The key of the credential's issuer (Ed25519 key object,
 Multikey string or JWK).</li>
+<li><strong>mldsa_public_key:</strong>  The issuer's ML-DSA key (raw bytes or a "u"
+Multikey), pinned or from its DID document.</li>
+<li><strong>require_post_quantum:</strong>  Both proofs are needed. False checks the
+Ed25519 one alone, for a record made with an older version.</li>
 <li><strong>agent_did:</strong>  The DID of the agent making the payments.</li>
 <li><strong>store:</strong>  Where the totals are kept (see <code><a href="../limit_store.html#LimitStore">vouch.limit_store.LimitStore</a></code>).
 Default: one memory store for the whole process.</li>
@@ -366,7 +378,7 @@ credential that names another issuer is refused with
                             <div id="BudgetVerifier.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">BudgetVerifier</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">agent_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../limit_store.html#LimitStore">vouch.limit_store.LimitStore</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">issuer_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">BudgetVerifier</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">agent_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../limit_store.html#LimitStore">vouch.limit_store.LimitStore</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">issuer_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span>)</span>
 
         
     </div>
@@ -507,7 +519,7 @@ month even across a boundary.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_mandate_within_budget</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">budget_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">mandate</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">budget_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">agent_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">scope</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'payments'</span></span><span class="return-annotation">) -> <span class="n"><a href="#BudgetVerdict">BudgetVerdict</a></span>:</span></span>
+        <span class="name">verify_mandate_within_budget</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">budget_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">mandate</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">budget_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">agent_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">scope</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'payments'</span>,</span><span class="param">	<span class="n">budget_mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n"><a href="#BudgetVerdict">BudgetVerdict</a></span>:</span></span>
 
         
     </div>
@@ -518,7 +530,9 @@ month even across a boundary.</p>
 <p>The mandate is a transport-neutral dict carrying <code>amount</code> and <code>currency</code>,
 and optionally <code>payee</code>. It maps onto an AP2-style payment mandate or an x402
 payment requirement. The budget credential's proof is always verified
-(<code>budget_public_key</code> is required: Ed25519 key object, Multikey or JWK), its
+(<code>budget_public_key</code> is required: Ed25519 key object, Multikey or JWK; for
+<code>budget_mldsa_public_key</code> and <code>require_post_quantum</code> see
+<code><a href="#BudgetVerifier">BudgetVerifier</a></code>), its
 validity window is checked against now, and its subject must be the paying
 agent.</p>
 

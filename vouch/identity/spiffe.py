@@ -59,6 +59,7 @@ from vouch import timefmt
 from vouch._paths import path_as_found, path_as_written
 from vouch._readfile import read_regular_file
 from vouch.crypto import data_integrity
+from vouch.crypto.record_proofs import mldsa_raw, sign_record
 
 logger = logging.getLogger("vouch.identity.spiffe")
 
@@ -1187,9 +1188,7 @@ def issue_binding(
         },
     }
     if post_quantum:
-        from vouch.identity.root_of_trust import _sign
-
-        return _sign(signer, credential, created=issued, post_quantum=True)
+        return sign_record(signer, credential, created=issued, post_quantum=True)
     key = getattr(signer, "_raw_priv", None) or getattr(signer, "_sign_func", None)
     if key is None:
         raise ValueError("the signer holds no key and no signing backend")
@@ -1360,15 +1359,10 @@ def _check_proofs(binding: Any, key: Any, mldsa_key: Any, require_post_quantum: 
     """The proofs of a binding under the rule :func:`verify_binding` states,
     or SpiffeError."""
     from vouch.crypto import data_integrity_hybrid
-    from vouch.verifier import _coerce_mldsa_public_key
 
     if require_post_quantum is not True and require_post_quantum is not False:
         raise ValueError("require_post_quantum is True or False")
-    ml: Optional[bytes] = None
-    if mldsa_key is not None:
-        ml = _coerce_mldsa_public_key(mldsa_key)
-        if ml is None:
-            raise ValueError("mldsa_public_key is not an ML-DSA public key")
+    ml = mldsa_raw(mldsa_key)
     proof = binding["proof"]
     try:
         if ml is not None:
@@ -1815,7 +1809,7 @@ class SpiffeBindings:
             return DETAIL_TRUST_DOMAIN, None
         moment = clock()
         key = issuer_key if self._resolver is None else None
-        rule = (bool(post_quantum), _mldsa_raw(issuer_mldsa_key))
+        rule = (bool(post_quantum), mldsa_raw(issuer_mldsa_key, "issuer_mldsa_key"))
 
         resolver = _asked_once(self._resolver, did)
 
@@ -1878,18 +1872,6 @@ class SpiffeBindings:
         at ``valid_until`` still counts: its end plus this check's clock
         skew."""
         return timefmt.parse_protocol_time_ns(valid_until) + int(self._skew * 10**9)
-
-
-def _mldsa_raw(key: Any) -> Optional[bytes]:
-    """The raw ML-DSA key of ``key`` (raw bytes or a "u" Multikey), or None."""
-    if key is None:
-        return None
-    from vouch.verifier import _coerce_mldsa_public_key
-
-    raw = _coerce_mldsa_public_key(key)
-    if raw is None:
-        raise ValueError("issuer_mldsa_key is not an ML-DSA public key")
-    return raw
 
 
 def binding_digest(binding: Dict[str, Any]) -> str:

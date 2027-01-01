@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { AgentIdentity, Guard, MemoryReplayStore, VitalsJobStore, policyFromObject, requireGuard } from '../src/index';
 import { issueJobCard, jobCallResource, signJobPause, signJobStop, type JobCheck, type JobTaken } from '../src/job';
 import type { CountedCall } from '../src/job-vitals';
+import { withRealDefaults } from './pq-defaults-helper';
 import { mustHavePythonVitals, pythonVitalsMissing, skipPythonVitals, startPythonVitals, type PythonVitals } from './helpers/vitals-counter';
 
 const TARGET = 'acme-dev';
@@ -43,6 +44,12 @@ class HeldStore extends VitalsJobStore {
   }
 }
 
+/** Both keys of an agent, as a policy's `trust.keys` takes them. */
+const pin = async (who: AgentIdentity) => ({
+  ed25519: await who.signer.getPublicKeyMultikey(),
+  mldsa: who.signer.publicKeyMLDSAMultikey(),
+});
+
 type Posting = { post: (path: string, body: Record<string, unknown>) => Promise<Record<string, unknown>> };
 
 let running: PythonVitals | undefined;
@@ -61,18 +68,18 @@ afterEach(async () => {
   running = undefined;
 });
 
-async function family() {
+async function family(bothSignatures = false) {
   const owner = await AgentIdentity.create(undefined, { persist: false });
   const agent = await AgentIdentity.create(undefined, { persist: false });
-  running = await startPythonVitals(owner.did);
+  running = await startPythonVitals(owner.agentLine, bothSignatures);
   const vitals = running;
-  const card = await issueJobCard(owner, agent.did, BODY, { storeId: vitals.storeId, target: TARGET });
+  const card = await issueJobCard(owner, agent.agentLine, BODY, { storeId: vitals.storeId, target: TARGET });
   const cardId = String((card.credentialSubject as { intent: { resource: string } }).intent.resource).slice(4);
   const policy = policyFromObject(
     {
       version: 1,
       target: TARGET,
-      trust: { roots: [owner.did] },
+      trust: { roots: [owner.did], ...(bothSignatures && { keys: { [owner.did]: await pin(owner) } }) },
       checks: { revocation: false },
       rules: [{ did: '*', allow: [{ action: '*', resource: '**' }] }],
       audit: false,
@@ -142,6 +149,35 @@ describe.skipIf(skipPythonVitals)('two TypeScript guards count one card at a Pyt
     expect(ran.filter((r) => r.startsWith('crm_lookup'))).toHaveLength(4);
     const { lines } = (await vitals.send({ op: 'counts' })) as { lines: { values: number }[] };
     expect(lines.map((l) => l.values)).toEqual([2]);
+  });
+
+  it('counts calls that carry both signatures, and none that carries one', async () => {
+    await withRealDefaults(async () => {
+      const { server, sign, agent, card, vitals, ran } = await family(true);
+      const { guard, tool } = server();
+      const signed = (await sign('crm_lookup', { customer_id: 'C1' })) as { proof: unknown[] };
+      expect(signed.proof).toHaveLength(2);
+      expect(await code(tool('crm_lookup')({ customer_id: 'C1', credential: signed }))).toBe('allowed');
+      // A Python guard at the same counter takes the same agent's next call.
+      const args = { customer_id: 'C2' };
+      const said = await vitals.send({
+        op: 'check', credential: await sign('crm_lookup', args), action: 'crm_lookup', arguments: args,
+      });
+      expect(said).toEqual({ allowed: true, code: null });
+      // One signature is not enough, though the card names the agent's keys.
+      const cardId = String((card.credentialSubject as { intent: { resource: string } }).intent.resource).slice(4);
+      const one = await agent.sign({
+        intent: { action: 'run_tests', target: TARGET, resource: jobCallResource(cardId, {}) },
+        parentCredential: card,
+        postQuantum: false,
+      });
+      const refused = await guard.check(one, { action: 'run_tests', target: TARGET, resource: jobCallResource(cardId, {}), arguments: {} });
+      expect(refused.allowed).toBe(false);
+      expect(refused.note).toContain('Ed25519 alone');
+      const { lines } = (await vitals.send({ op: 'counts' })) as { lines: { values: number }[] };
+      expect(lines.map((l) => l.values)).toEqual([2]);
+      expect(ran).toHaveLength(1);
+    });
   });
 
   it('refuses at both guards a call whose count passed before the stop landed', async () => {

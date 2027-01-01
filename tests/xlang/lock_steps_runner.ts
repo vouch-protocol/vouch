@@ -5,8 +5,8 @@
  *   vite-node tests/xlang/lock_steps_runner.ts <kind> <folder>
  *
  * A line is a name that no other change has. `kind` is what is changed in the
- * folder: `limits` (the limit file), `job` (the job counter) or `revoked` (the
- * revoked list). With `worker <kind>` it makes one change in a worker thread
+ * folder: `limits` (the limit file), `job` (the job counter), `revoked` (the
+ * revoked list) or `trail` (the audit trail). With `worker <kind>` it makes one change in a worker thread
  * and ends that thread before the change is done.
  */
 
@@ -17,17 +17,18 @@ import * as readline from 'readline';
 import { Worker, isMainThread, parentPort } from 'worker_threads';
 
 import { revoke } from '../../packages/sdk-ts/src/index';
+import { AuditTrail } from '../../packages/sdk-ts/src/accountability';
 import { type JobCheck } from '../../packages/sdk-ts/src/job';
 import { FileJobStore } from '../../packages/sdk-ts/src/job-file';
 import { FileLimitStore } from '../../packages/sdk-ts/src/limits/store';
 
-const STORE = 'st_BuPEdV5hhjcrq5ANjSgY8a';
+const COUNTER = JSON.parse(fs.readFileSync(path.join(__dirname, '../../test-vectors/job/counter.json'), 'utf8'));
+const STORE: string = COUNTER.storeId;
 const args = process.argv.slice(2).filter((a) => a !== '--');
 
 /** A call that counts one new customer on a line with room for many. */
 function jobCheck(name: string): JobCheck {
-  const file = path.join(__dirname, '../../test-vectors/job/counter.json');
-  const { check } = JSON.parse(fs.readFileSync(file, 'utf8')).steps[0];
+  const { check } = COUNTER.steps[0];
   const digest = crypto.createHash('sha256').update(name).digest('hex');
   return { ...check, credentialKey: digest, takes: [{ ...check.takes[0], limit: 1_000_000, valueDigest: digest }] };
 }
@@ -48,6 +49,12 @@ function changer(kind: string, folder: string): (name: string) => void {
     return (name) => {
       const got = store.take(jobCheck(name), {}, '2026-12-28T12:05:00Z');
       if (got.answer !== 'allowed') throw new Error(JSON.stringify(got));
+    };
+  }
+  if (kind === 'trail') {
+    const trail = new AuditTrail(path.join(folder, 'audit.jsonl'));
+    return (name) => {
+      trail.append({ action: name });
     };
   }
   if (kind !== 'revoked') throw new Error(`no such kind: ${kind}`);

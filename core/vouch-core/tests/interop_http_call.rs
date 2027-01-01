@@ -157,7 +157,7 @@ fn http_call_vectors() {
             let long = "x".repeat(vector["maxBytes"].as_u64().unwrap() as usize + 1);
             headers.push(("Vouch-Credential".into(), long));
         }
-        let body = text(request, "body");
+        let body = text(request, "body").replace("@credential@", &credential);
         let fails = request["bodyFails"].as_bool().unwrap_or(false);
         let call = HttpCall {
             method: text(request, "method"),
@@ -185,6 +185,7 @@ fn http_call_vectors() {
             .collect();
         route.amount = case["route"]["amount"].as_str();
         route.body_has_no_amount = case["route"]["bodyHasNoAmount"].as_bool().unwrap_or(false);
+        route.body_credential = case["route"]["bodyCredential"].as_bool().unwrap_or(false);
         workload_cases += usize::from(workload);
         let http = HttpGuard::new(&gate);
         for _ in 1..case["sent"].as_u64().unwrap_or(1) {
@@ -200,6 +201,9 @@ fn http_call_vectors() {
             want["allowed"].as_bool().unwrap(),
             "{name}: {got:?}"
         );
+        if got.allowed() {
+            assert_eq!(json!(got.looked_in_body), want["lookedInBody"], "{name}");
+        }
         if !got.allowed() && want["reason"].is_string() {
             assert_eq!(
                 got.decision.reason.as_deref(),

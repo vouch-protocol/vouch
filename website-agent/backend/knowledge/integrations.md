@@ -83,6 +83,7 @@ With `parent_credential=grant` (a delegation grant from someone above you):
 - Name what a call acts on with a template such as `resource="invoices/{invoice_id}"`.
 - Without a `resource=`, `sign_tools(parent_credential=...)` raises `SigningRefusedError`. That's because the call's resource then defaults to its first argument, which doesn't sit under the grant's resource.
 - `VOUCH_GRANT=grant.json` in the agent's environment does the same as `parent_credential=`, with no change to the code.
+- Pass a helper made with `lead.helper(...)` as `signer=`, and each call is signed under the job card it holds (from 5.1.0). You pass no `parent_credential=` and no `resource=`. `guard=` checks and counts each call before the tool runs.
 
 Inside `create_agent`, a refused call raises `SigningRefusedError` out of `agent.invoke` and `agent.ainvoke`. It isn't handed back to the model as a tool error, so catch it around the invoke call.
 
@@ -101,6 +102,8 @@ researcher = Agent(role="Researcher", goal="Find market data",
 # Or sign every @tool defined after this call.
 autosign()  # patches crewai.tools.tool
 ```
+
+A signed tool isn't restored from a CrewAI checkpoint, because it could sign as the wrong agent. Restoring one stops with an error that says so. Make the tool again after you load the checkpoint, and sign it with `sign_tools()`. A tool you didn't sign restores as before.
 
 ## LangChain
 
@@ -191,6 +194,8 @@ tools = sign_tools([execute_trade])
 # Or sign every tool registered via autogen.register_function.
 va.autosign()
 ```
+
+A signed tool can't be saved with `dump_component()`, because AutoGen would load it back unsigned. This covers a tool made from a function you signed with `@signed`, and an agent that holds one. Save the tool before you sign it, and sign it again after you load it.
 
 ## AutoGPT
 
@@ -439,6 +444,7 @@ Unknown keys, duplicate keys, `NaN` and a file other users can write to are refu
 - The resource is `METHOD <url>` with an upper-case method. A POST, PUT or PATCH credential covers the body too (`POST <url>#sha256:<hex>`, an empty body hashes zero bytes), and so does a DELETE that has a body. `bindBody: false` (`bind_body=False` in Python) leaves it as `METHOD <url>`.
 - With `trust.roots` set, an issuer you didn't list is accepted when it holds a delegation chain from a root, within its grant (`acceptDelegates`). A credential with no chain is accepted only from a root itself.
 - A credential travels in the `Vouch-Credential` header, sent once (a LivePass in `Vouch-Live-Pass`). A request that sends two credentials is refused.
+- For a POST, PUT, PATCH or DELETE with a JSON body the credential can go in the body, as `{"vouchProtocol": {"credential": {...}}, ...}`, with `livePass` and `sessionProof` beside it. No header limit applies there, and many servers stop a header at 8 KB. Give `http_resource` (`httpResource` in TypeScript) the body as a dict, and it signs the other members. A request that uses the body and a header is refused. A route with its own `resource`, or with `bind_body=False`, does not look in the body, as the signature does not cover it: `looked_in_body` in the answer is False, so use nothing from `vouchProtocol` there. `body_credential=True` (`bodyCredential: true` in TypeScript) takes a credential from the body there too, and the guard then refuses a body it cannot read whole as JSON. (New in 5.1.0.)
 - Blocking a DID is revocation: give the guard a revocation registry (`Guard(policy, revocation_registry=registry)`).
 - A refusal carries one of a fixed list of strings (`vouch.guard.REASONS`), such as `no credential` (none was sent), `credential not readable` (one was sent, damaged), `untrusted issuer`, `credential did not verify`, `credential does not match request`, `credential already used`, `credential revoked`, `no live session`, `trust below threshold`, `authority not fresh`, `no matching rule` and `resource outside scope`. When a chain of grants is the problem, or a credential was already used, it also has a fixed `code`, such as `scope_exceeds_parent` or `nonce_replay`.
 - Over HTTP they map to 401 (caller not established), 403 (not allowed), 503 (guard couldn't answer) and 413 (too large).
@@ -496,7 +502,7 @@ For a web service, install the FastAPI extra: `pip install "vouch-protocol[fasta
 
 The route guard does this before the handler runs:
 
-1. reads the credential from the `Vouch-Credential` header,
+1. reads the credential from the `Vouch-Credential` header, or from `vouchProtocol` in a JSON body,
 2. verifies it,
 3. checks that it names this exact call,
 4. answers 401, 403, 503 or 413 if anything fails.
@@ -932,6 +938,8 @@ How it works:
 
 - `HasuraWebhook` takes the URL of your GraphQL endpoint, and reads the policy file by itself.
 - The credential comes in the `Vouch-Credential` header. It names the action `hasura.request` and that URL as its resource.
+- The credential stays in the header: Hasura passes nothing else on that could carry it. Hasura takes 1 MB of headers, so only a proxy in front of it may need a higher limit (nginx: `large_client_header_buffers 4 64k;`).
+- With `HASURA_GRAPHQL_AUTH_HOOK_MODE=POST` Hasura sends the client's headers in a JSON body, so the webhook server's own header limit does not matter. The app from `create_webhook_app` takes `GET` and `POST` (`POST` is new in 5.1.0).
 - The webhook then maps the verified issuer to a Hasura role.
 - Who may call is in the policy file, as for any guard.
 - To refuse a revoked DID, pass your own guard with a revocation registry: `HasuraWebhook(Guard(revocation_registry=registry), ...)`.
@@ -958,7 +966,7 @@ Role mapping:
 
 Success returns `(True, session variables)`, and a refusal `(False, {"error": reason})`.
 
-`create_webhook_app(guard, resource=...)` serves it as a small Flask app (`GET /auth`, `GET /health`). Point Hasura's `authorization_webhook` at the `/auth` endpoint.
+`create_webhook_app(guard, resource=...)` serves it as a small Flask app (`/auth`, `/health`). Point Hasura's `authorization_webhook` at the `/auth` endpoint.
 
 Each credential works once per process. So with several workers, share one replay store through the policy's `network.replayStore`.
 
@@ -1108,6 +1116,7 @@ Each of these checks something specific. For each one, here's whom you trust and
   - Audio signing needs a certificate chain and an Ed25519 key. `AudioVerifier` reads the embedded manifest and reports `signer_did` only when a credential ties the identity to the manifest.
 - **Native media signatures** (`vouch media sign`).
   - The signer's key is checked against the DID the record names, and every field the verifier shows is signed.
+  - The record has two signatures, Ed25519 and ML-DSA, and a check needs both. For a `did:key` signer, give the second key: `vouch media verify IMAGE --mldsa-key DID=KEY`. Add `--no-require-post-quantum` to read a record made with an older version.
   - Record version 3.2 is current: it covers the whole file.
   - Versions 3.1 and 3.0 still verify, with a warning. `vouch media verify IMAGE --min-version 3.2` accepts only records that cover the whole file.
 - **The media server** (`vouch media serve`, from `vouch.servers.media`).
@@ -1126,12 +1135,25 @@ Each of these checks something specific. For each one, here's whom you trust and
   - A later block signed by a different key for the same email shows "Identity Changed!".
 - **A2A agent cards** (`vouch.guard.a2a`).
   - `check_agent_card(guard, card)` needs the issuer to be in `trust.issuers` or `trust.keys`. Otherwise the card verifies only when its issuer is the `did:web` of the same host as the card's https url.
-  - The same goes for every address in the card: its `url`, each entry of `supportedInterfaces` and `additionalInterfaces`, and the addresses in members A2A does not define. There, an address is text that starts as one does (such as `https://` or `wss://`), a host and a port such as `agents.acme.com:443`, and any text in a member whose name ends in `url`, `uri` or `endpoint`. The provider's website, the documents, the icon and the login service may be on any host.
+  - The same goes for every address in the card: its `url`, each entry of `supportedInterfaces` and `additionalInterfaces`, and the addresses in members A2A does not define. There, an address is text that starts as one does (such as `https://` or `wss://`), a host and a port such as `agents.acme.com:443`, and any text in a member whose name ends in `url`, `uri` or `endpoint`. The provider's website, the documents, the icon and the login service may be on any host, when each is in the member A2A gives it, with that exact name. So an address in `provider.url` may be on any host, and one in `Provider.url` may not.
   - Under a grant from one of `trust.roots`, the grant's `target` lists every address of the card (one text, or a list).
-  - Each address is a plain https address. A card for your own computer may use `http://localhost:4000`, and `localhost:4001` for gRPC. An interface's `tenant` is one plain name, such as `t1`.
+  - Each address is a plain https address. A card for your own computer may use `http://localhost:4000`, and `localhost:4001` for gRPC. A gRPC interface (`protocolBinding` is `GRPC`) may give a host and a port, such as `agents.acme.com:443` (new in 5.1.0). An interface's `tenant` is one plain name, such as `t1`; `acme/billing` is refused, whoever signed the card.
+  - A `did:web` with no path speaks for every path on its host. One with a path speaks only for addresses under that path.
   - `sign_agent_card` checks the same before it signs, and its error says which address to change. It also needs the card's url spelled as A2A spells it: `url`, or the `url` of the first entry of `supportedInterfaces`.
   - The credential carries a digest of the whole card, so a credential lifted onto another card is refused.
   - `vouch.integrations.a2a` binds a card to a Vouch Protocol identity.
+- **A2A extension** (new in 5.1.0, in every language).
+  - A2A lets a card list extensions, and each one keeps its own data in its `params`. List `https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md` once in the card's `capabilities.extensions`. `sign_agent_card` then puts the credential in that entry's `params.vouchCredential`, and a check reads it only there. In code the address is `A2A_EXTENSION_URI` from `vouch.integrations.a2a`.
+  - A check refuses a card that lists the extension twice, one with a second credential at the top, and one that lists it and has no credential in it.
+  - A card that does not list it is signed and checked as in 5.0.0, with `vouchCredential` at the top.
+  - Such a card can also carry A2A's own `signatures`. Sign with Vouch Protocol first, then with your A2A library. The check does not verify `signatures`, and someone can add or remove them without breaking the credential. If you rely on them, verify them with your A2A library.
+  - Sign the card exactly as you will serve it. An A2A library may add members or leave some out, and then the card is another card. In Python, give `sign_agent_card(agent, card)` the `AgentCard` of A2A's own library (`a2a-sdk`), and serve the JSON it returns. The card has to list the extension. A card that the library would serve in another way is refused. In TypeScript, `agent.signAgentCard(card)` takes the `AgentCard` of `@a2a-js/sdk`, and its server takes what comes back.
+  - Check the card as you received it. In Python, `check_agent_card(guard, response.text)` takes the text; TypeScript takes the text too. The other languages always do.
+  - The credential lasts 30 days when you do not say how long, which is the most a guard takes by default. `sign_agent_card(agent, card, valid_seconds=86400)` makes it one day. A card you replaced still passes until its credential ends, so choose a shorter time when your addresses change often.
+  - A number above 2^53 - 1 in the card is refused, because not every program reads it the same. Write it as text.
+  - A signed call goes in an A2A message at `metadata[A2A_EXTENSION_URI]`, as `sign_call` returns it. The receiver gives it to `guard.check_call`. The message's `taskId`, `contextId` and `messageId` are not signed. Only the call's own arguments count, and each credential works once. To tie a call to one task, make the task's id one of its arguments.
+  - Every language signs a card and checks one (new in 5.1.0; before, only Python signed). In Python it is `sign_agent_card(agent, card)`. Elsewhere it is a method of the agent: `agent.signAgentCard(card)` in TypeScript, Java and Swift, `agent.SignAgentCard` in Go and .NET, `agent.sign_agent_card` in Rust and C++. Rust, C++, .NET, Java and Swift take the card as JSON text and give text back.
+  - The guide, with an example to run, is [the A2A extension](https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md).
 - **AAT chains**.
   - `verify_chain_file(path, expected_root=...)` takes the root key from your own configuration. A chain file's own root key is never the anchor.
   - The MCP signer reads it from `--aat-root-key`.

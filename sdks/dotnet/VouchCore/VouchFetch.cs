@@ -16,6 +16,9 @@ public sealed class SafeFetchException : Exception
 
     /// <summary>The HTTP status, when the server answered with one that is refused; else 0.</summary>
     public int Status { get; }
+
+    /// <summary>The server answered, and it is no document or log.</summary>
+    internal bool Unusable { get; init; }
 }
 
 /// <summary>
@@ -114,7 +117,7 @@ public sealed class VouchNetwork
                 ["bytesB64"] = Convert.ToBase64String(got.GetBuffer(), 0, (int)got.Length), ["ended"] = read == 0,
             }.ToJsonString());
             if (answer["refusal"] is JsonNode why)
-                throw new SafeFetchException(why.GetValue<string>(), answer["status"]?.GetValue<int>() ?? 0);
+                throw new SafeFetchException(why.GetValue<string>(), answer["status"]?.GetValue<int>() ?? 0) { Unusable = answer["unusable"] is not null };
             if (answer["text"] is JsonNode text) return text.GetValue<string>();
             if (read == 0) throw new IOException("the answer ended early");
             needed = got.Length + Math.Min(answer["more"]?.GetValue<long>() ?? 0, 8 << 20);

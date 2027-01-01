@@ -30,9 +30,9 @@ WIRE = {"action": "transfer_funds", "target": "acct:vendor-1", "resource": "usd:
 
 def main() -> None:
     agent_kp = generate_identity(domain="agent.example.com")
-    agent = Signer(private_key=agent_kp.private_key_jwk, did=agent_kp.did)
+    agent = Signer.from_keypair(agent_kp)
     controller_kp = generate_identity(domain="controller.example.com")
-    controller = Signer(private_key=controller_kp.private_key_jwk, did=controller_kp.did)
+    controller = Signer.from_keypair(controller_kp)
 
     # A) Reversible action: no ceremony, runs immediately.
     print("A) read a cache entry  (reversible)")
@@ -60,15 +60,18 @@ def main() -> None:
     # real verifier leaves now out.
     seen_at = opened
 
+    # Everyone signs with two keys, so the verifier has two public keys for each.
+    ml_keys = {"executor_mldsa_public_key": agent.public_key_mldsa_multikey()}
+
     # B1) Agent tries to execute 1 minute in -> too early.
     now = opened + timedelta(minutes=1)
     early = execute(agent, intent_credential=intent, closed_at=now)
-    r = check_execution(early, intent, agent_kp.public_key_jwk, seen_at=seen_at, now=now)
+    r = check_execution(early, intent, agent_kp.public_key_jwk, seen_at=seen_at, now=now, **ml_keys)
     print("   execute after 1 min:      rejected ->", r)
 
     # B1b) It writes a later closing time than the clock says -> refused as well.
     ahead = execute(agent, intent_credential=intent, closed_at=opened + timedelta(minutes=15))
-    r = check_execution(ahead, intent, agent_kp.public_key_jwk, seen_at=seen_at, now=now)
+    r = check_execution(ahead, intent, agent_kp.public_key_jwk, seen_at=seen_at, now=now, **ml_keys)
     print("   closing time 14 min ahead: rejected ->", r)
 
     # B2) Controller vetoes during the window -> blocked even after the window.
@@ -83,15 +86,17 @@ def main() -> None:
         agent_kp.public_key_jwk,
         vetoes=[veto_cred],
         veto_public_keys={controller.get_did(): controller_kp.public_key_jwk},
+        veto_mldsa_public_keys={controller.get_did(): controller.public_key_mldsa_multikey()},
         seen_at=seen_at,
         now=now,
+        **ml_keys,
     )
     print("   execute after veto:       rejected ->", r)
 
     # B3) Clean run: window elapsed, no veto.
     now = opened + timedelta(minutes=16)
     clean = execute(agent, intent_credential=intent, closed_at=now)
-    r = check_execution(clean, intent, agent_kp.public_key_jwk, seen_at=seen_at, now=now)
+    r = check_execution(clean, intent, agent_kp.public_key_jwk, seen_at=seen_at, now=now, **ml_keys)
     print("   execute after 16 min, no veto:", "ACCEPTED" if r is None else f"rejected -> {r}")
 
     print(

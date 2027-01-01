@@ -1420,7 +1420,7 @@ def test_the_letter_case_of_a_did_web_host_does_not_count(capsys):
 def test_root_prints_a_grant_that_fits_what_the_server_advises(capsys):
     """Both say: the tool's name is the resource."""
     out = run(capsys, "policy", "init", "--root", "a.com")[1]
-    assert "vouch delegate --to AGENT_DID --action TOOL --resource TOOL --out grant.json" in out
+    assert "vouch delegate --to agent.txt --action TOOL --resource TOOL --out grant.json" in out
     argv = ["--root", "a.com", "--action", "read", "--resource", "reports", "--target", "api"]
     out = run(capsys, "policy", "init", "q.json", *argv)[1]
     assert "--action read --target api --resource reports --out grant.json" in out

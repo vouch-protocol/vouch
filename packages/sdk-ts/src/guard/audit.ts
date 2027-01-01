@@ -158,7 +158,7 @@ function openTrail(fs: Fs, file: string): AuditTrail {
   const fd = fs.openSync(file, c.O_WRONLY | c.O_APPEND | (c.O_NOFOLLOW ?? 0));
   try {
     const stat = fs.fstatSync(fd);
-    if (!stat.isFile() || stat.nlink !== 1) throw new Error(`${file} is not a plain file of its own`);
+    if (!stat.isFile() || stat.nlink > 1) throw new Error(`${file} is not a plain file of its own`);
     if (process.platform !== 'win32') {
       const uid = typeof process.geteuid === 'function' ? process.geteuid() : undefined;
       if (uid !== undefined && stat.uid !== uid) throw new Error(`${file} is owned by another user`);
@@ -332,6 +332,7 @@ export function record(recording: Recording, decision: Decided, call: Called, no
             [
               ['issuer', text(passport.issuer)],
               ['credentialId', text(passport.credentialId)],
+              ['keyNamedBy', text(passport.keyNamedBy)],
             ].filter(([, value]) => value !== null),
           )
         : null;

@@ -28,12 +28,16 @@ from .aat_jws import (
     DEFAULT_MAX_CONSTRAINT_DEPTH,
     DEFAULT_MAX_DELEGATION_DEPTH,
     DEFAULT_MAX_IAT_SKEW,
+    DEFAULT_MAX_POP_JTIS,
+    DEFAULT_MAX_POP_JTIS_PER_HOLDER,
+    DEFAULT_MAX_POP_JTIS_PER_TREE,
     DEFAULT_MAX_TOKEN_LIFETIME,
     DEFAULT_MAX_TOKEN_SIZE,
     DEFAULT_POP_WINDOW,
     JWK_THUMBPRINT_URI_PREFIX,
     MAX_JSON_DEPTH,
     AatJwsResult,
+    PopReplayStore,
     JsonNumber,
     TrustAnchor,
     VerificationParams,
@@ -51,9 +55,11 @@ from .aat_jws import (
     verify_root_token,
 )
 
-from .aat_jws_bridge import AatVouchBridge, BridgeDecision
 
 _LAZY = {
+    # The bridge to the Vouch Protocol guard, loaded only when it is used
+    "AatVouchBridge": "integrations.aat.aat_jws_bridge",
+    "BridgeDecision": "integrations.aat.aat_jws_bridge",
     # Legacy Tenuo CBOR adapter (optional `tenuo` dependency)
     "AatBadSignature": "integrations.aat.aat_chain",
     "AatBrokenChain": "integrations.aat.aat_chain",
@@ -86,19 +92,21 @@ __all__ = sorted(
         "AAT_POP_TYP",
         "AAT_SPEC",
         "AAT_TYP",
-        "AatVouchBridge",
-        "BridgeDecision",
         "DEFAULT_ALLOWED_ALGS",
         "DEFAULT_MAX_CHAIN_SIZE",
         "DEFAULT_MAX_CONSTRAINT_DEPTH",
         "DEFAULT_MAX_DELEGATION_DEPTH",
         "DEFAULT_MAX_IAT_SKEW",
+        "DEFAULT_MAX_POP_JTIS",
+        "DEFAULT_MAX_POP_JTIS_PER_HOLDER",
+        "DEFAULT_MAX_POP_JTIS_PER_TREE",
         "DEFAULT_MAX_TOKEN_LIFETIME",
         "DEFAULT_MAX_TOKEN_SIZE",
         "DEFAULT_POP_WINDOW",
         "JWK_THUMBPRINT_URI_PREFIX",
         "MAX_JSON_DEPTH",
         "AatJwsResult",
+        "PopReplayStore",
         "JsonNumber",
         "TrustAnchor",
         "VerificationParams",

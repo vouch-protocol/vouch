@@ -9,6 +9,7 @@ final class FeatureNamesTests: XCTestCase {
     func testEveryNameInTheFeatureListExists() {
         _ = Accountability.commitOutcome(_:)
         _ = AgentIdentity.self
+        _ = AgentIdentity.agentLine
         _ = AgentIdentity.call(_:_:arguments:target:parentCredential:)
         _ = AgentIdentity.checkStructureOnly(_:expectedResource:clockSkewSeconds:)
         _ = AgentIdentity.delegate(to:action:target:resource:options:)
@@ -20,6 +21,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = AgentIdentity.save(passphrase:keyDir:)
         _ = AgentIdentity.sign(action:target:resource:options:)
         _ = AgentIdentity.sign(action:target:resource:validSeconds:)
+        _ = AgentIdentity.signAgentCard(_:options:)
         _ = AgentIdentity.verify(_:)
         _ = AgentIdentity.verify(_:options:)
         _ = Attenuation.validateChain(_:options:)

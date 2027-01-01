@@ -29,6 +29,7 @@ import {
   verify,
   verifyDelegationChain,
 } from '../src/verifier';
+import { newEd25519KeyPair } from '../src/ed25519-key';
 
 type Obj = Record<string, unknown>;
 const NOW = new Date('2026-06-01T00:02:00Z');
@@ -45,7 +46,7 @@ interface Key {
 }
 
 function newKey(): Key {
-  const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
+  const { privateKey, publicKey } = newEd25519KeyPair();
   const jwk = publicKey.export({ format: 'jwk' }) as Obj;
   const multikey = encodeEd25519Public(new Uint8Array(Buffer.from(jwk.x as string, 'base64url')));
   return { priv: privateKey, multikey, didKey: `did:key:${multikey}`, jwk };

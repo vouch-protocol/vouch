@@ -92,6 +92,111 @@ func TestAgentCardHostile(t *testing.T) {
 	}
 }
 
+func TestSignAgentCard(t *testing.T) {
+	agent, owner := extraAgent(t), extraAgent(t)
+	const url = "https://agent.example/a2a"
+	plain := map[string]any{"name": "helper", "url": url}
+	declares := map[string]any{"name": "helper", "url": url, "capabilities": map[string]any{
+		"extensions": []any{map[string]any{"uri": signer.A2AExtensionURI}},
+	}}
+	for lasts, card := range map[time.Duration]map[string]any{0: plain, 30 * 24 * time.Hour: declares} {
+		before, _ := json.Marshal(card)
+		signed, err := agent.SignAgentCard(card, signer.AgentCardOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := extraGuard(t, agent).CheckAgentCard(signed, false); !d.Allowed {
+			t.Errorf("a signed card: %+v", d)
+		} else if lasts != 0 {
+			since, _ := time.Parse(time.RFC3339, d.Passport.ValidFrom)
+			until, _ := time.Parse(time.RFC3339, d.Passport.ValidUntil)
+			if until.Sub(since) != lasts {
+				t.Errorf("it lasts %v", until.Sub(since))
+			}
+		}
+		signed["name"] = "other"
+		if d := extraGuard(t, agent).CheckAgentCard(signed, false); d.Allowed {
+			t.Error("a changed card passed")
+		}
+		if after, _ := json.Marshal(card); string(after) != string(before) {
+			t.Error("signing changed the card it was given")
+		}
+	}
+	if _, err := agent.SignAgentCard(map[string]any{"url": "http://agent.example/"}, signer.AgentCardOptions{}); err == nil {
+		t.Error("signed an address that is not https")
+	}
+
+	grant, err := owner.Sign(signer.SignOptions{Intent: map[string]any{
+		"action": "operate", "target": url, "resource": signer.AgentCardResource, "delegatee": agent.DID(),
+	}, ValidSeconds: 600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	under := signer.AgentCardOptions{ParentChain: []map[string]any{grant}}
+	if _, err := agent.SignAgentCard(declares, under); err != nil {
+		t.Errorf("under a grant: %v", err)
+	}
+	wider := map[string]any{"url": url, "additionalInterfaces": []any{map[string]any{"url": "https://other.example/"}}}
+	if _, err := agent.SignAgentCard(wider, under); err == nil || !strings.Contains(err.Error(), "https://other.example/") {
+		t.Errorf("outside the grant: %v", err)
+	}
+}
+
+// A grant to the agent's own line names its second key, so a guard that knows
+// the owner alone takes its card. A grant that names another key signs none.
+func TestSignAgentCardUnderAGrantThatNamesItsKey(t *testing.T) {
+	signer.RealPQDefaults(t)
+	identity := func() *signer.AgentIdentity {
+		made, err := signer.NewAgentIdentity("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return made
+	}
+	owner, agent := identity(), identity()
+	line := func(a *signer.AgentIdentity) string {
+		text, err := a.AgentLine()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return text
+	}
+	const url = "https://agent.example/a2a"
+	sign := func(to string) (map[string]any, error) {
+		grant, err := owner.Delegate(signer.DelegateOptions{To: to, Action: "operate", Target: url, Resource: signer.AgentCardResource})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return agent.SignAgentCard(map[string]any{"name": "helper", "url": url}, signer.AgentCardOptions{ParentChain: grant})
+	}
+	ed25519, err := owner.Signer().PublicKeyMultikey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mldsa, err := owner.Signer().PublicKeyMLDSAMultikey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	guard, err := loadPolicy(t, map[string]any{"target": guardTarget, "rules": allowAll, "trust": map[string]any{
+		"roots": []any{owner.DID()}, "keys": map[string]any{owner.DID(): map[string]any{"ed25519": ed25519, "mldsa": mldsa}},
+	}}).Guard(signer.WithGuardLog(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for to, allowed := range map[string]bool{line(agent): true, agent.DID(): false} {
+		card, err := sign(to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := guard.CheckAgentCard(card, false); d.Allowed != allowed {
+			t.Errorf("under a grant to %s: %+v", to, d)
+		}
+	}
+	if _, err := sign(agent.DID() + strings.TrimPrefix(line(owner), owner.DID())); err == nil || !strings.Contains(err.Error(), "key") {
+		t.Errorf("under a grant that names another key: %v", err)
+	}
+}
+
 func TestOpenAIToolCallHostile(t *testing.T) {
 	agent := extraAgent(t)
 	guard := extraGuard(t, agent)

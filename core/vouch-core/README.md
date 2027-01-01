@@ -47,8 +47,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(reader.verify(&credential).valid);
 
     // 3. Hand on a permission: the helper may read customers, nothing else.
+    //    Its line holds its DID and its ML-DSA key, so nobody pins that key.
     let helper = AgentIdentity::create()?;
-    let grant = boss.delegate(helper.did(), "read_customer", "crm", "customers")?;
+    let grant = boss.delegate(&helper.agent_line()?, "read_customer", "crm", "customers")?;
     let helper_credential = helper.sign_with(
         "read_customer",
         "crm",
@@ -57,10 +58,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
 
     // 4. Guard a call: the server trusts the boss, so it accepts the helper.
-    //    The policy pins the ML-DSA key of each did:key that signs.
+    //    The policy pins the boss's ML-DSA key, and no other.
     let policy = json!({"version": 1, "target": "crm", "trust": {
         "roots": [boss.did()],
-        "keys": {boss.did(): pins(&boss)?, helper.did(): pins(&helper)?},
+        "keys": {boss.did(): pins(&boss)?},
     }});
     let rules = Rules::from_json(&policy.to_string())?;
     let gate = Guard::new(rules.allow("read_customer", "customers/**")?)?;
@@ -103,7 +104,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Grants may last one hour at most here.
     let policy = json!({"version": 1, "target": "crm",
         "trust": {"roots": [boss.did()],
-                  "keys": {boss.did(): pins(&boss)?, helper.did(): pins(&helper)?}},
+                  "keys": {boss.did(): pins(&boss)?}},
         "credential": {"maxGrantLifetime": "1h"}});
     let options = RuleOptions { except: &["customers/vip/**"], ..Default::default() };
     let rules = Rules::from_json(&policy.to_string())?
@@ -112,7 +113,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // A grant for one day is longer than this server accepts.
     let long = boss.delegate_with(
-        helper.did(),
+        &helper.agent_line()?,
         "read_customer",
         "crm",
         "customers",
@@ -131,7 +132,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("{:?}: {:?}", no.reason, no.detail);
 
     // A short grant passes, except for what the rule leaves out.
-    let short = boss.delegate(helper.did(), "read_customer", "crm", "customers")?;
+    let short = boss.delegate(&helper.agent_line()?, "read_customer", "crm", "customers")?;
     let call = Call::new("read_customer", "customers/7");
     assert!(gate.check(&signed("customers/7", &short)?, &call).allowed);
     let vip = Call::new("read_customer", "customers/vip/1");
@@ -283,7 +284,7 @@ every field yourself. `AgentIdentity` uses them.
 
 ## Check a credential from the command line (`verify_credential`)
 
-Reads a signed Vouch Protocol credential JSON file, verifies it against a required trusted issuer DID, and prints the verification result and any refusal reason:
+Reads a signed Vouch Protocol credential JSON file, verifies it against a required trusted issuer DID, and prints the issuer the credential names, the DID you trusted, the verification result and any refusal reason:
 
 ```sh
 cargo run --example verify_credential -- credential.json <issuer DID>
@@ -298,31 +299,36 @@ cargo run --example verify_credential -- credential.json did:key:z6MkgAnvkP45uNx
 ### Example output (valid)
 
 ```text
-issuer: did:key:z6MkgAnvkP45uNxwCKeNdt6wrYkEjpYX4f7Nrd8MQqFL8Fbn
-valid:  true
+issuer:  did:key:z6MkgAnvkP45uNxwCKeNdt6wrYkEjpYX4f7Nrd8MQqFL8Fbn
+trusted: did:key:z6MkgAnvkP45uNxwCKeNdt6wrYkEjpYX4f7Nrd8MQqFL8Fbn
+valid:   true
 ```
 
 ### Example output (refused after tampering one character)
 
 ```text
-issuer: did:key:z6MkgAnvkP45uNxwCKeNdt6wrYkEjpYX4f7Nrd8MQqFL8Fbn
-valid:  false
-reason: the signature does not verify
+issuer:  did:key:z6MkgAnvkP45uNxwCKeNdt6wrYkEjpYX4f7Nrd8MQqFL8Fbn
+trusted: did:key:z6MkgAnvkP45uNxwCKeNdt6wrYkEjpYX4f7Nrd8MQqFL8Fbn
+valid:   false
+reason:  the signature does not verify
 ```
 
 ### Example output (refused for untrusted issuer)
 
 ```text
-issuer: did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH
-valid:  false
-reason: the issuer is not one of the trusted keys
+issuer:  did:key:z6MkgAnvkP45uNxwCKeNdt6wrYkEjpYX4f7Nrd8MQqFL8Fbn
+trusted: did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH
+valid:   false
+reason:  the issuer is not one of the trusted keys
 ```
 
 ## Guard tool calls
 
 A guard says yes only when a rule allows the call. It takes an MCP
 `tools/call`, a tool call from the OpenAI API, an A2A agent card and a Hasura
-request.
+request. An agent card that lists the Vouch Protocol A2A extension
+(`agent_card::A2A_EXTENSION_URI`) has its credential in that entry: see
+[the guide](https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md).
 
 ```rust
 use serde_json::{json, Value};
@@ -459,6 +465,23 @@ fn main() -> Result<(), vouch_core::sdk::BoxError> {
 }
 ```
 
+## Sign an agent card
+
+Give the card as the text you will serve. Every address in it must be the
+agent's own. An error says which one is not.
+
+```rust
+use vouch_core::sdk::AgentIdentity;
+
+fn main() -> vouch_core::Result<()> {
+    let agent = AgentIdentity::create_for_domain("agents.example.com")?;
+    let card = r#"{"name": "Billing agent", "url": "https://agents.example.com/a2a"}"#;
+    let signed = agent.sign_agent_card(card)?;
+    assert!(signed.contains("vouchCredential"));
+    Ok(())
+}
+```
+
 ## Check an HTTP request (new in 5.1.0)
 
 This runs on your server, before the handler. The request must bring a
@@ -520,6 +543,17 @@ charge.amount = Some("body:total");
 
 A few things to know:
 
+- Many servers stop a header at 8 KB, and a credential can be larger. So a
+  request with a JSON body can carry it there, as `{"vouchProtocol":
+  {"credential": {...}}, ...}`, with `livePass` and `sessionProof` beside it
+  (new in 5.1.0). The credential then names the URL and `#sha256:` with the
+  SHA-256 of the other members in canonical form (RFC 8785). A request that
+  uses the body and a header is refused.
+- On a route with its own `resource` or with `bind_body` off, the signature does
+  not cover the body. So the guard does not look in it, and `looked_in_body` in
+  the answer is false: use nothing from `vouchProtocol` there. Set
+  `body_credential = true` to take a credential from the body there too. The
+  guard then refuses a body it cannot read whole as JSON.
 - `target` is the whole path the client asked for. In a nested axum router, take
   it from `OriginalUri`. A credential for `/x` does not open `/admin/x`.
 - `path:total` is a path parameter in `route.params`, and `body:total` is a
@@ -583,6 +617,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 ```
+
+### A helper with wrapped tools (new in 5.1.0)
+
+A job card is one grant an owner signs for a whole job. The agent that holds it can make helpers, and a helper's wrapped tools are signed under that card. Each call says exactly which arguments it is for:
+
+```rust
+use serde_json::{json, Value};
+use vouch_core::sdk::calls::{CallError, Tool};
+use vouch_core::sdk::{sign_tools, AgentIdentity, Guard, HelperOptions, SignToolsOptions};
+
+/// `card` is the job card the owner gave `lead`.
+fn look_up_one(lead: &AgentIdentity, card: &str, guard: &Guard) -> Result<Value, CallError> {
+    let under = HelperOptions { parent_credential: Some(card), ..Default::default() };
+    let helper = lead.helper(&["crm_lookup"], under).map_err(|e| CallError::Failed(e.into()))?;
+    let look_up: Tool = Box::new(|args: &Value, _credential: &str| Ok(args["customer_id"].clone()));
+    let options = SignToolsOptions { guard: Some(guard), ..Default::default() };
+    let tools = sign_tools(&helper, vec![("crm_lookup", look_up)], options);
+    tools["crm_lookup"].run(&json!({"customer_id": "C1"}))
+}
+```
+
+`helper.call(&mut session, "crm_lookup", arguments)` does the same for a tool on a guarded MCP server.
+
+A call the card does not allow, or outside the helper's own grant, is not signed and does not run. Each call carries both signatures, Ed25519 and ML-DSA. A helper's do too: its grant names its ML-DSA key. `post_quantum: false` signs with Ed25519 alone. A grant you pass in (`parent_credential`) is used first, then the one the helper holds, then the one `VOUCH_GRANT` names. With `guard`, the guard checks and counts each call before the function runs. Leave it out when the tool's server has a guard of its own, or the call is counted twice. A tool with a guard inside another one with a guard: the same guard checks and counts the call once, and two different guards both check it, so the tool runs only when both say yes. Guards that share a job store count the call once, and guards with a store each count it in each. This holds for a call made on the same thread. A tool that calls another one on a new thread makes a new call, which is counted again.
+
+A card counted at a vitals service (`countedAt.vitals`) needs a live session. Start it at that service, and each MCP call under the card sends its job pass and session proof by itself, and so does a wrapped tool with a `guard`: `helper.start_heartbeats_at("http://127.0.0.1:8088", Default::default())?`. `job_pass` and `session_proof` give the two for a call you send yourself. New in 5.1.0.
+
+The tool runs with exactly the arguments that were signed. When a server lists what a tool takes, a call with an argument the tool does not take is refused. When the card's line goes by an argument, a tool that takes any argument gets only the ones it lists. One that lists none gets the ones that line names. A function you give a `guard` here is such a tool. A lead keeps the job card it made a helper under, and its wrapped tools and MCP calls sign the calls the card names under it. Its other tool calls are signed as before, as ordinary calls. A replica of a helper signs under the card too. The tools of a replica with no card sign ordinary calls: pass its grant as `parent_credential` to sign them under it. Handing on a part of the card (`delegate`) gives back the whole chain, for the other agent to sign with. When a call the guard counted then fails, the error or the log says that it still counts.
 
 ## Fetch safely, and sign through the sidecar
 
@@ -809,7 +871,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ## Records you can check later
 
 ```rust
+use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::json;
+use vouch_core::multikey::encode_mldsa_public;
+use vouch_core::pq::{MlDsaKeyPair, MlDsaLevel};
 use vouch_core::sdk::{
     build_capability, commit_intent, commit_outcome, verify_capability, verify_commitment,
     verify_intent, AuditEntry, AuditTrail,
@@ -823,17 +888,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ..Default::default() })?;
     assert_eq!(trail.verify(None)?["ok"], true);
 
-    // Each of these takes one JSON object. The signer holds a key.
+    // Each of these takes one JSON object. The signer holds its two keys.
     let did = "did:web:agent.example";
+    let ml = MlDsaKeyPair::generate(MlDsaLevel::L44)?;
     let signer = json!({"did": did, "verificationMethod": format!("{did}#key-1"),
-        "created": "2026-07-01T00:00:00Z", "seed": "FRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRU="});
+        "created": "2026-07-01T00:00:00Z", "seed": "FRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRU=",
+        "mldsaSecretKey": STANDARD.encode(ml.secret_key().as_slice()),
+        "mldsaPublicKey": STANDARD.encode(ml.public_key())});
+    let mldsa = encode_mldsa_public(&ml.public_key())?;
     let key = "1UIH2hlJd9z0atv+wrwudbUtWopCGE/t/cAAJPDj6No=";
 
     // Say what you expect before an action.
     let committed = commit_outcome(&json!({"signer": signer, "claim": {"price": 10},
         "settlement": {"method": "oracle", "resolutionCriteria": "close"}}))?;
     let checked = verify_commitment(
-        &json!({"commitment": committed["document"], "publicKey": key}))?;
+        &json!({"commitment": committed["document"], "publicKey": key, "mldsaPublicKey": mldsa}))?;
     assert_eq!(checked["ok"], true);
 
     // A permission with limits, and a check against them.
@@ -845,8 +914,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ask = json!({"chain": [link["document"]], "rootIssuer": did,
         "context": json!({"action": "pay", "amount": 50}).to_string(),
         "now": "2026-07-01T00:10:00Z"});
-    let public_key = "z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs";
-    let verdict = verify_capability(&ask, |_| Ok(Some(public_key.into())), |_| Ok(false))?;
+    let public_key = json!({"ed25519": "z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs",
+        "mldsa": mldsa}).to_string();
+    let verdict = verify_capability(&ask, |_| Ok(Some(public_key.clone().into())), |_| Ok(false))?;
     assert_eq!(verdict["ok"], true);
 
     // Announce a big action and make it wait, so a person can stop it.
@@ -854,7 +924,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "intent": {"action": "wire", "target": "bank", "resource": "accounts/7"},
         "reversibilityClass": "irreversible-financial", "minSeconds": 3600,
         "opensAt": "2026-07-01T00:00:00Z"}))?;
-    let state = verify_intent(&json!({"credential": waiting["document"], "publicKey": key}))?;
+    let state = verify_intent(
+        &json!({"credential": waiting["document"], "publicKey": key, "mldsaPublicKey": mldsa}))?;
     assert_eq!(state["ok"], true, "{state}");
     Ok(())
 }
@@ -865,8 +936,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```rust
 use serde_json::{json, Value};
 use vouch_core::authority_state::{self, BuildAuthorityStateOptions};
-use vouch_core::data_integrity::BuildProofOptions;
 use vouch_core::keys::Ed25519KeyPair;
+use vouch_core::record_proof::ProofRule;
 use vouch_core::{lineage, live_pass, reasoning, time};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -891,17 +962,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(problem, None);
 
     // An authority says whether it still stands.
-    let state = authority_state::sign_authority_state(
+    let state = authority_state::sign_authority_state_with(
         &BuildAuthorityStateOptions {
             issuer_did: did.clone(), credential_id: "urn:uuid:4".into(), authority_epoch: 1,
             status: "active".into(), valid_from: now.into(),
             valid_until: "2026-07-02T00:00:00Z".into(), subject_did: None,
         },
-        &key.seed(),
-        &BuildProofOptions { verification_method: method, proof_purpose: "assertionMethod".into(),
-            created: now.into() },
+        &key.seed(), &method, Some(&ml), now,
     )?;
-    let checked = authority_state::verify(&state, &key.public_key(), now, 30)?;
+    let checked = authority_state::verify_with(
+        &state, &key.public_key(), ProofRule::both(&ml_public), now, 30)?;
     assert!(checked.proof_valid);
 
     // The next two read the shared test vectors in this repository.
@@ -930,8 +1000,8 @@ use serde_json::json;
 use vouch_core::keys::Ed25519KeyPair;
 use vouch_core::robotics::{self, MintRobotIdentity};
 use vouch_core::sdk::{
-    build_envelope, sign_image_native, verify_image_native, BoxError, MediaHost, Transport,
-    TransportManager,
+    build_envelope, sign_image_native_with, verify_image_native, AgentIdentity, BoxError,
+    MediaHost, Transport, TransportManager,
 };
 
 struct Http;
@@ -960,12 +1030,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(identity["proof"].is_object());
 
     // Sign a picture, and check who made it.
-    let agent = Ed25519KeyPair::generate()?;
+    let agent = AgentIdentity::create()?;
     let picture = b"picture bytes";
-    let signed = sign_image_native(picture, &agent.seed(),
-        json!({"did": agent.did_key(), "displayName": "Ana"}))?;
+    let signed = sign_image_native_with(picture, &agent, json!({"displayName": "Ana"}))?;
     let record = signed["record"].as_str().unwrap_or_default();
-    let checked = verify_image_native(picture, record, json!({}), &MediaHost::default())?;
+    let keys = json!({"mldsaPublicKey": agent.public_key_mldsa_multikey()});
+    let checked = verify_image_native(picture, record, keys, &MediaHost::default())?;
     assert_eq!(checked["valid"], true);
 
     // Send a message to an agent by its DID, whatever the route.

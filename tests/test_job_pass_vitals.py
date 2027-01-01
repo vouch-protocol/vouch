@@ -11,6 +11,7 @@ reaches all 21. The counter checks the pass and the proof again itself.
 
 from __future__ import annotations
 
+import json
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -144,7 +145,16 @@ class Job:
         )
 
     def call(self, guard: Guard, agent: Any, action: str, arguments: Dict[str, Any]) -> Any:
-        credential = self.signed(agent, action, arguments)
+        return self.check(guard, agent, action, arguments, self.signed(agent, action, arguments))
+
+    def check(
+        self,
+        guard: Guard,
+        agent: Any,
+        action: str,
+        arguments: Dict[str, Any],
+        credential: Dict[str, Any],
+    ) -> Any:
         return guard.check(
             credential,
             Call(
@@ -193,9 +203,12 @@ def test_the_story_holds_with_job_passes_required(job: Any) -> None:
     guards = [job.guard() for _ in range(3)]
 
     # 100 lookups of 100 customers, limit 20 different: 20 allowed.
+    # All are signed before the first answer, so none is a try after "full",
+    # however slow this machine is.
+    asks = [(job.agents[n % 21], "crm_lookup", {"customer_id": f"C{n}"}) for n in range(100)]
+    signed = [job.signed(*ask) for ask in asks]
     lookups = [
-        job.call(guards[n % 3], job.agents[n % 21], "crm_lookup", {"customer_id": f"C{n}"})
-        for n in range(100)
+        job.check(guards[n % 3], *ask, made) for n, (ask, made) in enumerate(zip(asks, signed))
     ]
     assert sum(d.allowed for d in lookups) == 20
     assert {d.code for d in lookups if not d.allowed} == {"job_full"}
@@ -305,6 +318,37 @@ def test_a_job_pass_request_is_the_agents_own(job: Any) -> None:
     answer = httpx.post(f"{job.url}/job-pass", json={"request": request, "jobCard": job.card})
     assert answer.status_code == 403
     assert answer.json()["reasons"] == ["no_live_pass_for_session"]
+
+
+def test_a_request_past_the_size_limit_is_refused_before_anything_reads_it(
+    job: Any, monkeypatch: Any
+) -> None:
+    import httpx
+
+    from vouch.job import _rules
+    from vouch.servers.vitals import server
+
+    asked = []
+    real_rule, real_parse = _rules.rule, server._parse_json
+    monkeypatch.setattr(_rules, "rule", lambda n, **k: asked.append(n) or real_rule(n, **k))
+    monkeypatch.setattr(server, "_parse_json", lambda raw: asked.append("parse") or real_parse(raw))
+    limit = server.MAX_JOB_PASS_REQUEST_BYTES
+    headers = {"content-type": "application/json"}
+    whole = json.dumps({"request": {"x": "y" * limit}, "jobCard": job.card}).encode()
+    for body in (whole, (whole[i : i + 4096] for i in range(0, len(whole), 4096))):
+        # Once with its length in a header, and once in pieces with none.
+        answer = httpx.post(f"{job.url}/job-pass", content=body, headers=headers)
+        assert answer.status_code == 413 and answer.json()["reasons"] == ["body_too_large"]
+    assert asked == []
+    # Under the limit, a request that is not signed is refused before the card is looked at.
+    looked = []
+    monkeypatch.setattr(
+        "vouch.servers.vitals.count.VitalsCounter._card_here",
+        lambda self, card: looked.append(card),
+    )
+    body = {"request": {"x": "y" * (limit // 2)}, "jobCard": job.card}
+    answer = httpx.post(f"{job.url}/job-pass", json=body)
+    assert answer.status_code == 400 and looked == []
 
 
 def test_a_session_key_other_than_the_one_the_session_opened_with_gets_no_pass(job: Any) -> None:

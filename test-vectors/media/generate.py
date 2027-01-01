@@ -80,8 +80,28 @@ ENTRY = {"media": "media_rules", "transport": "transport_rules", "tool": "tool_r
 files = {"media": [], "transport": []}
 
 
+#: The signed records here carry the Ed25519 proof alone, so each rule that
+#: signs or checks one says so. test-vectors/record-proofs has them with both, and
+#: record-two-signatures.json here has a picture's record with both.
+ONE_SIGNATURE = {
+    "recordSign": "postQuantum",
+    "recordStep": "requirePostQuantum",
+    "provenanceSign": "postQuantum",
+    "attributionRecord": "postQuantum",
+    "attributionFinalize": "postQuantum",
+    "toolSign": "postQuantum",
+    "provenanceVerify": "requirePostQuantum",
+    "replayCheck": "requirePostQuantum",
+    "attributionVerify": "requirePostQuantum",
+    "attributionBlame": "requirePostQuantum",
+    "toolCheck": "requirePostQuantum",
+}
+
+
 def add(file, name, rules, request, check=None, error=False):
     """Run the core, check the answer against Python, and keep the case."""
+    if request["fn"] in ONE_SIGNATURE:
+        request = {**request, ONE_SIGNATURE[request["fn"]]: False}
     case = {"name": name, "rules": rules, "request": request}
     try:
         answer = json.loads(_core.call_secret(ENTRY[rules], json.dumps(request)))
@@ -224,7 +244,9 @@ sign = {
 def python_provenance(answer):
     credential = answer["credential"]
     credential = json.loads(credential) if isinstance(credential, str) else credential
-    ok, subject = provenance.verify_inference_provenance(credential, key(SEED).public_key())
+    ok, subject = provenance.verify_inference_provenance(
+        credential, key(SEED).public_key(), require_post_quantum=False
+    )
     return ok and subject["outputDigest"]["digest"] == provenance.output_digest("the answer")
 
 
@@ -342,6 +364,7 @@ def python_manifest(files_given, expected):
             jwk_public(SEED),
             ai_public_key_jwk=jwk_public(OTHER),
             files_on_disk=files_given,
+            require_post_quantum=False,
         )
         return result.ok is expected and answer["valid"] is expected
 
@@ -482,7 +505,7 @@ payload = Signer(private_key=jwk(SEED), did=DID).sign(
         "target": "invoice-42",
         "resource": "https://api.example.com/invoices/42",
     },
-    post_quantum=False,  # the envelope is what is checked here
+    post_quantum=False,
 )
 env = envelope.build_envelope(
     from_did=DID,
@@ -668,14 +691,14 @@ signed_tool = add(
     "tool signed",
     "tool",
     {"fn": "toolSign", "seedB64": b64(SEED), "did": DID, "tool": json.dumps(TOOL), "now": NOW},
-    lambda a: tool_registry.verify_tool(json.loads(a["tool"]), DID),
+    lambda a: tool_registry.verify_tool(json.loads(a["tool"]), DID, require_post_quantum=False),
 )["tool"]
-gate = tool_registry.ToolGate({DID: DID})
+gate = tool_registry.ToolGate({DID: DID}, require_post_quantum=False)
 
 
 def agrees(tool_text, **approved):
     def run(answer):
-        python_gate = tool_registry.ToolGate({DID: DID})
+        python_gate = tool_registry.ToolGate({DID: DID}, require_post_quantum=False)
         python_gate._approved.update(approved)
         verdict = python_gate.check(json.loads(tool_text))
         return answer["allowed"] == verdict.allowed and answer["reasons"] == verdict.reasons

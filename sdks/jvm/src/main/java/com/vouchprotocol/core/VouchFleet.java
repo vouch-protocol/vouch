@@ -215,7 +215,7 @@ public final class VouchFleet {
             }
         }
         if (statusListsJson != null) {
-            options.append(",\"statusLists\":").append(statusListsJson);
+            options.append(",\"statusLists\":").append(VouchRobotics.objectPart(statusListsJson, "statusListsJson"));
         }
         options.append(",\"requirePostQuantum\":").append(requirePostQuantum);
         if (mldsaKeys != null && !mldsaKeys.isEmpty()) {

@@ -256,7 +256,7 @@ public sealed class VitalsJobStore : IJobStore, ISignedCallCounter
         }
     }
 
-    private JsonObject Post(string path, JsonObject body)
+    internal JsonObject Post(string path, JsonObject body)
     {
         JsonObject at = Request(path, body);
         if (at["refusal"] is JsonNode refused) throw new VouchException(refused.GetValue<string>());

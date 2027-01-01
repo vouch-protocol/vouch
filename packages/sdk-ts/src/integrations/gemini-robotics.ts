@@ -56,12 +56,12 @@ import { buildHandoff, buildRelease, verifyHandoff } from '../robotics/custody';
 import { geoscopePermits, verifyGeoscopedGrant } from '../robotics/dtn';
 import { isLive, verifyRobotHeartbeat } from '../robotics/liveness';
 import { verifyActionAuthorization } from '../robotics/physical_quorum';
-import type { MldsaKeys } from '../robotics/post-quantum-rule';
+import { signingMembers, type MldsaKeys } from '../robotics/post-quantum-rule';
 import { checkRobotCredentialStatus } from '../robotics/revocation';
 import { MemoryReplayStore, type ReplayStore } from '../replay';
 import type { Signer } from '../signer';
 import type { VouchCredential } from '../types';
-import { verify, type PublicKeyInput } from '../verifier';
+import { verify, verifyOnClock, type PublicKeyInput } from '../verifier';
 
 type Obj = Record<string, unknown>;
 
@@ -610,7 +610,10 @@ export async function checkMotorCommand(order: unknown, opts: CheckMotorCommandO
   if (opts.robotKey === undefined && !String(opts.robot).startsWith('did:key:')) return no(['robot_key_needed']);
   let valid = false;
   try {
-    const result = await verify(order as unknown as VouchCredential, robotPin.ed25519[opts.robot] as PublicKeyInput | undefined, {
+    const key = robotPin.ed25519[opts.robot] as PublicKeyInput | undefined;
+    // The order must be this one robot's: no grant further down gives its key.
+    const named = both ? [opts.robot] : [];
+    const result = await verifyOnClock(order as unknown as VouchCredential, key, 30, {
       trustedRoot: trust.ed25519 as never,
       mldsaKeyResolver: mldsaLookup(trust.mldsa, opts.robot, robotPin.mldsa[opts.robot]),
       requirePostQuantum: both,
@@ -618,7 +621,7 @@ export async function checkMotorCommand(order: unknown, opts: CheckMotorCommandO
       replayStore: false,
       checkStatus: false,
       now: moment,
-    });
+    }, named);
     valid = result.valid === true;
   } catch {
     valid = false;
@@ -1341,7 +1344,10 @@ export class RobotTools {
     return out;
   }
 
-  /** The whole audit trail, signed by the robot (a `VouchAuditTrailExport`). */
+  /**
+   * The whole audit trail, signed by the robot (a `VouchAuditTrailExport`): with both its keys, or with
+   * its Ed25519 key alone when the guard runs with `postQuantum: false`.
+   */
   async signedRecord(): Promise<Obj> {
     const robot = this.opts.robot as unknown as { seed(): Promise<string>; verificationMethodId(): string };
     const answer = this.trail.signedExport({
@@ -1349,6 +1355,7 @@ export class RobotTools {
       verificationMethod: robot.verificationMethodId(),
       created: isoSeconds(new Date()),
       seed: await robot.seed(),
+      ...signingMembers(this.opts.robot, this.both),
     });
     const doc = answer.document;
     return (typeof doc === 'string' ? JSON.parse(doc) : doc) as Obj;

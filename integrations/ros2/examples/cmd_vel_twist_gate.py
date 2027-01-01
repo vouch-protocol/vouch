@@ -23,12 +23,24 @@ against the robot's signed grant:
 
   * the grant is signed by a trusted operator, in window, and not revoked;
   * no emergency stop from a trusted stop authority is active;
-  * the robot's current position is inside the signed work area;
+  * a fresh pose of the robot has arrived (``nav_msgs/msg/Odometry`` on
+    ``odom`` by default), and that position is inside the signed work area;
   * the linear speed vector ``hypot(vx, vy)`` fits ``maxSpeedMps`` (and
     ``maxSpeedNearHumansMps`` whenever ``near_humans`` is true or unknown);
   * every decision is written to a hash-chained audit trail.
 
 If a call is refused, no ``Twist`` message is published on ``/cmd_vel``.
+
+Until the first pose arrives, and whenever the last one is older than
+``maxPoseAgeSeconds`` by its own ``header.stamp``, every drive call is
+refused. A pose stamped ahead of this node's clock, or in a frame other than
+``poseFrame`` (the frame the signed work area is drawn in), is dropped.
+
+Emergency stops on ``vouch/emergency_stop`` are kept once each, only while
+they apply to this robot and are in date, and at most ``maxStops`` of them.
+Status lists on ``vouch/status_list`` are kept only when the issuer whose
+grant points at that list signed them, and only when they are not dated ahead
+of this node's clock. A list never replaces one with a later ``validFrom``.
 
 Vouch Protocol is the permission and record layer. It is not collision
 avoidance and not a safety-rated velocity controller: keep the robot's own
@@ -39,7 +51,12 @@ emergency stop, velocity smoother, and safety controller in place.
 ``twist_gate.json`` holds ``robotDid``, ``robotPrivateKey``, ``grant`` (from
 ``issue_robot_grant``), and ``trust`` (``{operator_did: public_key}``). It may
 also hold ``stopAuthorities``, ``fleet``, ``trail``, ``cmdVelTopic`` (default
-``cmd_vel``), and ``maxAngularRadPerSec`` (default ``2.0``).
+``cmd_vel``), ``maxAngularRadPerSec`` (default ``2.0``), ``poseTopic``
+(default ``odom``), ``poseType`` (``odometry``, ``pose_stamped`` or
+``pose_with_covariance_stamped``; default ``odometry``),
+``poseFrame`` (default ``odom``, the frame an ``odom`` Odometry reports in:
+set it to the frame of the work area), ``maxPoseAgeSeconds`` (default
+``0.5``), and ``maxStops`` (default ``64``).
 """
 
 from __future__ import annotations
@@ -53,10 +70,22 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from vouch import Signer
 from vouch.integrations.gemini_robotics import guard_robot_tools, robot_tool
-from vouch.profiles.robotics.blackbox import verify_killswitch_credential
+from vouch_ros2.standing import (
+    DEFAULT_MAX_POSE_AGE_SECONDS,
+    DEFAULT_MAX_STOPS,
+    DEFAULT_POSE_TYPE,
+    POSE_TYPES,
+    PoseTracker,
+    status_list_owners,
+    StatusListBook,
+    StopBook,
+    update_from,
+)
 
 DEFAULT_CMD_VEL_TOPIC = 'cmd_vel'
 DEFAULT_MAX_ANGULAR_RAD_PER_SEC = 2.0
+DEFAULT_POSE_TOPIC = 'odom'
+DEFAULT_POSE_FRAME = 'odom'
 
 
 def build_twist_guard(
@@ -129,6 +158,20 @@ def build_twist_guard(
     return guard_robot_tools([drive], **kwargs)
 
 
+def _pose_message_class(pose_type: str) -> Any:  # pragma: no cover - requires ROS 2
+    if pose_type == 'odometry':
+        from nav_msgs.msg import Odometry
+
+        return Odometry
+    if pose_type == 'pose_stamped':
+        from geometry_msgs.msg import PoseStamped
+
+        return PoseStamped
+    from geometry_msgs.msg import PoseWithCovarianceStamped
+
+    return PoseWithCovarianceStamped
+
+
 def _run_ros_node(config: Dict[str, Any]) -> None:  # pragma: no cover - requires ROS 2
     from geometry_msgs.msg import Twist
     import rclpy
@@ -143,12 +186,32 @@ def _run_ros_node(config: Dict[str, Any]) -> None:  # pragma: no cover - require
             super().__init__('vouch_cmd_vel_twist_gate')
             self._lock = threading.Lock()
             self.stop_authorities = config.get('stopAuthorities') or {}
-            self.stops: List[Dict[str, Any]] = []
-            self.status_lists: Dict[str, Dict[str, Any]] = {}
-            self.position = [0.0, 0.0, 0.0]
+            self.stops = StopBook(
+                authorities=self.stop_authorities,
+                targets=[config['robotDid']] + list(config.get('fleet') or []),
+                max_stops=int(config.get('maxStops', DEFAULT_MAX_STOPS)),
+            )
+            self.status_lists = StatusListBook(
+                trust=config['trust'], owners=status_list_owners(config['grant'])
+            )
+            # The node's own clock, so a robot on simulated time works too.
+            self.pose = PoseTracker(
+                float(config.get('maxPoseAgeSeconds', DEFAULT_MAX_POSE_AGE_SECONDS)),
+                frame=config.get('poseFrame', DEFAULT_POSE_FRAME),
+                clock=lambda: self.get_clock().now().nanoseconds / 1e9,
+            )
+            self.pose_type = config.get('poseType', DEFAULT_POSE_TYPE)
+            if self.pose_type not in POSE_TYPES:
+                raise ValueError(f'poseType must be one of {", ".join(POSE_TYPES)}')
             self.person_near: Optional[bool] = None
             topic = config.get('cmdVelTopic', DEFAULT_CMD_VEL_TOPIC)
             self.cmd_vel = self.create_publisher(Twist, topic, 10)
+            self.create_subscription(
+                _pose_message_class(self.pose_type),
+                config.get('poseTopic', DEFAULT_POSE_TOPIC),
+                self._on_pose,
+                10,
+            )
             self.create_subscription(String, 'vouch/emergency_stop', self._on_stop, 10)
             self.create_subscription(String, 'vouch/status_list', self._on_status_list, 10)
 
@@ -161,9 +224,14 @@ def _run_ros_node(config: Dict[str, Any]) -> None:  # pragma: no cover - require
             self.cmd_vel.publish(msg)
 
         def current_position(self) -> List[float]:
-            """Return a thread-safe snapshot of the robot's current position."""
-            with self._lock:
-                return list(self.position)
+            """Return the robot's fresh position, or raise when it is missing or stale."""
+            return self.pose.current()
+
+        def _on_pose(self, msg: Any) -> None:
+            if not update_from(self.pose, msg, self.pose_type):
+                self.get_logger().warning(
+                    'dropped a pose that is stale, stamped ahead, in another frame, or unreadable'
+                )
 
         def current_near_humans(self) -> Optional[bool]:
             """Return whether a person is nearby (None fails safe to near-human cap)."""
@@ -171,28 +239,19 @@ def _run_ros_node(config: Dict[str, Any]) -> None:  # pragma: no cover - require
                 return self.person_near
 
         def current_stops(self) -> List[Dict[str, Any]]:
-            """Return a thread-safe snapshot of verified emergency stop credentials."""
-            with self._lock:
-                return list(self.stops)
+            """Return the verified emergency stops still in date."""
+            return self.stops.active()
 
         def get_status_list(self, url: str) -> Dict[str, Any]:
-            """Return the cached status list for ``url`` or raise KeyError."""
-            with self._lock:
-                return self.status_lists[url]
+            """Return the newest signed status list for ``url`` or raise KeyError."""
+            return self.status_lists.get(url)
 
         def _on_stop(self, msg: Any) -> None:
             try:
                 stop = json.loads(msg.data)
-                ok, _ = verify_killswitch_credential(
-                    stop,
-                    self.stop_authorities,
-                    trusted_authorities=set(self.stop_authorities),
-                )
-            except Exception:  # noqa: BLE001 - drop unreadable stops
-                ok = False
-            if ok:
-                with self._lock:
-                    self.stops.append(stop)
+            except (ValueError, TypeError):
+                return
+            if self.stops.add(stop):
                 self.get_logger().warning('emergency stop active: refusing drive calls')
 
         def _on_status_list(self, msg: Any) -> None:
@@ -204,12 +263,10 @@ def _run_ros_node(config: Dict[str, Any]) -> None:  # pragma: no cover - require
             if not isinstance(status_list, dict):
                 self.get_logger().warning('dropped a non-object status list')
                 return
-            list_id = status_list.get('id')
-            if not isinstance(list_id, str) or not list_id:
-                self.get_logger().warning('dropped a status list without a string id')
-                return
-            with self._lock:
-                self.status_lists[list_id] = status_list
+            if not self.status_lists.offer(status_list):
+                self.get_logger().warning(
+                    'dropped a status list that is unsigned, untrusted, or not newer'
+                )
 
     rclpy.init()
     node = TwistGateNode()

@@ -18,6 +18,7 @@
 #include <sstream>
 #include <string>
 
+#include "vouch_call.hpp"
 #include "vouch_governor.hpp"
 #include "vouch_guard.hpp"
 #include "pinned_keys.hpp"
@@ -405,14 +406,12 @@ struct Family {
   std::string card, card_id;
   std::unique_ptr<vouch::Guard> guard;
 
-  // With helpers, the guard pins the owner alone, under the default policy: a
-  // helper's key is made while the job runs, so no policy can pin its ML-DSA
-  // key beforehand, and its calls are let through with Ed25519 alone under the
-  // card of a pinned owner. The lead is not pinned, so it signs with Ed25519
-  // alone too, as a helper does by default.
+  // The card names the lead's ML-DSA key, and each helper's grant names the
+  // helper's, so the owner's keys are all a guard has to pin. Without helpers it
+  // pins the lead's too.
   explicit Family(bool with_store = true, const Json& audit = Json::boolean(false), bool helpers = false) {
     vouch::JobCardOptions options;
-    options.to = agent.did();
+    options.to = agent.agent_line();
     options.tools_json = kTools;
     options.target = "files";
     options.store = store;
@@ -863,21 +862,21 @@ static size_t proof_count(const Json& document) {
   return proof.is_list() ? proof.as_list().size() : 1;
 }
 
-static void helper_and_sign_call_sign_with_ed25519_alone_unless_told_otherwise() {
+static void helper_and_sign_call_sign_with_both_keys_unless_told_otherwise() {
   for (const bool post_quantum : {false, true}) {
     Family f;
     vouch::HelperOptions under;
     under.parent_credential = f.card;
     vouch::SignCallOptions call;
-    if (post_quantum) {
-      under.post_quantum = true;
-      call.post_quantum = true;
+    if (!post_quantum) {
+      under.post_quantum = false;
+      call.post_quantum = false;
     }
     const vouch::AgentIdentity helper = f.agent.helper({"crm_lookup"}, under);
     const Json credential =
         Json::parse(helper.sign_call("crm_lookup", R"({"customer_id": "C1"})", call)).at("credential");
     const size_t want = post_quantum ? 2 : 1;
-    const std::string how = post_quantum ? "with post_quantum true" : "by default";
+    const std::string how = post_quantum ? "by default" : "with post_quantum false";
     check(proof_count(credential) == want, "a signed call carries " + std::to_string(want) + " proofs " + how);
     const Json& links = credential.at("credentialSubject").at("delegationChain");
     check(proof_count(links.as_list().back().at("parentCredential")) == want,
@@ -885,53 +884,45 @@ static void helper_and_sign_call_sign_with_ed25519_alone_unless_told_otherwise()
   }
 }
 
-// Under the default policy, with only the owner pinned with both keys, a
-// helper's call under the owner's card runs. An Ed25519-only call under no
-// card, from a trusted did:key root with no ML-DSA pin, is refused, and so is
-// the helper's call when the guard does not pin the owner.
-static void helpers_work_under_the_default_policy_and_nothing_else_is_eased() {
-  Family f;
-  // A root of its own, with both keys, that signs under no card.
-  const vouch::AgentIdentity root = new_agent();
-  const auto guard_with = [&](const std::string& keys) {
-    Json policy = Json::parse(R"({"version": 1, "target": "files", "audit": false, "checks": {"revocation": false},
-      "rules": [{"did": "*", "allow": [{"action": "*", "target": "*", "resource": "**"}]}]})");
-    Json trust = Json::object();
-    Json roots = Json::array();
-    roots.push(Json::text(f.owner.did()));
-    roots.push(Json::text(root.did()));
-    trust.set("roots", roots);
-    trust.set("keys", Json::parse(keys));
-    policy.set("trust", trust);
-    vouch::GuardOptions options;
-    options.replay_store = std::make_shared<vouch::MemoryReplayStore>();
-    options.job_store = f.store;
-    return std::make_unique<vouch::Guard>(vouch::Policy::from_json(policy.dump()), options);
-  };
-  const std::unique_ptr<vouch::Guard> guard = guard_with(pinned_keys({&f.owner}));
+// Under the default policy, with only the owner pinned, the calls of the lead, a
+// helper and a helper's helper run with both signatures. A call or a grant with
+// one is refused, and the log says what to do.
+static void the_default_policy_asks_for_both_signatures() {
+  Family f(true, Json::boolean(false), true);
+  const std::string args = R"({"customer_id": "C1"})";
   vouch::HelperOptions under;
   under.parent_credential = f.card;
+  vouch::SignCallOptions one;
+  one.post_quantum = false;
+  const std::string asks = "this policy asks for two signatures, Ed25519 and ML-DSA, and ";
+  const auto refused = [&](const vouch::Decision& d, const std::string& note, const std::string& what) {
+    check(!d.allowed() && d.note().rfind(note, 0) == 0, what + ": " + d.note());
+  };
   const vouch::AgentIdentity helper = f.agent.helper({"crm_lookup"}, under);
-  const vouch::Decision allowed = guard->check_call(helper.sign_call("crm_lookup", R"({"customer_id": "C1"})"));
-  check(allowed.allowed(), "a helper's call runs under the default policy: " + allowed.reason() + " " + allowed.detail());
-  check(allowed.note() == "the call under the job card is signed with Ed25519 alone",
-        "the log says the call is signed with Ed25519 alone: " + allowed.note());
-  // An Ed25519-only call under no card, from a trusted did:key root with no
-  // ML-DSA pin: refused.
-  vouch::SignOptions alone;
-  alone.post_quantum = false;
-  const std::string plain = root.sign("crm_lookup", "files", "db:customers", alone);
-  check(!guard->check(plain, vouch::Call("crm_lookup", "db:customers")).allowed(),
-        "an Ed25519-only call under no card is refused");
-  // Signed with both keys and the root pinned, the same call runs: the rule
-  // above is what refused it.
-  const std::string dual = root.sign("crm_lookup", "files", "db:customers");
-  const vouch::Decision both =
-      guard_with(pinned_keys({&f.owner, &root}))->check(dual, vouch::Call("crm_lookup", "db:customers"));
-  check(both.allowed(), "a call with both proofs from a pinned root runs: " + both.reason() + " " + both.detail());
-  // The same helper's call, when the guard does not pin the owner.
-  check(!guard_with("{}")->check_call(helper.sign_call("crm_lookup", R"({"customer_id": "C2"})")).allowed(),
-        "a helper's call is refused when the guard does not pin the owner");
+  const vouch::AgentIdentity below = helper.helper({"crm_lookup"});
+  for (const vouch::AgentIdentity* agent : std::initializer_list<const vouch::AgentIdentity*>{&f.agent, &helper, &below}) {
+    const vouch::Decision d = f.guard->check_call(agent->sign_call("crm_lookup", args));
+    check(d.allowed() && d.note().empty(), "a call with both signatures runs: " + d.reason() + " " + d.note());
+  }
+  refused(f.guard->check_call(helper.sign_call("crm_lookup", args, one)), asks + "the call", "a call with one signature");
+  under.post_quantum = false;
+  const vouch::AgentIdentity old = f.agent.helper({"crm_lookup"}, under);
+  refused(f.guard->check_call(old.sign_call("crm_lookup", args)), asks + "a grant in its chain",
+          "a helper's grant with one signature");
+
+  // A card for a DID alone names no key: its Ed25519 proof is checked.
+  const vouch::AgentIdentity lead = new_agent();
+  vouch::JobCardOptions options;
+  options.to = lead.did();
+  options.tools_json = kTools;
+  options.target = "files";
+  options.store = f.store;
+  options.approve = [](const std::string&, const std::string&) { return true; };
+  vouch::SignCallOptions with;
+  with.parent_credential = f.owner.job_card(kPrompt, options);
+  const vouch::Decision alone = f.guard->check_call(lead.sign_call("crm_lookup", args, with));
+  check(alone.allowed() && alone.note() == "only the Ed25519 signature was checked for " + lead.did(),
+        "a card that names no key: " + alone.reason() + " " + alone.note());
 }
 
 // helper, sign_call and check_call: a lead makes a helper under its card, the
@@ -1051,7 +1042,6 @@ static void helper_signs_calls_the_guard_checks() {
   // make a helper there, and never another copy.
   const std::string resource = "job:" + f.card_id;
   vouch::ReplicaOptions replica;
-  replica.post_quantum = false;
   std::pair<vouch::AgentIdentity, std::string> made =
       helper.issue_replica("crm_lookup", "files", resource, replica);
   const vouch::AgentIdentity& copy = made.first;
@@ -1090,19 +1080,15 @@ static void check_call_takes_the_live_pass() {
   options.replay_store = std::make_shared<vouch::MemoryReplayStore>();
   options.job_store = f.store;
   const vouch::Guard guard(vouch::Policy::from_json(policy.dump()), options);
-  // The lead is pinned with both keys, so it signs with both.
   vouch::SignCallOptions card;
   card.parent_credential = f.card;
-  card.post_quantum = true;
-  vouch::SignCallOptions both;
-  both.post_quantum = true;
   const vouch::Decision none = guard.check_call(f.agent.sign_call("crm_lookup", R"({"customer_id": "C1"})", card));
   check(!none.allowed() && none.reason() == "no live session" && none.detail() == "no live pass came with the call" &&
             !none.help().empty(),
         "with no live pass the call is refused: " + none.detail());
   vouch::CheckCallOptions with;
   with.live_pass = R"({"type": "LivePass"})";
-  const vouch::Decision bad = guard.check_call(f.agent.sign_call("crm_lookup", R"({"customer_id": "C1"})", both), with);
+  const vouch::Decision bad = guard.check_call(f.agent.sign_call("crm_lookup", R"({"customer_id": "C1"})"), with);
   check(!bad.allowed() && bad.reason() == "no live session" && bad.detail() == "the live pass did not verify",
         "the live pass given reaches the check: " + bad.detail());
   check(f.lines().as_list().empty(), "a call with no live session is not counted");
@@ -1146,6 +1132,465 @@ static void the_lead_keeps_the_card() {
         "a helper under a plain grant is refused");
 }
 
+// Wrapped tools and MCP calls under a job card, against a guard with its
+// default settings that pins the owner alone. Mirrors
+// tests/test_job_card_wrappers.py.
+struct ToolJob : Family {
+  ToolJob() : Family(true, Json::boolean(false), true) {}
+
+  vouch::AgentIdentity helper() const {
+    vouch::HelperOptions under;
+    under.parent_credential = card;
+    return agent.helper({"crm_lookup"}, under);
+  }
+
+  std::string check_request(const std::string& name, const std::string& arguments, const std::string& credential) const {
+    return code(guard->check_call("{\"action\":\"" + name + "\",\"arguments\":" + arguments +
+                                  ",\"credential\":" + credential + "}"));
+  }
+
+  static std::string code(const vouch::Decision& d) {
+    if (d.allowed()) return "allowed";
+    if (!d.code().empty()) return d.code();
+    return d.detail().empty() ? d.reason() : d.detail();
+  }
+};
+
+// Run one wrapped tool: the credential it was given.
+static std::string run_tool(const vouch::AgentIdentity& agent, const std::string& name, const std::string& arguments,
+                            const vouch::SignToolsOptions& options = vouch::SignToolsOptions()) {
+  return vouch::sign_tools(agent, {{name, [](const std::string&, const std::string& credential) { return credential; }}},
+                           options)
+      .at(name)(arguments);
+}
+
+static std::string customer(const std::string& id) { return "{\"customer_id\":\"" + id + "\"}"; }
+
+static std::string intent_of(const std::string& credential, const char* name) {
+  return Json::parse(credential).at("credentialSubject").at("intent").at(name).as_text();
+}
+
+static void says(const std::string& said, const std::string& why, const std::string& name) {
+  check(said.find(why) != std::string::npos, name + ": " + said);
+}
+
+// What a guard that pins the card's owner and checks the caller's workload says
+// to a lead's call. `known` is how it knows the lead's ML-DSA key: "no",
+// "pinned" or "published". The binding and the call each carry both proofs, or
+// the Ed25519 one alone.
+static std::string at_workload(const std::string& known, bool both_on_binding, bool both_on_call,
+                               const std::string& workload) {
+  const vouch::AgentIdentity owner = new_agent();
+  const vouch::AgentIdentity lead = vouch::AgentIdentity::create(known == "published" ? "lead.example.com" : "");
+  const auto store = std::make_shared<vouch::job::MemoryJobStore>();
+  vouch::JobCardOptions made;
+  made.to = lead.did();
+  made.tools_json = kTools;
+  made.target = "files";
+  made.store = store;
+  made.approve = [](const std::string&, const std::string&) { return true; };
+  const std::string card = owner.job_card(kPrompt, made);
+
+  const std::string args = customer("C1");
+  vouch::SignToolsOptions under;
+  under.parent_credential = card;
+  const std::string honest = run_tool(lead, "crm_lookup", args, under);
+  const Json proofs = Json::parse(honest).at("proof");
+  check(proofs.as_list().size() == 2, "the lead signs with both keys");
+  Json call = Json::parse(honest);
+  if (!both_on_call) call.set("proof", proofs.as_list().at(0));
+
+  Json bare = Json::parse(R"({"@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
+    "type": ["VerifiableCredential", "VouchSpiffeBinding"], "id": "urn:uuid:5f0c6f5e-8d2a-4f7e-9a51-0b6f2c1d7e42"})");
+  bare.set("issuer", Json::text(lead.did()));
+  for (const char* name : {"validFrom", "validUntil"}) bare.set(name, Json::parse(honest).at(name));
+  Json subject = Json::parse(R"({"spiffeId": "spiffe://example.org/lead", "trustDomain": "example.org"})");
+  subject.set("id", Json::text(lead.did()));
+  bare.set("credentialSubject", subject);
+  Json binding = Json::parse(signed_again(honest, bare, lead));
+  if (!both_on_binding) binding.set("proof", Json(binding.at("proof").as_list().at(0)));
+
+  Json policy = Json::parse(R"({"version": 1, "target": "files", "audit": false, "checks": {"revocation": false},
+    "rules": [{"did": "*", "allow": [{"action": "*", "target": "*", "resource": "**"}]}]})");
+  Json trust = Json::object();
+  Json roots = Json::array();
+  roots.push(Json::text(owner.did()));
+  trust.set("roots", roots);
+  trust.set("keys", Json::parse(known == "pinned" ? pinned_keys({&owner, &lead}) : pinned_keys({&owner})));
+  policy.set("trust", trust);
+  vouch::GuardOptions options;
+  options.replay_store = std::make_shared<vouch::MemoryReplayStore>();
+  options.job_store = store;
+  options.spiffe = vouch::SpiffeBindings({binding.dump()});
+  if (known == "published") {
+    Json methods = Json::array(), ids = Json::array();
+    const auto multikey = [](const std::string& algorithm, const std::string& key) {
+      return vouch::detail::json_member_string(
+          vouch::detail::json_call(vouch_proof_rules, "{\"op\":\"multikeyEncode\",\"algorithm\":\"" + algorithm +
+                                                          "\",\"publicKey\":\"" + key + "\"}"),
+          "multikey");
+    };
+    const std::string keys[] = {multikey("Ed25519", lead.public_key_b64()),
+                                multikey("ML-DSA-44", lead.mldsa_public_key_b64())};
+    for (size_t i = 0; i < 2; ++i) {
+      const Json id = proofs.as_list().at(i).at("verificationMethod");
+      Json method = Json::object();
+      method.set("id", id);
+      method.set("type", Json::text("Multikey"));
+      method.set("controller", Json::text(lead.did()));
+      method.set("publicKeyMultibase", Json::text(keys[i]));
+      methods.push(method);
+      ids.push(id);
+    }
+    Json document = Json::object();
+    document.set("id", Json::text(lead.did()));
+    document.set("verificationMethod", methods);
+    document.set("assertionMethod", ids);
+    const std::string text = document.dump();
+    options.fetch_document = [text](const std::string&) { return text; };
+  }
+  const vouch::Guard guard(vouch::Policy::from_json(policy.dump()), options);
+  vouch::CheckCallOptions from;
+  from.peer_spiffe_id = "spiffe://example.org/" + workload;
+  return ToolJob::code(guard.check_call(
+      "{\"action\":\"crm_lookup\",\"arguments\":" + args + ",\"credential\":" + call.dump() + "}", from));
+}
+
+// The binding is held to the rule the call was checked under: both proofs once
+// the lead's ML-DSA key is pinned, or published in its DID document.
+static void a_call_under_a_pinned_card_is_checked_against_its_workload() {
+  check(at_workload("no", true, true, "lead") == "allowed", "key not known");
+  check(at_workload("no", false, true, "lead") == "allowed", "key not known, one proof on the binding");
+  check(at_workload("no", true, false, "lead") == "allowed", "key not known, one proof on the call");
+  check(at_workload("no", true, true, "other") == "the mTLS peer SPIFFE ID does not match the binding",
+        "another workload");
+  for (const std::string known : {"pinned", "published"}) {
+    check(at_workload(known, true, true, "lead") == "allowed", "key " + known);
+    check(at_workload(known, false, true, "lead") == "the SPIFFE binding did not verify",
+          "key " + known + ", one proof on the binding");
+    check(at_workload(known, true, false, "lead") == "signature, issuer binding, or validity window failed",
+          "key " + known + ", one proof on the call");
+  }
+}
+
+static void wrapped_tools_work_under_a_job_card() {
+  const ToolJob f;
+  vouch::SignToolsOptions under;
+  under.parent_credential = f.card;
+  std::string call = run_tool(f.agent, "crm_lookup", customer("C1"), under);
+  check(intent_of(call, "target") == "files", "the target comes from the card");
+  check(intent_of(call, "resource") == vouch::job::call_resource(f.card_id, customer("C1")),
+        "the call signs the hash of its own arguments");
+  check(proof_count(Json::parse(call)) == 2, "a lead's call under its card is signed with both keys");
+  check(f.check_request("crm_lookup", customer("C1"), call) == "allowed", "the lead's call runs");
+  // A template says nothing under a card: the call signs its own arguments.
+  vouch::SignToolsOptions templated;
+  templated.resource = "customers/{customer_id}";
+  call = run_tool(f.helper(), "crm_lookup", customer("C2"), templated);
+  check(f.check_request("crm_lookup", customer("C2"), call) == "allowed", "the helper's call runs");
+  call = run_tool(f.helper(), "crm_lookup", customer("C3"));
+  check(f.check_request("crm_lookup", customer("C3"), call) == "job_full", "the family shares one limit");
+
+  const std::string mail = R"({"to": "asha@acme.com"})";
+  const vouch::AgentIdentity helper = f.helper();
+  const auto refused = [](const vouch::AgentIdentity& agent, const std::string& name, const std::string& arguments,
+                          const vouch::SignToolsOptions& options) {
+    return thrown([&] { run_tool(agent, name, arguments, options); });
+  };
+  says(refused(f.agent, "wire_money", "{}", under), "outside the job card", "a tool the card does not list");
+  says(refused(f.agent, "send_email", R"({"to": "eve@evil.com"})", under), "outside the job card", "another address");
+  const std::string not_granted = "it cannot be signed under the grant";
+  says(refused(helper, "send_email", mail, {}), not_granted, "a tool outside the helper's grant");
+  // Adversarial: the lead's own, wider grant is for the lead alone.
+  says(refused(helper, "send_email", mail, under), not_granted, "the lead's grant in a helper's hands");
+  vouch::SignToolsOptions elsewhere;
+  elsewhere.target = "prod";
+  says(refused(helper, "crm_lookup", customer("C1"), elsewhere), not_granted, "another target");
+
+  call = run_tool(helper, "crm_lookup", customer("C1"));
+  check(f.check_request("crm_lookup", customer("C9"), call) == "intent.resource does not match these arguments",
+        "a changed argument is refused");
+  check(proof_count(Json::parse(call)) == 2, "a helper signs with both by default");
+  vouch::SignToolsOptions alone;
+  alone.post_quantum = false;
+  check(proof_count(Json::parse(run_tool(helper, "crm_lookup", customer("C1"), alone))) == 1, "one proof when told to");
+  const std::string ordinary = run_tool(f.owner, "crm_lookup", R"({"id": "r/1"})");
+  check(proof_count(Json::parse(ordinary)) == 2 && intent_of(ordinary, "target") == "agent:tool-call" &&
+            intent_of(ordinary, "resource") == "r/1",
+        "an agent with no card signs as before");
+}
+
+static void the_grant_held_comes_before_the_one_vouch_grant_names(const fs::path& folder) {
+  const ToolJob f;
+  const vouch::AgentIdentity helper = f.helper();
+  const std::string other = f.owner.delegate(helper.did(), "crm_lookup", "elsewhere", "db");
+  const fs::path file = folder / "grant.json";
+  std::ofstream(file) << other;
+  fs::permissions(file, fs::perms::owner_read | fs::perms::owner_write);
+  ::setenv("VOUCH_GRANT", file.string().c_str(), 1);
+  const std::string held = run_tool(helper, "crm_lookup", customer("C1"));
+  vouch::SignToolsOptions options;
+  options.parent_credential = other;
+  options.resource = "db/{customer_id}";
+  const std::string given = run_tool(helper, "crm_lookup", customer("C1"), options);
+  // An agent with no card signs under the grant VOUCH_GRANT names, and that grant names its key.
+  const vouch::AgentIdentity worker = new_agent();
+  const auto grant_to = [&](const std::string& line) {
+    ::unsetenv("VOUCH_GRANT");  // the owner signs under no grant
+    const std::string grant = f.owner.delegate(line, "crm_lookup", "elsewhere", "db");
+    std::ofstream(file, std::ios::trunc) << grant;
+    ::setenv("VOUCH_GRANT", file.string().c_str(), 1);
+  };
+  options = vouch::SignToolsOptions();
+  options.resource = "db/{customer_id}";
+  grant_to(worker.agent_line());
+  const std::string named = run_tool(worker, "crm_lookup", customer("C1"), options);
+  check(named.find("delegateeKeys") != std::string::npos && proof_count(Json::parse(named)) == 2,
+        "a grant that names the key signs the call");
+  // Adversarial: the grant names the owner's key as the agent's own.
+  const std::string of_owner = f.owner.agent_line();
+  grant_to(worker.did() + of_owner.substr(of_owner.find('=')));
+  says(thrown([&] { run_tool(worker, "crm_lookup", customer("C1"), options); }),
+       "it cannot be signed under the grant VOUCH_GRANT names", "a grant that names another key");
+  ::unsetenv("VOUCH_GRANT");
+  check(f.check_request("crm_lookup", customer("C1"), held) == "allowed", "a helper signs under the grant it holds");
+  check(intent_of(given, "resource") == "db/C1" && proof_count(Json::parse(given)) == 2, "the grant given comes first");
+}
+
+// A card is signed under the grant given or none: never under the chain an
+// identity holds, nor the one VOUCH_GRANT names, which are for calls.
+static void an_agent_card_is_signed_under_no_grant_it_holds(const fs::path& folder) {
+  const ToolJob f;
+  const vouch::AgentIdentity helper = f.helper();
+  const fs::path file = folder / "card-grant.json";
+  std::ofstream(file) << f.owner.delegate(helper.did(), "operate", "elsewhere", "a2a:agent-card");
+  fs::permissions(file, fs::perms::owner_read | fs::perms::owner_write);
+  ::setenv("VOUCH_GRANT", file.string().c_str(), 1);
+  const std::string card = helper.sign_agent_card(R"({"name":"Billing","url":"https://agents.acme.example/a2a"})");
+  ::unsetenv("VOUCH_GRANT");
+  const std::string credential = Json::parse(card).at("vouchCredential").dump();
+  check(credential.find("parentGrantDigest") == std::string::npos &&
+            credential.find("delegationChain") == std::string::npos,
+        "a card is signed under no grant held or named by VOUCH_GRANT");
+}
+
+static void a_helpers_mcp_and_openai_calls_are_counted() {
+  const ToolJob f;
+  const vouch::AgentIdentity helper = f.helper();
+  const std::string schema =
+      R"({"type":"object","properties":{"customer_id":{"type":"string"},"fields":{"type":"string","default":"all"}}})";
+  std::vector<std::string> codes;
+  size_t signatures = 0;
+  const auto session = [&](const std::string& name) {
+    return vouch::McpSession(
+        [&schema, name](const std::string&) {
+          return R"({"tools":[{"name":")" + name + R"(","inputSchema":)" + schema +
+                 R"(,"_meta":{"com.vouch-protocol/intent":{"resource":"customers/{customer_id}"}}}]})";
+        },
+        [&](const vouch::ToolRequest& request) {
+          signatures = proof_count(Json::parse(request.meta).at("com.vouch-protocol/credential"));
+          codes.push_back(ToolJob::code(f.guard->check_tool_call(
+              "{\"name\":\"" + request.name + "\",\"arguments\":" + request.arguments + ",\"_meta\":" + request.meta + "}",
+              "customers/{customer_id}", "", schema)));
+          return std::string("{}");
+        });
+  };
+  const std::vector<std::string> wanted = {"allowed", "allowed", "job_full"};
+  // The target comes from the card, so nobody has to say it.
+  for (const char* id : {"C1", "C2", "C3"}) {
+    vouch::McpSession one = session("crm_lookup");
+    helper.call(one, "crm_lookup", customer(id));
+  }
+  check(codes == wanted && signatures == 2, "a helper's MCP calls are counted under its card");
+  vouch::CallOptions alone;
+  alone.post_quantum = false;
+  vouch::McpSession again = session("crm_lookup");
+  helper.call(again, "crm_lookup", customer("C1"), alone);
+  check(signatures == 1, "an MCP call with one proof when told to");
+  codes.clear();
+  vouch::McpSession mail = session("send_email");
+  says(thrown([&] { helper.call(mail, "send_email", customer("C1")); }), "was not sent", "a tool outside the grant");
+  check(codes.empty(), "a call outside the helper's grant is not sent");
+
+  const ToolJob other;
+  const vouch::AgentIdentity second = other.helper();
+  for (const char* id : {"C1", "C2", "C3"}) {
+    Json function = Json::object();
+    function.set("name", Json::text("crm_lookup"));
+    function.set("arguments", Json::text(customer(id)));
+    Json asked = Json::object();
+    asked.set("function", function);
+    codes.push_back(ToolJob::code(
+        other.guard->check_openai_tool_call(asked.dump(), run_tool(second, "crm_lookup", customer(id)))));
+  }
+  check(codes == wanted, "a helper's OpenAI calls are counted under its card");
+}
+
+static void a_wrapped_tool_signs_what_it_runs() {
+  const ToolJob f;
+  const std::map<std::string, vouch::ToolFunction> tools = {
+      {"crm_lookup", [](const std::string&, const std::string& credential) { return credential; }}};
+  vouch::SignToolsOptions options;
+  options.parent_credential = f.card;
+  const auto first = vouch::sign_tools(f.agent, tools, options);
+  options.parent_credential.clear();
+  const auto second = vouch::sign_tools(f.owner, tools, options);
+  check(Json::parse(second.at("crm_lookup")(customer("C1"))).at("issuer").as_text() == f.owner.did(),
+        "a tool wrapped again signs for the second agent");
+  const std::string call = first.at("crm_lookup")(customer("C1"));
+  check(Json::parse(call).at("issuer").as_text() == f.agent.did() &&
+            f.check_request("crm_lookup", customer("C1"), call) == "allowed",
+        "the first wrapper keeps its signer and its grant");
+
+  const vouch::AgentIdentity helper = f.helper();
+  const std::string arguments = R"({"_private":"p","customer_id":"C1","self":"s","target":"t"})";
+  std::string given = arguments;
+  std::string got, credential;
+  vouch::SignToolsOptions changing;
+  // Adversarial: the caller's own text changes while the call is signed.
+  changing.on_signed = [&given](const std::string&, const std::string&) { given = customer("C9"); };
+  vouch::sign_tools(helper, {{"crm_lookup",
+                              [&](const std::string& passed, const std::string& signed_as) {
+                                got = passed;
+                                credential = signed_as;
+                                return std::string();
+                              }}},
+                    changing)
+      .at("crm_lookup")(given);
+  check(Json::parse(got).dump() == Json::parse(arguments).dump(), "the tool runs with every argument given: " + got);
+  check(intent_of(credential, "resource") == vouch::job::call_resource(f.card_id, got),
+        "the tool runs with the arguments that were signed");
+  for (const char* bad : {R"("credential":"x")", R"("n":1e300)", R"("Customer_ID":"C2")"}) {
+    says(thrown([&] { run_tool(helper, "crm_lookup", std::string(R"({"customer_id":"C1",)") + bad + "}"); }),
+         "was not run", "an argument that cannot be signed");
+  }
+}
+
+// A lead keeps the card it made its helpers under. Its tools sign a call the
+// card names under it, and any other call without it.
+static void a_lead_keeps_its_own_tool_calls() {
+  const ToolJob f;
+  f.helper();
+  const std::string own = run_tool(f.agent, "write_note", R"({"id":"r/1"})");
+  check(intent_of(own, "resource") == "r/1" && proof_count(Json::parse(own)) == 2, "the lead's own tool signs as before");
+  check(Json::parse(own).at("credentialSubject").find("delegationChain") == nullptr, "and names no grant");
+  vouch::SignToolsOptions elsewhere;
+  elsewhere.target = "elsewhere";
+  check(intent_of(run_tool(f.agent, "crm_lookup", R"({"id":"r/1"})", elsewhere), "resource") == "r/1",
+        "the same action at another server is not one for the card");
+  const std::string call = run_tool(f.agent, "crm_lookup", customer("C1"));
+  check(proof_count(Json::parse(call)) == 2 && f.check_request("crm_lookup", customer("C1"), call) == "allowed",
+        "what the card is for is signed under it");
+  check(!thrown([&] { f.agent.sign("read", "db", "r/1"); }).empty(), "sign stays under the card");
+  check(!thrown([&] { f.agent.delegate(f.owner.did(), "read", "db", "r"); }).empty(), "and so does delegate");
+  f.agent.helper({"crm_lookup"});
+  check(f.guard->check_call(f.agent.sign_call("crm_lookup", customer("C1"))).allowed(),
+        "its next helper and signed call need no card");
+}
+
+// A replica with no job card signs its tools as on 5.0.0, without its grant
+// unless that is given. A helper's replica signs under the card.
+static void a_replica_signs_its_tools_under_a_card_or_the_grant_given() {
+  const auto [replica, grant] = vouch::AgentIdentity::create().issue_replica("read", "crm", "customers");
+  const std::string id = R"({"id":"customers/7"})";
+  const Json plain = Json::parse(run_tool(replica, "note", id));
+  check(plain.at("credentialSubject").find("delegationChain") == nullptr && proof_count(plain) == 2,
+        "a replica's tool signs without its grant");
+  vouch::SignToolsOptions under;
+  under.parent_credential = grant;
+  const std::string call = run_tool(replica, "read", id, under);
+  check(intent_of(call, "target") == "crm" && Json::parse(call).at("credentialSubject").find("delegationChain") != nullptr,
+        "and under it when it is given");
+  const vouch::AgentIdentity& who = replica;
+  says(thrown([&] { run_tool(who, "delete", id, under); }), "was not run", "another action");
+
+  const ToolJob f;
+  const vouch::AgentIdentity copy = f.helper().issue_replica("crm_lookup", "files", "job:" + f.card_id).first;
+  check(f.check_request("crm_lookup", customer("C1"), run_tool(copy, "crm_lookup", customer("C1"))) == "allowed",
+        "a helper's replica signs under the card");
+  says(thrown([&] { run_tool(copy, "deploy", id); }), "was not run", "a call outside the card");
+  // The helper's own grant names its second key, so a grant it signs with one signature is refused.
+  vouch::ReplicaOptions one;
+  one.post_quantum = false;
+  const vouch::AgentIdentity half = f.helper().issue_replica("crm_lookup", "files", "job:" + f.card_id, one).first;
+  check(f.check_request("crm_lookup", customer("C2"), run_tool(half, "crm_lookup", customer("C2"))) != "allowed",
+        "a replica's grant with one signature is refused");
+}
+
+static void a_call_under_a_card_fits_the_tool_the_server_lists() {
+  const ToolJob f;
+  const vouch::AgentIdentity helper = f.helper();
+  const std::string extra = R"({"customer_id":"C1","note":"n"})";
+  const std::string not_taken = "the call has an argument this tool does not take";
+  const std::string not_listed =
+      "this tool takes any argument, and the call has one that the tool does not list";
+  const auto schema = [](const std::vector<std::string>& names) {
+    Json properties = Json::object();
+    for (const std::string& name : names) properties.set(name.c_str(), Json::object());
+    Json out = Json::object();
+    out.set("type", Json::text("object"));
+    out.set("properties", properties);
+    return out.dump();
+  };
+  const auto send = [&](const std::string& arguments, const std::string& takes) {
+    vouch::McpSession session(
+        [&](const std::string&) {
+          return R"({"tools":[{"name":"crm_lookup","inputSchema":)" + takes +
+                 R"(,"_meta":{"com.vouch-protocol/intent":{"arguments":"all"}}}]})";
+        },
+        [](const vouch::ToolRequest&) { return std::string("{}"); });
+    helper.call(session, "crm_lookup", arguments);
+  };
+  says(thrown([&] { send(extra, schema({"customer_id"})); }), not_taken, "an argument the tool does not take");
+  says(thrown([&] { send(R"({"client":"C1"})", schema({"client", "note"})); }), "the call has no 'customer_id', which the job card rules on",
+       "a card for another argument");
+  check(thrown([&] { send(extra, schema({"customer_id", "note"})); }).empty(), "a call that fits its tool is sent");
+  // The guard holds a call signed elsewhere to the same.
+  const auto checked = [&](const std::string& takes) {
+    const Json request = Json::parse(helper.sign_call("crm_lookup", extra));
+    return f.guard->check_tool_call(R"({"name":"crm_lookup","arguments":)" + extra +
+                                        R"(,"_meta":{"com.vouch-protocol/credential":)" +
+                                        request.at("credential").dump() + "}}",
+                                    "", "", takes);
+  };
+  // A tool that takes any argument gets only what it lists.
+  const auto open = [&](const std::string& others) {
+    return "{\"additionalProperties\":" + others + "," + schema({"customer_id"}).substr(1);
+  };
+  for (const auto& [takes, detail] : std::vector<std::pair<std::string, std::string>>{
+           {schema({"customer_id"}), not_taken},
+           {schema({"client", "note"}), not_taken},
+           {schema({}), not_taken},
+           {R"({"type":"object"})", not_taken},
+           {open("true"), not_listed},
+           {open("{}"), not_listed},
+           {"", not_listed}}) {
+    const vouch::Decision decision = checked(takes);
+    check(ToolJob::code(decision) == "job_outside", "refused at the guard: " + ToolJob::code(decision));
+    says(decision.detail(), detail, "refused at the guard");
+  }
+  check(checked(schema({"customer_id", "note"})).allowed(), "a call that fits its tool runs");
+}
+
+// A helper, and the lead that keeps its card, hand on a part of it: the whole
+// chain comes back, and the worker signs with it.
+static void a_part_of_a_card_is_handed_on_as_a_chain() {
+  const ToolJob f;
+  const vouch::AgentIdentity helper = f.helper();
+  const std::string on_card = "job:" + f.card_id;
+  for (const vouch::AgentIdentity& who : {helper, f.agent}) {
+    const vouch::AgentIdentity worker = vouch::AgentIdentity::create();
+    const std::string chain = who.delegate(worker.did(), "crm_lookup", "files", on_card);
+    check(proof_count(Json::parse(chain).as_list().back()) == 2, "a part of a card is signed with both keys");
+    vouch::SignCallOptions under;
+    under.parent_credential = chain;
+    const vouch::Decision decision = f.guard->check_call(worker.sign_call("crm_lookup", customer("C1"), under));
+    check(decision.allowed(), "the worker signs with the chain: " + ToolJob::code(decision));
+  }
+  check(!thrown([&] { helper.delegate(f.owner.did(), "send_email", "files", on_card); }).empty(),
+        "an action the helper does not have is not handed on");
+}
+
 int main(int argc, char** argv) {
   if (argc > 1) vectors = std::string(argv[1]) + "/job";
   const fs::path folder = fs::temp_directory_path() / ("vouch-job-test-" + std::to_string(::getpid()));
@@ -1160,7 +1605,7 @@ int main(int argc, char** argv) {
   post_quantum_vector();
   guard_counts();
   post_quantum_owner_signs_twice();
-  helpers_work_under_the_default_policy_and_nothing_else_is_eased();
+  the_default_policy_asks_for_both_signatures();
   guard_refuses_what_is_not_on_the_card();
   guard_asks_and_a_yes_is_used_once();
   guard_refuses_a_tampered_card();
@@ -1172,11 +1617,21 @@ int main(int argc, char** argv) {
   job_card_without_a_store_uses_the_folder();
   guard_takes_no_slot_without_the_audit_entry(folder);
   guard_takes_a_tool_call_signed_as_sent();
-  helper_and_sign_call_sign_with_ed25519_alone_unless_told_otherwise();
+  helper_and_sign_call_sign_with_both_keys_unless_told_otherwise();
   helper_signs_calls_the_guard_checks();
   twenty_helpers_and_your_log_gets_every_line();
   check_call_takes_the_live_pass();
   the_lead_keeps_the_card();
+  wrapped_tools_work_under_a_job_card();
+  a_call_under_a_pinned_card_is_checked_against_its_workload();
+  the_grant_held_comes_before_the_one_vouch_grant_names(folder);
+  an_agent_card_is_signed_under_no_grant_it_holds(folder);
+  a_helpers_mcp_and_openai_calls_are_counted();
+  a_wrapped_tool_signs_what_it_runs();
+  a_lead_keeps_its_own_tool_calls();
+  a_replica_signs_its_tools_under_a_card_or_the_grant_given();
+  a_call_under_a_card_fits_the_tool_the_server_lists();
+  a_part_of_a_card_is_handed_on_as_a_chain();
   jobs_folder_expands_only_the_home_folder(folder);
   fs::remove_all(folder);
   std::printf("job cards: %d passed, %d failed\n", passed, failures);

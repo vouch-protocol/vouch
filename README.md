@@ -162,7 +162,7 @@ def say_yes(screen, body):
 
 card = me.job_card(
     "Look up 3 customers",
-    to=helper.did,
+    to=helper,
     tools=tools,
     target="crm",
     store=store,
@@ -255,7 +255,7 @@ const tools = [
 ];
 const store = new MemoryJobStore();
 const card = await me.jobCard('Look up 3 customers', {
-  to: helper.did,
+  to: helper,
   tools,
   target: 'crm',
   store,
@@ -317,7 +317,7 @@ Vouch Protocol is not one tool, it is a set of them. Here is the whole map.
 ### On the command line
 - **`vouch init`** makes an agent identity (a DID, an Ed25519 key and a post-quantum key). On its own it makes a did:key, which needs nothing hosted. `--domain` makes a did:web, whose DID document `vouch did-document` prints. `vouch whoami` prints the saved DID.
 - **`vouch sign` / `vouch verify`** sign a payload and verify it.
-- **`vouch policy init --root yourcompany.com`** writes a `vouch-policy.json` for grants from your company: any agent holding one may call, within its grant. An agent with a did:key identity needs its second public key added once ([how](#4-guard-a-service-with-a-policy)). **`vouch delegate`** writes such a grant, **`vouch trust`** adds another company, and **`vouch policy check`** tells you every problem in the file.
+- **`vouch policy init --root yourcompany.com`** writes a `vouch-policy.json` for grants from your company: any agent holding one may call, within its grant. With no domain, the company sends you the file that `vouch whoami --keys > owner.txt` writes, and you give that: `--root owner.txt` ([how](#4-guard-a-service-with-a-policy)). **`vouch delegate`** writes such a grant, **`vouch trust`** adds another company, and **`vouch policy check`** tells you every problem in the file.
 - **`vouch sidecar`** runs the signing sidecar, which holds your agent's key so the model never has it. See [the sidecar](#the-signing-sidecar).
 - **`vouch vitals`** runs a heartbeat vitals service: agents send a signed heartbeat at every interval and get back a short-lived live pass.
 - **`vouch git`** signs every git commit cryptographically, set up in one command, with a verified badge for your README.
@@ -353,7 +353,7 @@ Each framework has an extra of the same name on the one package. Each one issues
 - **`vouch-protocol[langchain]`** signs each LangChain tool call, sync or async, before the tool runs.
 - **`vouch-protocol[langgraph]`** signs LangGraph tool calls and graph nodes, so a signed trail runs across the whole graph.
 - **`vouch-protocol[crewai]`** a CrewAI tool, with supervisor-to-worker delegation that can only narrow authority, never widen it.
-- **`vouch-protocol[a2a]`** binds an A2A (Agent2Agent) Agent Card to an identity, so two agents can verify each other before they collaborate.
+- **`vouch-protocol[a2a]`** binds an A2A (Agent2Agent) Agent Card to an identity, so two agents can verify each other before they collaborate. It is an A2A extension: see [the guide](docs/interop/a2a-extension-v1.md).
 - **`vouch-protocol[openai]`** signs OpenAI function calls and checks them on the other side.
 - **`vouch-protocol[agent-framework]`**, **`[pydantic-ai]`**, **`[strands]`**, **`[llama-index]`** and **`[claude-agent-sdk]`** sign every tool call in Microsoft Agent Framework, Pydantic AI, AWS Strands Agents, LlamaIndex and the Claude Agent SDK. They don't run a tool unsigned on their own: a call that cannot be signed answers the model with the reason. See [docs/integrations/agent-frameworks.md](docs/integrations/agent-frameworks.md).
 - **Vercel AI SDK** and **Mastra** (TypeScript): `signAiSdkTools` and `signMastraTools` sign each tool before it runs.
@@ -665,19 +665,23 @@ vouch policy check
 
 The first line writes a policy for grants from your company: any agent holding one may call, and may do what its grant allows. `--target` is the name callers sign for (an MCP server uses its own name, so it needs none). The second line prints every problem in a policy, each with its place in the file.
 
-An agent with a web address identity (did:web) needs nothing more. A did:key agent signs with two keys, and its name holds only one, so also add both keys under `trust.keys`. `vouch whoami --mldsa-key` prints the second one. This command adds them, in the folder with the policy:
+Is your company's identity a did:key? Its name holds one of its two public keys, so give the command the file that `vouch whoami --keys > owner.txt` writes on the company's machine: `--root owner.txt`. A did:web identity lists both keys in its web document, so its domain is enough.
+
+Then your company gives each agent a grant. The agent writes down who it is, its name and its public keys, and sends you the file:
 
 ```bash
-vouch trust --mldsa-key AGENT_DID=KEY
+vouch whoami --keys > agent.txt
 ```
 
-Do the same for your company's own identity if it is a did:key.
-
-Then your company gives each agent a grant, from the machine that holds the company's identity:
+On the machine that holds the company's identity, give the grant to that file. The grant then names the agent's keys, so your service needs nothing new for this agent:
 
 ```bash
-vouch delegate --to AGENT_DID --action pay --target payments --resource invoice --valid-for 30d --out grant.json
+vouch delegate --to agent.txt --action pay --target payments --resource invoice --valid-for 30d --out grant.json
 ```
+
+So you pin the company's keys and no others. Say Acme has fifty agents, and each one signs with both of its keys. Your server is told Acme's two keys, once. It checks both signatures of all fifty, and of the next agent Acme adds.
+
+This needs 5.1.0 or later, on the server and where the grant is made. On 5.0.0, `vouch whoami --mldsa-key` prints a did:key's second key, and this command adds it to the policy, once for the company and once for each agent: `vouch trust --mldsa-key AGENT_DID=KEY`.
 
 An agent whose tools say what they act on (`resource="invoice/{invoice_id}"`) needs no change. Start it with the grant, and every call it signs is signed under it:
 
@@ -798,6 +802,7 @@ async def reports(passport: Annotated[Any, Depends(route_guard(action="read"))])
 # The credential comes in the Vouch-Credential header. Its resource is the request:
 # what vouch.guard.http_resource returns for it (the method and the URL, and for a
 # method with a body, a hash of the body), so the agent signs that same string.
+# Too large for a header? In a JSON body it goes in {"vouchProtocol": {"credential": ...}}.
 ```
 
 ```python
@@ -850,6 +855,8 @@ from vouch.guard.a2a import check_agent_card
 
 decision = check_agent_card(guard, signed_card)
 ```
+
+A card can hold its credential in an A2A extension, and an A2A message can carry a signed call. [The guide](docs/interop/a2a-extension-v1.md) has an example you can run.
 
 For TypeScript, the same engine ships in the SDK (`Guard`, `checkRequest`, `requireGuard`), and `@vouch-protocol-official/mcp-guard` is the thin adapter for MCP servers.
 

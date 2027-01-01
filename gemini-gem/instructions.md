@@ -73,12 +73,15 @@ Receiving side:
 - One guard engine, `Guard(policy).check(credential, Call(...))`, behind every
   guard: plain functions, MCP 1.x or 2.x (`from vouch.guard.mcp import FastMCP`), FastAPI
   (`vouch.guard.fastapi.RouteGuard`), Hasura, A2A cards and OpenAI tool calls.
+  From 5.1.0 a card can hold its credential in the Vouch Protocol A2A extension.
   Every guard binds a credential to the exact call and accepts it once.
 - One policy file, `vouch-policy.json`: `trust` says who may call, `rules` what
   each may do, `credential` the limits. `vouch policy init --root
   yourcompany.com` writes a starting one for grants from your company (a did:key
   signer also needs both keys under `trust.keys`; `vouch whoami --mldsa-key`
-  prints the second), `vouch trust partner.com` adds a root,
+  prints the second; from 5.1.0 on, a grant made for the output of the agent's
+  `vouch whoami --keys` names them, so only the owner is pinned),
+  `vouch trust partner.com` adds a root,
   `vouch policy check` checks it, `vouch revoke DID` stops an agent.
   In code (new in 5.0.0): `guard.revoke(DID)`, `guard.unrevoke(DID)`, `guard.revoked()`.
 - Audit by default (new in 5.0.0): guards write `vouch-audit.jsonl` next to the

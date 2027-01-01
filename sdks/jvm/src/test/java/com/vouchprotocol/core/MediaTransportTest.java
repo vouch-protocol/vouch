@@ -68,20 +68,36 @@ class MediaTransportTest {
             byte[] data = c.get("dataB64") != null
                     ? Base64.getDecoder().decode((String) c.get("dataB64"))
                     : c.get("sound") != null ? testSound(((Number) c.get("sound")).intValue()) : null;
+            // The shared records have the Ed25519 signature alone, signed and checked.
+            if (request.containsKey("seedB64") || request.containsKey("humanSeedB64")) {
+                request = new java.util.LinkedHashMap<>(request);
+                if (java.util.Set.of("recordSign", "provenanceSign", "attributionRecord",
+                        "attributionFinalize", "toolSign").contains(request.get("fn"))) {
+                    request.put("postQuantum", false);
+                }
+            }
+            if (java.util.Set.of("recordStep", "provenanceVerify", "provenanceReplay", "replayCheck",
+                    "attributionVerify", "attributionBlame", "toolCheck").contains(request.get("fn"))) {
+                request = new java.util.LinkedHashMap<>(request);
+                request.put("requirePostQuantum", false);
+            }
+            Map<String, Object> asked = request;
             java.util.function.Supplier<Map<String, Object>> run = () ->
-                    rules.equals("media") ? VouchRules.media(request)
-                    : rules.equals("transport") ? VouchRules.transport(request)
-                    : rules.equals("tool") ? VouchRules.tool(request)
-                    : VouchRules.bytes(request, data);
+                    rules.equals("media") ? VouchRules.media(asked)
+                    : rules.equals("transport") ? VouchRules.transport(asked)
+                    : rules.equals("tool") ? VouchRules.tool(asked)
+                    : VouchRules.bytes(asked, data);
             if (c.get("error") != null) {
                 assertThrows(Vouch.VouchException.class, run::get, name);
                 continue;
             }
-            Map<String, Object> answer = run.get();
+            Map<String, Object> answer = new java.util.LinkedHashMap<>(run.get());
+            // Beyond the reference's answer: who was checked on one signature.
+            if (Boolean.FALSE.equals(asked.get("requirePostQuantum"))) answer.remove("oneSignature");
             assertEquals(c.get("expect"), answer, name);
             if (c.get("markFound") != null) {
                 Map<String, Object> found =
-                        VouchMedia.detectWatermark(data, of("sampleRate", request.get("sampleRate")));
+                        VouchMedia.detectWatermark(data, of("sampleRate", asked.get("sampleRate")));
                 assertEquals(answer.get("payloadHash"), found.get("payloadHash"), name);
                 // The very same samples on every platform.
                 assertEquals(c.get("markedDigest"), VouchMedia.computeFileDigest(data), name);
@@ -107,16 +123,19 @@ class MediaTransportTest {
         String other = (String) agent().get("did_key");
         byte[] seed = Base64.getDecoder().decode((String) me.get("seed_b64"));
         byte[] file = {1, 2, 3};
-        String record = (String) VouchMedia.signImageNative(file, seed, of("did", did, "displayName", "Ana"))
+        String record = (String) VouchMedia.signImageNative(file, seed, of("did", did, "displayName", "Ana", "postQuantum", false))
                 .get("record");
-        assertTrue(valid(VouchMedia.verifyImageNative(file, record)));
-        assertFalse(valid(VouchMedia.verifyImageNative(new byte[] {1}, record)));
+        // This test is about other rules, so the record has the Ed25519 signature alone.
+        Map<String, Object> one = of("requirePostQuantum", false);
+        VouchMedia.MediaHost host = new VouchMedia.MediaHost();
+        assertTrue(valid(VouchMedia.verifyImageNative(file, record, one, host)));
+        assertFalse(valid(VouchMedia.verifyImageNative(new byte[] {1}, record, one, host)));
         assertFalse(valid(VouchMedia.verifyImageNative(
-                file, record, of("publicKey", other), new VouchMedia.MediaHost())));
-        assertFalse(valid(VouchMedia.verifyImageNative(file, record.replace("Ana", "Eve"))));
-        assertFalse(valid(VouchMedia.verifyImageNative(file, "not a record")));
-        assertThrows(Vouch.VouchException.class,
-                () -> VouchMedia.signImageNative(file, seed, of("did", other, "displayName", "Ana")));
+                file, record, of("publicKey", other, "requirePostQuantum", false), host)));
+        assertFalse(valid(VouchMedia.verifyImageNative(file, record.replace("Ana", "Eve"), one, host)));
+        assertFalse(valid(VouchMedia.verifyImageNative(file, "not a record", one, host)));
+        assertThrows(Vouch.VouchException.class, () -> VouchMedia.signImageNative(
+                file, seed, of("did", other, "displayName", "Ana", "postQuantum", false)));
 
         byte[] sound = testSound(220_500);
         VouchMedia.Marked marked = VouchMedia.embedWatermark(sound, of("sampleRate", 44100, "did", did));
@@ -181,9 +200,10 @@ class MediaTransportTest {
                 of("record", record, "did", did, "highestSeq", seq + 1)).get("refused"));
 
         String tool = "{\"name\":\"read\",\"description\":\"Reads.\"}";
-        String signed = (String) VouchTools.signTool(of("seedB64", seed, "did", did, "tool", tool)).get("tool");
+        String signed = (String) VouchTools.signTool(of("seedB64", seed, "did", did, "tool", tool, "postQuantum", false)).get("tool");
         java.util.function.Function<String, Object> allowed = text ->
-                VouchTools.checkTool(of("tool", text, "publishers", of(did, did))).get("allowed");
+                VouchTools.checkTool(
+                        of("tool", text, "publishers", of(did, did), "requirePostQuantum", false)).get("allowed");
         assertEquals(true, allowed.apply(signed));
         assertEquals(false, allowed.apply(signed.replace("Reads.", "Sends.")));
         assertEquals(false, allowed.apply(tool));

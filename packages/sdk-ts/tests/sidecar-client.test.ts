@@ -5,7 +5,6 @@
  */
 
 import { spawn, type ChildProcess } from 'child_process';
-import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as http from 'http';
 import * as net from 'net';
@@ -16,6 +15,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { SidecarClient, SidecarError, Signer, delegationLinks, encodeEd25519Public, resolveSidecarToken } from '../src';
 import { findSidecarBinary } from '../src/sidecar/launcher';
+import { newEd25519KeyPair } from '../src/ed25519-key';
 
 type Obj = Record<string, unknown>;
 
@@ -23,7 +23,7 @@ const AGENT = 'did:web:agent.example.com';
 const RS = 'https://api.example.com/reports';
 
 function rootParty(): { did: string; signer: Signer } {
-  const { privateKey } = crypto.generateKeyPairSync('ed25519');
+  const { privateKey } = newEd25519KeyPair();
   const jwk = privateKey.export({ format: 'jwk' }) as { x: string };
   const did = `did:key:${encodeEd25519Public(new Uint8Array(Buffer.from(jwk.x, 'base64url')))}`;
   return { did, signer: new Signer({ privateKey: jwk as never, did }) };
@@ -46,7 +46,7 @@ describe('delegationLinks', () => {
     expect(links[0].issuer).toBe(root.did);
     expect(links[0].subject).toBe(AGENT);
     // The same links an agent holding its key gets from Signer.sign.
-    const { privateKey } = crypto.generateKeyPairSync('ed25519');
+    const { privateKey } = newEd25519KeyPair();
     const agent = new Signer({ privateKey: privateKey.export({ format: 'jwk' }) as never, did: AGENT });
     const cred = (await agent.sign({ intent, parentCredential: grant } as never)) as unknown as Obj;
     const subject = cred.credentialSubject as Obj;

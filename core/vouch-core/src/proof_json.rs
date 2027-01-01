@@ -37,6 +37,7 @@ use crate::hybrid::{
 };
 use crate::multikey;
 use crate::pq::MlDsaLevel;
+use crate::record_proof::SecondProof;
 
 pub const ED25519_SIGNATURE_SIZE: usize = 64;
 pub const SLHDSA128_SIGNATURE_SIZE: usize = 7856;
@@ -1020,6 +1021,12 @@ fn proof_field(request: &Value) -> Result<&Map<String, Value>> {
 ///   method's key, its type and material checked strictly (no document
 ///   rules: for display and tooling).
 /// * `documentPublishes` `{document, did}` -> `{mldsa, slhdsa128}`.
+/// * `recordProblem` `{document, party, publicKey, mldsaPublicKey?,
+///   requirePostQuantum?}` -> `{problem}`: why a record is not one that
+///   `party` signed, or null when it is. `mldsaPublicKey` is a "u" Multikey,
+///   and `requirePostQuantum` a [`SecondProof`].
+/// * `signatureProblem`: the same request and answer, for a caller that asks
+///   on its own whether the Ed25519 proof names a key of `party`.
 pub fn rules_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let op = request
@@ -1234,6 +1241,22 @@ pub fn rules_json(request: &Value) -> Result<Value> {
                 _ => false,
             };
             Ok(json!({ "names": names }))
+        }
+        "recordProblem" | "signatureProblem" => {
+            let key = bytes_field(request, "publicKey")?;
+            let mldsa = crate::hybrid::mldsa_public_of(request, "mldsaPublicKey")?;
+            let rule = SecondProof::from_json(request.get("requirePostQuantum"))?
+                .with_key(mldsa.as_deref());
+            let party = request.get("party").and_then(Value::as_str);
+            let key = <&[u8; 32]>::try_from(key.as_slice())
+                .map_err(|_| value_error("publicKey must be 32 bytes"))?;
+            let problem = if op == "recordProblem" {
+                crate::record_proof::record_problem(document(), party, Some(key), rule)
+            } else {
+                let party = party.unwrap_or_default();
+                crate::record_proof::signature_problem(document(), party, key, rule)
+            };
+            Ok(json!({"problem": problem.map(|p| p.word())}))
         }
         "proofBoundToIssuer" => {
             let bound = match (request.get("proof"), request.get("issuer")) {

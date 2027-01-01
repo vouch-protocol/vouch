@@ -37,6 +37,11 @@ class LimitWrapperTest {
         return new BudgetVerifier.Payment(amount).currency("USD");
     }
 
+    private RecordChecking checking() {
+        return new RecordChecking().mldsaPublicKey(
+                Multikey.encodeMldsaPublic(java.util.Base64.getDecoder().decode(boss.mldsaPublicKeyB64())));
+    }
+
     /** One spend, asked again while the store says it is busy, so only the limit can refuse it. */
     private static BudgetVerdict spendPastBusy(BudgetVerifier verifier, String amount) {
         for (;;) {
@@ -58,7 +63,7 @@ class LimitWrapperTest {
                 all.add(pool.submit(() -> {
                     go.await();
                     BudgetVerdict verdict = spendPastBusy(new BudgetVerifier(credential, key, agent.did(),
-                            stores.get()), "10");
+                            stores.get(), null, checking()), "10");
                     if (verdict.allowed()) {
                         allowed.incrementAndGet();
                     } else {
@@ -74,7 +79,7 @@ class LimitWrapperTest {
         }
         assertEquals(10, allowed.get(), "a daily limit of 100 holds exactly ten spends of 10");
         // The total is 100 to the cent: nothing was counted twice or lost.
-        BudgetVerifier after = new BudgetVerifier(credential, key, agent.did(), stores.get());
+        BudgetVerifier after = new BudgetVerifier(credential, key, agent.did(), stores.get(), null, checking());
         assertEquals(List.of("over_daily"), spendPastBusy(after, "0.01").reasons());
     }
 

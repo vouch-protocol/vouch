@@ -5,7 +5,6 @@
  * the key file permission check.
  */
 
-import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -19,11 +18,12 @@ import { generateIdentity } from '../src/signer';
 import { resolveSidecarToken } from '../src/vouch-client';
 import { execFileSync } from 'child_process';
 import { vi } from 'vitest';
+import { newEd25519KeyPair } from '../src/ed25519-key';
 
 type Obj = Record<string, unknown>;
 
 function party(): { did: string; signer: Signer } {
-  const { privateKey } = crypto.generateKeyPairSync('ed25519');
+  const { privateKey } = newEd25519KeyPair();
   const jwk = privateKey.export({ format: 'jwk' }) as { x: string };
   const did = `did:key:${encodeEd25519Public(new Uint8Array(Buffer.from(jwk.x, 'base64url')))}`;
   return { did, signer: new Signer({ privateKey: jwk as never, did }) };

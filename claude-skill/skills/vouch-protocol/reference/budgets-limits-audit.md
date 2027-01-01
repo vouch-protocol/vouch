@@ -44,8 +44,8 @@ credential = build_budget_credential(
 
 budget = BudgetVerifier(
     credential,
-    public_key=principal.get_public_key_multikey(),   # the principal's key
-    agent_did=agent.did,                              # the agent that pays
+    public_key=principal,   # who set the limits
+    agent_did=agent.did,    # the agent that pays
 )
 
 budget.check_and_record("40", counterparty="vendor-a", currency="USD").to_dict()
@@ -170,7 +170,7 @@ What to know:
   never waits. A program that ended in the middle of a write holds no one up:
   its lock is cleared by itself, also when it ran in another container on the
   same computer. A lock that a TypeScript program left in another container,
-  or in a worker thread that was ended, goes away by itself after 10 minutes,
+  or in a worker thread that was ended, goes away by itself after a minute,
   and until then a write is refused. A program that stood still for so long
   that another one took its turn starts its write again. When its waiting time
   is over by then, the write is refused and changes nothing. When a program is
@@ -182,7 +182,8 @@ What to know:
   TypeScript, Java and Swift, `waitSeconds` as a parameter in .NET,
   `wait_seconds` in C++, `with_wait_seconds` in Rust and `WithWaitSeconds` in
   Go. Programs of version 5.0.0 take turns in a different way, so update every
-  program that shares the file.
+  program that shares the file, all together. Otherwise a payment may not be
+  counted.
 - **Budgets from principals you do not know.** The store in memory holds up
   to 100,000 records and 256 MiB. When it is full, a payment is refused with
   `limit_record_full`. It makes room only by dropping the totals of budgets
@@ -245,7 +246,7 @@ for amount in (80, 120):
     mandate = {"amount": amount, "currency": "USD", "payee": "did:web:vendor.example.com"}
     verdict = verify_mandate_within_budget(
         budget, mandate,
-        budget_public_key=principal.get_public_key_multikey(),
+        budget_public_key=principal,
         agent_did=agent.did,   # the agent you authenticated
     )
     print(amount, verdict.allowed, verdict.reasons)
@@ -255,7 +256,7 @@ for amount in (80, 120):
 
 This checks one payment against the per-payment and per-payee limits. To also
 hold a daily or monthly total, spend through `BudgetVerifier.check_and_record`
-(above). A budget credential carries one signature (Ed25519). The other SDKs
+(above). A budget credential carries two signatures by default. The other SDKs
 have `verifyMandateWithinBudget` too, in each language's own style. A runnable
 demo is `examples/budget_payment_demo.py`.
 
@@ -328,7 +329,6 @@ from vouch.accountability.audit_trail import (
 )
 
 signer = Signer.from_keypair(generate_did_key_identity())
-key = signer.get_public_key_multikey()
 path = os.path.join(tempfile.mkdtemp(), "audit.jsonl")
 
 trail = AuditTrail(path)
@@ -341,14 +341,14 @@ print(len(trail), trail.verify())         # 3 (True, None)
 
 head = signed_head(trail, signer)         # store this where the writer cannot edit it
 export = signed_export(trail, signer)
-print(verify_export(export, key))         # (True, [])
+print(verify_export(export, signer))      # (True, [])
 
 # Someone cuts the last entry off the file.
 lines = open(path).read().splitlines()
 open(path, "w").write("\n".join(lines[:-1]) + "\n")
 
 print(load_trail(path).verify())                                            # (True, None)
-print(verify_against_head(load_trail(path).entries, head, key))             # (False, ['truncated'])
+print(verify_against_head(load_trail(path).entries, head, signer))          # (False, ['truncated'])
 ```
 
 What to know:
@@ -363,13 +363,26 @@ What to know:
   - It refuses with `ValueError`, writing nothing, when the file was cut short,
     rewritten or forked behind its back.
 - **The file itself.** The path must name a regular file.
-  - A symbolic link at the path, or another file swapped in after the trail was
-    opened, is refused with `ValueError`.
+  - A symbolic link at the path is refused with `ValueError`. So is another
+    file put there after the trail was opened, unless it holds every entry
+    this writer knows.
   - On POSIX the file must also have exactly one hard link and belong to the
     user running the writer. This is checked at open and at every append.
   - Only the last part of the path is checked. A symbolic link in a parent
     folder is followed, so keep the trail in a folder only its writer can
     change.
+- **A program that stops in the middle of a write (new in 5.1.0).** It holds
+  no one up. The next writer makes a fresh copy of the trail, puts it in the
+  place of the old file and goes on there, so nothing the stopped program
+  still writes can reach the trail. No entry is lost or written twice. A tool
+  that follows the file has to open it again then. Update every program that
+  writes one trail together: one of version 5.0.0 does not expect such a copy
+  and may stop with an error.
+- **A trail opened during a copy (new in 5.1.0).** Its last line is not
+  certain yet, because the copy may lack it. Until this writer adds its first
+  entry, that one line may differ, and no other. Anyone who can write to the
+  trail's folder could put a copy file there to cause this, so keep the folder
+  to its writers. A signed head is what proves the trail.
 - **Exact lines.** Every line must be exactly the line the writer writes for its
   entry. A line with an extra key, a key given twice or any other change of
   form is refused with `ValueError` (`entry_malformed`), even when the hash
@@ -557,12 +570,13 @@ import {
 } from '@vouch-protocol-official/sdk';
 
 const owner = await generateDidKeyIdentity();
-const boss = new Signer({ privateKey: owner.privateKeyJwk, did: owner.did });
+const boss = Signer.fromKeypair(owner);
 const agentDid = (await generateDidKeyIdentity()).did;
 
 const credential = await buildBudgetCredential(boss, { subjectDid: agentDid, currency: 'USD', daily: '120' });
 const budget = new BudgetVerifier(credential, {
   publicKey: await boss.getPublicKeyMultikey(),
+  mldsaPublicKey: boss.publicKeyMLDSA(), // the second signature
   agentDid,
   store: new FileLimitStore('/var/lib/myapp/limits.json'),
 });

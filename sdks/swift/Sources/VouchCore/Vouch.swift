@@ -174,6 +174,8 @@ public enum Vouch {
         if trustedRoot?.keys != nil || !mldsaKeys.isEmpty {
             // One request carries every key: the roots and their keys, the
             // grant issuers' ML-DSA keys and the post-quantum setting.
+            // Caller text goes in as one parsed JSON value.
+            _ = try AgentIdentity.objectPart(credentialJson, "credential_json")
             guard let credential = try JSONSerialization.jsonObject(
                 with: Data(credentialJson.utf8), options: [.fragmentsAllowed]) as? [String: Any]
             else { throw VouchError.Core(message: "credential must be a JSON object") }
@@ -496,7 +498,10 @@ public enum Vouch {
     public static func evaluateAuthorityFreshness(_ requestJson: String) throws -> String {
         try VouchCore.evaluateAuthorityFreshnessJson(requestJson: requestJson)
     }
-    /// Build and sign an AuthorityState (the seed in the request is base64).
+    /// Build and sign an AuthorityState (the seed in the request is base64) with
+    /// both keys: the ML-DSA pair as "mldsaSecretKey" and "mldsaPublicKey", or
+    /// "postQuantum" false for the Ed25519 key alone. A check asks for both
+    /// signatures unless its request has "requirePostQuantum": false.
     public static func signAuthorityState(_ requestJson: String) throws -> String {
         try VouchCore.signAuthorityState(requestJson: requestJson)
     }

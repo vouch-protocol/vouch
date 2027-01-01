@@ -18,8 +18,6 @@ import { join } from 'node:path';
 
 import { beforeAll, beforeEach } from 'vitest';
 
-// Making and exporting a key can freeze Node 20; see the file.
-import './tests/safe-keygen.cjs';
 import { resetPostQuantumDefaults } from './tests/pq-defaults-helper';
 
 // Most tests check one other rule with Ed25519-only identities, so they run

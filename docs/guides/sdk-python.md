@@ -109,7 +109,8 @@ agent = AgentIdentity(persist=False)
 authority = AgentIdentity(persist=False)
 
 registry = RevocationRegistry(check_remote=False)
-epochs = AuthorityEpochs({authority.did: authority.public_key_jwk})
+both_keys = {"ed25519": authority.public_key_jwk, "mldsa": authority.signer.public_key_mldsa_multikey()}
+epochs = AuthorityEpochs({authority.did: both_keys})
 workloads = SpiffeBindings(trust_domains=["example.org"])
 rules = Rules(target="crm", issuers=[agent.did]).allow("read", resource="customers/**")
 gate = Guard(rules, revocation_registry=registry, authority_source=epochs, spiffe=workloads)
@@ -161,18 +162,18 @@ outcome = vouch.verify(credential, boss.public_key_jwk,
 print(outcome.reason, outcome.window_time)
 
 # Grants may last one day at most here, and the rule leaves the VIP customers out.
+# trust_key pins both of the boss's keys. The boss's grant names the helper's keys.
 rules = Rules(target="crm", roots=[boss.did], credential={"maxGrantLifetime": "1d"})
-rules = rules.allow("read", resource="customers/**", **{"except": ["customers/vip/**"]})
-# A did:key names one of its two public keys, so the guard is given both, for each signer.
-gate = Guard(rules.trust_key(boss).trust_key(helper))
+rules = rules.trust_key(boss).allow("read", resource="customers/**", **{"except": ["customers/vip/**"]})
+gate = Guard(rules)
 
-week = boss.delegate(to=helper.did, action="read", target="crm", resource="customers",
+week = boss.delegate(to=helper, action="read", target="crm", resource="customers",
                      valid_seconds=7 * 86400)
 credential = helper.sign(action="read", target="crm", resource="customers/7", parent_credential=week)
 no = gate.check(credential, Call(action="read", resource="customers/7"))
 print(no.allowed, no.reason, "/", no.detail)
 
-hour = boss.delegate(to=helper.did, action="read", target="crm", resource="customers",
+hour = boss.delegate(to=helper, action="read", target="crm", resource="customers",
                      valid_seconds=3600)
 credential = helper.sign(action="read", target="crm", resource="customers/7", parent_credential=hour)
 print(gate.check(credential, Call(action="read", resource="customers/7")).allowed)
@@ -208,7 +209,7 @@ from vouch.delegation.grants import check_parent_grants
 
 boss = AgentIdentity(persist=False)
 helper = AgentIdentity(persist=False)
-grant = boss.delegate(to=helper.did, action="pay", target="payments", resource="invoice")
+grant = boss.delegate(to=helper, action="pay", target="payments", resource="invoice")
 report = check_parent_grants(grant)
 print(sorted(report))
 ```
@@ -252,7 +253,9 @@ state = sign_authority_state(
     authority_epoch=2,
     credential_id="urn:uuid:state-1",
 )
-ok, passport = verify_authority_state(state, authority.public_key_jwk)
+ok, passport = verify_authority_state(
+    state, authority.public_key_jwk, mldsa_public_key=authority.signer.public_key_mldsa_multikey()
+)
 print(ok, passport.authority_epoch)                   # True 2
 
 ok, reason = verify_live_pass({}, authority.public_key_jwk)
@@ -334,6 +337,27 @@ print(verify_dual(signed, ed25519_public_key=key.public_key(), mldsa_public_key=
 slh_public, slh_secret = generate_slhdsa128_keypair()
 signature = slhdsa128_sign(slh_secret, b"hello")
 print(slhdsa128_verify(slh_public, b"hello", signature))          # True
+```
+
+Audit exports, budgets, receipts and the other records carry two signatures as well, and a check needs both. Give it the signer, its identity or its DID document, and it finds both keys there. Or give it the two public keys.
+
+```python
+from vouch import Signer, generate_identity
+from vouch.accountability.audit_trail import AuditTrail, signed_export, verify_export
+
+signer = Signer.from_keypair(generate_identity(domain="agent.example.com"))
+trail = AuditTrail()
+trail.append("read", actor=signer.get_did(), resource="customers/7", decision="allow")
+
+export = signed_export(trail, signer)
+print(verify_export(export, signer)[0])                                 # True
+ed_key, ml_key = signer.get_public_key_multikey(), signer.public_key_mldsa_multikey()
+print(verify_export(export, ed_key, mldsa_public_key=ml_key)[0])        # True
+
+# A record made with an older version has one signature. Say that you accept that.
+older = signed_export(trail, signer, post_quantum=False)
+print(verify_export(older, signer))                                     # (False, ['post_quantum_required'])
+print(verify_export(older, signer, require_post_quantum=False)[0])      # True
 ```
 
 ## Where an identity comes from
@@ -435,7 +459,12 @@ asyncio.run(main())
 owner = AgentIdentity(persist=False)
 agent = AgentIdentity(persist=False)
 budget = build_budget_credential(owner.signer, subject_did=agent.did, currency="USD", per_transaction=100)
-spending = BudgetVerifier(budget, public_key=owner.public_key_jwk, agent_did=agent.did)
+spending = BudgetVerifier(
+    budget,
+    public_key=owner.public_key_jwk,
+    mldsa_public_key=owner.signer.public_key_mldsa_multikey(),
+    agent_did=agent.did,
+)
 print(type(spending).__name__)
 ```
 

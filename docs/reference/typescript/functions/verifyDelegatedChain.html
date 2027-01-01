@@ -44,7 +44,9 @@ check the post-quantum proof with is <code>&quot;credential {i} needs an ML-DSA 
 proof always, and the ML-DSA and SLH-DSA proofs too when the credential
 carries them. Post-quantum by default: a credential with the Ed25519 proof
 alone is refused unless <code>requirePostQuantum: false</code>. Each ML-DSA proof is
-checked with the key pinned for its issuer in <code>mldsaKeys</code>.</p>
+checked with the key pinned for its issuer in <code>mldsaKeys</code>. A grant may name
+its delegatee's key (<code>delegateeKeys</code>), and then the root's is the only one to
+pin: <code>leaf.keyNamedBy</code> says whose grant named the leaf's key.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>

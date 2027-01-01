@@ -7,8 +7,11 @@ store with 100 threads, and on a file store with 100 processes.
 from __future__ import annotations
 
 import multiprocessing
+import os
+import sys
 import threading
 import time
+from multiprocessing import forkserver
 from typing import Any, Dict, List, Tuple
 
 import pytest
@@ -63,7 +66,9 @@ def _family(store_id: str) -> Tuple[str, List[Tuple[Dict[str, Any], Dict[str, An
 
 def _guard(owner_did: str, store: Any) -> Guard:
     rules = Rules(target=TARGET, roots=[owner_did]).allow("crm_lookup", resource="job:*/*")
-    return Guard(rules, job_store=store)
+    # No audit trail: these time the counting, and a trail shared with every
+    # other test here is read from its start by each process.
+    return Guard(rules, job_store=store, audit=False)
 
 
 def _decide(guard: Guard, credential: Dict[str, Any], arguments: Dict[str, Any]) -> Any:
@@ -123,8 +128,6 @@ def _one_process(args: Tuple[Any, ...]) -> Tuple[bool, Any, Any, float, float]:
     owner, store_id, folder, home, credential, arguments, barrier = args
     # A process of its own: this test's home folder, and the same
     # Ed25519-alone defaults as this test.
-    import os
-
     import _classical
 
     os.environ["HOME"], os.environ["VOUCH_DIR"] = home, os.path.join(home, ".vouch")
@@ -169,6 +172,18 @@ def _processes() -> Any:
     # This module, and every module whose defaults a process turns off.
     loaded = sorted({module for module, _, _ in _classical.DEFAULTS})
     context.set_forkserver_preload([__name__, "_classical", *loaded])
+    # Before Python 3.12 the process that is copied does not get this one's
+    # sys.path, and skips without a word what it cannot find: this module and
+    # _classical. It reads PYTHONPATH when it starts, so they go there.
+    before = os.environ.get("PYTHONPATH")
+    os.environ["PYTHONPATH"] = os.pathsep.join([p for p in sys.path if p])
+    try:
+        forkserver.ensure_running()
+    finally:
+        if before is None:
+            del os.environ["PYTHONPATH"]
+        else:
+            os.environ["PYTHONPATH"] = before
     return context
 
 

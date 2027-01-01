@@ -19,6 +19,2080 @@
   },
   "cases": [
     {
+      "name": "a credential in the body",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"vouchProtocol\":{\"credential\":@credential@},\"b\":1,\"a\":\"\u00e9\"}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "none",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:aa58fba8483623bed37c1b02edfccbdd9a53123837c20bfa4cb4049993a2872e",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true,
+        "lookedInBody": true
+      }
+    },
+    {
+      "name": "a credential in a body that holds nothing else",
+      "request": {
+        "method": "PUT",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"vouchProtocol\":{\"credential\":@credential@}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "none",
+      "peer": null,
+      "sign": "PUT https://api.example/items#sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true,
+        "lookedInBody": true
+      }
+    },
+    {
+      "name": "a credential in the body of a DELETE",
+      "request": {
+        "method": "DELETE",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"vouchProtocol\":{\"credential\":@credential@}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "none",
+      "peer": null,
+      "sign": "DELETE https://api.example/items#sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true,
+        "lookedInBody": true
+      }
+    },
+    {
+      "name": "a credential in a body of no type",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": "{\"a\":1,\"vouchProtocol\":{\"credential\":@credential@}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "none",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true,
+        "lookedInBody": true
+      }
+    },
+    {
+      "name": "a credential in the body, for another body",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"a\":2,\"vouchProtocol\":{\"credential\":@credential@}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "none",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "intent.resource does not match these arguments",
+        "status": 403
+      }
+    },
+    {
+      "name": "a credential in the body and in a header",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"vouchProtocol\":{\"credential\":@credential@}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "credential not readable",
+        "detail": "the request carries vouchProtocol in its body and a Vouch Protocol header too: send one of them",
+        "status": 401
+      }
+    },
+    {
+      "name": "a credential in the body beside a live pass in a header",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ],
+          [
+            "Vouch-Live-Pass",
+            "{}"
+          ]
+        ],
+        "body": "{\"vouchProtocol\":{\"credential\":@credential@}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "none",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "credential not readable",
+        "detail": "the request carries vouchProtocol in its body and a Vouch Protocol header too: send one of them",
+        "status": 401
+      }
+    },
+    {
+      "name": "a credential in the body beside an empty session proof in a header",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ],
+          [
+            "Vouch-Session-Proof",
+            ""
+          ]
+        ],
+        "body": "{\"vouchProtocol\":{\"credential\":@credential@}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "none",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "credential not readable",
+        "detail": "the request carries vouchProtocol in its body and a Vouch Protocol header too: send one of them",
+        "status": 401
+      }
+    },
+    {
+      "name": "a body member with no credential in it",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"vouchProtocol\":{}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "none",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "no credential",
+        "detail": null,
+        "status": 401
+      }
+    },
+    {
+      "name": "a body member that is text",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"vouchProtocol\":\"x\"}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "none",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "credential not readable",
+        "detail": "vouchProtocol in the body holds credential, livePass and sessionProof, each a JSON object",
+        "status": 401
+      }
+    },
+    {
+      "name": "a body member with a name nobody knows",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"vouchProtocol\":{\"credential\":@credential@,\"more\":{}}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "none",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "credential not readable",
+        "detail": "vouchProtocol in the body holds credential, livePass and sessionProof, each a JSON object",
+        "status": 401
+      }
+    },
+    {
+      "name": "a credential below the top of the body",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"a\":{\"vouchProtocol\":{\"credential\":@credential@}}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "none",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:5d8171b9fc362e385a79ccd9d7992c96bcb4afca51d6278068bd1df49863b3a7",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "no credential",
+        "detail": null,
+        "status": 401
+      }
+    },
+    {
+      "name": "a name twice beside a credential in the body",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"a\":1,\"a\":2,\"vouchProtocol\":{\"credential\":@credential@}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "none",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:7e8059f495589fcd981232cc11d00b00da3802c01d688fa1cf1f6bed6e5bb33c",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "credential not readable",
+        "detail": "a body that carries vouchProtocol must be plain JSON, with each name once and each whole number within 64 bits",
+        "status": 401
+      }
+    },
+    {
+      "name": "a number no two readers agree on",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"a\":1180591620717411303424,\"vouchProtocol\":{\"credential\":@credential@}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "none",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:153c467c03c5349670f3bd61b12c499e6d7440b6fa5be2429fe9391f2f749b90",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "credential not readable",
+        "detail": "a body that carries vouchProtocol must be plain JSON, with each name once and each whole number within 64 bits",
+        "status": 401
+      }
+    },
+    {
+      "name": "a body with a credential that breaks off",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"vouchProtocol\":{\"credential\":@credential@}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "none",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "credential not readable",
+        "detail": "a body that carries vouchProtocol must be plain JSON, with each name once and each whole number within 64 bits",
+        "status": 401
+      }
+    },
+    {
+      "name": "a credential in a body past the limit",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"a\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"vouchProtocol\":{\"credential\":@credential@}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "none",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "request body too large",
+        "detail": null,
+        "status": 413
+      }
+    },
+    {
+      "name": "a credential in a list",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "[{\"vouchProtocol\":{\"credential\":@credential@}}]",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "none",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:e10808d43975dc400731053386849f864f297e6c4f7519c380f3dbaf7067a840",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "no credential",
+        "detail": null,
+        "status": 401
+      }
+    },
+    {
+      "name": "a credential in the body, on a route with its own resource",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"a\":1,\"vouchProtocol\":{\"credential\":@credential@}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "none",
+      "peer": null,
+      "sign": "files",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "files",
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "no credential",
+        "detail": "the guard does not look for a credential in the body on this route",
+        "status": 401
+      }
+    },
+    {
+      "name": "a credential in text, on a route with its own resource",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "text/plain"
+          ]
+        ],
+        "body": "{\"a\":1,\"vouchProtocol\":{\"credential\":@credential@}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "none",
+      "peer": null,
+      "sign": "files",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "files",
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "no credential",
+        "detail": "the guard does not look for a credential in the body on this route",
+        "status": 401
+      }
+    },
+    {
+      "name": "a credential in a body of no type, on a route with its own resource",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": "{\"a\":1,\"vouchProtocol\":{\"credential\":@credential@}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "none",
+      "peer": null,
+      "sign": "files",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "files",
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "no credential",
+        "detail": "the guard does not look for a credential in the body on this route",
+        "status": 401
+      }
+    },
+    {
+      "name": "a credential in the body and in a header, on a route with its own resource",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"vouchProtocol\":{\"credential\":@credential@}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "files",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "files",
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true,
+        "lookedInBody": false
+      }
+    },
+    {
+      "name": "a credential in text and in a header, on a route with its own resource",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "text/plain"
+          ]
+        ],
+        "body": "{\"vouchProtocol\":{\"credential\":@credential@}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "files",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "files",
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true,
+        "lookedInBody": false
+      }
+    },
+    {
+      "name": "a credential in a body of no type and in a header, on a route with its own resource",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": "{\"vouchProtocol\":{\"credential\":@credential@}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "files",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "files",
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true,
+        "lookedInBody": false
+      }
+    },
+    {
+      "name": "a credential in the body past the limit, on a route with its own resource",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"a\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"vouchProtocol\":{\"credential\":@credential@}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "files",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "files",
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true,
+        "lookedInBody": false
+      }
+    },
+    {
+      "name": "text, on a route with its own resource",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "text/plain"
+          ]
+        ],
+        "body": "a=1",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "files",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "files",
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true,
+        "lookedInBody": false
+      }
+    },
+    {
+      "name": "a member of the body in other letters, on a route with its own resource",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"VouchProtocol\":{\"credential\":{}}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "files",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "files",
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true,
+        "lookedInBody": false
+      }
+    },
+    {
+      "name": "a packed body, on a route with its own resource",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ],
+          [
+            "Content-Encoding",
+            "gzip"
+          ]
+        ],
+        "body": "{}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "files",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "files",
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true,
+        "lookedInBody": false
+      }
+    },
+    {
+      "name": "JSON with no credential, on a route with its own resource",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"a\":1,\"a\":2}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "files",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "files",
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true,
+        "lookedInBody": false
+      }
+    },
+    {
+      "name": "a list, on a route with its own resource",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "[1]",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "files",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "files",
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true,
+        "lookedInBody": false
+      }
+    },
+    {
+      "name": "no body, on a route with its own resource",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "files",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "files",
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true,
+        "lookedInBody": false
+      }
+    },
+    {
+      "name": "a body that never came, on a route with its own resource",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ],
+          [
+            "Content-Length",
+            "7"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "files",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "files",
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true,
+        "lookedInBody": false
+      }
+    },
+    {
+      "name": "a credential in the body, on a route with its own resource that looks there",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"a\":1,\"vouchProtocol\":{\"credential\":@credential@}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "none",
+      "peer": null,
+      "sign": "files",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "files",
+        "params": {},
+        "bindBody": true,
+        "bodyCredential": true
+      },
+      "expect": {
+        "allowed": true,
+        "lookedInBody": true
+      }
+    },
+    {
+      "name": "a credential in text, on a route with its own resource that looks there",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "text/plain"
+          ]
+        ],
+        "body": "{\"a\":1,\"vouchProtocol\":{\"credential\":@credential@}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "none",
+      "peer": null,
+      "sign": "files",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "files",
+        "params": {},
+        "bindBody": true,
+        "bodyCredential": true
+      },
+      "expect": {
+        "allowed": true,
+        "lookedInBody": true
+      }
+    },
+    {
+      "name": "a credential in a body of no type, on a route with its own resource that looks there",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": "{\"a\":1,\"vouchProtocol\":{\"credential\":@credential@}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "none",
+      "peer": null,
+      "sign": "files",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "files",
+        "params": {},
+        "bindBody": true,
+        "bodyCredential": true
+      },
+      "expect": {
+        "allowed": true,
+        "lookedInBody": true
+      }
+    },
+    {
+      "name": "a credential in the body and in a header, on a route with its own resource that looks there",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"vouchProtocol\":{\"credential\":@credential@}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "files",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "files",
+        "params": {},
+        "bindBody": true,
+        "bodyCredential": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "credential not readable",
+        "detail": "the request carries vouchProtocol in its body and a Vouch Protocol header too: send one of them",
+        "status": 401
+      }
+    },
+    {
+      "name": "a credential in text and in a header, on a route with its own resource that looks there",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "text/plain"
+          ]
+        ],
+        "body": "{\"vouchProtocol\":{\"credential\":@credential@}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "files",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "files",
+        "params": {},
+        "bindBody": true,
+        "bodyCredential": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "credential not readable",
+        "detail": "the request carries vouchProtocol in its body and a Vouch Protocol header too: send one of them",
+        "status": 401
+      }
+    },
+    {
+      "name": "a credential in a body of no type and in a header, on a route with its own resource that looks there",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": "{\"vouchProtocol\":{\"credential\":@credential@}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "files",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "files",
+        "params": {},
+        "bindBody": true,
+        "bodyCredential": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "credential not readable",
+        "detail": "the request carries vouchProtocol in its body and a Vouch Protocol header too: send one of them",
+        "status": 401
+      }
+    },
+    {
+      "name": "a credential in the body past the limit, on a route with its own resource that looks there",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"a\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"vouchProtocol\":{\"credential\":@credential@}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "files",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "files",
+        "params": {},
+        "bindBody": true,
+        "bodyCredential": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "request body too large",
+        "detail": null,
+        "status": 413
+      }
+    },
+    {
+      "name": "text, on a route with its own resource that looks there",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "text/plain"
+          ]
+        ],
+        "body": "a=1",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "files",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "files",
+        "params": {},
+        "bindBody": true,
+        "bodyCredential": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "credential not readable",
+        "detail": "this route also takes a credential from the body, so the body must be plain JSON in UTF-8",
+        "status": 401
+      }
+    },
+    {
+      "name": "a member of the body in other letters, on a route with its own resource that looks there",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"VouchProtocol\":{\"credential\":{}}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "files",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "files",
+        "params": {},
+        "bindBody": true,
+        "bodyCredential": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "credential not readable",
+        "detail": "vouchProtocol in the body holds credential, livePass and sessionProof, each a JSON object",
+        "status": 401
+      }
+    },
+    {
+      "name": "a packed body, on a route with its own resource that looks there",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ],
+          [
+            "Content-Encoding",
+            "gzip"
+          ]
+        ],
+        "body": "{}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "files",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "files",
+        "params": {},
+        "bindBody": true,
+        "bodyCredential": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "credential not readable",
+        "detail": "this route also takes a credential from the body, so the body must be plain JSON in UTF-8",
+        "status": 401
+      }
+    },
+    {
+      "name": "JSON with no credential, on a route with its own resource that looks there",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"a\":1,\"a\":2}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "files",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "files",
+        "params": {},
+        "bindBody": true,
+        "bodyCredential": true
+      },
+      "expect": {
+        "allowed": true,
+        "lookedInBody": true
+      }
+    },
+    {
+      "name": "a list, on a route with its own resource that looks there",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "[1]",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "files",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "files",
+        "params": {},
+        "bindBody": true,
+        "bodyCredential": true
+      },
+      "expect": {
+        "allowed": true,
+        "lookedInBody": true
+      }
+    },
+    {
+      "name": "no body, on a route with its own resource that looks there",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "files",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "files",
+        "params": {},
+        "bindBody": true,
+        "bodyCredential": true
+      },
+      "expect": {
+        "allowed": true,
+        "lookedInBody": true
+      }
+    },
+    {
+      "name": "a body that never came, on a route with its own resource that looks there",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ],
+          [
+            "Content-Length",
+            "7"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "files",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "files",
+        "params": {},
+        "bindBody": true,
+        "bodyCredential": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "the request's body did not reach the guard",
+        "status": 403
+      }
+    },
+    {
+      "name": "a GET with no body, on a route that names its resource",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "files",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "files",
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true,
+        "lookedInBody": false
+      }
+    },
+    {
+      "name": "a GET with no body, on a route that names its resource and looks in the body",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "files",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "files",
+        "params": {},
+        "bindBody": true,
+        "bodyCredential": true
+      },
+      "expect": {
+        "allowed": true,
+        "lookedInBody": false
+      }
+    },
+    {
+      "name": "a GET with a body, on a route that names its resource and looks in the body",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": "{}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "files",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "files",
+        "params": {},
+        "bindBody": true,
+        "bodyCredential": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "a request with this method must be sent without a body",
+        "status": 403
+      }
+    },
+    {
+      "name": "a credential in the body where the signature leaves the body out",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"a\":1,\"vouchProtocol\":{\"credential\":@credential@}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "none",
+      "peer": null,
+      "sign": "POST https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": false
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "no credential",
+        "detail": "the guard does not look for a credential in the body on this route",
+        "status": 401
+      }
+    },
+    {
+      "name": "a credential in the body where the signature leaves the body out, on a route that looks there",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"a\":1,\"vouchProtocol\":{\"credential\":@credential@}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "none",
+      "peer": null,
+      "sign": "POST https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": false,
+        "bodyCredential": true
+      },
+      "expect": {
+        "allowed": true,
+        "lookedInBody": true
+      }
+    },
+    {
+      "name": "a credential in the body of a route that looks there and signs the body",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"a\":1,\"vouchProtocol\":{\"credential\":@credential@}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "none",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "bodyCredential": true
+      },
+      "expect": {
+        "allowed": true,
+        "lookedInBody": true
+      }
+    },
+    {
+      "name": "an amount beside a credential in the body",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"total\":5,\"vouchProtocol\":{\"credential\":@credential@}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "none",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:02411c8580becc96ce51076945bc40c2619c7b41b89dd4589e52122dbee45b96",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "body:total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": true,
+        "lookedInBody": true
+      }
+    },
+    {
+      "name": "another amount beside a credential in the body",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"total\":6,\"vouchProtocol\":{\"credential\":@credential@}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "none",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:5eb7b2ecd86497f33ff318d8998d1c1935b64596f62d9d8b3f7b386acf9ca225",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "body:total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "intent.amount does not match the amount this call spends",
+        "status": 403
+      }
+    },
+    {
       "name": "a GET that is allowed",
       "request": {
         "method": "GET",
@@ -48,7 +2122,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -81,7 +2156,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -114,7 +2190,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -147,7 +2224,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -180,7 +2258,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -213,7 +2292,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -246,7 +2326,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -533,7 +2614,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -603,7 +2685,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -744,7 +2827,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -1065,7 +3149,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -1242,7 +3327,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -1455,7 +3541,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -1523,7 +3610,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -1551,7 +3639,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -1728,7 +3817,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -1797,7 +3887,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -1902,7 +3993,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -1935,7 +4027,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -2084,7 +4177,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -2153,7 +4247,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -2188,7 +4283,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -2259,7 +4355,8 @@
         "bindBody": false
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -2296,7 +4393,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -2533,7 +4631,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -2610,7 +4709,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -3027,7 +5127,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -3066,7 +5167,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -3265,7 +5367,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -3490,7 +5593,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -3567,7 +5671,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -3726,7 +5831,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -3925,7 +6031,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -3964,7 +6071,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -3999,7 +6107,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -4038,7 +6147,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -4079,7 +6189,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -4118,7 +6229,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -4161,7 +6273,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -4921,7 +7034,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -5210,7 +7324,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -5479,7 +7594,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -5512,7 +7628,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -5545,7 +7662,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -5618,7 +7736,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -5653,7 +7772,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -5796,7 +7916,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -5983,7 +8104,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -6018,7 +8140,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -6167,7 +8290,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -6202,7 +8326,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -6351,7 +8476,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -6558,7 +8684,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -6819,7 +8946,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -6896,7 +9024,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -6937,7 +9066,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -6974,7 +9104,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -7059,7 +9190,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -7188,7 +9320,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -7230,7 +9363,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -7404,7 +9538,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -7489,7 +9624,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -7582,7 +9718,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -7621,7 +9758,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -7745,7 +9883,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -8006,7 +10145,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -8163,7 +10303,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -8491,7 +10632,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -8525,7 +10667,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -8559,7 +10702,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -8707,7 +10851,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -8744,7 +10889,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -8825,7 +10971,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -8862,7 +11009,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -8897,7 +11045,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -9124,7 +11273,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -9201,7 +11351,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -9392,7 +11543,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -9581,7 +11733,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -9622,7 +11775,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -9965,7 +12119,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -10006,7 +12161,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -10183,7 +12339,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -10225,7 +12382,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -10302,7 +12460,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -10340,7 +12499,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -10373,7 +12533,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -10446,7 +12607,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -10480,7 +12642,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -10514,7 +12677,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -10548,7 +12712,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -10582,7 +12747,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": false
       }
     },
     {
@@ -10660,7 +12826,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -10697,7 +12864,8 @@
         "bindBody": true
       },
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -10820,7 +12988,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -10861,7 +13030,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -10900,7 +13070,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -10941,7 +13112,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -11066,7 +13238,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -11107,7 +13280,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -11146,7 +13320,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -11187,7 +13362,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -11312,7 +13488,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -11353,7 +13530,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -11392,7 +13570,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -11433,7 +13612,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -11472,7 +13652,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {
@@ -11513,7 +13694,8 @@
       },
       "amount": 5,
       "expect": {
-        "allowed": true
+        "allowed": true,
+        "lookedInBody": true
       }
     },
     {

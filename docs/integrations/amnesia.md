@@ -95,10 +95,12 @@ attestation = attest_decision(decision, signer)
 print(attestation.decision_overall)  # block
 ```
 
-For two signatures (Ed25519 and ML-DSA), add `cryptosuite="mldsa44-jcs-2024"`:
+Each attestation carries two signatures, Ed25519 and ML-DSA, so the signer
+needs its ML-DSA key. An identity `vouch init` made has one. For a signer with
+the Ed25519 key alone, say so:
 
 ```python
-attestation = attest_decision(decision, signer, cryptosuite="mldsa44-jcs-2024")
+attestation = attest_decision(decision, signer, post_quantum=False)
 ```
 
 To sign every decision in Amnesia's blocks log at once:

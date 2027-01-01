@@ -15,6 +15,7 @@
 #define VOUCH_HPP
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <ctime>
@@ -24,6 +25,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -86,6 +88,14 @@ class VouchError : public std::runtime_error {
   std::string help_;
   bool has_help_ = false;
   std::string code_;
+};
+
+// A server answered, and what it sent is no DID document or log. The safe
+// fetches throw it. A guard refuses it, whatever keys are pinned: it is not a
+// fetch that failed.
+class UnusableAnswer : public VouchError {
+ public:
+  using VouchError::VouchError;
 };
 
 // Help for a refusal reason (and its detail) from the core's table. Returns an
@@ -559,8 +569,9 @@ inline void signed_span(const std::string& did, const std::string* action, const
     std::string intent;
     if (action) intent = "\"action\":\"" + json_escape(credential ? *action : std::string("<action>")) + "\"";
     if (delegatee) {
+      // An agent's line holds its keys after the =: a span shows the DID.
       if (!intent.empty()) intent += ",";
-      intent += "\"delegatee\":\"" + json_escape(credential ? *delegatee : std::string("<did>")) + "\"";
+      intent += "\"delegatee\":\"" + json_escape(credential ? delegatee->substr(0, delegatee->find('=')) : std::string("<did>")) + "\"";
     }
     std::string request =
         "{\"fn\":\"span\",\"kind\":\"sign\",\"did\":\"" + json_escape(did) + "\",\"intent\":{" + intent + "}";
@@ -733,6 +744,19 @@ struct DelegateOptions {
   bool post_quantum = true;
 };
 
+// What AgentIdentity::sign_agent_card can also say.
+struct AgentCardOptions {
+  // The grant or grant chain to sign under, as JSON. Empty: the card is signed
+  // under none, for the one VOUCH_GRANT names is for calls.
+  std::string parent_credential;
+  // How long the credential lasts. 0: 30 days for a card that lists the
+  // extension (the most a guard takes by default), and the identity's own lifetime for any
+  // other card.
+  int64_t valid_seconds = 0;
+  // Both proofs, Ed25519 and ML-DSA, as sign makes them. false: Ed25519 alone.
+  bool post_quantum = true;
+};
+
 // How AgentIdentity::verify judges a credential when you name whom you trust.
 struct AgentVerifyOptions {
   // The DIDs that may start a chain of grants. Empty: this identity and the
@@ -757,22 +781,22 @@ struct HelperOptions {
   // the helper under. Empty: the chain this identity was made with, else the
   // grant VOUCH_GRANT names.
   std::string parent_credential;
-  // Sign the helper's grant with both keys, Ed25519 and ML-DSA. Off by
-  // default: a helper is made while the job runs, so no guard can pin its
-  // ML-DSA key. Its calls are let through with Ed25519 alone only under a card
-  // whose owner the guard pins with both keys. Turn it on for an agent whose
-  // ML-DSA key the guard pins.
-  bool post_quantum = false;
+  // Sign the helper's grant with both keys, Ed25519 and ML-DSA (the default).
+  // The grant names the helper's own ML-DSA key, so no guard has to be told of
+  // it. False signs the grant with Ed25519 alone and names no key. Such a
+  // helper's calls need false too, and a guard whose policy sets
+  // requirePostQuantum to false.
+  bool post_quantum = true;
 };
 
 // What AgentIdentity::sign_call can also say.
 struct SignCallOptions {
   std::string target;             // The guard's target. Empty: the card's.
   std::string parent_credential;  // As for HelperOptions::parent_credential.
-  // Sign the call with both keys, Ed25519 and ML-DSA. Off by default, as for
-  // HelperOptions::post_quantum. Turn it on for an agent whose ML-DSA key the
-  // guard pins: a pinned key always needs its proof.
-  bool post_quantum = false;
+  // Sign the call with both keys, Ed25519 and ML-DSA (the default). False signs
+  // with the Ed25519 key alone, for a guard whose policy sets
+  // requirePostQuantum to false and a card or grant that names no key.
+  bool post_quantum = true;
 };
 
 struct ReplicaOptions;
@@ -781,6 +805,8 @@ struct McpSession;
 struct CallOptions;
 // Defined in vouch_job.hpp: one owner-signed job card for a whole job.
 struct JobCardOptions;
+// Defined in vouch_job_vitals.hpp: heartbeats under a card a vitals service counts.
+struct HeartbeatsAtOptions;
 namespace job {
 class JobStore;
 }  // namespace job
@@ -789,6 +815,7 @@ struct CallAccess;
 // Defined in vouch_media.hpp: binding an identity to a file.
 struct MediaAccess;
 struct HeartbeatAccess;
+struct JobPassAccess;  // vouch_job_vitals.hpp
 struct ReportAccess;
 }  // namespace detail
 
@@ -891,7 +918,7 @@ class AgentIdentity {
                    const SignOptions& options) const {
     Json what = intent(action, target, resource);
     if (options.amount.given) what.set("amount", Json::number(options.amount.value));
-    return made(what, options.valid_seconds, options.reputation_score, under(options.parent_credential),
+    return made(what, options.valid_seconds, options.reputation_score, options.parent_credential,
                 options.post_quantum);
   }
 
@@ -946,16 +973,36 @@ class AgentIdentity {
   void stop_heartbeats() const;
   // The latest live pass the timer got, while it is valid, or "".
   std::string live_pass() const;
+  // Heartbeats to the vitals service at `url` that counts the job card this
+  // agent works under, until stop_heartbeats() (include vouch_job_vitals.hpp).
+  // Its calls under the card then carry the job pass and session proof that
+  // service gives: call() sends them. The service is the one the card names
+  // (countedAt.vitals). New in 5.1.0.
+  void start_heartbeats_at(const std::string& url) const;
+  void start_heartbeats_at(const std::string& url, const HeartbeatsAtOptions& options) const;
+  // The job pass for that card, as JSON, or "". It is asked for when there is
+  // none or it has 10 seconds left or less, so this may wait for the vitals
+  // service. Send it with each call under the card, together with
+  // session_proof(). New in 5.1.0.
+  std::string job_pass() const;
+  // The session proof of the signed call `credential`, by this agent's session
+  // key: what a call under a card counted at a vitals service needs beside its
+  // job pass. "" before start_heartbeats_at(). New in 5.1.0.
+  std::string session_proof(const std::string& credential) const;
 
-  // Give another agent (`to`, its DID) a permission: this action, at this
-  // service, on this and what is under it. Returns the grant, or under
-  // VOUCH_GRANT the whole chain, ready to hand on.
+  // Give another agent a permission: this action, at this service, on this and
+  // what is under it. Returns the grant, or under VOUCH_GRANT or the chain this
+  // identity holds (helper) the whole chain, ready to hand on.
+  // `to` is the agent's line (agent_line). The grant then names its
+  // post-quantum key, and a server that trusts you takes the agent's calls with
+  // nothing more to set up. A DID alone works too: a server must then have the
+  // agent's ML-DSA key in its policy.
   std::string delegate(const std::string& to, const std::string& action, const std::string& target,
                        const std::string& resource, const DelegateOptions& options = DelegateOptions()) const {
     Json what = intent(action, target, resource);
     what.set("delegatee", Json::text(to));
     if (options.max_spend.given) what.set("maxSpend", Json::number(options.max_spend.value));
-    return made(what, options.valid_seconds, options.reputation_score, under(options.parent_credential),
+    return made(what, options.valid_seconds, options.reputation_score, options.parent_credential,
                 options.post_quantum);
   }
 
@@ -981,6 +1028,19 @@ class AgentIdentity {
   // card, or the action is not on the card or not in this agent's grant.
   std::string sign_call(const std::string& action, const std::string& arguments = "{}",
                         const SignCallOptions& options = SignCallOptions()) const;
+
+  // Sign an A2A Agent Card. `card` is the card as JSON text, as it will be
+  // served. What comes back is the card with this identity's credential on it:
+  // in the extension A2A_EXTENSION_URI when the card declares it, else as its
+  // vouchCredential. Whoever receives it checks it with Guard::check_agent_card.
+  //
+  //   std::string card = agent.sign_agent_card(
+  //       R"({"name": "Billing agent", "url": "https://agents.example.com/a2a"})");
+  //
+  // Throws IdentityError when an address in the card is not a plain https
+  // address, or does not belong to this identity. It says which one, and what
+  // to do.
+  std::string sign_agent_card(const std::string& card, const AgentCardOptions& options = AgentCardOptions()) const;
 
   // Make a replica identity of this agent, and the grant it acts under (the
   // port of Python's vouch.delegation.replica.issue_replica_identity). Two
@@ -1013,13 +1073,7 @@ class AgentIdentity {
       request.set("fn", Json::text("verifyStep"));
       request.set("credential", Json::text(credential_json));
       request.set("now", Json::text(detail::iso_now()));
-      Json own = Json::object();
-      own.set("did", Json::text(did_));
-      own.set("ed25519PublicKey", Json::text(public_b64_));
-      for (const char* name : {"mldsaPublicKey", "slhdsa128PublicKey"}) {
-        if (const Json* value = extra_->find(name)) own.set(name, *value);
-      }
-      request.set("own", own);
+      request.set("own", public_keys());
       Json trusted = Json::object();
       {
         std::lock_guard<std::mutex> lock(*mutex_);
@@ -1117,6 +1171,18 @@ class AgentIdentity {
   std::string mldsa_public_key_b64() const {
     const Json* key = extra_->find("mldsaPublicKey");
     return key != nullptr && key->is_text() ? key->as_text() : std::string();
+  }
+
+  // The line this agent hands to whoever gives it permission: its DID and, for
+  // a did:key, every post-quantum key it signs with, as public text
+  // ("did:key:z6Mk...=uZg..."). `vouch whoami --keys` prints the same line.
+  // Give it to delegate as `to`, and a server that trusts the owner needs to be
+  // told nothing about this agent.
+  std::string agent_line() const {
+    Json request = Json::object();
+    request.set("fn", Json::text("agentLine"));
+    request.set("keys", public_keys());
+    return rules(request).at("line").as_text();
   }
 
   std::string sign(const std::string& action, const std::string& target,
@@ -1252,7 +1318,8 @@ class AgentIdentity {
     std::string request = "{\"credential\":\"" + detail::json_escape(credential_json) + "\",\"now\":\"" + now +
                           "\",\"clockSkewSeconds\":30,\"trustedKeys\":" + keys + ",\"mldsaKeys\":{" + mldsa_keys +
                           "},\"requirePostQuantum\":" + (require_post_quantum ? "true" : "false") +
-                          ",\"requireTrustedIssuer\":true,\"statusLists\":{" + lists +
+                          // No policy names anybody beside the trusted keys above.
+                          ",\"requireTrustedIssuer\":true,\"callersByName\":[],\"statusLists\":{" + lists +
                           "},\"checkStatus\":" + (status.by_caller_ ? "false" : "true") + "}";
     char* err = nullptr;
     std::string answer;
@@ -1315,6 +1382,7 @@ class AgentIdentity {
   friend struct detail::CallAccess;
   friend struct detail::MediaAccess;
   friend struct detail::HeartbeatAccess;
+  friend struct detail::JobPassAccess;
   friend struct detail::ReportAccess;  // a guard signs its reports of tries (vouch_guard.hpp)
   friend class RecordSigner;  // signs what a limit makes (vouch_limits.hpp)
 
@@ -1385,14 +1453,30 @@ class AgentIdentity {
 
   // The identity's keys, as the core takes them: in standard base64, whatever
   // form of base64 the public key was given in.
+  // The keys without their secrets, as the core takes them.
+  Json public_keys() const {
+    Json out = Json::object();
+    out.set("did", Json::text(did_));
+    out.set("ed25519PublicKey", Json::text(standard_public_b64()));
+    for (const char* name : {"mldsaPublicKey", "slhdsa128PublicKey"}) {
+      if (const Json* value = extra_->find(name)) out.set(name, *value);
+    }
+    return out;
+  }
+
+  // The Ed25519 public key in standard base64, whatever form it was given in.
+  std::string standard_public_b64() const {
+    std::string standard = public_b64_;
+    for (char& c : standard) c = c == '-' ? '+' : c == '_' ? '/' : c;
+    while (standard.size() % 4 != 0) standard.push_back('=');
+    return standard;
+  }
+
   Json keys() const {
     Json out = *extra_;
     out.set("did", Json::text(did_));
     out.set("ed25519Seed", Json::text(seed_b64_));
-    std::string standard = public_b64_;
-    for (char& c : standard) c = c == '-' ? '+' : c == '_' ? '/' : c;
-    while (standard.size() % 4 != 0) standard.push_back('=');
-    out.set("ed25519PublicKey", Json::text(standard));
+    out.set("ed25519PublicKey", Json::text(standard_public_b64()));
     return out;
   }
 
@@ -1407,10 +1491,12 @@ class AgentIdentity {
     return rules(request);
   }
 
-  // Sign `sign` (the core's S): under the grant given or the one VOUCH_GRANT
-  // names, with this identity's key or with the function that holds it.
+  // Sign `sign` (the core's S): under the grant given, else the chain this
+  // identity holds, else the one VOUCH_GRANT names, with this identity's key or
+  // with the function that holds it. use_held false: under the grant given or
+  // none, never one it holds or the one VOUCH_GRANT names.
   std::string made(Json sign, int64_t valid_seconds, const Amount& reputation_score,
-                   const std::string& parent_credential, bool post_quantum) const {
+                   const std::string& parent_credential, bool post_quantum, bool use_held = true) const {
     std::string action, delegatee;
     const bool has_action = said(sign, "action", action);
     const bool has_delegatee = said(sign, "delegatee", delegatee);
@@ -1418,7 +1504,8 @@ class AgentIdentity {
     const std::string* shown_delegatee = has_delegatee ? &delegatee : nullptr;
     std::string signed_cred;
     try {
-      signed_cred = signing(std::move(sign), valid_seconds, reputation_score, parent_credential, post_quantum);
+      signed_cred = signing(std::move(sign), valid_seconds, reputation_score, parent_credential, post_quantum,
+                            use_held);
     } catch (...) {
       detail::signed_span(did_, shown_action, shown_delegatee, nullptr);
       throw;
@@ -1439,17 +1526,21 @@ class AgentIdentity {
     }
   }
 
+  // use_held false: no parent credential means no grant at all.
   std::string signing(Json sign, int64_t valid_seconds, const Amount& reputation_score,
-                      const std::string& parent_credential, bool post_quantum) const {
+                      const std::string& parent_credential, bool post_quantum, bool use_held) const {
     try {
       sign.set("defaultValidSeconds", Json::integer(default_expiry_));
       if (valid_seconds != 0) sign.set("validSeconds", Json::integer(valid_seconds));
       if (reputation_score.given) sign.set("reputationScore", Json::number(reputation_score.value));
       const bool grant = sign.find("delegatee") != nullptr;
       const bool given = !parent_credential.empty();
+      const Json own = use_held ? held() : Json();
       if (given) {
         sign.set("parentCredential", Json::parse(parent_credential));
-      } else {
+      } else if (!own.is_null()) {
+        sign.set("parentCredential", own);
+      } else if (use_held) {
         Json request = Json::object();
         request.set("fn", Json::text("grant"));
         request.set("did", Json::text(did_));
@@ -1516,18 +1607,9 @@ class AgentIdentity {
     }
   }
 
-  // The parent credential a signing uses: the one given, else the chain this
-  // identity holds, else empty (then VOUCH_GRANT).
-  std::string under(const std::string& given) const {
-    if (!given.empty()) return given;
-    const Json chain = held();
-    return chain.is_null() ? std::string() : chain.dump();
-  }
-
   // The whole chain this identity works under, root first: the one given,
   // the one it was made with, or the one VOUCH_GRANT names.
   Json held_chain(const std::string& given) const {
-    // The chain this identity was made with, or a card it was given once.
     Json found = given.empty() ? held() : Json();
     if (!given.empty()) {
       try {
@@ -1558,16 +1640,52 @@ class AgentIdentity {
     return *held_;
   }
 
+  // The chain a wrapped tool or an MCP call is signed under, or null. A helper
+  // has nothing else to act on than its grant under the job card. One that was
+  // given a card once signs the calls the card names under it, and its other
+  // tool calls without it. A replica's grant under no card is used only when it
+  // is given.
+  Json held_for(const std::string& action, const std::string& target) const {
+    Json chain;
+    bool given_once = false;
+    {
+      std::lock_guard<std::mutex> lock(*mutex_);
+      chain = *held_;
+      given_once = *given_once_;
+    }
+    if (chain.is_null()) return chain;
+    Json call = Json::object();
+    if (given_once) {
+      call.set("action", Json::text(action));
+      call.set("target", Json::text(target));
+    } else {
+      call.set("resource", chain.as_list().back().at("credentialSubject").at("intent").at("resource"));
+    }
+    return is_for_card(chain, std::move(call)) ? chain : Json();
+  }
+
+  // Whether a call is one for a job card, by the core's rule.
+  static bool is_for_card(const Json& card, Json call) {
+    call.set("fn", Json::text("job.forKeptCard"));
+    call.set("card", card);
+    return ask_core(vouch_job_rules, call).at("forCard").as_boolean();
+  }
+
   // Remember the chain a card was given with once (helper, sign_call), so
   // later calls need no parent credential. A chain already held is kept.
   void keep(const Json& chain, const std::string& given) const {
     if (given.empty()) return;
     std::lock_guard<std::mutex> lock(*mutex_);
-    if (held_->is_null()) *held_ = chain;
+    if (!held_->is_null()) return;
+    *held_ = chain;
+    *given_once_ = true;
   }
 
   // Start a new identity's own chain, apart from any AgentIdentity it was copied from.
-  void hold(Json chain) { held_ = std::make_shared<Json>(std::move(chain)); }
+  void hold(Json chain) {
+    held_ = std::make_shared<Json>(std::move(chain));
+    given_once_ = std::make_shared<bool>(false);
+  }
 
   // The chain `parent` (a grant or a chain) with `grant` as its last link.
   static Json chain_with(const Json& parent, const Json& grant) {
@@ -1614,6 +1732,8 @@ class AgentIdentity {
   // The grant chain this identity works under (root first), when helper()
   // made it or it is a replica; null otherwise.
   std::shared_ptr<Json> held_ = std::make_shared<Json>();
+  // True when that chain is a job card it was given once.
+  std::shared_ptr<bool> given_once_ = std::make_shared<bool>(false);
 };
 
 // What AgentIdentity::issue_replica can also say.
@@ -1640,7 +1760,9 @@ inline std::pair<AgentIdentity, std::string> AgentIdentity::issue_replica(const 
   AgentIdentity replica = options.replica ? *options.replica : AgentIdentity::create();
   if (replica.did() == did_) throw IdentityError("a replica needs a DID of its own");
   Json sign = intent(action, target, resource);
-  sign.set("delegatee", Json::text(replica.did()));
+  // The grant names the copy's post-quantum key, so no server has to be told of
+  // a copy made a moment ago.
+  sign.set("delegatee", Json::text(options.post_quantum ? replica.agent_line() : replica.did()));
   sign.set("replicaOf", Json::text(did_));
   sign.set("validSeconds", Json::integer(options.valid_seconds));
   if (!options.credential_status.empty()) {
@@ -1715,7 +1837,7 @@ inline AgentIdentity AgentIdentity::helper(const std::vector<std::string>& actio
   what.set("action", list(names));
   what.set("target", own_member("target"));
   what.set("resource", own_member("resource"));
-  what.set("delegatee", Json::text(made_helper.did()));
+  what.set("delegatee", Json::text(options.post_quantum ? made_helper.agent_line() : made_helper.did()));
   const Json grant = Json::parse(made(what, 0, Amount(), chain.dump(), options.post_quantum));
   made_helper.hold(chain_with(chain, grant.is_list() ? grant.as_list().back() : grant));
   keep(chain, options.parent_credential);
@@ -1757,6 +1879,37 @@ inline std::string AgentIdentity::sign_call(const std::string& action, const std
   std::string request = out.dump();
   keep(chain, options.parent_credential);
   return request;
+}
+
+inline std::string AgentIdentity::sign_agent_card(const std::string& card, const AgentCardOptions& options) const {
+  const auto rule = [&card](const char* fn, const char* with, Json value) {
+    Json request = Json::object();
+    request.set("fn", Json::text(fn));
+    request.set("card", Json::text(card));
+    request.set(with, std::move(value));
+    return request;
+  };
+  Json request = rule("signCard", "issuer", Json::text(did_));
+  if (!options.parent_credential.empty()) {
+    try {
+      request.set("parentCredential", Json::parse(options.parent_credential));
+    } catch (const JsonError&) {
+      throw IdentityError("parent_credential is not valid JSON");
+    }
+  }
+  Json asked;
+  try {
+    asked = ask_core(vouch_guard_rules, request);
+  } catch (const VouchError& e) {
+    const std::string why = e.what();
+    throw IdentityError(why.rfind("json error: ", 0) == 0 ? why.substr(12) : why);
+  }
+  int64_t lasts = options.valid_seconds;
+  if (lasts == 0 && !asked.at("validSeconds").is_null()) lasts = static_cast<int64_t>(asked.at("validSeconds").as_number());
+  // Under the grant given or none: the one this identity holds, or VOUCH_GRANT names, is for calls.
+  const std::string credential =
+      made(asked.at("intent"), lasts, Amount(), options.parent_credential, options.post_quantum, false);
+  return ask_core(vouch_guard_rules, rule("signedCard", "credential", Json::parse(credential))).at("card").dump();
 }
 
 // The digest of a signed grant (a JSON object, proof included): "u" +
@@ -2234,7 +2387,11 @@ inline std::string verify_with_keys(const std::string& credential_json, const Ve
   const std::string now = options.now.empty() ? detail::iso_now() : options.now;
   if (options.trusted_root.has_keys() || !options.mldsa_keys.empty()) {
     // One request carries every key: the roots and their keys, the grant
-    // issuers' ML-DSA keys and the post-quantum setting.
+    // issuers' ML-DSA keys and the post-quantum setting. The credential goes
+    // in only as one JSON object, read by the core first.
+    if (!detail::is_one_json_object(credential_json)) {
+      throw VouchError("credential_json must be one JSON object");
+    }
     std::string mldsa = "{";
     for (const auto& entry : options.mldsa_keys) {
       if (mldsa.size() > 1) mldsa.push_back(',');
@@ -3963,6 +4120,19 @@ inline std::string build_ownership_head(const std::string& robot_seed_b64,
 }
 
 }  // namespace robotics
+
+namespace detail {
+
+// The job pass and the session proof that go beside a signed call, each "" when
+// it needs none. start_heartbeats_at() sets it, so a program with no heartbeats
+// needs no vouch_job_vitals.hpp.
+using CallPasses = std::pair<std::string, std::string> (*)(const AgentIdentity&, const std::string&);
+inline std::atomic<CallPasses>& call_passes() {
+  static std::atomic<CallPasses> found{nullptr};
+  return found;
+}
+
+}  // namespace detail
 
 }  // namespace vouch
 

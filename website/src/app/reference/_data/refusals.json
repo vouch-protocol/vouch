@@ -583,8 +583,8 @@
         {
           "reason": "credential too large",
           "meaning": "The credential is larger than credential.maxBytes.",
-          "fix": "Send a smaller credential, or raise credential.maxBytes.",
-          "help": "The credential is larger than this server accepts. Sign a smaller one, for example under a shorter grant chain.",
+          "fix": "Send a smaller credential, or raise credential.maxBytes. A web server in front has a limit of its own, often 8 KB or 16 KB for one header, and a call under two grants is larger than that: raise large_client_header_buffers in nginx, or LimitRequestFieldSize in Apache httpd.",
+          "help": "The credential is larger than this server accepts. Sign it under a shorter grant chain, send it in the JSON body as vouchProtocol.credential if a header limit is in the way, or ask the server's owner to raise credential.maxBytes and the web server's header limit (nginx: large_client_header_buffers).",
           "code": null,
           "sources": [
             "vouch/guard/_engine.py"
@@ -619,6 +619,28 @@
           "sources": [
             "vouch/guard/a2a.py"
           ]
+        },
+        {
+          "reason": "the card must list the Vouch Protocol extension once, with its one credential in that entry's params.vouchCredential and none at the top",
+          "meaning": "The agent card lists the Vouch Protocol A2A extension in `capabilities.extensions`, so its credential belongs in the `params` of that one entry. This card lists the extension twice, or it also has a `vouchCredential` of its own at the top.",
+          "fix": "List the extension once, and sign the card again with `sign_agent_card`. It puts the credential in the right place and takes an old one out.",
+          "help": "The agent card has its credential in the wrong place, or in two places. Ask the agent's owner to list the Vouch Protocol extension once in the card, and to sign the card again.",
+          "code": null,
+          "sources": [
+            "vouch/guard/a2a.py"
+          ],
+          "newIn": "5.1.0"
+        },
+        {
+          "reason": "the card's signatures are not written the way A2A writes them",
+          "meaning": "The agent card lists the Vouch Protocol A2A extension, so its credential does not cover the card's own `signatures`. Those must then be a list of A2A signatures and hold nothing else: each has the texts `protected` and `signature`, and maybe an object `header`.",
+          "fix": "Let your A2A library write `signatures`, or take the member out.",
+          "help": "The signatures member of the agent card holds something that is not an A2A signature. Ask the agent's owner to have their A2A library write that member again, or to take it out.",
+          "code": null,
+          "sources": [
+            "vouch/guard/a2a.py"
+          ],
+          "newIn": "5.1.0"
         },
         {
           "reason": "no SPIFFE ID from the mTLS peer",
@@ -745,6 +767,17 @@
       "description": "The reason the verifier gives when a credential is not valid (the reason of a failed verify).",
       "reasons": [
         {
+          "reason": "did_deactivated",
+          "meaning": "The log of the signer's did:webvh DID says that its owner has deactivated it. Keys pinned on the server do not change that.",
+          "fix": "Use the agent's new identity: trust its new DID, and make its grants and cards again for that DID.",
+          "help": "The signer's identity has been shut down by its owner, so nothing it signs is accepted. Ask the owner which identity the agent uses now.",
+          "code": null,
+          "sources": [
+            "core/vouch-core/src/decision.rs"
+          ],
+          "newIn": "5.1.0"
+        },
+        {
           "reason": "no key to check the signature with",
           "meaning": "The verifier found no key for the issuer: not given, not pinned, not in a DID document it may fetch.",
           "fix": "Give the verifier the issuer's key (trust.keys), let it resolve the DID (network.didResolution), or sign with a did:key.",
@@ -753,6 +786,17 @@
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
+        },
+        {
+          "reason": "the signer's DID document could not be fetched, so its ML-DSA key is not known",
+          "meaning": "The call is under a job card, its signer (did:web or did:webvh) publishes its keys in a DID document, and the server could not read that document.",
+          "fix": "Make the document reachable from the server (network.didResolution), or pin both keys of the signer in trust.keys.",
+          "help": "The signer publishes its keys in a DID document, and the server could not read it, so it cannot tell which second key the signer has. Try again when the document can be reached, or pin both of the signer's keys on the server.",
+          "code": null,
+          "sources": [
+            "core/vouch-core/src/decision.rs"
+          ],
+          "newIn": "5.1.0"
         },
         {
           "reason": "no ML-DSA key to check the post-quantum proof with",
@@ -1096,16 +1140,6 @@
           ]
         },
         {
-          "reason": "a post-quantum proof is required",
-          "meaning": "The verifier needs a post-quantum proof too (credential.requirePostQuantum, on by default, or it knows the issuer's ML-DSA key), and the credential has the Ed25519 proof only.",
-          "fix": "Sign with both proofs, as sign does by default. A verifier that accepts the Ed25519 proof alone from issuers whose post-quantum key it does not know sets credential.requirePostQuantum to false.",
-          "help": "This verifier needs a post-quantum signature too, and the credential has only the standard one. Sign it again with both signatures.",
-          "code": null,
-          "sources": [
-            "core/vouch-core/src/decision.rs"
-          ]
-        },
-        {
           "reason": "no SLH-DSA key to check the post-quantum proof with",
           "meaning": "The credential carries an SLH-DSA proof that must be checked, and no SLH-DSA key for the issuer was found.",
           "fix": "Pass the issuer's SLH-DSA key (slhdsa128_public_key, a pin in trust.keys or a key resolver), or publish it in the issuer's DID document.",
@@ -1222,6 +1256,16 @@
           "meaning": "A proof's cryptosuite is not one a verifier accepts: eddsa-jcs-2022, mldsa44-jcs-2024, mldsa65-jcs-2024 or slhdsa128-jcs-2024. The old composite suite hybrid-eddsa-mldsa44-jcs-2026 gets this answer, and so does mldsa87-jcs-2024 while the W3C draft does not define it.",
           "fix": "Sign with a current SDK.",
           "help": "A signature on the credential uses a method this verifier does not support. Sign it again with a current Vouch Protocol SDK.",
+          "code": null,
+          "sources": [
+            "test-vectors"
+          ]
+        },
+        {
+          "reason": "a post-quantum proof is required",
+          "meaning": "The verifier needs a post-quantum proof too (credential.requirePostQuantum, on by default, or it knows the issuer's ML-DSA key), and the credential has the Ed25519 proof only.",
+          "fix": "Sign with both proofs, as sign does by default. A verifier that accepts the Ed25519 proof alone from issuers whose post-quantum key it does not know sets credential.requirePostQuantum to false.",
+          "help": "This verifier needs a post-quantum signature too, and the credential has only the standard one. Sign it again with both signatures.",
           "code": null,
           "sources": [
             "test-vectors"
@@ -1394,6 +1438,28 @@
           "sources": [
             "core/vouch-core/src/delegation.rs"
           ]
+        },
+        {
+          "reason": "delegation_key_mismatch",
+          "meaning": "A grant names a post-quantum key for its agent, and this server was given another key for the same agent.",
+          "fix": "Find out which key the agent signs with (vouch whoami --keys on its side). Correct the key pinned here, or have the grant made again with that line.",
+          "help": "A grant names one post-quantum key for its agent, and the server was given another key for the same agent. Correct the key pinned on the server, or have the grant made again with the line the agent gets from vouch whoami --keys.",
+          "code": "link_signature_invalid",
+          "sources": [
+            "core/vouch-core/src/delegatee_keys.rs"
+          ],
+          "newIn": "5.1.0"
+        },
+        {
+          "reason": "intent.delegateeKeys is for a grant to a did:key",
+          "meaning": "The signer was asked to name the post-quantum keys of an agent that is not a did:key. Such an agent publishes its keys in its DID document.",
+          "fix": "Leave delegateeKeys out of the grant.",
+          "help": "The grant names keys for an agent whose DID document already lists them. Leave delegateeKeys out of this grant and sign it again.",
+          "code": null,
+          "sources": [
+            "core/vouch-core/src/delegatee_keys.rs"
+          ],
+          "newIn": "5.1.0"
         },
         {
           "reason": "delegation_parent_mismatch",

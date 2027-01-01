@@ -93,7 +93,14 @@ def text(document):
     return json.dumps(document)
 
 
+#: The records here carry the Ed25519 proof alone, so each check says so.
+#: test-vectors/record-proofs has the same records with both proofs.
+CHECKS = ("score", "admit", "verify", "evaluate")
+
+
 def case(name, request, expect, **extra):
+    if request["fn"].partition(".")[2] in CHECKS:
+        request = {**request, "requirePostQuantum": False}
     CASES.append({"name": name, "request": request, "expect": expect, **extra})
 
 
@@ -106,6 +113,7 @@ def state(party, days_ago=1, result="success", agent=AGENT.did, **kw):
         action="pay",
         result=result,
         valid_from=AT - timedelta(days=days_ago),
+        post_quantum=False,
         **kw,
     )
 
@@ -118,6 +126,7 @@ def penalty(party, days_ago=1, severity=1.0, **kw):
         kind="policy-violation",
         severity=severity,
         valid_from=AT - timedelta(days=days_ago),
+        post_quantum=False,
         **kw,
     )
 
@@ -132,7 +141,7 @@ def resigned(document, party):
 
 def expected_score(receipts, **kw):
     """The reference's score and evidence root of receipts that all count."""
-    ledger = ReputationLedger(resolver=lambda issuer: KEYS.get(issuer))
+    ledger = ReputationLedger(resolver=lambda issuer: KEYS.get(issuer), require_post_quantum=False)
     for receipt in receipts:
         ledger.append(receipt)
     score = ledger.score(AGENT.did, at=AT, **kw)
@@ -283,12 +292,19 @@ def receipts_cases():
         [(1, "reputation_receipt_about_another_agent")],
     )
 
-    ledger = ReputationLedger(resolver=KEYS.get)
+    ledger = ReputationLedger(resolver=KEYS.get, require_post_quantum=False)
     for receipt in good:
         ledger.append(receipt)
-    dispute = build_dispute(SHOP.signer, receipt=good[1], reason="not mine", valid_from=AT)
+    dispute = build_dispute(
+        SHOP.signer, receipt=good[1], reason="not mine", valid_from=AT, post_quantum=False
+    )
     ruling = build_dispute_resolution(
-        OPERATOR.signer, dispute=dispute, upheld=True, rationale="agreed", valid_from=AT
+        OPERATOR.signer,
+        dispute=dispute,
+        upheld=True,
+        rationale="agreed",
+        valid_from=AT,
+        post_quantum=False,
     )
     assert ledger.apply_resolution(ruling, OPERATOR.key)
     kept = [good[0], good[2], good[3]]
@@ -316,7 +332,7 @@ def receipts_cases():
         ("by id", {"excludedIds": [good[1]["id"]]}),
         ("by digest", {"excludedDigests": [ruling["credentialSubject"]["receipt"]["digest"]]}),
     ):
-        ledger = ReputationLedger(resolver=KEYS.get)
+        ledger = ReputationLedger(resolver=KEYS.get, require_post_quantum=False)
         for receipt in [*good, again]:
             assert ledger.append(receipt)
         if "excludedIds" in how:
@@ -335,7 +351,7 @@ def receipts_cases():
     claim = ruling["credentialSubject"]["receipt"]["claim"]
     assert claim == _claim_digest(good[1]) == _claim_digest(again)
     rest = [good[0], good[2], good[3]]
-    ledger = ReputationLedger(resolver=KEYS.get)
+    ledger = ReputationLedger(resolver=KEYS.get, require_post_quantum=False)
     for receipt in [again, *rest]:
         assert ledger.append(receipt)
     assert not ledger.apply_resolution(ruling, OPERATOR.key)
@@ -363,7 +379,7 @@ def receipts_cases():
     for bad in (True, False, None, [4], " 4 "):
         rated = resigned(review(BANK, {"reliability": bad}), BANK)
         try:
-            ReputationLedger(resolver=KEYS.get).append(rated)
+            ReputationLedger(resolver=KEYS.get, require_post_quantum=False).append(rated)
         except LedgerError:
             pass
         else:
@@ -482,11 +498,13 @@ def build_cases(good, dispute, ruling):
         },
     )
 
-    ledger = ReputationLedger(resolver=KEYS.get)
+    ledger = ReputationLedger(resolver=KEYS.get, require_post_quantum=False)
     for r in good:
         ledger.append(r)
     score = ledger.score(AGENT.did, at=AT)
-    snapshot = ledger.snapshot(OPERATOR.signer, AGENT.did, at=AT, valid_seconds=3600)
+    snapshot = ledger.snapshot(
+        OPERATOR.signer, AGENT.did, at=AT, valid_seconds=3600, post_quantum=False
+    )
     build(
         "build a snapshot",
         snapshot,
@@ -513,6 +531,7 @@ def build_cases(good, dispute, ruling):
         audience="did:web:verifier.example",
         valid_from=AT,
         valid_seconds=3600,
+        post_quantum=False,
     )
     build(
         "build a threshold proof",
@@ -592,7 +611,12 @@ def verify_cases(good, dispute, ruling, snapshot, proof, predicates):
         ),
     ]:
         ok, assertions = verify_reputation_proof(
-            proof, OPERATOR.key, require=require, audience=audience, at=when
+            proof,
+            OPERATOR.key,
+            require=require,
+            audience=audience,
+            at=when,
+            require_post_quantum=False,
         )
         assert ok == (reason is None), name
         request = {**base, "record": text(proof), "at": iso(when), "audience": audience}
@@ -646,7 +670,13 @@ def evaluate_cases(score, snapshot):
         )
         unsigned = "type" not in value
         decision = evaluate_reputation(
-            value, chosen, subject=subject, public_key=key, at=at, allow_unsigned=unsigned
+            value,
+            chosen,
+            subject=subject,
+            public_key=key,
+            at=at,
+            allow_unsigned=unsigned,
+            require_post_quantum=False,
         )
         assert decision.allowed == (not reasons) or strict, (name, decision)
         request = {"fn": "reputation.evaluate", "subject": subject, "at": iso(at)}
@@ -664,7 +694,12 @@ def evaluate_cases(score, snapshot):
     for level in ("low", "medium", "high"):
         chosen = policy_for_stakes(level)
         ok = evaluate_reputation(
-            snapshot, chosen, subject=AGENT.did, public_key=OPERATOR.key, at=AT
+            snapshot,
+            chosen,
+            subject=AGENT.did,
+            public_key=OPERATOR.key,
+            at=AT,
+            require_post_quantum=False,
         ).allowed
         reasons = []
         if not ok:

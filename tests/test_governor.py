@@ -2733,7 +2733,7 @@ def test_a_record_needs_the_named_governor_key_and_one_ed25519_proof(w, signed):
         assert gv.verify_decision_record(forged, governor_did=w.gov.did) == (False, "bad_proof")
     as_set = copy.deepcopy(signed)
     as_set["proof"] = [signed["proof"]]
-    assert gv.verify_decision_record(as_set, governor_did=w.gov.did) == (False, "missing_proof")
+    assert gv.verify_decision_record(as_set, governor_did=w.gov.did) == (False, "bad_signature")
     # A record an attacker made with its own did:key verifies only as the attacker's.
     fake = dict({k: v for k, v in signed.items() if k != "proof"}, governor=w.outsider.did)
     fake = gv.sign_decision_record(fake, w.outsider)

@@ -835,6 +835,7 @@ inline bool decide_action(const std::string& trusted_root, const IdentityChainOp
   }
   request.set("statusLists", detail::Json::object());
   request.set("checkStatus", detail::Json::boolean(true));
+  request.set("callersByName", detail::Json::array());
   const detail::Json out = vouch::detail::ask<VouchError>(vouch_verify_decision, request);
   if (!out.at("valid").as_boolean()) {
     // The verifier's refusal, so the walk can tell a chain that does not

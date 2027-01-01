@@ -417,9 +417,11 @@ static void test_rounds() {
   Json answers = Json::object();
   Json documents = Json::object();
   documents.set("did:web:a.example", Json::text(evil));
-  for (const char* did : {"did:web:b.example", "did:web:c.example", "did:web:d.example", "\"},{"}) {
-    documents.set(did, Json());
-  }
+  // A fetch that throws brought nothing. What came and is no text is refused, as empty text.
+  documents.set("did:web:b.example", Json());
+  documents.set("did:web:c.example", Json::text(""));
+  documents.set("did:web:d.example", Json());
+  documents.set("\"},{", Json::text(""));
   answers.set("documents", documents);
   answers.set("logs", Json::parse("{\"did:webvh:a\":{\"text\":\"{}\\n{}\\n\",\"seen\":null}}"));
   answers.set("statusLists", Json::object()).set("https://a.example/1", Json::text("not json"));
@@ -1655,11 +1657,102 @@ struct Made {
 };
 
 static void test_unreadable_cards(const Json& vector) {
+  check(vector.at("extension").as_text() == vouch::A2A_EXTENSION_URI, "the A2A extension has the shared name");
   for (const Json& given : vector.at("unreadable").as_list()) {
     const Made made(given);
     const vouch::Decision d = made.guard(given).check_agent_card(given.at("card").as_text());
     check(!d.allowed() && !d.reason().empty(), "unreadable card: " + given.at("name").as_text());
     check(made.host->replay.is_null(), "unreadable card marks nothing: " + given.at("name").as_text());
+  }
+}
+
+static bool same_json(const Json& a, const Json& b);
+
+// Whether the credential on a signed card says the intent of the case, and the card is the one it
+// gives once its credential is the stand-in. It is in the extension the card declares, else on top.
+static bool same_signed_card(Json& signed_card, const Json& given) {
+  const Json want = Json::parse(given.at("signed").as_text());
+  const Json stand_in = Json::parse("{\"id\":\"urn:example:credential\"}");
+  if (signed_card.find("vouchCredential") != nullptr) {
+    const Json intent = signed_card.at("vouchCredential").at("credentialSubject").at("intent");
+    signed_card.set("vouchCredential", stand_in);
+    return same_json(intent, given.at("intent")) && same_json(signed_card, want);
+  }
+  Json capabilities = signed_card.at("capabilities");
+  Json entries = Json::array();
+  bool good = false;
+  for (Json entry : capabilities.at("extensions").as_list()) {
+    if (entry.at("uri").as_text() == vouch::A2A_EXTENSION_URI) {
+      Json params = entry.at("params");
+      good = same_json(params.at("vouchCredential").at("credentialSubject").at("intent"), given.at("intent"));
+      params.set("vouchCredential", stand_in);
+      entry.set("params", params);
+    }
+    entries.push(entry);
+  }
+  capabilities.set("extensions", entries);
+  signed_card.set("capabilities", capabilities);
+  return good && same_json(signed_card, want);
+}
+
+static void test_signed_cards(const Json& vector) {
+  policy_script = guard_script = nullptr;
+  for (const Json& given : vector.at("signing").as_list()) {
+    const std::string name = "signing: " + given.at("name").as_text();
+    const auto agent = vouch::AgentIdentity::load(given.at("issuer").as_text(), given.at("seed").as_text(),
+                                                  given.at("publicKey").as_text());
+    vouch::AgentCardOptions options;
+    options.post_quantum = false;
+    if (!given.at("parentCredential").is_null()) options.parent_credential = given.at("parentCredential").dump();
+    std::string error;
+    Json signed_card;
+    try {
+      signed_card = Json::parse(agent.sign_agent_card(given.at("card").as_text(), options));
+    } catch (const vouch::IdentityError& e) {
+      error = e.what();
+    }
+    check(error == given.at("error").as_text_or_empty(), name + ": " + error);
+    if (error.empty()) check(same_signed_card(signed_card, given), name);
+  }
+
+  // What is signed is taken by the guard, and a changed card is not.
+  const vouch::AgentIdentity agent = vouch::AgentIdentity::create(), company = vouch::AgentIdentity::create();
+  const auto trusting = [](const std::string& trust) {
+    return vouch::Guard(vouch::Policy::from_json(
+        "{\"version\":1,\"target\":\"files\",\"trust\":{" + trust +
+        "},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"operate\",\"target\":\"*\","
+        "\"resource\":\"a2a:agent-card\"}]}]}"));
+  };
+  const vouch::Guard peer = trusting("\"keys\":" + pinned_keys({&agent}));
+  const vouch::Guard rooted =
+      trusting("\"keys\":" + pinned_keys({&company}) + ",\"roots\":[\"" + company.did() + "\"]");
+  const std::string url = "https://agents.acme.example/a2a";
+  const std::string plain = "{\"name\":\"Billing\",\"url\":\"" + url + "\"}";
+  const std::string declares = "{\"name\":\"Billing\",\"url\":\"" + url + "\",\"capabilities\":{\"extensions\":[{\"uri\":\"" +
+                               vouch::A2A_EXTENSION_URI + "\"}]}}";
+  vouch::AgentCardOptions under;
+  // The grant names the agent's second key, so the guard knows the company alone.
+  under.parent_credential = company.delegate(agent.agent_line(), "operate", url, "a2a:agent-card");
+  const std::string of_company = company.agent_line();
+  vouch::AgentCardOptions another;
+  another.parent_credential =
+      company.delegate(agent.did() + of_company.substr(of_company.find('=')), "operate", url, "a2a:agent-card");
+  std::string why;
+  try {
+    agent.sign_agent_card(plain, another);
+  } catch (const vouch::VouchError& e) {
+    why = e.what();
+  }
+  check(why.find("names another post-quantum key") != std::string::npos, "a grant that names another key signs no card: " + why);
+  for (const std::string& given : {plain, declares}) {
+    for (const vouch::Guard* gate : {&peer, &rooted}) {
+      const std::string signed_card =
+          agent.sign_agent_card(given, gate == &rooted ? under : vouch::AgentCardOptions());
+      check(gate->check_agent_card(signed_card).allowed(), "a signed card is allowed");
+      Json changed = Json::parse(signed_card);
+      changed.set("name", Json::text("Other"));
+      check(!gate->check_agent_card(changed.dump()).allowed(), "a changed card is refused");
+    }
   }
 }
 
@@ -1810,7 +1903,8 @@ static void test_registry_vector(const Json& vector) {
 }
 
 static bool same_json(const Json& a, const Json& b) {
-  if (a.is_text() || b.is_text()) return a.is_text() && b.is_text() && a.as_text() == b.as_text();
+  const auto holds_more = [](const Json& value) { return value.is_object() || value.is_list(); };
+  if (!holds_more(a) || !holds_more(b)) return a.dump() == b.dump();
   try {
     if (a.names().size() != b.names().size()) return false;
     for (const std::string& name : a.names()) {
@@ -1979,13 +2073,15 @@ static void test_extras() {
     return Json::parse(made);
   };
   const Json authority = key(), other = key();
-  vouch::AuthorityEpochs epochs("[\"" + authority.at("did_key").as_text() + "\"]");
+  // These states are about epochs: they carry one signature.
+  vouch::AuthorityEpochs epochs("[\"" + authority.at("did_key").as_text() + "\"]", false);
   const auto state = [&](const Json& by, int epoch) {
     const std::string did = by.at("did_key").as_text();
     const std::string now = vouch::detail::iso_now();
     Json request = Json::object();
     request.set("issuerDid", Json::text(did));
     request.set("seed", by.at("seed_b64"));
+    request.set("postQuantum", Json::boolean(false));
     request.set("verificationMethod", Json::text(vouch::detail::signer_method(did)));
     request.set("created", Json::text(now));
     request.set("credentialId", Json::text("urn:uuid:state-" + std::to_string(epoch)));
@@ -2098,6 +2194,7 @@ int main(int argc, char** argv) {
       test_decisions(late);
       test_decisions(cards);
       test_unreadable_cards(cards);
+      test_signed_cards(cards);
       test_other_calls(others);
       test_registry_vector(lists);
     }

@@ -102,6 +102,7 @@ impl MlDsaLevel {
 /// An ML-DSA key pair of one level, stored as raw key bytes so both the secret
 /// and public material can be exported (the WASM/FFI wrappers need the secret
 /// to sign). The secret is wiped when the pair goes away.
+#[derive(Clone)]
 pub struct MlDsaKeyPair {
     level: MlDsaLevel,
     secret_bytes: Zeroizing<Vec<u8>>,

@@ -1,4 +1,3 @@
-import * as crypto from 'crypto';
 import { describe, expect, it } from 'vitest';
 
 import { buildProof, verifyProof } from '../src/data-integrity';
@@ -7,12 +6,13 @@ import {
   verifyProofPortable,
 } from '../src/data-integrity-portable';
 import { buildVouchCredential } from '../src/vc';
+import { newEd25519KeyPair } from '../src/ed25519-key';
 
 const VM = 'did:key:zTest#key-1';
 
 /** Generate an Ed25519 keypair and expose both KeyObjects and raw bytes. */
 function makeKeys() {
-  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const { publicKey, privateKey } = newEd25519KeyPair();
   const jwkPriv = privateKey.export({ format: 'jwk' }) as { d: string };
   const jwkPub = publicKey.export({ format: 'jwk' }) as { x: string };
   return {

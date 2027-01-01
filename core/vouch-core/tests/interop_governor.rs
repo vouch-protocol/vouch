@@ -5,6 +5,8 @@
 
 #![cfg(feature = "std")]
 
+mod common;
+use common::ed25519_only;
 use std::collections::{HashMap, HashSet};
 
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -18,7 +20,7 @@ fn vector() -> Value {
 }
 
 fn rule(request: Value) -> Value {
-    rules_json(&request).unwrap_or_else(|e| panic!("{}: {e}", request["fn"]))
+    rules_json(&ed25519_only(&request)).unwrap_or_else(|e| panic!("{}: {e}", request["fn"]))
 }
 
 fn key_of(vector: &Value, name: &str) -> SigningKey {
@@ -178,6 +180,18 @@ fn a_task_policy_compiles_to_pythons_grants() {
         assert!(rules_json(&bad).is_err(), "{}", case["name"]);
     }
 
+    // The worker's own line names its post-quantum key in every task grant.
+    let worker = request["worker"].as_str().unwrap();
+    let key = vouch_core::multikey::encode_mldsa_public(&[7u8; 1312]).unwrap();
+    let mut lined = request.clone();
+    lined["worker"] = json!(format!("{worker}={key}"));
+    for (tool, made) in rule(lined.clone())["grants"].as_object().unwrap() {
+        assert_eq!(made["intent"]["delegatee"], worker, "{tool}");
+        assert_eq!(made["intent"]["delegateeKeys"], json!({"mldsa": key}));
+    }
+    lined["worker"] = json!(format!("{worker}={}", &key[..key.len() - 8]));
+    assert!(rules_json(&lined).is_err());
+
     // A call made and checked by the core alone, under the grant it compiled.
     let grant = attach(&out["grants"]["transfer"], &governor).unwrap();
     let standing: Value = serde_json::from_str(request["standing"].as_str().unwrap()).unwrap();
@@ -330,9 +344,11 @@ impl Governor<'_> {
             _ => {}
         }
         let key = key_of(self.v, "governor").verifying_key().to_bytes();
-        let ok = vouch_core::authority_state::verify(
+        let ok = vouch_core::authority_state::verify_with(
             &state,
             &key,
+            // The state in this file has the Ed25519 signature alone.
+            vouch_core::record_proof::SecondProof::Skipped.with_key(None),
             state["validFrom"].as_str().unwrap(),
             30,
         )

@@ -31,8 +31,8 @@ import * as crypto from 'crypto';
 
 import { core, coreJson, coreMessage, toJsonText, WholeNumberError } from './core';
 import { CRYPTOSUITE_ID, ed25519PublicKeyFromRaw, ed25519RawPublicKey, isStrictEd25519PublicKeyObject } from './data-integrity';
-import { DEFAULT_WEBVH_RECORD, DID_WEBVH_ACCEPT, isDidWebvh, resolveDidWebvhForVerifier, type DidLogFetcher, type VersionRecord } from './did-webvh';
-import { fetchDidWebDocument } from './did-resolve';
+import { DEFAULT_WEBVH_RECORD, DID_WEBVH_ACCEPT, DidWebvhError, isDidWebvh, resolveDidWebvhForVerifier, type DidLogFetcher, type VersionRecord } from './did-webvh';
+import { UnusableDocumentError, fetchDidWebDocument } from './did-resolve';
 import {
   decode as decodeMultikey,
   encodeEd25519Public,
@@ -745,7 +745,7 @@ class KeySource {
   /**
    * The DID document of a did:web DID as received (the core refuses one that
    * names another DID), or the latest state of a did:webvh DID's verified log
-   * (a deactivated DID has none). Null when it cannot be found, or when the
+   * (see `standIn` for a log that was refused). Null when it cannot be found, or when the
    * fetch time is spent.
    */
   document(did: string): Promise<Obj | null> {
@@ -761,7 +761,9 @@ class KeySource {
             keep: this.webvh.fetchLog === undefined,
           }).then((resolution) => resolution.document)
         : fetchDidWebDocument(did, this.fetchDoc);
-      doc = found.then((d) => (d as Obj | null) ?? null).catch(() => null);
+      doc = found
+        .then((d) => (d as Obj | null) ?? null)
+        .catch(standIn);
       this.documents.set(did, doc);
     }
     return doc;
@@ -843,6 +845,20 @@ class KeySource {
     }
     return out;
   }
+}
+
+/**
+ * What is handed to the core for a document that could not be used: null when
+ * the fetch failed. An answer that is no document, or a did:webvh log that was
+ * refused, is an empty document, and a deactivated DID says so. The core
+ * refuses both, whatever keys are pinned.
+ */
+function standIn(error: unknown): Obj | null {
+  if (error instanceof DidWebvhError) {
+    if (error.code === 'deactivated') return { deactivated: true };
+    return ['invalidDid', 'unsupported', 'tooLarge'].includes(error.code) ? {} : null;
+  }
+  return error instanceof UnusableDocumentError ? {} : null;
 }
 
 /**
@@ -1161,7 +1177,7 @@ export class Verifier {
     clockSkewSeconds: number = 30,
     options: VerifyOptions = {}
   ): Promise<VerifyOutcome> {
-    return verifyOnClock(credential, publicKey, clockSkewSeconds, options);
+    return verifyOnClock(credential, publicKey, clockSkewSeconds, options, []);
   }
 
   /**
@@ -1222,6 +1238,8 @@ export class Verifier {
       budget,
       replayStore: chooseReplayStore(options.replayStore, this.replayStore),
       trustedRoot: roots,
+      // The trusted roots go to the core as such.
+      callersByName: [],
       nowNs,
       skew: this.clockSkew,
       listEnds,
@@ -1241,6 +1259,7 @@ function staticContext(
   publicKey: PublicKeyInput | undefined,
   clockSkewSeconds: number,
   options: VerifyOptions,
+  callersByName: readonly string[],
   clock?: () => bigint,
   listEnds?: Map<string, bigint>
 ): VerifyContext {
@@ -1271,6 +1290,7 @@ function staticContext(
     budget,
     replayStore: chooseReplayStore(options.replayStore, MODULE_REPLAY_STORE),
     trustedRoot,
+    callersByName,
     nowNs,
     clock,
     skew,
@@ -1279,18 +1299,24 @@ function staticContext(
 }
 
 /**
- * {@link Verifier.verify}, with an optional `clock` and `listEnds` (see
- * {@link staticContext}).
+ * {@link Verifier.verify}, with the callers the server names one by one (its
+ * policy's, a role's; none with an empty list), and an optional `clock` and
+ * `listEnds` (see {@link staticContext}). The names have no default, so no
+ * guard can forget them.
  */
 export async function verifyOnClock(
   credential: VouchCredential | Record<string, unknown> | string,
   publicKey: PublicKeyInput | undefined,
   clockSkewSeconds: number,
   options: VerifyOptions,
+  callersByName: readonly string[],
   clock?: () => bigint,
   listEnds?: Map<string, bigint>
 ): Promise<VerifyOutcome> {
-  return verifyCredential(credential, staticContext(publicKey, clockSkewSeconds, options, clock, listEnds));
+  return verifyCredential(
+    credential,
+    staticContext(publicKey, clockSkewSeconds, options, callersByName, clock, listEnds)
+  );
 }
 
 /**
@@ -1304,10 +1330,13 @@ export async function verifyWithoutSpan(
   publicKey: PublicKeyInput | undefined,
   clockSkewSeconds: number,
   options: VerifyOptions,
+  callersByName: readonly string[],
   clock?: () => bigint,
-  listEnds?: Map<string, bigint>
+  listEnds?: Map<string, bigint>,
+  underPinnedCard = false
 ): Promise<VerifyOutcome> {
-  return verifyCredentialCore(credential, staticContext(publicKey, clockSkewSeconds, options, clock, listEnds));
+  const ctx = staticContext(publicKey, clockSkewSeconds, options, callersByName, clock, listEnds);
+  return verifyCredentialCore(credential, { ...ctx, underPinnedCard });
 }
 
 interface VerifyContext {
@@ -1317,12 +1346,16 @@ interface VerifyContext {
   budget: FetchBudget;
   replayStore: ReplayStore | false;
   trustedRoot: TrustedRoot | null | undefined;
+  /** The callers the server names one by one: what it says of such a DID holds for that one agent. */
+  callersByName: readonly string[];
   nowNs: bigint;
   /** Where every date in the check is read, when the caller gave a clock. */
   clock?: () => bigint;
   skew: number;
   /** Filled with the end of each status list used, when given. */
   listEnds?: Map<string, bigint>;
+  /** A guard's own: the call's chain starts with a job card whose owner it pins with the ML-DSA key the card names. */
+  underPinnedCard?: boolean;
 }
 
 /** The core's verdict (see `decide_json` in core/vouch-core/src/decision.rs). */
@@ -1333,6 +1366,8 @@ interface CoreDecision {
   replay: ReplayIdentity | null;
   issuerKey: string | null;
   issuerMldsaKey?: string | null;
+  oneSignature?: string[];
+  mldsaNotChecked?: string[];
 }
 
 /** The ML-DSA key each answer's proof held under. */
@@ -1344,6 +1379,19 @@ const MLDSA_KEYS = new WeakMap<VerifyOutcome, string>();
  */
 export function issuerMldsaKeyOf(outcome: VerifyOutcome): string | undefined {
   return MLDSA_KEYS.get(outcome);
+}
+
+/** Who a verified call was checked for on Ed25519 alone, and whose ML-DSA proof was not checked. */
+export interface OnEd25519 {
+  oneSignature: string[];
+  mldsaNotChecked: string[];
+}
+
+const ON_ED25519 = new WeakMap<VerifyOutcome, OnEd25519>();
+
+/** @internal For the guard only: see {@link OnEd25519}. */
+export function onEd25519Of(outcome: VerifyOutcome): OnEd25519 {
+  return ON_ED25519.get(outcome) ?? { oneSignature: [], mldsaNotChecked: [] };
 }
 
 interface CorePlan {
@@ -1507,6 +1555,7 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
     requirePostQuantum: requiresPostQuantum(options.requirePostQuantum),
     checkStatus: options.checkStatus !== false,
     maxReplayWindowSeconds: maxWindow ?? DEFAULT_MAX_REPLAY_WINDOW_SECONDS,
+    callersByName: ctx.callersByName,
   };
   if (rootDids !== null) {
     request.trustedRoot = rootDids;
@@ -1524,6 +1573,9 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
     request.requireSuites = options.requireSuites;
   }
   if (options.asGrant === true) request.credentialRole = 'grant';
+  // A guard that pins the owner of the call's job card: an agent below the
+  // card whose ML-DSA key is not known is checked on Ed25519.
+  if (ctx.underPinnedCard) request.mldsaMayBeUncheckedUnderCard = true;
 
   // 1. Everything that needs nothing fetched.
   const plan = ask<CorePlan>(core().verifyInputsNeeded, { ...request, phase: 'documents' });
@@ -1631,6 +1683,9 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
     RESULT_RENAMED
   );
   if (decision.issuerMldsaKey) MLDSA_KEYS.set(outcome, decision.issuerMldsaKey);
+  if (decision.oneSignature) {
+    ON_ED25519.set(outcome, { oneSignature: decision.oneSignature, mldsaNotChecked: decision.mldsaNotChecked ?? [] });
+  }
   return outcome;
 }
 
@@ -1665,6 +1720,7 @@ function toPassport(p: Obj, cred: Obj): CredentialPassport {
     delegationChain: chain,
     rawCredential: cred as unknown as VouchCredential,
     ...(typeof p.parentGrantDigest === 'string' ? { parentGrantDigest: p.parentGrantDigest } : {}),
+    ...(typeof p.keyNamedBy === 'string' ? { keyNamedBy: p.keyNamedBy } : {}),
   };
   return detectRenamedFields(passport, ISSUER_RENAMED);
 }
@@ -1694,7 +1750,8 @@ function toPassport(p: Obj, cred: Obj): CredentialPassport {
  * document publishes it. Post-quantum by default: a credential with the
  * Ed25519 proof alone is refused unless `requirePostQuantum: false`. A
  * did:key names only its Ed25519 key, so give a did:key issuer's ML-DSA key
- * (`mldsaPublicKey`, `mldsaKeyResolver`) or pin it in the policy file.
+ * (`mldsaPublicKey`, `mldsaKeyResolver`) or pin it in the policy file. Under a
+ * grant that names the agent's key, the root's key is enough.
  *
  * The answer reads the same under both of its names: `valid` and `reason`
  * (the same in every Vouch Protocol SDK).

@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 
 import { Button, Buttons, Card, Lab, Said, Step, Verdicts, type Row } from '../_shared/Steps';
-import { KEY_CALLS, ask, iso, newIdentity, signOne, type Core, type Identity, type Json } from '../_shared/wasm';
+import { KEY_CALLS, ask, iso, mldsaKeysOf, newIdentity, signBoth, type Core, type Identity, type Json } from '../_shared/wasm';
 
 /** `reputation.receipt`, `reputation.score` and `reputation.evaluate`. */
 
@@ -21,7 +21,7 @@ function receipt(core: Core, world: World, members: Json): string {
     now,
     ...members,
   });
-  return signOne(core, credential, world.shop, now);
+  return JSON.stringify(signBoth(core, credential, world.shop, now));
 }
 
 function score(core: Core, world: World) {
@@ -31,6 +31,7 @@ function score(core: Core, world: World) {
     agent: world.agent.did_key,
     receipts: world.receipts.map((r) => r.text),
     publicKeys: { [world.shop.did_key]: world.shop.multikey },
+    mldsaPublicKeys: mldsaKeysOf(world.shop),
     at,
   });
 }
@@ -141,7 +142,7 @@ function Demo({ core, run }: { core: Core | null; run: (f: () => void) => () => 
 
 export default function ReputationDemo() {
   return (
-    <Lab heading="Receipts in, score out" note="Three steps · reputation" needs={[...KEY_CALLS, 'attachProof', 'limitsRules']}>
+    <Lab heading="Receipts in, score out" note="Three steps · reputation" needs={[...KEY_CALLS, 'signDual', 'limitsRules']}>
       {(core, run) => <Demo core={core} run={run} />}
     </Lab>
   );

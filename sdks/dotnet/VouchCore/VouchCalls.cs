@@ -75,11 +75,14 @@ public sealed class CallOptions
     /// <summary>The name the server's policy checks calls against. Left out, it is the one your grant is for. It is never read from the server.</summary>
     public string? Target { get; init; }
 
-    /// <summary>The grant, or grant chain, to sign under, as JSON. Left out, it is the one VOUCH_GRANT names.</summary>
+    /// <summary>The grant, or grant chain, to sign under, as JSON. Left out, it is the one the agent holds (a helper's), else the one VOUCH_GRANT names.</summary>
     public string? ParentCredential { get; init; }
 
     /// <summary>Each call carries both proofs, Ed25519 and ML-DSA. False signs with the Ed25519 key alone, as an identity whose key is held elsewhere must.</summary>
-    public bool PostQuantum { get; init; } = true;
+    public bool PostQuantum { get => PostQuantumChosen ?? true; init => PostQuantumChosen = value; }
+
+    // What the caller set, or null when it is left to the core.
+    internal bool? PostQuantumChosen { get; private init; }
 }
 
 public partial class AgentIdentity
@@ -101,17 +104,18 @@ public partial class AgentIdentity
 
     internal static JsonObject CoreStore(JsonObject request) => Store(request);
 
-    // The grant to sign under, the words that say which it is, and whether
-    // VOUCH_GRANT named it.
+    // The grant to sign under (the one given, else the one this identity holds, else the
+    // one VOUCH_GRANT names), the words that say which it is, and whether VOUCH_GRANT named it.
     internal (JsonNode? Parent, string Under, bool FromEnvironment) GrantUnder(string? given)
     {
         if (!string.IsNullOrEmpty(given)) return (ParseGrant(given), " under the grant", false);
+        if (_held?.DeepClone() is JsonNode held) return (held, " under the grant", false);
         JsonNode? parent = Store(new JsonObject { ["fn"] = "grant", ["did"] = _did })["parentCredential"]?.DeepClone();
         return parent is null ? (null, "", false) : (parent, " under the grant VOUCH_GRANT names", true);
     }
 
     // Sign the core's "sign" object, under the grant the caller named (the one
-    // VOUCH_GRANT names is read where every credential is made).
+    // held and the one VOUCH_GRANT names are read where every credential is made).
     internal string SignRequest(JsonObject sign, string? parentCredential, bool postQuantum)
     {
         var what = new JsonObject();
@@ -149,6 +153,7 @@ public partial class AgentIdentity
                 {
                     ["fn"] = "toolCall", ["tool"] = tool, ["listed"] = listed, ["seen"] = session.Seen,
                     ["target"] = options.Target, ["parentCredential"] = grant.Parent?.DeepClone(),
+                    ["postQuantum"] = options.PostQuantumChosen,
                 };
                 try { answer = CoreRule(Splice(request, "arguments", arguments)); }
                 catch (VouchException e) { throw NotSent("an argument has no JSON form (" + e.Message + ")"); }
@@ -169,13 +174,13 @@ public partial class AgentIdentity
                     throw new CallNotSentException(rounds["tooMany"]!.GetValue<string>());
                 string start = round == 1 ? $"{tool} was not sent" : rounds["notSent"]!.GetValue<string>();
                 string credential;
-                try { credential = SignRequest(sign, grant.FromEnvironment ? null : options.ParentCredential, options.PostQuantum); }
+                try { credential = SignRequest(sign, grant.FromEnvironment ? null : options.ParentCredential, answer["postQuantum"]!.GetValue<bool>()); }
                 catch (VouchException e) { throw new CallNotSentException($"{start}: it cannot be signed{grant.Under} ({e.Message})"); }
                 string result = await session.CallTool(new ToolRequest
                 {
                     Name = tool,
                     Arguments = sent,
-                    Meta = new JsonObject { ["com.vouch-protocol/credential"] = JsonNode.Parse(credential) }.ToJsonString(),
+                    Meta = CallMeta(credential),
                     InputResponses = responses,
                     RequestState = state,
                 }).ConfigureAwait(false);
@@ -258,21 +263,32 @@ public sealed class SignToolsOptions
     /// <summary>A template for the target. Left out, it is the grant's target, else the first of the arguments target, url, endpoint, to, host and service that is text, else agent:tool-call.</summary>
     public string? Target { get; init; }
 
-    /// <summary>A template for the resource, such as "invoices/{invoice_id}". Left out, it is the first of the arguments resource, path, id, invoice_id, query and table that is not null, else the function's name.</summary>
+    /// <summary>A template for the resource, such as "invoices/{invoice_id}". Left out, it is the first of the arguments resource, path, id, invoice_id, query and table that is not null, else the function's name. It is not used under a job card: a call there signs the hash of its own arguments.</summary>
     public string? Resource { get; init; }
 
     /// <summary>The argument that holds what a call spends.</summary>
     public string? Amount { get; init; }
 
+    /// <summary>The grant, or grant chain, to sign under, as JSON. Left out, it is the one the agent holds (a helper's), else the one VOUCH_GRANT names. A call the job card does not allow does not run.</summary>
     public string? ParentCredential { get; init; }
 
     public int? ValidSeconds { get; init; }
 
     /// <summary>Each call carries both proofs, Ed25519 and ML-DSA. False signs with the Ed25519 key alone, as an identity whose key is held elsewhere must.</summary>
-    public bool PostQuantum { get; init; } = true;
+    public bool PostQuantum { get => PostQuantumChosen ?? true; init => PostQuantumChosen = value; }
+
+    // What the caller set, or null when it is left to the core.
+    internal bool? PostQuantumChosen { get; private init; }
 
     /// <summary>Called with each credential and tool name before the function runs.</summary>
     public Action<string, string>? OnSigned { get; init; }
+
+    /// <summary>
+    /// A guard that checks each call under a job card right here, after it is signed and before the
+    /// function runs, so the card's limits hold for a function in this process. Leave it out when a
+    /// server with its own guard checks the call: it would be counted twice. New in 5.1.0.
+    /// </summary>
+    public Guard? Guard { get; init; }
 }
 
 /// <summary>Signs every call an agent's functions make.</summary>
@@ -294,12 +310,13 @@ public static partial class VouchTools
         foreach (var (name, run) in tools)
         {
             if (string.IsNullOrEmpty(name) || run is null) throw new ArgumentException($"SignTools cannot sign '{name}': it needs a name and a function");
-            signed[name] = arguments => Run(agent, name, run, options, arguments);
+            object tool = new();
+            signed[name] = arguments => Run(agent, name, run, options, arguments, tool);
         }
         return signed;
     }
 
-    private static Task<string> Run(AgentIdentity agent, string name, Func<string, string, Task<string>> run, SignToolsOptions options, string arguments)
+    private static Task<string> Run(AgentIdentity agent, string name, Func<string, string, Task<string>> run, SignToolsOptions options, string arguments, object tool)
     {
         SigningRefusedException Cannot(string why) => new($"{name} was not run: {why}");
         AgentIdentity.CheckArguments(arguments, why => Cannot(why));
@@ -315,15 +332,103 @@ public static partial class VouchTools
                 ["fn"] = "functionCall", ["name"] = name, ["target"] = options.Target, ["resource"] = options.Resource,
                 ["amount"] = options.Amount, ["parentCredential"] = parent?.DeepClone(),
                 ["grantFromEnvironment"] = fromEnvironment, ["validSeconds"] = options.ValidSeconds,
+                ["postQuantum"] = options.PostQuantumChosen, ["guard"] = options.Guard is not null,
             };
             answer = AgentIdentity.CoreRule(AgentIdentity.Splice(request, "arguments", arguments));
         }
         catch (VouchException e) { throw Cannot(e.Message); }
         if (answer["refusal"] is JsonNode why) throw new SigningRefusedException(why.GetValue<string>());
+        string sent = answer["arguments"]!.ToJsonString();
+        CheckedCall? call = null;
+        string? passed = null;
+        if (options.Guard is not null)
+        {
+            // How long the credential lasts does not make it another call.
+            var same = (JsonObject)answer["sign"]!.DeepClone();
+            same.Remove("validSeconds");
+            call = new CheckedCall(agent.Did + parent?.ToJsonString() + same.ToJsonString(), Checked.Value);
+            passed = call.HandedOver(tool);
+        }
+        bool counted = passed is not null;
         string credential;
-        try { credential = agent.SignRequest((JsonObject)answer["sign"]!, fromEnvironment ? null : options.ParentCredential, options.PostQuantum); }
+        try { credential = passed ?? agent.SignRequest((JsonObject)answer["sign"]!, fromEnvironment ? null : options.ParentCredential, answer["postQuantum"]!.GetValue<bool>()); }
         catch (VouchException e) { throw Cannot($"it cannot be signed{under} ({e.Message})"); }
-        options.OnSigned?.Invoke(credential, name);
-        return run(answer["arguments"]!.ToJsonString(), credential);
+        if (!counted) options.OnSigned?.Invoke(credential, name);
+        if (call is not null && !call.Went.Guards.Contains(options.Guard!))
+        {
+            var signed = new JsonObject { ["action"] = name, ["credential"] = JsonNode.Parse(credential) };
+            Decision decision = options.Guard!.CheckCall(AgentIdentity.Splice(signed, "arguments", sent), agent.PassesFor(credential), call.Went.Guards);
+            if (!decision.Allowed)
+                throw call.Went.Refused = Cannot("the guard refused it: " + decision.Reason + (decision.Detail is null ? "" : $" ({decision.Detail})")
+                    + (counted ? ". Another guard let it through first, so the call still counts" : ""));
+        }
+        if (call is null) return run(sent, credential);
+        call.Went.Tools.Add(tool);
+        call.Went.Guards.Add(options.Guard!);
+        // The function around this one, which counted the call, says that it counts.
+        return Counted(run, sent, credential, call, counted ? null : answer["counted"]!.GetValue<string>());
+    }
+
+    private static readonly AsyncLocal<CheckedCall?> Checked = new();
+
+    // What one call went through so far: the signed functions, the guards that let it through, and
+    // the refusal of one that did not.
+    private sealed class Passage
+    {
+        internal readonly HashSet<object> Tools = new();
+        internal readonly HashSet<Guard> Guards = new();
+        internal volatile SigningRefusedException? Refused;
+    }
+
+    // A call that a guard here let through and counted, while its function runs. Another signed
+    // function inside it that makes the same call is that call: it runs with the same credential, a
+    // guard that checked it is not asked again, and another guard checks it without counting it twice
+    // in the same store. It is good for one call, so a second one counts, and so does a function that
+    // calls itself.
+    private sealed class CheckedCall
+    {
+        private readonly string _call;
+        private readonly CheckedCall? _outer;
+        private string? _credential;
+
+        internal Passage Went { get; private set; } = new();
+
+        internal CheckedCall(string call, CheckedCall? outer) => (_call, _outer) = (call, outer);
+
+        internal void HandOver(string? credential) => Interlocked.Exchange(ref _credential, credential);
+
+        // The credential of this call when another signed function around this one had it checked and counted.
+        internal string? HandedOver(object tool)
+        {
+            for (CheckedCall? each = _outer; each is not null; each = each._outer)
+            {
+                if (each._call != _call || each.Went.Tools.Contains(tool)
+                    || Interlocked.Exchange(ref each._credential, null) is not string credential) continue;
+                Went = each.Went;
+                return credential;
+            }
+            return null;
+        }
+    }
+
+    // Run a function whose call the guard counted. When it fails, its own error goes on, with
+    // a note in Data["vouchNote"] that the call still counts.
+    private static async Task<string> Counted(Func<string, string, Task<string>> run, string sent, string credential, CheckedCall call, string? said)
+    {
+        call.HandOver(credential);
+        Checked.Value = call;
+        try
+        {
+            string result = await run(sent, credential).ConfigureAwait(false);
+            // A function that a guard inside it refused this call gives no answer.
+            return call.Went.Refused is null ? result : throw call.Went.Refused;
+        }
+        catch (Exception e) when (said is not null && !ReferenceEquals(e, call.Went.Refused))
+        {
+            e.Data["vouchNote"] = said;
+            Console.Error.WriteLine("Vouch Protocol: " + said);
+            throw;
+        }
+        finally { call.HandOver(null); }
     }
 }

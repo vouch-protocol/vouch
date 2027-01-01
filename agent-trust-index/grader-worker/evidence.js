@@ -831,10 +831,113 @@ export async function revocationSignal(document, did, fetchJson, now) {
   return [false, reason];
 }
 
+// The A2A extension whose entry in capabilities.extensions holds a card's
+// credential, in its params. The same rule as vouch/guard/_cards.py.
+const A2A_EXTENSION_URI =
+  "https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md";
+
+/** Whether a card can be read as the Rust core reads it: at most 127 levels
+ * deep, and every text in it whole Unicode text. */
+function isReadable(value, levels = 127) {
+  if (typeof value === "string") return value.isWellFormed();
+  if (value === null || typeof value !== "object") return true;
+  return (
+    levels > 0 &&
+    Object.entries(value).every(([name, inner]) => name.isWellFormed() && isReadable(inner, levels - 1))
+  );
+}
+
+/** Whether a card holds a number above 2^53 - 1, or below its negative.
+ * JSON.parse may have rounded it, so nothing is graded on it. */
+function tooLarge(value) {
+  const left = [value]; // no recursion, so a card may nest as deep as it likes
+  while (left.length) {
+    const one = left.pop();
+    if (typeof one === "number" && !(Math.abs(one) <= Number.MAX_SAFE_INTEGER)) return true;
+    if (one !== null && typeof one === "object") for (const inner of Object.values(one)) left.push(inner);
+  }
+  return false;
+}
+
+/** The entries of a card that declare the extension. */
+function declarations(card) {
+  const extensions = isObject(card.capabilities) ? list(card.capabilities, "extensions") : [];
+  return extensions.filter((e) => isObject(e) && e.uri === A2A_EXTENSION_URI);
+}
+
+/** The credential on a card, or why it cannot be read: [credential, problem]. */
+function cardCredential(card) {
+  if (tooLarge(card)) return [null, "the card holds a number larger than 2^53 - 1"];
+  if (!isReadable(card)) return [null, "not valid JSON"];
+  const ours = declarations(card);
+  if (!ours.length) return [card.vouchCredential, null];
+  if (ours.length > 1 || Object.hasOwn(card, "vouchCredential")) {
+    return [
+      null,
+      "the card must list the Vouch Protocol extension once, with its one credential in that entry's params.vouchCredential and none at the top",
+    ];
+  }
+  if (Object.hasOwn(card, "signatures") && !areSignatures(card.signatures)) {
+    return [null, "the card's signatures are not written the way A2A writes them"];
+  }
+  const credential = isObject(ours[0].params) ? ours[0].params.vouchCredential : null;
+  if (credential !== null && credential !== undefined && !isObject(credential)) {
+    return [null, "credential must be a JSON object"];
+  }
+  return [credential, null];
+}
+
+/** The digest a card's credential must carry: of the card without its
+ * credential, and without the signatures of a card that declares the extension. */
+async function cardDigest(card) {
+  const [ours] = declarations(card);
+  const without = ({ [ours ? "signatures" : "vouchCredential"]: _, ...rest }) => rest;
+  const body = without(card);
+  if (ours) {
+    const extensions = card.capabilities.extensions.map((entry) => {
+      if (entry !== ours || !isObject(entry.params)) return entry;
+      const { vouchCredential: _, ...params } = entry.params;
+      return { ...entry, params };
+    });
+    body.capabilities = { ...card.capabilities, extensions };
+  }
+  const digest = await sha256(jcs(body));
+  return `sha256:${Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+
+function areSignatures(value) {
+  const names = ["protected", "signature", "header"];
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (one) =>
+        isObject(one) &&
+        typeof one.protected === "string" &&
+        typeof one.signature === "string" &&
+        Object.keys(one).every((name) => names.includes(name)) &&
+        (!Object.hasOwn(one, "header") || isObject(one.header)),
+    )
+  );
+}
+
+/** What a card's credential is bound to: its url, else that of its first
+ * interface (A2A 1.0), else its name. */
+function cardIdentity(card) {
+  if (typeof card.url === "string" && card.url) return card.url;
+  for (const field of ["supportedInterfaces", "supported_interfaces"]) {
+    if (Array.isArray(card[field]) && card[field].length) {
+      const url = isObject(card[field][0]) ? card[field][0].url : null;
+      if (typeof url === "string" && url) return url;
+      break;
+    }
+  }
+  return typeof card.name === "string" && card.name ? card.name : "a2a:agent";
+}
+
 export async function cardIdentitySignal(card, doc, did, now) {
   if (!isObject(card)) return ["no", "no agent card"];
-  const credential = card.vouchCredential;
-  let problem = "carries no vouchCredential";
+  const [credential, unread] = cardCredential(card);
+  let problem = unread ? `its vouchCredential cannot be read: ${unread}` : "carries no vouchCredential";
   if (isObject(credential)) {
     const [resolved, missing] = resolveDocument(doc, did);
     if (doc === null || doc === undefined) {
@@ -844,17 +947,22 @@ export async function cardIdentitySignal(card, doc, did, now) {
     } else {
       let [ok, why] = await verifyAssertion(credential, resolved, did, now);
       if (ok) {
-        let expected = "a2a:agent";
-        if (typeof card.url === "string" && card.url) expected = card.url;
-        else if (typeof card.name === "string" && card.name) expected = card.name;
+        const expected = cardIdentity(card);
         const subject = credential.credentialSubject;
         const intent = isObject(subject) ? subject.intent : null;
         const target = isObject(intent) ? intent.target : null;
-        if (target === expected) return ["verified", `vouchCredential ${why}`];
-        why =
-          typeof target === "string"
-            ? `is bound to ${shown(target) ?? "an unprintable target"}, not ${shown(expected) ?? "this card"}`
-            : "names no target";
+        if (target === expected) {
+          const digest = intent.cardDigest;
+          if (digest === (await cardDigest(card))) return ["verified", `vouchCredential ${why}`];
+          why =
+            digest === null || digest === undefined
+              ? "names no cardDigest"
+              : "does not match the card, which was changed after it was signed";
+        } else if (typeof target === "string") {
+          why = `is bound to ${shown(target) ?? "an unprintable target"}, not ${shown(expected) ?? "this card"}`;
+        } else {
+          why = "names no target";
+        }
       }
       problem = `its vouchCredential ${why}`;
     }

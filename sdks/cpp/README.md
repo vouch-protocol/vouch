@@ -79,18 +79,17 @@ int main() {
 
   // Delegate: the helper may read customers for you.
   vouch::AgentIdentity helper = vouch::AgentIdentity::create();
-  std::string grant = boss.delegate(helper.did(), "read_customer", "crm", "customers");
+  std::string grant = boss.delegate(helper.agent_line(), "read_customer", "crm", "customers");
   vouch::SignOptions under;
   under.parent_credential = grant;
   std::string asked = helper.sign("read_customer", "crm", "customers/7", under);
 
   // Guard: the function runs only when the call is allowed. Both credentials
-  // carry two proofs, Ed25519 and ML-DSA. A did:key names only the Ed25519
-  // key, so the guard pins each signer's ML-DSA key with trust_key.
+  // carry two proofs, Ed25519 and ML-DSA. The guard pins only the boss: the
+  // grant names the helper's ML-DSA key, because it was made with its line.
   vouch::Guard gate(vouch::Rules("crm")
                         .trusted_root(boss.did())
                         .trust_key(boss)
-                        .trust_key(helper)
                         .allow("read_customer", "customers/**"));
   std::string row = gate.run(asked, vouch::Call("read_customer", "customers/7"),
                              [] { return std::string("customer 7"); });
@@ -139,12 +138,12 @@ std::string row = gate.run(credential, vouch::Call("read_customer", "customers/7
 ```
 
 - Rules in code: `vouch::Rules("crm").trusted_root(boss_did).allow("read_customer", "customers/**")`. Give it to `vouch::Guard` in place of the policy.
-- Pin each signer's keys with `trust_key(did, ed25519_multikey, mldsa_multikey)`, or `trust_key(identity)` for an identity you hold. A did:key names only the Ed25519 key, so the guard needs the ML-DSA key pinned to check the post-quantum proof. A DID's keys are pinned once.
+- Pin each signer's keys with `trust_key(did, ed25519_multikey, mldsa_multikey)`, or `trust_key(identity)` for an identity you hold. A did:key names only the Ed25519 key, so the guard needs the ML-DSA key pinned to check the post-quantum proof. An agent you gave a grant to needs no pin when the grant names its key: `boss.delegate(helper.agent_line(), ...)`. A DID's keys are pinned once.
 - To get the answer without running anything, call `gate.check(credential, call)`. Read `allowed()`. On a no, `help()` says what the caller can do next.
 - For an MCP server, call `gate.check_tool_call(params_json, "customers/{id}")`. On a yes, run `tool()` with `arguments_json()`. Give it the tool's input schema too, as the last argument, when the tool has one.
 - With more than one server, write a `vouch::ReplayStore` that they share, and give it as `GuardOptions::replay_store`.
 - To accept a `did:web` or `did:webvh` caller, or to check a status list, give the guard your own `fetch_document`, `fetch_did_log` and `fetch_status_list` functions. `vouch::safe_fetch_did_document`, `safe_fetch_did_log` and `safe_fetch_json` below can do the fetching.
-- The guard can also check a revocation list (`RevocationRegistry`), authority epochs (`AuthorityEpochs`), the calling workload (`SpiffeBindings`), agent cards (`check_agent_card`), OpenAI tool calls (`check_openai_tool_call`) and Hasura requests (`HasuraWebhook`), and hand each decision to your tracer (`GuardOptions::on_span`).
+- The guard can also check a revocation list (`RevocationRegistry`), authority epochs (`AuthorityEpochs`), the calling workload (`SpiffeBindings`), agent cards (`check_agent_card`), OpenAI tool calls (`check_openai_tool_call`) and Hasura requests (`HasuraWebhook`), and hand each decision to your tracer (`GuardOptions::on_span`). A card that lists the Vouch Protocol A2A extension (`vouch::A2A_EXTENSION_URI`) has its credential in that entry: see [the guide](https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md).
 
 ### Where revocations are kept, and trace spans
 
@@ -180,6 +179,7 @@ charge.amount = "body:total";
 
 A few things to know:
 
+- Many servers stop a header at 8 KB, and a credential can be larger. So a request with a JSON body can carry it there, as `{"vouchProtocol": {"credential": {...}}, ...}`, with `livePass` and `sessionProof` beside it (new in 5.1.0). The credential then names the URL and `#sha256:` with the SHA-256 of the other members in canonical form (RFC 8785). A request that uses the body and a header is refused. On a route with its own `resource` or with `bind_body` off, the signature does not cover the body, so the guard does not look in it, and `looked_in_body` in the answer is false: use nothing from `vouchProtocol` there. Set `body_credential = true` to take a credential from the body there too. The guard then refuses a body it cannot read whole as JSON.
 - `target` is the whole path the client asked for. A router that takes a prefix off, such as `/admin`, still counts: a credential for `/x` does not open `/admin/x`.
 - `path:total` is a path parameter in `route.params`, and `body:total` is a member of the JSON body. Write the place your handler reads. Plain `total` works too, and the guard then looks in the path, then in the JSON body, or in the query on a `GET`. When it reads the amount outside the path, it logs once what to write. For the query, write `query:total`, and read it from the query and nowhere else. A request that also says the amount somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused.
 - Beside an amount in the URL, a body the guard cannot look into, such as an upload, is refused. Set `route.body_has_no_amount = true` when the handler never takes the amount from the body.
@@ -362,6 +362,26 @@ server.trust(partner_did, partner_public_key_b64, partner_mldsa_public_key_b64);
 - Reasoned actions and escrow receipts carry the same two proofs. To sign one, give `mldsaSecretKey` and `mldsaPublicKey` beside the seed, or `"postQuantum": false`. To check one, give the signer's ML-DSA Multikey as `mldsaPublicKey` (the escrow's as `escrowMldsaPublicKey`), or `"requirePostQuantum": false` to accept the Ed25519 proof alone.
 - An ML-DSA key is written as a Multikey that starts with "u". The older "z" form is refused.
 
+## Signed records carry both signatures (new in 5.1.0)
+
+Budgets, reputation receipts, governor records, audit heads and the other signed records carry two signatures, Ed25519 and ML-DSA, and a check asks for both. A signer with no ML-DSA key, or with its key held elsewhere, is refused. `vouch init --add-post-quantum-key` adds one to a saved identity. A check takes the signer's ML-DSA key from you, never from the record.
+
+```cpp
+#include <iostream>
+#include "vouch_reputation.hpp"
+
+vouch::AgentIdentity bank = vouch::AgentIdentity::create();
+const std::string ed25519 = bank.did().substr(std::string("did:key:").size());
+const std::string mldsa = vouch::multikey::encode_mldsa_public(
+    vouch::detail::base64_bytes(bank.mldsa_public_key_b64()));
+
+std::string receipt = vouch::reputation::build_state_receipt(
+    bank, R"({"agent":"did:web:agent.example","interactionId":"i-1","action":"pay","result":"success"})");
+std::cout << vouch::reputation::verify_state_receipt(receipt, ed25519, mldsa).allowed << "\n";
+```
+
+For records made with 5.0.0 or older, which have one signature, turn the check off with `require_post_quantum = false` (an argument, `BudgetVerifier::require_post_quantum(false)`, or `"requirePostQuantum": false` in a JSON request). To sign with the Ed25519 key alone, set `post_quantum = false`, or `"postQuantum": false`.
+
 ## Audit trail, history and actions that wait
 
 Keep a log where a changed or missing line shows, look back at what an agent
@@ -375,6 +395,8 @@ vouch::AuditTrail trail("audit.jsonl");
 trail.append("pay", "did:web:agent.example", "invoice-7");
 std::cout << trail.verify(); // {"ok":true, ...}
 ```
+
+`signed_head` takes the signer's ML-DSA keys as `mldsaSecretKey` and `mldsaPublicKey`, and a check of that head takes its ML-DSA Multikey: `trail.verify(head, ed25519, mldsa)`.
 
 ## Fetch safely, and sign through the sidecar
 
@@ -425,6 +447,19 @@ classical.post_quantum = false;
 std::string paid = remote.sign("pay", "bank", "accounts/7", classical);
 ```
 
+### Sign an agent card
+
+```cpp
+#include <iostream>
+#include "vouch.hpp"
+
+// The card exactly as you will serve it. Every address in it must be the agent's own.
+vouch::AgentIdentity billing = vouch::AgentIdentity::create("agents.example.com");
+std::string signed_card = billing.sign_agent_card(
+    R"({"name": "Billing agent", "url": "https://agents.example.com/a2a"})");
+std::cout << signed_card << "\n";
+```
+
 ### Say how much, and hand on a smaller permission (new in 5.0.0)
 
 ```cpp
@@ -437,7 +472,7 @@ vouch::AgentIdentity helper = vouch::AgentIdentity::create();
 // The helper may pay from this account, at most 50 each time.
 vouch::DelegateOptions cap;
 cap.max_spend = 50;
-std::string grant = boss.delegate(helper.did(), "pay", "bank", "accounts/7", cap);
+std::string grant = boss.delegate(helper.agent_line(), "pay", "bank", "accounts/7", cap);
 
 vouch::SignOptions pay;
 pay.parent_credential = grant;
@@ -447,7 +482,6 @@ std::string credential = helper.sign("pay", "bank", "accounts/7", pay);
 // A third party accepts the helper because its permission starts at the boss.
 vouch::AgentIdentity server = vouch::AgentIdentity::create();
 server.trust(boss.did(), boss.public_key_b64(), boss.mldsa_public_key_b64());
-server.trust(helper.did(), helper.public_key_b64(), helper.mldsa_public_key_b64());
 vouch::AgentVerifyOptions from;
 from.trusted_root = {boss.did()};
 vouch::VerifyOutcome outcome = server.verify(credential, from);
@@ -528,13 +562,20 @@ refuses the call.
 ```cpp
 #include <iostream>
 #include "vouch_guard.hpp"
+#include "vouch_trust.hpp"
 
+using vouch::detail::Json;
 auto registry = std::make_shared<vouch::RevocationRegistry>();
 registry->revoke("did:web:rogue.example");
 
-// Cancel every grant given before an authority's latest epoch.
+// Cancel every grant given before an authority's latest epoch. Pin both keys
+// of the authority; a did:key already names the Ed25519 one.
+const Json mldsa = Json::parse(vouch::generate_mldsa());  // stands in for the authority's
+const std::string authority_mldsa = vouch::multikey::encode_mldsa_public(
+    vouch::detail::base64_bytes(mldsa.at("public_b64").as_text()));
 auto epochs = std::make_shared<vouch::AuthorityEpochs>(
-    R"(["did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"])");
+    R"({"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH":{"ed25519":null,"mldsa":")" +
+    authority_mldsa + "\"}}");
 
 vouch::GuardOptions options;
 options.replay_store = std::make_shared<vouch::MemoryReplayStore>(10000);
@@ -771,7 +812,7 @@ std::string restored = vouch::recovery_recover_identity(parts, key.did);
 
 ### Records you can check later (new in 5.0.0)
 
-These take and give JSON text. The signer holds a key.
+These take and give JSON text. The signer holds its Ed25519 seed and its ML-DSA key pair.
 
 ```cpp
 #include <iostream>
@@ -784,7 +825,8 @@ const std::string public_b64 =
     vouch::detail::base64_encode(vouch::ed25519_public_from_did_key(key.did));
 const std::string signer = "{\"did\":\"" + key.did + "\",\"verificationMethod\":\"" + key.did +
                            "#key-1\",\"created\":\"2026-07-01T00:00:00Z\",\"seed\":\"" +
-                           key.seed_b64 + "\"}";
+                           key.seed_b64 + "\",\"mldsaSecretKey\":\"" + key.mldsa_secret_b64 +
+                           "\",\"mldsaPublicKey\":\"" + key.mldsa_public_b64 + "\"}";
 
 // Say what you expect before an action.
 std::string committed = vouch::commit_outcome(
@@ -805,8 +847,11 @@ ask.set("chain", chain);
 ask.set("context", Json::text(R"({"action":"pay","amount":50})"));
 ask.set("rootIssuer", Json::text(key.did));
 ask.set("now", Json::text("2026-07-01T00:10:00Z"));
-std::string verdict = vouch::verify_capability(ask.dump(), [](const std::string&) {
-  return std::string();  // a did:key carries its own key
+const std::string mldsa = vouch::multikey::encode_mldsa_public(
+    vouch::detail::base64_bytes(key.mldsa_public_b64));
+std::string verdict = vouch::verify_capability(ask.dump(), [&](const std::string&) {
+  // A did:key carries its Ed25519 key. The ML-DSA key is pinned beside it.
+  return R"({"ed25519":null,"mldsa":")" + mldsa + "\"}";
 });
 std::cout << verdict << "\n";
 
@@ -849,6 +894,8 @@ std::string state = vouch::detail::take(
         ("{\"issuerDid\":\"" + key.did +
          R"(","credentialId":"urn:uuid:4","authorityEpoch":1,"status":"active",)"
          R"("validFrom":"2026-07-01T00:00:00Z","validUntil":"2026-07-02T00:00:00Z",)"
+         "\"mldsaSecretKey\":\"" + key.mldsa_secret_b64 + "\",\"mldsaPublicKey\":\"" +
+         key.mldsa_public_b64 + "\","
          "\"seed\":\"" + key.seed_b64 + "\",\"verificationMethod\":\"" + key.did +
          R"(#key-1","created":"2026-07-01T00:00:00Z"})")
             .c_str(),
@@ -878,7 +925,7 @@ std::cout << proven << "\n";
 ```
 
 `vouch::verify_authority_state_bound(state_json, request_json)` checks a signed
-authority state against the authorities you trust.
+authority state against the authorities you trust, with both their keys.
 
 ### Robots, media and messages (new in 5.0.0)
 
@@ -907,11 +954,16 @@ std::vector<uint8_t> picture = {'p', 'i', 'x'};
 Json who = Json::object();
 who.set("did", Json::text(key.did));
 who.set("displayName", Json::text("Ana"));
+who.set("mldsaSecretKey", Json::text(key.mldsa_secret_b64));
+who.set("mldsaPublicKey", Json::text(key.mldsa_public_b64));
 std::string record = vouch::media::sign_image_native(
                          picture, vouch::detail::base64_bytes(key.seed_b64), who)
                          .at("record")
                          .as_text();
-bool genuine = vouch::media::verify_image_native(picture, record).at("valid").as_boolean();
+Json keys = Json::object();
+keys.set("mldsaPublicKey", Json::text(vouch::multikey::encode_mldsa_public(
+                               vouch::detail::base64_bytes(key.mldsa_public_b64))));
+bool genuine = vouch::media::verify_image_native(picture, record, keys).at("valid").as_boolean();
 
 // Send a message to an agent by its DID, whatever the route.
 struct Http : vouch::transport::Transport {
@@ -998,7 +1050,6 @@ vouch::Policy policy =
         R"({"version":1,"target":"crm","credential":{"maxGrantLifetime":"30d"},"rules":[]})")
         .trusted_root(boss.did())
         .trust_key(boss)
-        .trust_key(helper)
         .allow("read", "reports/**", not_pay)
         .policy();
 
@@ -1010,7 +1061,7 @@ std::cout << policy.check(boss.did(), "read", "crm", "reports/pay/7").allow << "
 vouch::DelegateOptions long_grant;
 long_grant.valid_seconds = 90 * 86400;
 vouch::SignOptions under;
-under.parent_credential = boss.delegate(helper.did(), "read", "crm", "reports", long_grant);
+under.parent_credential = boss.delegate(helper.agent_line(), "read", "crm", "reports", long_grant);
 std::string asked = helper.sign("read", "crm", "reports/q1", under);
 
 vouch::Guard gate(policy);
@@ -1179,7 +1230,7 @@ vouch::Decision decision = guard.check_call(request);  // never throws
 // On a yes, run the tool with exactly the request's "arguments".
 ```
 
-A helper's grant and its calls carry the Ed25519 proof alone by default. A helper is made while the job runs, so no guard can pin its ML-DSA key. The guard lets these calls through under its default policy when it pins the card's owner with both keys in `trust.keys`, and the card itself still needs both proofs. Set `post_quantum = true` in `HelperOptions` or `SignCallOptions` for an agent whose ML-DSA key the guard pins: a pinned key always needs its proof.
+A helper's grant and its calls carry both signatures, Ed25519 and ML-DSA. A helper gets both keys when it is made, and its grant names them. The job card names the lead's keys when you make it for `agent.agent_line()`. So a guard has to know one thing: the owner's two keys, in `trust.keys`. A card for a DID alone, or a helper made with 5.0.0, names no second key: when the guard pins the owner with both keys, it checks that agent's Ed25519 signature, and the log names the agent. When the owner is not pinned this way, the guard refuses the call. To take one signature for every call, set `requirePostQuantum` to false in the policy's `credential`, make the card for the DID alone, and set `post_quantum = false` in `HelperOptions` and `SignCallOptions`.
 
 Give the card once: after `helper` or `sign_call` worked with `parent_credential`, the agent keeps the card, and later calls need none. A helper is made only under a job card. When the server needs a live session, pass the live pass with the call: `vouch::CheckCallOptions with; with.live_pass = pass_json; guard.check_call(request, with);`. For a card counted at a vitals service, that is the job pass, with the session proof in `with.session_proof`.
 
@@ -1192,3 +1243,24 @@ A card counted at a vitals service needs two things with each call: that card's 
 Guards on several servers count one card at the vitals service it names (`vouch vitals --counter`). Include `vouch_job_vitals.hpp` and give each guard the counter there: `guard_options.job_store = std::make_shared<vouch::job::VitalsJobStore>("http://127.0.0.1:8088", vitals_did, store_id)`, where `store_id` is the card's `countedAt.store`, or the vitals DID when the card names `countedAt.vitals`. The guard sends each signed call to the vitals service, which checks it again, counts it and signs its answer. The guard believes only that service's answer to that very call, and asks once more, right before it allows the call, whether the job was stopped. Plain http goes only to this machine; use https for any other. When the counter cannot be reached, every call under the card is refused. A call can use a slot and still be refused, when its answer comes too late or the job was stopped in between, so a limit is never passed.
 
 When the owner's key has an ML-DSA part, as `AgentIdentity::create` makes it, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44. The guard checks both.
+
+### A helper with wrapped tools (new in 5.1.0)
+
+Wrap your own functions once with `vouch::sign_tools`, and give it the helper. Each call is signed under the card the helper holds, and says exactly which arguments it is for. Include `vouch_call.hpp`.
+
+```cpp
+auto tools = vouch::sign_tools(helper, {
+    {"crm_lookup", [&](const std::string& arguments, const std::string& credential) {
+       return look_up(arguments, credential);  // your function: send both to the tool's server
+     }},
+});
+std::string customer = tools.at("crm_lookup")(R"({"customer_id": "C1"})");
+```
+
+`helper.call(session, "crm_lookup", arguments)` does the same for a tool on a guarded MCP server.
+
+A call the card does not allow, or outside the helper's own grant, is not signed and does not run. Each call carries both signatures, Ed25519 and ML-DSA. A helper's do too: its grant names its ML-DSA key. `post_quantum = false` signs with Ed25519 alone. A grant you pass in (`parent_credential`) is used first, then the one the helper holds, then the one `VOUCH_GRANT` names. The server gives its guard the name, the arguments and the credential as one request, as `check_call` above takes it.
+
+A card counted at a vitals service (`countedAt.vitals`) needs a live session. Start it at that service, and each MCP call under the card sends its job pass and session proof by itself (include `vouch_job_vitals.hpp`): `helper.start_heartbeats_at("http://127.0.0.1:8088")`. `job_pass` and `session_proof` give the two for a call you send yourself. New in 5.1.0.
+
+The tool runs with exactly the arguments that were signed. When a server lists what a tool takes, a call with an argument the tool does not take is refused. When the card's line goes by an argument, a tool that takes any argument gets only the ones it lists. One that lists none gets the ones that line names. A lead keeps the job card it made a helper under, and its wrapped tools and MCP calls sign the calls the card names under it. Its other tool calls are signed as before, as ordinary calls. `sign` and `delegate` stay under the card. A replica of a helper signs under the card too. The tools of a replica with no card sign ordinary calls: pass its grant as `parent_credential` to sign them under it. Handing on a part of the card (`delegate`) gives back the whole chain, for the other agent to sign with.

@@ -67,6 +67,9 @@ func DisableTelemetry() { telemetryOn.Store(nil) }
 // TelemetryEnabled is true after EnableTelemetry.
 func TelemetryEnabled() bool { return telemetryOn.Load() != nil }
 
+// Python's \s, for a regular expression.
+const spaces = `\t-\r\x1c-\x20\x85\xa0\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}`
+
 var didInText = regexp.MustCompile(`(?i)did:[^` + spaces + "`'\"()]+")
 
 var reasonCode = regexp.MustCompile(`^[a-z0-9_]+$`)

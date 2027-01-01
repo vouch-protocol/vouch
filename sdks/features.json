@@ -203,7 +203,25 @@
         "isGrantIntent", "isReplicaGrant", "knownGrantKeys", "parentGrants", "parentProofBinding",
         "presentedChainProblem", "UncheckedGrant", "UncheckedGrant.String",
         "vouch.delegation.grants.*", "WithGrantRole", "AgentIdentity::delegate_with",
-        "DelegateOptions", "AgentIdentity.DelegateOptions", "AgentIdentity.DelegateOptions.*"
+        "DelegateOptions", "AgentIdentity.DelegateOptions", "AgentIdentity.DelegateOptions.*",
+        "delegatee_keys::*"
+      ]
+    },
+    {
+      "id": "sign.agentLine",
+      "what": "The line an agent hands to whoever gives it a permission: its name and its public keys. The grant then names those keys, so a server pins the company alone.",
+      "names": {
+        "python": "vouch.agent.AgentIdentity.agent_line",
+        "typescript": "agentLine",
+        "go": "signer.AgentIdentity.AgentLine",
+        "rust": "sdk::AgentIdentity::agent_line",
+        "cpp": "vouch::AgentIdentity::agent_line",
+        "dotnet": "AgentIdentity.AgentLine",
+        "java": "AgentIdentity.agentLine",
+        "swift": "AgentIdentity.agentLine()"
+      },
+      "also": [
+        "readAgentLine", "NameDelegatee", "ReadAgentLine", "WriteAgentLine"
       ]
     },
     {
@@ -221,7 +239,9 @@
       },
       "also": [
         "aiSdkRefusalText", "AiSdkSigningRefused", "current_credential", "signed",
-        "signMastraTools", "vouch.autosign.*", "vouch.integrations.*",
+        "signMastraTools", "vouch.autosign.*", "vouch.autosign.GuardCheck",
+        "vouch.autosign.GuardCheck.arun", "vouch.autosign.GuardCheck.counted",
+        "vouch.autosign.GuardCheck.run", "vouch.autosign.guard_setting", "vouch.integrations.*",
         "vouch.integrations.adk.RiskPolicy", "vouch.integrations.adk.RiskPolicy.evaluate",
         "vouch.integrations.adk.RiskPolicy.record_high_risk_call", "signAiSdkTools",
         "SigningRefused", "VouchTools", "VouchTools.SignToolsOptions.*", "SigningRefused.Help",
@@ -482,7 +502,8 @@
         "GuardOptions::authority_source", "GuardOptions::clock", "GuardOptions::epochs",
         "GuardOptions::escrow_key", "GuardOptions::fetch_did_log", "GuardOptions::fetch_document",
         "GuardOptions::fetch_status_list", "GuardOptions::last_pulse", "GuardOptions::log",
-        "GuardOptions::new", "GuardOptions::replay_store", "guard_rules", "rules_json"
+        "GuardOptions::new", "GuardOptions::replay_store", "guard_rules", "rules_json",
+        "Call.callersByName"
       ]
     },
     {
@@ -517,11 +538,11 @@
         "swift": "HttpGuard.check(_:_:)"
       },
       "also": [
-        "argsDigest", "http_resource", "refusalResponse", "RouteGuard.check_request",
-        "status_for", "HttpCall*", "HttpRoute*", "HttpDecision*", "HttpGuard", "HttpGuard.new",
-        "HttpGuard.Protect", "HTTPPassport", "NewHTTPGuard", "HttpDecision",
-        "HttpDecision.allowed", "HttpRoute", "HttpRoute.new", "HttpRoute.resource",
-        "HttpResource", "HttpResource*"
+        "argsDigest", "http_body::read", "http_body::read_whole", "http_resource",
+        "refusalResponse", "RouteGuard.check_request", "status_for", "HttpCall*", "HttpRoute*",
+        "HttpDecision*", "HttpGuard", "HttpGuard.new", "HttpGuard.Protect", "HTTPPassport",
+        "NewHTTPGuard", "HttpDecision", "HttpDecision.allowed", "HttpRoute", "HttpRoute.new",
+        "HttpRoute.resource", "HttpResource", "HttpResource*"
       ]
     },
     {
@@ -591,7 +612,7 @@
       },
       "also": [
         "guard_authority_refusal", "AuthorityEpochs.Facts", "AuthorityEpochs.WithoutRevoked",
-        "AuthoritySourceFunc", "AuthoritySourceFunc.Facts"
+        "AuthoritySourceFunc", "AuthoritySourceFunc.Facts", "AuthorityEpochs.require_post_quantum"
       ]
     },
     {
@@ -684,6 +705,24 @@
         "MemoryRevocationStore.Revoke", "MemoryRevocationStore.Reinstate",
         "MemoryRevocationStore::new", "RevocationRegistry::with_store",
         "RevocationStore::is_revoked", "RevocationStore::reinstate", "RevocationStore::revoke"
+      ]
+    },
+    {
+      "id": "agent_card.sign",
+      "what": "Sign an agent card (A2A), so others can check who stands behind it.",
+      "names": {
+        "python": "vouch.integrations.a2a.sign_agent_card",
+        "typescript": "AgentIdentity.signAgentCard",
+        "go": "signer.AgentIdentity.SignAgentCard",
+        "rust": "sdk::AgentIdentity::sign_agent_card",
+        "cpp": "vouch::AgentIdentity::sign_agent_card",
+        "dotnet": "AgentIdentity.SignAgentCard",
+        "java": "AgentIdentity.signAgentCard",
+        "swift": "AgentIdentity.signAgentCard(_:options:)"
+      },
+      "also": [
+        "AgentCardOptions", "AgentIdentity.AgentCardOptions", "AgentIdentity.AgentCardOptions.*",
+        "AgentIdentity::sign_agent_card_with", "Signer.SignAgentCard"
       ]
     },
     {
@@ -857,7 +896,8 @@
         "url_text", "RuleSet.fenceHit", "RuleSet.fenceMap", "Decision.FenceNote", "IsURL",
         "LooksLikeURL", "RuleSet.CheckChain", "RuleSet.CoversEverythingUnderChain",
         "RuleSet.FenceHit", "RuleSet.FenceHitChain", "RuleSet.HasExcepts", "URLParts", "URLTail",
-        "RuleSet::fence_hit", "RuleSet::action_tiers"
+        "RuleSet::fence_hit", "RuleSet::action_tiers", "RuleSet::strictest_tier", "RuleSet::dids",
+        "Policy::callers_by_name"
       ]
     },
     {
@@ -1483,7 +1523,22 @@
         "mldsaSuiteOfPublic", "ReplicaOptions.postQuantum", "Bool", "GenerateMLDSAKey",
         "MLDSACryptosuite", "ParseMLDSAPrivateKey", "ParseMLDSAPublicKey",
         "AgentIdentity.sign_post_quantum", "AgentIdentity.add_post_quantum_key",
-        "Signer.sign_post_quantum"
+        "Signer.sign_post_quantum", "SecondSignature", "SecondSignature.with_key",
+        "SecondSignature.ed25519_alone", "AgentIdentity.public_key_mldsa_multikey",
+        "record_proof::ProofRule", "record_proof::ProofRule::both", "record_proof::SecondProof",
+        "record_proof::SecondProof::from_json", "record_proof::SecondProof::to_json",
+        "record_proof::SecondProof::with_key", "record_proof::note_mldsa_key_missing",
+        "record_proof::note_post_quantum_required", "BudgetVerifier.second_signature",
+        "BudgetVerifier::mldsa_public_key", "BudgetVerifier::require_post_quantum",
+        "governor::IssuingEpochs::post_quantum", "Budgets.NewBudget.postQuantum",
+        "Governor.CallOptions.postQuantum", "Governor.TaskRequest.postQuantum", "RecordChecking",
+        "RecordChecking.mldsaPublicKey", "RecordChecking.requirePostQuantum",
+        "AuditTrail.open_with", "AuditTrail.read_with", "AuditTrail.verify_with",
+        "ReputationLedger.apply_resolution_with", "evaluate_reputation_with",
+        "verify_decision_record_with", "verify_dispute_with", "verify_dispute_resolution_with",
+        "verify_mandate_within_budget_with", "verify_penalty_receipt_with",
+        "verify_reputation_credential_with", "verify_reputation_proof_with",
+        "verify_state_receipt_with", "vouch.crypto.record_proofs.*"
       ]
     },
     {
@@ -1713,9 +1768,14 @@
         "Call.session_proof", "vouch.heartbeat.job_freezes.*", "HeartbeatSession.job_session",
         "HeartbeatSession.restart_secret", "HeartbeatVitals.job_frozen",
         "HeartbeatVitals.job_session", "HeartbeatVitals.unfreeze_job_passes",
-        "Job.passContext(_:)", "Job.sessionKeyOf(_:)", "Job.sessionProof(_:sessionSeed:created:)",
+        "Job.passContext(_:)", "Job.vitalsKeys(_:ownerMldsaPublicKey:given:)", "jobVitalsKeys",
+        "JobVitalsKeys", "Job.VitalsKeys", "Job.vitalsKeys", "job_vitals_keys", "Job.vitals_keys",
+        "Job.sessionKeyOf(_:)", "Job.sessionProof(_:sessionSeed:created:)",
         "Job.sessionProofProblem(_:call:sessionKey:now:)", "AgentIdentity.session_proof",
-        "AgentIdentity.job_pass", "jobPassContext", "sessionKeyOf", "sessionProof",
+        "AgentIdentity.job_pass", "AgentIdentity.start_heartbeats_at",
+        "AgentIdentity.StartHeartbeatsAt", "AgentIdentity.startHeartbeatsAt",
+        "AgentIdentity.HeartbeatsAtOptions*", "Guard.refusal",
+        "VouchTools.SignToolsOptions.guard", "jobPassContext", "sessionKeyOf", "sessionProof",
         "sessionProofProblem", "Job.PassContext", "Job.SessionKeyOf", "Job.SessionProof",
         "Job.SessionProofProblem", "Call.sessionProof", "Job.passContext", "Job.sessionKeyOf",
         "Job.sessionProof", "Job.sessionProofProblem", "GuardOptions::job_store",
@@ -1744,7 +1804,8 @@
         "Guard.CheckCallOptions.consume", "Guard.CheckCallOptions.livePass",
         "Guard.CheckCallOptions.peerSpiffeId", "Guard.CheckCallOptions.sessionProof",
         "Guard.CheckCallOptions.spiffeBinding", "Guard.CheckCallOptions.peerCertificate",
-        "Guard.CheckCallOptions.target", "Guard.CheckCallOptions.tier"
+        "Guard.CheckCallOptions.target", "Guard.CheckCallOptions.tier",
+        "Guard.CheckCallOptions.callersByName"
       ]
     },
     {
@@ -1801,7 +1862,8 @@
         "RecordCheck.subject", "ReputationScore", "ReputationScore.decayApplied",
         "ReputationScore.did", "ReputationScore.lastActionAt", "ReputationScore.score",
         "ReputationScore.successRate", "ReputationScore.tier", "ReputationScore.totalActions",
-        "ReputationConfig", "ReputationLedger.receipts(_:)", "ReputationPredicate"
+        "ReputationConfig", "ReputationLedger.receipts(_:)", "ReputationPredicate",
+        "ReputationLedger.require_post_quantum"
       ]
     },
     {
@@ -2523,7 +2585,9 @@
         "swift": "compileTask(_:assignment:standing:workerDid:target:validSeconds:workerEpoch:now:compiler:)"
       },
       "also": [
-        "vouch.profiles.governor.*", "vouch.profiles.governor.calls.TaskGrantGuard",
+        "vouch.profiles.governor.*",
+        "compileTask(_:assignment:standing:workerDid:target:validSeconds:workerEpoch:now:postQuantum:compiler:)",
+        "vouch.profiles.governor.calls.TaskGrantGuard",
         "vouch.profiles.governor.calls.TaskGrantGuard.check",
         "vouch.profiles.governor.calls.tool_policy",
         "vouch.profiles.governor.grants.PolicyCompiler",
@@ -2591,10 +2655,11 @@
         "checkSignedMedia", "computeFileDigest", "contextRoot", "covenant", "detectWatermark",
         "embedWatermark", "finalizeAttribution", "finishImageNative", "generateVerifyShortlink",
         "manifestStore", "mediaManifest", "observeAttribution", "outputDigest",
-        "recordAttributionEdit", "signInferenceProvenance", "suggestClaim",
-        "verifyAttributionManifest", "verifyImageNative", "verifyInferenceProvenance",
-        "verifyMediaChain", "media.*", "vouch::media::*", "VouchMedia", "VouchMedia.*",
-        "vouch.profiles.media.*", "vouch.profiles.media.audio.CovenantPolicy",
+        "recordAttributionEdit", "sign_image_native_with", "signInferenceProvenance",
+        "suggestClaim", "verifyAttributionManifest", "verifyImageNative",
+        "verifyInferenceProvenance", "verifyMediaChain", "media.*", "vouch::media::*",
+        "VouchMedia", "VouchMedia.*", "vouch.profiles.media.*",
+        "vouch.profiles.media.audio.CovenantPolicy",
         "vouch.profiles.media.provenance.check_replay", "media_bytes", "media_rules",
         "media_rules::bytes_json", "media_rules::bytes_json_text", "media_rules::rules_json",
         "media_rules::rules_json_text"

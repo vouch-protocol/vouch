@@ -89,6 +89,7 @@ pub mod data_integrity;
 pub mod decision;
 #[cfg(feature = "std")]
 pub mod decision_record;
+pub mod delegatee_keys;
 pub mod delegation;
 #[cfg(feature = "std")]
 pub mod deliberation;
@@ -152,6 +153,8 @@ mod host_letters;
 #[cfg(feature = "std")]
 pub mod http_answer;
 #[cfg(feature = "std")]
+pub mod http_body;
+#[cfg(feature = "std")]
 mod http_call;
 pub mod hybrid;
 #[cfg(feature = "std")]
@@ -170,6 +173,8 @@ mod job_approval;
 mod job_count;
 pub mod job_counter;
 pub mod job_guard;
+#[cfg(feature = "std")]
+mod job_pass_agent;
 pub mod job_pass_issue;
 #[cfg(feature = "std")]
 mod job_pause;
@@ -258,6 +263,9 @@ mod python_word;
 mod random;
 pub mod reasoning;
 pub mod reasoning_json;
+// The small build has no accountability rules, which use the rest.
+#[cfg_attr(not(feature = "std"), allow(dead_code))]
+pub mod record_proof;
 #[cfg(feature = "std")]
 pub mod recovery;
 #[cfg(feature = "std")]

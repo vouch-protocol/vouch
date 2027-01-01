@@ -653,6 +653,7 @@ async function verifyActionCredential(
         requirePostQuantum: postQuantum.requirePostQuantum,
         mldsaKeyResolver: (did: string) => (has(keys, did) ? keys[did] : null),
       },
+      [],
       undefined,
       listEnds
     );

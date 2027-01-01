@@ -27,6 +27,11 @@ from vouch import _forksafe
 from vouch.net import ssrf
 
 
+class UnusableDocumentError(ValueError):
+    """An answer came for a DID document, and it is not a JSON object that can
+    be read. A document that could not be fetched raises something else."""
+
+
 @dataclass
 class VerificationMethod:
     """A verification method from a DID Document."""
@@ -53,10 +58,11 @@ class DIDDocument:
         """Parse a DID Document from JSON.
 
         Raises:
-          ValueError: the document is not a JSON object.
+          UnusableDocumentError: (a ValueError) the document is not a JSON
+            object.
         """
         if not isinstance(data, dict):
-            raise ValueError("a DID document must be a JSON object")
+            raise UnusableDocumentError("a DID document must be a JSON object")
         methods = []
         for vm in _list(data, "verificationMethod"):
             if not isinstance(vm, dict):
@@ -181,6 +187,10 @@ class DIDDocument:
             if vm_id:
                 ids.append(vm_id)
         return ids
+
+    def assertion_methods(self) -> List[str]:
+        """The ids of the methods listed for this DID's own assertions."""
+        return self._assertion_ids(self.id)
 
     # -- older lookups, kept for callers outside the verifiers ----------------
 
@@ -481,18 +491,18 @@ def _parse_document(body: bytes) -> Any:
     (readers differ on which copy wins).
 
     Raises:
-      ValueError: the body is not such a document.
+      UnusableDocumentError: (a ValueError) the body is not such a document.
     """
     from vouch.keys import _json_too_deep, _unique_members
 
     if _json_too_deep(body, ssrf.MAX_JSON_DEPTH):
-        raise ValueError("the DID document is nested too deeply")
+        raise UnusableDocumentError("the DID document is nested too deeply")
     if ssrf._too_many_values(body, ssrf.MAX_DOCUMENT_VALUES):
-        raise ValueError("the DID document holds too many values")
+        raise UnusableDocumentError("the DID document holds too many values")
     try:
         return json.loads(body.decode("utf-8"), object_pairs_hook=_unique_members)
     except (UnicodeDecodeError, ValueError, RecursionError):
-        raise ValueError("the DID document is not valid JSON") from None
+        raise UnusableDocumentError("the DID document is not valid JSON") from None
 
 
 async def resolve_did_web(

@@ -26,6 +26,7 @@ use crate::guard::{
 };
 use crate::guard_audit::REASON_AUDIT_NOT_WRITTEN;
 use crate::help::{code_for, help_for};
+use crate::http_body::{self, BodyProofs};
 use crate::rule_request::object;
 use crate::web_address::{has_a_dot_part, tail_has_a_dot_part, url_text};
 
@@ -1189,7 +1190,7 @@ pub(crate) fn http_route_json(request: &Value) -> Result<Value> {
 /// "failed" (it could not be read) | "tooLarge" | {"b64"}}`. `route` is
 /// `{"resource": template | null, "params": {...}, "bindBody": bool,
 /// "amount": name | "path:name" | "body:name" | "query:name" | null,
-/// "bodyHasNoAmount": bool, "overPath": ["form", "query"], "amountLine",
+/// "bodyCredential": bool, "bodyHasNoAmount": bool, "overPath": ["form", "query"], "amountLine",
 /// "header", "livePassHeader"}`. A plain `amount` is the path parameter of that name in
 /// `params`, or else a member of the JSON body, or of the query when the method
 /// carries no body. With a prefix it is in that place and nowhere else.
@@ -1200,6 +1201,12 @@ pub(crate) fn http_route_json(request: &Value) -> Result<Value> {
 /// `bodyHasNoAmount`, the owner says that the handler never takes the amount
 /// from the body: a plain name is then a path parameter, and the guard does not
 /// look into the body for a second one.
+///
+/// A JSON body of a method that carries one may hold the credential, the live
+/// pass and the session proof, in place of the headers ([`http_body`]). The
+/// guard looks there where the signature covers the body. On any other route it
+/// looks only with `bodyCredential`, and then refuses a body it cannot read
+/// whole as JSON. `lookedInBody` in the answer says whether it looked.
 pub(crate) fn http_call_json(request: &Value) -> Result<Value> {
     let top = object(
         request,
@@ -1245,6 +1252,7 @@ pub(crate) fn http_call_json(request: &Value) -> Result<Value> {
             "bindBody",
             "amount",
             "bodyHasNoAmount",
+            "bodyCredential",
             "overPath",
             "amountLine",
             "header",
@@ -1289,6 +1297,11 @@ pub(crate) fn http_call_json(request: &Value) -> Result<Value> {
         None => false,
         Some(Value::Bool(b)) => *b,
         Some(_) => return Err(bad("\"bodyHasNoAmount\" must be true or false")),
+    };
+    let in_body_too = match route.get("bodyCredential") {
+        None => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err(bad("\"bodyCredential\" must be true or false")),
     };
     let over = |name: &str| {
         let said = route.get("overPath").and_then(Value::as_array);
@@ -1341,7 +1354,7 @@ pub(crate) fn http_call_json(request: &Value) -> Result<Value> {
     // A body that the credential for this method does not cover, or that many
     // servers and libraries drop, so that nobody can tell what it says.
     let may_hold_one = amount.is_some() && !body_has_none;
-    if !body_bound && ((resource.is_none() && bind_body) || may_hold_one) {
+    if !body_bound && ((resource.is_none() && bind_body) || may_hold_one || in_body_too) {
         let came = match &body {
             _ if seen.announces_body() => true,
             Body::Unread => return Ok(ask()),
@@ -1364,7 +1377,7 @@ pub(crate) fn http_call_json(request: &Value) -> Result<Value> {
             ));
         }
     }
-    let credential = seen.joined(header);
+    let mut credential = seen.joined(header);
     if credential.as_ref().is_some_and(|c| c.len() as u64 > limit) {
         return Ok(done(&action, REASON_NOT_READABLE, Some(DETAIL_TOO_LARGE)));
     }
@@ -1374,8 +1387,8 @@ pub(crate) fn http_call_json(request: &Value) -> Result<Value> {
             .and_then(|t| serde_json::from_str::<Value>(&t).ok())
             .filter(|v| !v.is_null())
     };
-    let live_pass = json_header(live_pass_header);
-    let session_proof = json_header(SESSION_PROOF_HEADER);
+    let mut live_pass = json_header(live_pass_header);
+    let mut session_proof = json_header(SESSION_PROOF_HEADER);
 
     let needs_body_for_resource = resource.is_none() && bind_body && body_bound;
     let kind = kind_of(&seen);
@@ -1388,7 +1401,19 @@ pub(crate) fn http_call_json(request: &Value) -> Result<Value> {
         None => Vec::new(),
     };
     let needs_form = over("form") && !acts_on.is_empty() && seen.is_a_form();
-    if needs_body_for_resource || needs_body_for_amount || needs_form {
+    // A JSON body may carry the proofs. Where the signature does not cover the
+    // body, it may be an upload of any size, which the handler reads for
+    // itself. So there the guard looks only when the route says so.
+    let whole = body_bound && in_body_too && !needs_body_for_resource;
+    let looks_in_body = needs_body_for_resource || whole;
+    if body_bound && !looks_in_body && credential.is_none() {
+        return Ok(done(
+            &action,
+            REASON_NO_CREDENTIAL,
+            Some(http_body::DETAIL_BODY_NOT_READ),
+        ));
+    }
+    if looks_in_body || needs_body_for_amount || needs_form {
         match &body {
             Body::TooLarge => return Ok(done(&action, REASON_BODY_TOO_LARGE, None)),
             _ if seen.declares_more_than(limit) => {
@@ -1404,12 +1429,11 @@ pub(crate) fn http_call_json(request: &Value) -> Result<Value> {
     // Code in front of the guard read the body and passed none on, or the
     // body did not come whole.
     let missing = match &body {
-        Body::Failed => needs_body_for_resource || needs_body_for_amount || needs_form,
+        Body::Failed => looks_in_body || needs_body_for_amount || needs_form,
         Body::Gone => {
-            needs_body_for_resource
-                || ((needs_body_for_amount || needs_form) && seen.announces_body())
+            looks_in_body || ((needs_body_for_amount || needs_form) && seen.announces_body())
         }
-        Body::Bytes(b) => needs_body_for_resource && b.is_empty() && seen.announces_body(),
+        Body::Bytes(b) => looks_in_body && b.is_empty() && seen.announces_body(),
         _ => false,
     };
     if missing {
@@ -1418,6 +1442,35 @@ pub(crate) fn http_call_json(request: &Value) -> Result<Value> {
             REASON_INVALID_RESOURCE,
             Some(DETAIL_BODY_MISSING),
         ));
+    }
+    // The credential signs the other members of a body that carries it.
+    let mut signed_text = None;
+    if let (true, Body::Bytes(sent)) = (looks_in_body, &body) {
+        let found = match core::str::from_utf8(sent) {
+            Ok(_) if whole && seen.packed() => Err(http_body::DETAIL_BODY_NOT_JSON),
+            Ok(text) if whole => http_body::read_whole(text),
+            Err(_) if whole => Err(http_body::DETAIL_BODY_NOT_JSON),
+            Ok(text) => http_body::read(text),
+            Err(_) => Ok(BodyProofs::None),
+        };
+        match found {
+            Err(why) => return Ok(done(&action, REASON_NOT_READABLE, Some(why))),
+            Ok(BodyProofs::None) => {}
+            Ok(BodyProofs::Found { mut proofs, rest }) => {
+                let names = [header, live_pass_header, SESSION_PROOF_HEADER];
+                if names.iter().any(|name| seen.joined(name).is_some()) {
+                    return Ok(done(
+                        &action,
+                        REASON_NOT_READABLE,
+                        Some(http_body::DETAIL_TWO_PLACES),
+                    ));
+                }
+                credential = proofs.get("credential").map(Value::to_string);
+                live_pass = proofs.remove("livePass");
+                session_proof = proofs.remove("sessionProof");
+                signed_text = Some(rest);
+            }
+        }
     }
     // A body the guard cannot look into may hold a second amount, unless it is
     // empty.
@@ -1477,7 +1530,10 @@ pub(crate) fn http_call_json(request: &Value) -> Result<Value> {
         },
         Some(text) => (text.to_string(), None),
         None if !bind_body || !body_bound => (format!("{method} {url}"), None),
-        None => (http_resource(method, &url, bytes), None),
+        None => {
+            let signed = signed_text.as_deref().map_or(bytes, str::as_bytes);
+            (http_resource(method, &url, signed), None)
+        }
     };
     if resource.is_some() && bind_body && body_bound {
         advice.push(format!(
@@ -1563,7 +1619,13 @@ pub(crate) fn http_call_json(request: &Value) -> Result<Value> {
         "logResource".into(),
         format!("{method} {}", seen.path).into(),
     );
-    Ok(json!({"next": "check", "credential": credential, "call": call, "advice": advice}))
+    Ok(json!({
+        "next": "check",
+        "credential": credential,
+        "call": call,
+        "advice": advice,
+        "lookedInBody": looks_in_body,
+    }))
 }
 
 // ---------------------------------------------------------------------------
@@ -1673,6 +1735,111 @@ mod tests {
         STANDARD.encode(text)
     }
 
+    /// A request to a route with a resource of its own.
+    fn upload(looks: bool, method: &str, lines: &[(&str, &str)], body: Value) -> Value {
+        let mut headers = vec![json!(["Host", "api.example"])];
+        headers.extend(lines.iter().map(|(name, value)| json!([name, value])));
+        http_call_json(&json!({
+            "fn": "httpCall", "policy": "", "maxBytes": 100, "action": "send",
+            "request": {"method": method, "scheme": "https", "target": "/up",
+                        "headers": headers, "body": body},
+            "route": {"resource": "files", "bodyCredential": looks},
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_body_the_signature_leaves_out_is_looked_into_only_when_the_route_says_so() {
+        let held = json!({"b64": base64(r#"{"vouchProtocol":{"credential":{"a":1}}}"#)});
+        let header = ("Vouch-Credential", "{}");
+        let unread = json!("unread");
+        for kind in ["application/json", "text/plain", ""] {
+            let kind = ("Content-Type", kind);
+            // Left out: the body is not asked for, and the answer says so.
+            for body in [&unread, &held, &json!("gone"), &json!("tooLarge")] {
+                let left = upload(false, "POST", &[kind, header], body.clone());
+                assert_eq!(left["credential"], "{}", "{kind:?} {body}");
+                assert_eq!(left["lookedInBody"], false);
+                let none = upload(false, "POST", &[kind], body.clone());
+                assert_eq!(none["decision"]["reason"], REASON_NO_CREDENTIAL);
+                assert_eq!(none["decision"]["detail"], http_body::DETAIL_BODY_NOT_READ);
+            }
+            // Asked for: one place, whatever the headers call the body.
+            assert_eq!(
+                upload(true, "POST", &[kind], unread.clone())["next"],
+                "body"
+            );
+            let found = upload(true, "POST", &[kind], held.clone());
+            assert_eq!(found["credential"], r#"{"a":1}"#);
+            assert_eq!(found["call"]["resource"], "files");
+            assert_eq!(found["lookedInBody"], true);
+            for name in ["Vouch-Credential", "vouch-live-pass", "Vouch-Session-Proof"] {
+                let both = upload(true, "POST", &[kind, (name, "{}")], held.clone());
+                assert_eq!(
+                    both["decision"]["detail"],
+                    http_body::DETAIL_TWO_PLACES,
+                    "{name}"
+                );
+            }
+        }
+        let left = upload(false, "GET", &[header], held.clone());
+        assert_eq!(left["lookedInBody"], false);
+        assert_eq!(left["credential"], "{}");
+    }
+
+    #[test]
+    fn a_route_that_looks_in_the_body_refuses_one_it_cannot_read_whole() {
+        let header = ("Vouch-Credential", "{}");
+        let text = |body: &str| json!({"b64": base64(body)});
+        for (method, lines, body, detail) in [
+            ("GET", vec![], text("{}"), DETAIL_UNSIGNED_BODY),
+            (
+                "GET",
+                vec![("Content-Length", "2")],
+                json!("unread"),
+                DETAIL_UNSIGNED_BODY,
+            ),
+            ("POST", vec![], json!("gone"), DETAIL_BODY_MISSING),
+            ("POST", vec![], json!("failed"), DETAIL_BODY_MISSING),
+            (
+                "POST",
+                vec![("Content-Length", "2")],
+                json!("none"),
+                DETAIL_BODY_MISSING,
+            ),
+            ("POST", vec![], text("a=1"), http_body::DETAIL_BODY_NOT_JSON),
+            (
+                "POST",
+                vec![],
+                json!({"b64": "/w=="}),
+                http_body::DETAIL_BODY_NOT_JSON,
+            ),
+            (
+                "POST",
+                vec![("Content-Encoding", "gzip")],
+                text("{}"),
+                http_body::DETAIL_BODY_NOT_JSON,
+            ),
+        ] {
+            let lines = [&[header], &lines[..]].concat();
+            let answer = upload(true, method, &lines, body.clone());
+            assert_eq!(
+                answer["decision"]["detail"], detail,
+                "{method} {lines:?} {body}"
+            );
+        }
+        for body in [json!("tooLarge"), text(&format!("[{}1]", " ".repeat(100)))] {
+            let answer = upload(true, "POST", &[header], body);
+            assert_eq!(answer["decision"]["reason"], REASON_BODY_TOO_LARGE);
+        }
+        // No body at all is fine: the credential came in the header.
+        let answer = upload(true, "DELETE", &[header], json!("none"));
+        assert_eq!(
+            (&answer["next"], &answer["credential"]),
+            (&json!("check"), &json!("{}"))
+        );
+    }
+
     #[test]
     fn an_amount_is_read_from_one_place_once() {
         let none = json!({});
@@ -1741,6 +1908,8 @@ mod tests {
                 let mut request = case["request"].clone();
                 request.as_object_mut().unwrap().remove("bodyB64");
                 request["body"] = json!({"b64": body});
+                let headers = request["headers"].as_array_mut().unwrap();
+                headers.push(json!(["Vouch-Credential", "{}"]));
                 http_call_json(&json!({
                     "fn": "httpCall", "maxBytes": 16384, "action": "call",
                     "request": request, "route": route,
@@ -1767,7 +1936,8 @@ mod tests {
                 "fn": "httpCall", "maxBytes": 64, "action": "call",
                 "request": {
                     "method": "POST", "scheme": "https", "target": "/invoices/1", "body": body,
-                    "headers": [["Host", "a.example"], ["Content-Type", kind], ["Content-Length", "9"]],
+                    "headers": [["Host", "a.example"], ["Content-Type", kind], ["Content-Length", "9"],
+                                ["Vouch-Credential", "{}"]],
                 },
                 "route": {"resource": "invoices/{id}", "params": {"id": "1"}, "overPath": ["form"]},
             }))
@@ -1920,6 +2090,7 @@ mod tests {
                 ["Host", "api.example"],
                 ["Content-Type", "image/png"],
                 ["Content-Length", length],
+                ["Vouch-Credential", "{}"],
             ])
         };
         let ask = |body: Value, length: &str, route: &Value| {
@@ -1984,8 +2155,9 @@ mod tests {
 
     #[test]
     fn a_body_that_is_not_whole_is_refused() {
-        let length = json!([["Host", "api.example"], ["Content-Length", "9"]]);
-        let host = json!([["Host", "api.example"]]);
+        let line = json!(["Vouch-Credential", "{}"]);
+        let length = json!([["Host", "api.example"], ["Content-Length", "9"], line]);
+        let host = json!([["Host", "api.example"], line]);
         for (method, body, headers, route) in [
             ("GET", "failed", &host, json!({})),
             ("POST", "failed", &host, json!({})),

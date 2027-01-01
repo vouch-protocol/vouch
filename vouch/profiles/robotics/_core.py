@@ -121,17 +121,15 @@ def post_quantum_rule(mldsa_keys: Any, require_post_quantum: Any) -> Dict[str, A
         return out
     if not isinstance(mldsa_keys, Mapping):
         raise ValueError("mldsa_keys is a map of DIDs to ML-DSA public keys")
-    from vouch.crypto import multikey
-    from vouch.verifier import _coerce_mldsa_public_key
+    from vouch.crypto.record_proofs import mldsa_multikey
 
-    known: Dict[str, str] = {}
+    known: Dict[str, Optional[str]] = {}
     for did, key in mldsa_keys.items():
         if not isinstance(did, str) or not did.startswith("did:"):
             raise ValueError("mldsa_keys is a map of DIDs to ML-DSA public keys")
-        raw = _coerce_mldsa_public_key(key)
-        if raw is None:
-            raise ValueError(f"the ML-DSA key given for {did[:80]} is not a usable ML-DSA key")
-        known[did] = multikey.encode_mldsa_public(raw)
+        if key is None:
+            raise ValueError(f"no ML-DSA key is given for {did[:80]}")
+        known[did] = mldsa_multikey(key, f"the ML-DSA key given for {did[:80]}")
     out["mldsaKeys"] = known
     return out
 

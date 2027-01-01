@@ -17,7 +17,8 @@ channel, and signs each party's regions with that party's own key:
   * Lines untouched since the session began are marked preexisting.
 
 The result is a signed Attribution Manifest that binds, per file, exact line
-ranges to an author DID, over the exact bytes, with a JCS Data Integrity proof.
+ranges to an author DID, over the exact bytes, with a JCS Data Integrity proof
+(and a second, ML-DSA one, unless you say ``post_quantum=False``).
 A region cannot be moved, the bytes cannot be altered, and an AI region cannot
 be invented without the AI-session signature.
 
@@ -37,7 +38,7 @@ How the AI-session key is held apart:
     the AI attestations bound exactly which lines the AI wrote.
   * The per-file state the hook keeps (``state.json``) is signed with it, so
     a state file edited by hand is refused.
-  * A verifier pins the AI key from outside the manifest.
+  * A verifier pins the AI keys from outside the manifest.
 
 What code cannot do: the hook runs as the same operating-system user as the
 human, so that user can read the key file. Keeping the key out of the human's
@@ -47,6 +48,7 @@ the AI assistant's process, or a signer outside the machine).
 
 from __future__ import annotations
 
+import base64
 import difflib
 import hashlib
 import json
@@ -64,7 +66,18 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 )
 
 from vouch.crypto import data_integrity
-from vouch.keys import generate_identity
+from vouch.crypto.record_proofs import (
+    MLDSA_KEY_MISSING,
+    POST_QUANTUM_REQUIRED,
+    check_rule,
+    mldsa_multikey,
+    READ_ONE_SIGNATURE,
+    one_proof_is_enough,
+    record_problem,
+    sign_record,
+    signer_keys,
+)
+from vouch.keys import generate_identity, new_post_quantum_key
 
 CONTEXT = "https://vouch-protocol.com/attribution/v1"
 MANIFEST_TYPE = "VouchAttributionManifest"
@@ -261,7 +274,12 @@ class AttributionSession:
 
     The session keeps its per-file state and public key under `session_dir`
     (default: <repo>/.vouch/attribution/<session_id>). The AI private key is
-    kept outside the repository (see :func:`ai_key_path`), written 0600.
+    kept outside the repository (see :func:`ai_key_path`), written 0600. The
+    session also has an ML-DSA key, made the first time it is opened for
+    signing, and signs each attestation with both. ``post_quantum=False``
+    signs with the Ed25519 key alone. When you give the session its own
+    ``ai_private_key_jwk``, give ``ai_mldsa_keypair`` (an identity's
+    ``mldsa_keypair()``) with it.
 
     With ``signing=False`` (what ``finalize`` uses), the private key is never
     opened: the session can build a manifest but cannot record edits.
@@ -276,17 +294,26 @@ class AttributionSession:
         model: Optional[str] = None,
         *,
         signing: bool = True,
+        post_quantum: bool = True,
+        ai_mldsa_keypair: Optional[Tuple[bytes, bytes]] = None,
     ):
         self.dir = Path(session_dir)
         self.dir.mkdir(parents=True, exist_ok=True)
         self.model = model
         self._files: Dict[str, _FileState] = {}
         self.ai_private_key_jwk: Optional[str] = None
+        #: The session's ML-DSA public key ("u" Multikey), which a verifier pins.
+        self.ai_mldsa_public_key: Optional[str] = None
+        self._post_quantum = post_quantum
+        self._mldsa: Optional[Tuple[bytes, bytes]] = None
 
         if ai_did and ai_public_key_jwk and (ai_private_key_jwk or not signing):
             self.ai_did = ai_did
             self.ai_private_key_jwk = ai_private_key_jwk if signing else None
             self.ai_public_key_jwk = ai_public_key_jwk
+            if ai_mldsa_keypair is not None:
+                self._mldsa = ai_mldsa_keypair if signing else None
+                self.ai_mldsa_public_key = mldsa_multikey(ai_mldsa_keypair[0], "ai_mldsa_keypair")
         elif signing:
             self._load_or_create_ai_identity()
         else:
@@ -305,11 +332,10 @@ class AttributionSession:
         return self.dir / "ai-session.pub.json"
 
     def _write_public(self) -> None:
-        self._public_path().write_text(
-            json.dumps(
-                {"did": self.ai_did, "publicKeyJwk": self.ai_public_key_jwk, "model": self.model}
-            )
-        )
+        public = {"did": self.ai_did, "publicKeyJwk": self.ai_public_key_jwk, "model": self.model}
+        if self.ai_mldsa_public_key is not None:
+            public["mldsaPublicKey"] = self.ai_mldsa_public_key
+        self._public_path().write_text(json.dumps(public))
 
     def _load_or_create_ai_identity(self) -> None:
         key_path = ai_key_path(self.dir)
@@ -326,7 +352,7 @@ class AttributionSession:
             # deployment this key is held by the Identity Sidecar or delegated
             # from the AI vendor's root; here it is generated locally and kept
             # outside the repository, 0600.
-            ident = generate_identity()
+            ident = generate_identity(post_quantum=False)
             data = {
                 "did": ident.did or _did_key_from_pub_jwk(ident.public_key_jwk),
                 "privateKeyJwk": ident.private_key_jwk,
@@ -337,8 +363,26 @@ class AttributionSession:
         self.ai_did = data["did"]
         self.ai_private_key_jwk = data["privateKeyJwk"]
         self.ai_public_key_jwk = data["publicKeyJwk"]
-        if not self._public_path().exists():
+        added = self._post_quantum and "mldsaPrivateKey" not in data
+        if added:
+            self._keep_mldsa(key_path, data)
+        if "mldsaPrivateKey" in data:
+            from vouch.crypto import multikey
+
+            self._mldsa = (
+                multikey.decode(data["mldsaPublicKey"])[1],
+                base64.b64decode(data["mldsaPrivateKey"]),
+            )
+            self.ai_mldsa_public_key = data["mldsaPublicKey"]
+        if added or not self._public_path().exists():
             self._write_public()
+
+    def _keep_mldsa(self, key_path: Path, data: Dict[str, Any]) -> None:
+        """Give the session its ML-DSA key, saved before anything signs with it."""
+        key = new_post_quantum_key()
+        data["mldsaPublicKey"] = key.public_key
+        data["mldsaPrivateKey"] = base64.b64encode(key.private_key).decode("ascii")
+        _write_private(key_path, json.dumps(data))
 
     def _load_public_identity(self) -> None:
         """The session's AI DID and public key, without the private key."""
@@ -347,6 +391,7 @@ class AttributionSession:
                 data = json.loads(path.read_text())
                 self.ai_did = data["did"]
                 self.ai_public_key_jwk = data["publicKeyJwk"]
+                self.ai_mldsa_public_key = data.get("mldsaPublicKey")
                 return
         raise AttributionStateError(f"no attribution session in {self.dir}")
 
@@ -357,6 +402,26 @@ class AttributionSession:
                 "records AI edits"
             )
         return self._priv
+
+    def _signed(self, record: Dict[str, Any]) -> Dict[str, Any]:
+        """``record`` signed with the session's keys."""
+        priv = self._require_key()
+        if not self._post_quantum:
+            record["proof"] = data_integrity.build_proof(record, priv, f"{self.ai_did}#attribution")
+            return record
+        if self._mldsa is None:
+            raise AttributionStateError(
+                "this session has no ML-DSA key, so it cannot sign with one. Give it "
+                "ai_mldsa_keypair=identity.mldsa_keypair(), or post_quantum=False to sign "
+                "with the Ed25519 key alone"
+            )
+        from vouch.signer import Signer
+
+        assert self.ai_private_key_jwk is not None
+        signer = Signer(
+            private_key=self.ai_private_key_jwk, did=self.ai_did, mldsa_keypair=self._mldsa
+        )
+        return sign_record(signer, record, post_quantum=True)
 
     # -- persisted per-file state ------------------------------------------
 
@@ -452,7 +517,7 @@ class AttributionSession:
         (``aiLineDigests``), so a manifest built later, without the AI key,
         can only claim lines the AI wrote.
         """
-        priv = self._require_key()
+        self._require_key()
         model = model or self.model
         prior_state = self._files.get(path)
         snapshot = prior_state.snapshot if prior_state else None
@@ -480,7 +545,7 @@ class AttributionSession:
             {"source": SOURCE_AI, "model": model},
         )
 
-        attestation = {
+        attestation: Dict[str, Any] = {
             "@context": CONTEXT,
             "type": ATTESTATION_TYPE,
             "session": self.ai_did,
@@ -491,8 +556,7 @@ class AttributionSession:
             "aiLineDigests": _ai_line_digests(after_content, authorship),
             "recordedAt": _now_iso(),
         }
-        proof = data_integrity.build_proof(attestation, priv, f"{self.ai_did}#attribution")
-        attestation["proof"] = proof
+        attestation = self._signed(attestation)
         self._files[path] = _FileState(
             snapshot=after_content, authorship=authorship, attestation=attestation
         )
@@ -511,12 +575,15 @@ class AttributionSession:
         files: Dict[str, str],
         human_signer,
         commit: str = "working-tree",
+        *,
+        post_quantum: bool = True,
     ) -> Dict[str, Any]:
         """
         Build and sign the Attribution Manifest for `files` (a mapping of path
         -> final committed content). Any line that changed on disk since the
         last AI edit is attributed to the human. `human_signer` is a
-        vouch.Signer; it signs the whole manifest with the human's key.
+        vouch.Signer; it signs the whole manifest with both the human's
+        keys, or with ``post_quantum=False`` with the Ed25519 key alone.
 
         The AI-session key is not used: the manifest carries the attestation
         the hook signed at each file's last AI edit, and every AI region
@@ -556,7 +623,7 @@ class AttributionSession:
                 }
             )
 
-        manifest = {
+        manifest: Dict[str, Any] = {
             "@context": CONTEXT,
             "type": MANIFEST_TYPE,
             "commit": commit,
@@ -570,6 +637,10 @@ class AttributionSession:
             "aiAttestations": ai_attestations,
             "createdAt": _now_iso(),
         }
+        if self.ai_mldsa_public_key is not None:
+            manifest["aiSession"]["mldsaPublicKey"] = self.ai_mldsa_public_key
+        if post_quantum:
+            return sign_record(human_signer, manifest, post_quantum=True)
         human_priv = _priv_from_jwk(_signer_private_jwk(human_signer))
         manifest["proof"] = data_integrity.build_proof(
             manifest, human_priv, f"{human_signer.get_did()}#vouch"
@@ -662,6 +733,9 @@ def verify_manifest(
     files_on_disk: Optional[Dict[str, str]] = None,
     *,
     trust_manifest_ai_key: bool = False,
+    human_mldsa_public_key: Any = None,
+    ai_mldsa_public_key: Any = None,
+    require_post_quantum: bool = True,
 ) -> VerificationResult:
     """
     Verify an Attribution Manifest:
@@ -680,12 +754,78 @@ def verify_manifest(
          so a buggy region cannot hide as unattributed).
       5. If `files_on_disk` is given, file hashes match the current bytes,
          and each AI region's line digests match the lines on disk.
+
+    ``human_mldsa_public_key`` and ``ai_mldsa_public_key`` are the ML-DSA keys
+    you pin for the two parties (raw bytes or a "u" Multikey). What each party
+    signed must carry both proofs. ``require_post_quantum=False`` checks the
+    Ed25519 proofs alone, for a manifest made with an older version. The person's key may
+    also be their own identity, which holds both. With
+    ``trust_manifest_ai_key`` and no ``ai_public_key_jwk``, the AI session's
+    ML-DSA key is also read from the manifest.
+
+    Raises:
+      ValueError: an ML-DSA key is not one, or ``require_post_quantum`` is not
+        True or False.
     """
+    human, human_mldsa = signer_keys(
+        human_public_key_jwk,
+        mldsa_multikey(human_mldsa_public_key, "human_mldsa_public_key"),
+        manifest.get("createdBy") if isinstance(manifest, dict) else None,
+    )
+    ai, ai_mldsa = signer_keys(
+        ai_public_key_jwk, mldsa_multikey(ai_mldsa_public_key, "ai_mldsa_public_key")
+    )
+    return _verify_manifest(
+        manifest,
+        human,
+        ai,
+        files_on_disk,
+        trust_manifest_ai_key=trust_manifest_ai_key,
+        human_mldsa=human_mldsa,
+        ai_mldsa=ai_mldsa,
+        require_post_quantum=check_rule(require_post_quantum),
+    )
+
+
+def _verify_manifest(
+    manifest: Dict[str, Any],
+    human_public_key_jwk: str,
+    ai_public_key_jwk: Optional[str],
+    files_on_disk: Optional[Dict[str, str]],
+    *,
+    trust_manifest_ai_key: bool = False,
+    human_mldsa: Optional[str] = None,
+    ai_mldsa: Optional[str] = None,
+    require_post_quantum: bool,
+    option: str = READ_ONE_SIGNATURE,
+) -> VerificationResult:
+    """:func:`verify_manifest`. ``option`` is how this caller reads a manifest
+    with one signature, for the log."""
     reasons: List[str] = []
 
     # 1. Human proof.
     try:
-        if not data_integrity.verify_proof(manifest, _pub_from_jwk(human_public_key_jwk)):
+        problem = _proof_problem(
+            manifest,
+            manifest.get("createdBy"),
+            _pub_from_jwk(human_public_key_jwk),
+            human_mldsa,
+            require_post_quantum,
+            option,
+        )
+        if problem == POST_QUANTUM_REQUIRED:
+            reasons.append(
+                "human proof post_quantum_required: the manifest carries the Ed25519 proof alone"
+            )
+        elif problem == MLDSA_KEY_MISSING:
+            reasons.append(
+                "human proof mldsa_key_missing: give the signer's ML-DSA key to check the manifest"
+            )
+        elif problem == "proof_not_by_party":
+            reasons.append(
+                f"createdBy names {manifest.get('createdBy')}, which is not the DID that signed"
+            )
+        elif problem is not None:
             reasons.append("human proof signature invalid")
     except Exception as exc:  # malformed proof
         reasons.append(f"human proof error: {exc}")
@@ -699,6 +839,11 @@ def verify_manifest(
             reasons.append(f"the pinned AI key is not an Ed25519 key: {exc}")
     elif trust_manifest_ai_key and sess.get("publicKeyJwk"):
         ai_pub_jwk = json.dumps(sess["publicKeyJwk"])
+        if ai_mldsa is None and sess.get("mldsaPublicKey") is not None:
+            try:
+                ai_mldsa = mldsa_multikey(sess["mldsaPublicKey"])
+            except ValueError as exc:
+                reasons.append(f"the AI session's ML-DSA key cannot be used: {exc}")
     ai_did = _did_key_from_pub_jwk(ai_pub_jwk) if ai_pub_jwk else None
 
     has_ai_regions = any(
@@ -721,7 +866,22 @@ def verify_manifest(
         for att in manifest["aiAttestations"]:
             path = att.get("path") if isinstance(att, dict) else None
             try:
-                if not data_integrity.verify_proof(att, ai_pub):
+                problem = _proof_problem(
+                    att, ai_did, ai_pub, ai_mldsa, require_post_quantum, option
+                )
+                if problem == POST_QUANTUM_REQUIRED:
+                    reasons.append(
+                        f"AI attestation post_quantum_required for {path}: it carries the "
+                        "Ed25519 proof alone"
+                    )
+                    continue
+                if problem == MLDSA_KEY_MISSING:
+                    reasons.append(
+                        f"AI attestation mldsa_key_missing for {path}: give the AI session's "
+                        "ML-DSA key"
+                    )
+                    continue
+                if problem is not None:
                     reasons.append(f"AI attestation proof invalid for {path}")
                     continue
             except Exception as exc:
@@ -759,6 +919,28 @@ def verify_manifest(
                 reasons.append(f"{path}: content hash does not match current file")
 
     return VerificationResult(ok=not reasons, reasons=reasons)
+
+
+def _proof_problem(
+    document: Any,
+    party: Any,
+    key: Ed25519PublicKey,
+    mldsa: Optional[str],
+    require_post_quantum: bool,
+    option: str,
+) -> Optional[str]:
+    """Why ``document`` does not verify, or None. A document with the Ed25519
+    proof alone, when that is taken, names its signer apart from its proof."""
+    if one_proof_is_enough(document, require_post_quantum):
+        return None if data_integrity.verify_proof(document, key) else "proof_invalid"
+    return record_problem(
+        document,
+        party,
+        key,
+        mldsa_public_key=mldsa,
+        require_post_quantum=require_post_quantum,
+        option=option,
+    )
 
 
 def _ai_region_problems(

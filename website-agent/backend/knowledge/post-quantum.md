@@ -544,23 +544,36 @@ The JSON rules that check a card, a yes or a stop on their own take
 
 ### Helper calls
 
-Helpers work under the default policy. `helper` and `sign_call` (TypeScript
-`helper` and `signCall`) sign with Ed25519 alone by default, because a helper
-is made while the job runs and no guard can pin its ML-DSA key.
+Helper calls carry both signatures. `helper` (the same name in TypeScript)
+gives a new helper both keys, and its grant names them. `sign_call`
+(TypeScript `signCall`) signs with both. The job card names the lead's keys
+in the same way when it is made for the agent itself, `to=agent`, or for the
+line `vouch whoami --keys` prints.
 
-The only setup is the owner's pin, with both keys, as above. A guard then
-takes a call with the Ed25519 signature alone only under a card whose owner
-is pinned this way, and only when the card names that same ML-DSA key. The
-card itself still needs both signatures. Every other call follows
-`requirePostQuantum`, which stays on.
+The only setup is the owner's pin, with both keys, as above. A guard reads
+every other key from the card and from the grants under it.
 
-An agent whose own ML-DSA key the guard pins passes `post_quantum=True` to
-`sign_call`. A pinned key always needs its signature.
+A helper made with 5.0.0, or a card for a DID alone, names no second key. Under
+a card whose owner is pinned with both keys, a guard then checks that agent's
+Ed25519 signature, and the log and the answer (`one_signature`, `oneSignature`
+in TypeScript) name the agent. Make the helper or the card again, or pin the
+agent's ML-DSA key, and both signatures are checked. When the owner is not
+pinned this way, the guard refuses the call, and its log says which key to add.
+A key that a card, a grant or the policy names always needs its signature.
 
-This goes for the lead agent too. Under a job card, the agents' own calls
-carry the Ed25519 signature alone, unless the guard pins that agent with an
-ML-DSA key. The card limits what those calls can do, and the card itself has
-both signatures.
+A key that a grant does name always needs its signature, also when the card
+above it names none. An agent with a `did:web` or `did:webvh` name publishes
+its keys in a DID document: when your server cannot get that document, the call
+is refused, unless you pin both of the agent's keys. An answer that is not the
+agent's own document is always refused, also when both keys are pinned. A
+`did:webvh` log that fails its checks, or that says the DID is deactivated, is
+refused in the same way.
+
+An owner who wants one signature for every call says so in the policy, with
+`"credential": {"requirePostQuantum": false}`. The card is then made for the
+agent's DID alone, and `helper` and `sign_call` get `post_quantum=False`
+(TypeScript `postQuantum: false`). The log says each time that such a call has
+one signature.
 
 `requirePostQuantumJobCards` is for a guard that turns
 `requirePostQuantum` off and still wants card owners pinned.
@@ -571,12 +584,98 @@ A call can fail because your policy has no ML-DSA key for a `did:key` it
 trusts: the caller, or the owner of the card. The guard's log line then says
 so and shows the `trust.keys` entry to add. The caller is not told.
 
+### Records: two signatures, by default
+
+These records carry two separate signatures, Ed25519 and ML-DSA, and a check
+needs both: audit exports, heads and human oversight records, outcome records,
+log tree heads, budgets, reputation records, capability grants, announced
+intents, executions and vetoes, decision records, inference provenance, code
+attribution, authority states, tool descriptors, conformance receipts,
+integration answers, Amnesia attestations and the record beside a signed
+picture (its `.vouch` file). This is in every language.
+
+```python
+from vouch import Signer, generate_identity
+from vouch.accountability.audit_trail import AuditTrail, signed_export, verify_export
+
+signer = Signer.from_keypair(generate_identity(domain="agent.example.com"))
+trail = AuditTrail()
+trail.append("read", actor=signer.get_did(), resource="customers/7", decision="allow")
+
+export = signed_export(trail, signer)
+ok, reasons = verify_export(export, signer)
+print(ok)  # True
+
+# Someone else has only the two public keys. "vouch whoami" prints both.
+ed_key, ml_key = signer.get_public_key_multikey(), signer.public_key_mldsa_multikey()
+print(verify_export(export, ed_key, mldsa_public_key=ml_key)[0])  # True
+```
+
+In Python, a check takes the signer, its identity or its DID document in place
+of a key, and reads both keys from it. A `did:key` name and a bare Ed25519 key
+hold no ML-DSA key, so give that key too.
+
+- **Your signer has no ML-DSA key?** Signing stops and says so. Add one with
+  `vouch init --add-post-quantum-key`, or sign with `post_quantum=False`. A
+  signer whose key is held elsewhere, such as in a cloud key service, signs with
+  `post_quantum=False`.
+- **The record was made with an older version?** It has one signature, so the check says
+  `post_quantum_required`. Read it with `require_post_quantum=False`. That
+  checks the Ed25519 signature alone. On the command line it is
+  `vouch history --no-require-post-quantum`,
+  `vouch attribute verify --no-require-post-quantum`,
+  `vouch media verify PICTURE --no-require-post-quantum`, and for a vitals service
+  `vouch vitals --no-require-post-quantum-states` (for the states it takes) and
+  `vouch vitals --no-require-post-quantum-logs` (for its own job logs).
+- **The check says `mldsa_key_missing`?** The record has two signatures and you
+  gave one key. The signer prints the other with `vouch whoami --mldsa-key`.
+
+An ML-DSA key that only the record names never counts. If a key lookup fails,
+the record is refused.
+
+Every language signs and checks this way (new in 5.1.0, npm SDK 6.1.0). The
+setting has each language's own spelling:
+
+| Language | Give the second key | Read a record with one signature | Sign with one |
+|---|---|---|---|
+| Python | `mldsa_public_key=` | `require_post_quantum=False` | `post_quantum=False` |
+| TypeScript | `mldsaPublicKey` | `requirePostQuantum: false` | `postQuantum: false` |
+| Go | `signer.RecordChecking{MLDSAPublicKey: key}` | `signer.RecordChecking{RequirePostQuantum: signer.Bool(false)}` | `signer.RecordSigning{PostQuantum: signer.Bool(false)}` |
+| Rust | `SecondSignature::with_key(key)` | `SecondSignature::ed25519_alone()` | `OneSignature(&signer)` |
+| C++ | `mldsa_public_key` | `require_post_quantum = false` | `post_quantum = false` |
+| .NET | `mldsaPublicKey` | `requirePostQuantum: false` | `postQuantum: false` |
+| Java | `new RecordChecking().mldsaPublicKey(key)` | `new RecordChecking().requirePostQuantum(false)` | `false` for `postQuantum` |
+| Swift | `mldsaPublicKey` | `requirePostQuantum: false` | `postQuantum: false` |
+
+Functions that take JSON use `mldsaSecretKey` and `mldsaPublicKey` to sign,
+`mldsaPublicKey` to check, and `"postQuantum": false` or
+`"requirePostQuantum": false` to choose one.
+
+### The job logs of a vitals service
+
+A vitals service that counts job cards (`vouch vitals --counter`) keeps signed
+logs of frozen agents, paused agents and each job's family. The top of each log
+carries both signatures and covers every line. Logs made with an older version
+have one. Start the service once with `--no-require-post-quantum-logs`: it reads
+them and signs them again with both. If the service's key has no ML-DSA key
+beside it, run `vouch init --add-post-quantum-key`, or start it with
+`--no-post-quantum-logs`.
+
 ### What stays Ed25519
 
-Count answers, freezes, live passes, vitals answers and sidecar heartbeats
+Count answers, live passes, vitals answers and sidecar heartbeats
 stay Ed25519. They last seconds and are checked within seconds.
 Post-quantum signatures protect records that must stay trustworthy for
 years.
+
+The entries of a did:webvh log carry one signature too. The did:webvh standard
+allows nothing else there, so other tools would refuse a log with a second one.
+The [v1.0 spec](https://identity.foundation/didwebvh/v1.0/) says the
+allowed cryptosuites for log entries are "exactly `eddsa-jcs-2022`", and
+that any other "MUST cause the entry to be rejected". The DID document inside the log can still list your ML-DSA
+key, and your credentials are then checked with both. To protect the log itself,
+announce your next keys ahead of time as hashes (`nextKeyHashes`): then a broken
+key alone can't add an entry. Vouch Protocol checks this.
 
 ### The vitals counter
 
@@ -632,13 +731,17 @@ A credential carrying the proof set is about 4.5 KB, and a delegation chain adds
 the grants it carries.
 
 - Send it in the `Vouch-Credential` header, as for any credential.
+- A call under a job card is about 13.5 KB, a helper's 20.5 KB and its
+  helper's 27.4 KB. With one signature the first is still 8.2 KB.
 - A guard accepts a header up to the policy's `credential.maxBytes` (256 KiB by
   default).
 - Many HTTP servers and proxies limit one header to 8 KiB or 16 KiB. Raise that
   limit on every server and proxy on the path, to fit the largest credential
   you accept.
-- The guards read the credential from the header only, not from the request
-  body.
+- Or send it in a JSON body, where no header limit applies: put it in
+  `vouchProtocol.credential`, and give `http_resource` the body as a dict (new
+  in 5.1.0). A GET, or a body that is no JSON, needs the header. So does a route
+  with `resource=` or `bind_body=False`, unless it has `body_credential=True`.
 
 ## Common errors
 

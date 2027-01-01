@@ -129,6 +129,8 @@ use vouch_core::time::parse_protocol_time_ns as _;
 #[test]
 fn every_name_in_the_feature_list_exists() {
     #[cfg(feature = "sdk")]
+    let _ = vouch_core::sdk::AgentIdentity::agent_line;
+    #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::AgentIdentity::call;
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::AgentIdentity::helper;
@@ -138,6 +140,8 @@ fn every_name_in_the_feature_list_exists() {
     let _ = vouch_core::sdk::AgentIdentity::load_saved;
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::AgentIdentity::save;
+    #[cfg(feature = "sdk")]
+    let _ = vouch_core::sdk::AgentIdentity::sign_agent_card;
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::AgentIdentity::verify;
     #[cfg(feature = "sdk")]

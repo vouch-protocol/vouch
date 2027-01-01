@@ -7,6 +7,8 @@
 #ifndef VOUCH_CALL_HPP
 #define VOUCH_CALL_HPP
 
+#include <optional>
+
 #include "vouch.hpp"
 
 namespace vouch {
@@ -57,12 +59,12 @@ struct CallOptions {
   // The name the server's policy checks calls against. Empty takes the one your
   // grant is for. It is never read from the server.
   std::string target;
-  // The grant, or grant chain, to sign under, as JSON. Empty takes the one
-  // VOUCH_GRANT names.
+  // The grant, or grant chain, to sign under, as JSON. Empty takes the one the
+  // agent holds (a helper's), else the one VOUCH_GRANT names.
   std::string parent_credential;
   // Each call carries both proofs, Ed25519 and ML-DSA. false signs with the
   // Ed25519 key alone, as an identity whose key is held elsewhere must.
-  bool post_quantum = true;
+  std::optional<bool> post_quantum;
 };
 
 // What sign_tools signs each call for. Empty means left out.
@@ -70,13 +72,17 @@ struct SignToolsOptions {
   std::string target;    // a template; else the grant's target, else the first of the arguments
                          // target, url, endpoint, to, host and service that is text, else agent:tool-call
   std::string resource;  // a template; else the first of the arguments resource, path, id,
-                         // invoice_id, query and table that is not null, else the function's name
+                         // invoice_id, query and table that is not null, else the function's name.
+                         // Not used under a job card: a call there signs the hash of its own arguments
   std::string amount;    // the argument that holds what a call spends
+  // The grant, or grant chain, to sign under, as JSON. Empty takes the one the
+  // agent holds (a helper's), else the one VOUCH_GRANT names. A call the job
+  // card does not allow does not run.
   std::string parent_credential;
   int64_t valid_seconds = 0;
   // Each call carries both proofs, Ed25519 and ML-DSA. false signs with the
   // Ed25519 key alone, as an identity whose key is held elsewhere must.
-  bool post_quantum = true;
+  std::optional<bool> post_quantum;
   // Called with each credential and tool name before the function runs.
   std::function<void(const std::string&, const std::string&)> on_signed;
 };
@@ -95,10 +101,15 @@ struct CallAccess {
   struct Grant {
     Json parent;  // null when there is none
     std::string under;
-    bool named = false;
+    bool from_environment = false;
   };
 
-  static Grant grant_under(const AgentIdentity& agent, const std::string& given) {
+  static Json chosen(const std::optional<bool>& post_quantum) {
+    return post_quantum ? Json::boolean(*post_quantum) : Json();
+  }
+
+  static Grant grant_under(const AgentIdentity& agent, const std::string& given, const std::string& action,
+                           const std::string& target) {
     Grant out;
     if (!given.empty()) {
       try {
@@ -107,21 +118,24 @@ struct CallAccess {
         throw IdentityError("parent_credential is not valid JSON");
       }
       out.under = " under the grant";
-      out.named = true;
+      return out;
+    }
+    out.parent = agent.held_for(action, target);
+    if (!out.parent.is_null()) {
+      out.under = " under the grant";
       return out;
     }
     Json request = Json::object();
     request.set("fn", Json::text("grant"));
     request.set("did", Json::text(agent.did_));
     out.parent = AgentIdentity::store(request).at("parentCredential");
-    if (!out.parent.is_null()) out.under = " under the grant VOUCH_GRANT names";
+    out.from_environment = !out.parent.is_null();
+    if (out.from_environment) out.under = " under the grant VOUCH_GRANT names";
     return out;
   }
 
-  // Sign the core's "sign" object. The grant VOUCH_GRANT names is read where
-  // every credential is made, so only a grant the caller named goes in.
-  static std::string sign(const AgentIdentity& agent, const Json& sign, const std::string& parent,
-                          bool post_quantum) {
+  // Sign the core's "sign" object under `grant`, and under nothing else.
+  static std::string sign(const AgentIdentity& agent, const Json& sign, const Grant& grant, bool post_quantum) {
     Json what = Json::object();
     for (const char* name : {"action", "target", "resource", "amount"}) {
       if (const Json* value = sign.find(name)) {
@@ -131,7 +145,8 @@ struct CallAccess {
     const Json* valid = sign.find("validSeconds");
     const int64_t seconds =
         valid != nullptr && !valid->is_null() ? static_cast<int64_t>(valid->as_number()) : 0;
-    return agent.made(std::move(what), seconds, Amount(), parent, post_quantum);
+    return agent.made(std::move(what), seconds, Amount(), grant.parent.is_null() ? std::string() : grant.parent.dump(),
+                      post_quantum, false);
   }
 
   // The arguments must be one JSON object.
@@ -197,7 +212,7 @@ struct CallAccess {
     }
     Grant grant;
     try {
-      grant = grant_under(agent, options.parent_credential);
+      grant = grant_under(agent, options.parent_credential, tool, options.target);
     } catch (const VouchError& e) {
       throw CallNotSent(not_sent + e.what());
     }
@@ -212,6 +227,7 @@ struct CallAccess {
         request.set("listed", Json::boolean(listed));
         optional(request, "seen", session.seen);
         optional(request, "target", options.target);
+        request.set("postQuantum", chosen(options.post_quantum));
         if (!grant.parent.is_null()) request.set("parentCredential", grant.parent);
         answer = core(request);
       } catch (const CallNotSent&) {
@@ -238,12 +254,17 @@ struct CallAccess {
       const std::string start = round == 1 ? tool + " was not sent" : rounds.at("notSent").as_text();
       std::string credential;
       try {
-        credential = sign(agent, answer.at("sign"), grant.named ? options.parent_credential : std::string(),
-                          options.post_quantum);
+        credential = sign(agent, answer.at("sign"), grant, answer.at("postQuantum").as_boolean());
       } catch (const VouchError& e) {
         throw CallNotSent(start + ": it cannot be signed" + grant.under + " (" + e.what() + ")");
       }
-      request.meta = "{\"com.vouch-protocol/credential\":" + credential + "}";
+      request.meta = "{\"com.vouch-protocol/credential\":" + credential;
+      if (const CallPasses passes = call_passes().load()) {
+        const auto [live_pass, session_proof] = passes(agent, credential);
+        if (!live_pass.empty()) request.meta += ",\"com.vouch-protocol/live-pass\":" + live_pass;
+        if (!session_proof.empty()) request.meta += ",\"com.vouch-protocol/session-proof\":" + session_proof;
+      }
+      request.meta += "}";
       std::string result = session.call_tool(request);
       if (!session.answer_input) return result;
       request.input_responses.clear();
@@ -277,7 +298,7 @@ struct CallAccess {
     Grant grant;
     Json answer;
     try {
-      grant = grant_under(agent, options.parent_credential);
+      grant = grant_under(agent, options.parent_credential, name, options.target);
       Json request = Json::object();
       request.set("fn", Json::text("functionCall"));
       request.set("name", Json::text(name));
@@ -285,8 +306,9 @@ struct CallAccess {
       optional(request, "target", options.target);
       optional(request, "resource", options.resource);
       optional(request, "amount", options.amount);
+      request.set("postQuantum", chosen(options.post_quantum));
       if (!grant.parent.is_null()) request.set("parentCredential", grant.parent);
-      request.set("grantFromEnvironment", Json::boolean(!grant.parent.is_null() && !grant.named));
+      request.set("grantFromEnvironment", Json::boolean(grant.from_environment));
       if (options.valid_seconds != 0) request.set("validSeconds", Json::integer(options.valid_seconds));
       answer = core(request);
     } catch (const std::runtime_error& e) {
@@ -295,8 +317,7 @@ struct CallAccess {
     if (const Json* why = answer.find("refusal")) throw SigningRefused(why->as_text());
     std::string credential;
     try {
-      credential = sign(agent, answer.at("sign"), grant.named ? options.parent_credential : std::string(),
-                        options.post_quantum);
+      credential = sign(agent, answer.at("sign"), grant, answer.at("postQuantum").as_boolean());
     } catch (const VouchError& e) {
       throw SigningRefused(cannot + "it cannot be signed" + grant.under + " (" + e.what() + ")");
     }

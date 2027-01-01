@@ -839,6 +839,9 @@ func ResolveDIDWebVH(did string, fetch DIDLogFetcher, record DIDWebVHVersionReco
 		if errors.As(err, &refused) {
 			return nil, refused
 		}
+		if unusableAnswer(err) {
+			return nil, webvhFail(DIDWebVHInvalidDID, "the DID log is not UTF-8 text", 0)
+		}
 		return nil, webvhFail(DIDWebVHFetchFailed, "the DID log could not be fetched", 0)
 	}
 	if time.Since(started) > timeout {

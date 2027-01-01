@@ -31,7 +31,8 @@ give its key (<code>mldsaPublicKey</code>, <code>slhdsa128PublicKey</code>) or t
 document publishes it. Post-quantum by default: a credential with the
 Ed25519 proof alone is refused unless <code>requirePostQuantum: false</code>. A
 did:key names only its Ed25519 key, so give a did:key issuer's ML-DSA key
-(<code>mldsaPublicKey</code>, <code>mldsaKeyResolver</code>) or pin it in the policy file.</p>
+(<code>mldsaPublicKey</code>, <code>mldsaKeyResolver</code>) or pin it in the policy file. Under a
+grant that names the agent's key, the root's key is enough.</p>
 <p>The answer reads the same under both of its names: <code>valid</code> and <code>reason</code>
 (the same in every Vouch Protocol SDK).</p>
 </div>

@@ -257,7 +257,8 @@ public final class RootOfTrust {
         Map<String, Object> request = map("credential", options.actionCredential, "now", TrustNative.micros(null),
                 "trustedRoot", roots, "chainRequiredOutsideRoots", false,
                 "clockSkewSeconds", options.clockSkewSeconds, "statusLists", map(), "checkStatus", true,
-                "requirePostQuantum", options.requirePostQuantum, "mldsaKeys", mldsaKeys);
+                "requirePostQuantum", options.requirePostQuantum, "mldsaKeys", mldsaKeys,
+                "callersByName", new ArrayList<>());
         try {
             if (options.pinnedKeys != null && !options.pinnedKeys.isEmpty()) {
                 Map<String, Object> trusted = map();

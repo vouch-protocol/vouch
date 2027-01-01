@@ -34,8 +34,10 @@ jobs:
           path: vouch-protocol-extension-*.zip
           retention-days: 90
 
-  # Safari build (requires macOS)
+  # Safari build (requires macOS). Few macOS runners can run at once, so it
+  # runs only when started by hand.
   build-safari:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7

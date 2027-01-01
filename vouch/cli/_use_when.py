@@ -88,9 +88,14 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Use it when you have saved several identities and want to confirm that one of them "
             "is really on this machine. It must be saved here, or the command fails."
         ),
+        "--keys": (
+            "Use it when someone gives you permission or trusts what you sign. A did:key names "
+            "one of your keys alone, and this line names them all. Send it as a file: vouch "
+            "whoami --keys > agent.txt. Nothing in it is secret."
+        ),
         "--mldsa-key": (
-            "Use it when someone checks what you sign and needs your post-quantum key: a did:key "
-            "names the Ed25519 key alone. Send them what it prints, for --mldsa-key DID=KEY."
+            "Use it when a program needs your ML-DSA key alone, with no DID in front. To give "
+            "your keys to a person, use --keys."
         ),
     },
     "did-document": {
@@ -155,9 +160,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
     },
     "delegate": {
-        "--to DID": (
-            "Use it to name who receives the grant: the DID of the sub-agent or the tool you are "
-            "handing a task to."
+        "--to AGENT": (
+            "Use it to name who receives the grant. Give the agent.txt the agent made with vouch "
+            "whoami --keys: the grant then names its post-quantum key, and a server that knows "
+            "your keys needs nothing else. A DID works too. For a did:key that is not saved on "
+            "this computer, each server must then pin the agent's key."
         ),
         "--action ACTION": (
             "Use it to limit what the grant allows. Give one action, such as read, or a comma-"
@@ -278,6 +285,10 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
     },
     "history": {
+        "--require-post-quantum, --no-require-post-quantum": (
+            "A signed head needs both signatures by default. Use --no-require-post-quantum to read "
+            "heads made with an older version, which have one."
+        ),
         "--audit-trail FILE": (
             "Use it when you want an agent's story from its audit log. Give the JSONL trail and "
             "its entries join the timeline. Repeat it for several logs."
@@ -342,9 +353,9 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "itself. Use it for a policy file that is somewhere else."
         ),
         "--mldsa-key DID=KEY": (
-            "Use it when your server checks did:key callers: each one's post-quantum key is "
-            "pinned in the policy, so their second proof can be checked. Pin the root and "
-            "everyone under it; the policy must trust a root first."
+            "Use it when a did:key agent holds a grant that does not name its post-quantum key, "
+            "or when the policy names the agent itself. Give the line that vouch whoami --keys "
+            "prints for it, or a .txt file with it. The policy must trust a root first."
         ),
         "--yes": (
             "Use it when the command stopped to show you that others named in the policy are "
@@ -516,9 +527,10 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Use it with --signer when the policy is for an identity other than the one "
             "'vouch whoami' prints here: one on another machine, or one of several saved here."
         ),
-        "--root DOMAIN": (
+        "--root ROOT": (
             "Use it to say whose agents may call your server. It is all most servers need: an "
-            "agent with a grant from that company may then do what its grant allows, and no more."
+            "agent with a grant from that company may then do what its grant allows, and no "
+            "more. With no domain, give the root.txt the owner made with vouch whoami --keys."
         ),
         "--action ACTION": (
             "Use it when this server should allow less than a grant might, for example only "
@@ -586,6 +598,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "them, for example the studio account and not your own."
         ),
         "--key KEY": _KEY_FORMS,
+        "--post-quantum, --no-post-quantum": (
+            "A record has two signatures by default. Use --no-post-quantum only when the key you "
+            "sign with has no post-quantum key. The people who check it then need "
+            "--no-require-post-quantum."
+        ),
         "--title TITLE": (
             "Use it to give the image a title inside the signed record, for example the name of a"
             " campaign photo."
@@ -642,9 +659,13 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "checks."
         ),
         "--mldsa-key DID=KEY": (
-            "Use it with --c2pa when the image's identity is a did:key: its DID names the Ed25519 "
-            "key alone, and the identity carries a post-quantum proof. The signer prints KEY with "
-            "vouch whoami --mldsa-key."
+            "Use it when the signer is a did:key: its DID names the Ed25519 key alone, and the "
+            "record has a second signature. The signer prints KEY with vouch whoami --mldsa-key. "
+            "You need no key for an identity saved on this machine."
+        ),
+        "--require-post-quantum, --no-require-post-quantum": (
+            "A record needs both signatures by default. Use --no-require-post-quantum for a record "
+            "made with an older version, which has one."
         ),
         "--min-version {3.0,3.1,3.2}": (
             "Use it when you want to refuse old records. 3.2 accepts only records that cover the "
@@ -838,6 +859,10 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Use it to write down which AI model made the edit, such as the name your AI "
             "assistant reports. It shows up when you ask who wrote a line."
         ),
+        "--post-quantum, --no-post-quantum": (
+            "The edit is signed with both keys by default. Use --no-post-quantum only when whoever "
+            "checks it still runs an older version."
+        ),
         "--session SESSION": (
             "Use it when you track several pieces of work apart, for example one session per "
             "branch. Without it the session is VOUCH_ATTRIBUTION_SESSION, else current."
@@ -848,12 +873,21 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Use it when your editor or AI assistant should log into a named session, such as"
             " one per branch. Without it the session is VOUCH_ATTRIBUTION_SESSION, else current."
         ),
+        "--post-quantum, --no-post-quantum": (
+            "Each edit is signed with both keys by default. Use --no-post-quantum only when whoever "
+            "checks it still runs an older version."
+        ),
         "--pre": (
             "Use it when you wire the hook to run before a tool does. It takes a snapshot of the "
             "files first, so the edit that follows can be compared against it."
         ),
     },
     "attribute finalize": {
+        "--post-quantum, --no-post-quantum": (
+            "The manifest carries both signatures by default. Whoever checks it needs your key "
+            "from vouch whoami --mldsa-key. Use --no-post-quantum only when your key signs with "
+            "Ed25519 alone."
+        ),
         "--commit COMMIT": (
             "Use it when you finalize after committing, to tie the manifest to that commit. "
             "Without it the manifest describes the working tree."
@@ -878,6 +912,18 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
     },
     "attribute verify": {
+        "--human-mldsa-key HUMAN_MLDSA_KEY": (
+            "Use it when the manifest was signed on another machine. Give the person's "
+            "post-quantum key, as vouch whoami --mldsa-key prints it, next to --human-key."
+        ),
+        "--ai-mldsa-key AI_MLDSA_KEY": (
+            "Use it when the AI session ran on another machine. Give the key that vouch attribute "
+            "finalize printed there, next to --ai-key."
+        ),
+        "--require-post-quantum, --no-require-post-quantum": (
+            "A manifest needs both signatures by default. Use --no-require-post-quantum for one "
+            "made with an older version, which has one."
+        ),
         "--manifest MANIFEST": (
             "Use it when the manifest you want checked is a file from someone else, such as one "
             "attached to a pull request."
@@ -1104,6 +1150,19 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
     },
     "vitals": {
+        "--post-quantum-logs, --no-post-quantum-logs": (
+            "The job logs carry both signatures by default. Use --no-post-quantum-logs when the "
+            "service's key has no ML-DSA key beside it and you can't add one."
+        ),
+        "--require-post-quantum-logs, --no-require-post-quantum-logs": (
+            "A job log needs both signatures by default. Start once with "
+            "--no-require-post-quantum-logs for logs made with an older version. They are signed "
+            "again with both."
+        ),
+        "--require-post-quantum-states, --no-require-post-quantum-states": (
+            "A state needs both signatures by default. Use --no-require-post-quantum-states while "
+            "an authority still runs an older version, which signs with one."
+        ),
         "--did DID": (
             "Use it when the key store holds several identities and the vitals service must run as one"
             " of them. With one identity you can leave it off."

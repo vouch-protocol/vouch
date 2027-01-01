@@ -53,6 +53,9 @@
                                 <a class="function" href="#SigningRefusedError.__init__">SigningRefusedError</a>
                         </li>
                         <li>
+                                <a class="variable" href="#SigningRefusedError.decision">decision</a>
+                        </li>
+                        <li>
                                 <a class="variable" href="#SigningRefusedError.help">help</a>
                         </li>
                         <li>
@@ -97,9 +100,9 @@
     
             <div class="docstring"><p>Sign-wrap a list of CrewAI tools (or plain functions).</p>
 
-<p>Plain callables are wrapped and returned. CrewAI tool objects made by the
-<code>@tool</code> decorator have their function wrapped in place; a <code>BaseTool</code>
-subclass has its <code>_run</code> (and its own <code>_arun</code>) wrapped. Every call the
+<p>Plain callables are wrapped and returned. CrewAI tool objects come back as
+signed copies: one made by the <code>@tool</code> decorator has its function
+wrapped, and a <code>BaseTool</code> subclass has its <code>_run</code> (and its own <code>_arun</code>) wrapped. Every call the
 agent makes is then signed under the tool's name, sync or async, and the
 <code>tools=[...]</code> list keeps its shape. Takes <code>parent_credential</code>, <code>target</code>,
 <code>resource</code>, <code>on_signed</code> and <code>valid_seconds</code> like
@@ -120,7 +123,7 @@ agent = Agent(role=..., goal=..., tools=sign_tools([charge_invoice]))
                     <div class="decorator decorator-renamed">@renamed(parent=&#39;parent_credential&#39;)</div>
 
         <span class="def">def</span>
-        <span class="name">signed</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">fn</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">str</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">str</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../../vouch.html#Signer">vouch.Signer</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent_credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">on_signed</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">skip_arguments</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">amount</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">Any</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">):</span></span>
+        <span class="name">signed</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">fn</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">str</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">str</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../../vouch.html#Signer">vouch.Signer</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent_credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">on_signed</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">skip_arguments</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">amount</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">Any</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">guard</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../../vouch.html#Guard">vouch.Guard</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">):</span></span>
 
         
     </div>
@@ -175,9 +178,34 @@ grant (<code>parent_credential</code>, or the file the environment variable
 refused when it is called, so none of its body runs.</p>
 
 <p><code>parent_credential</code> is the grant to sign under: a grant from
-<code>delegate()</code>, or a list of grants with the root first. Each credential made here
-carries two proofs, Ed25519 and ML-DSA. <code>post_quantum=False</code> signs with
-the Ed25519 key alone, for a verifier that takes it.</p>
+<code>delegate()</code>, or a list of grants with the root first. Without it, an
+<code>AgentIdentity</code> given as <code>signer</code> signs under the grant it holds: pass
+a helper itself (<code>signer=helper</code>) and its calls are signed under its job
+card. Under a job card <code>resource</code> is not used: a call is signed for the
+hash of its own arguments, and one the card does not allow is not run. Nor
+is one whose arguments changed after it was signed. The agent that made
+the helpers keeps its card: <code>signer=lead</code> signs under it the actions the
+card names, and any other call as it would without a helper. Give the card
+as <code>parent_credential</code> to hold the lead to it.</p>
+
+<p><code>skip_arguments</code> names arguments that are no part of the call, such as a
+session your program passes. What you leave out is not signed, so nobody
+can tell later what it was. Under a job card only an object may be left
+out: a call that passes plain data in one of them is not run.</p>
+
+<p>Each credential made here carries two proofs, Ed25519 and ML-DSA.
+<code>post_quantum=False</code> signs with the Ed25519 key alone, for a verifier
+that takes it.</p>
+
+<p><code>guard</code> (a <code><a href="../../vouch.html#Guard">vouch.Guard</a></code>) checks each call under a job card right
+here, after it is signed and given to <code>on_signed</code> and before the
+function runs, so the card's limits hold for a tool in this process. A
+call the guard refuses raises <code><a href="#SigningRefusedError">SigningRefusedError</a></code> with the
+guard's <code>code</code>. A call that was let through stays counted when the
+function then fails, and its error says so (a note on it, from Python
+3.11 on, and a line in the log). Leave <code>guard</code> out for a function that sends the
+credential to a server with a guard of its own: that server checks and
+counts the call, and a second check would refuse it or count it twice.</p>
 
 <p>Each call is signed once. Signing a signed function again changes the
 settings you give and keeps every other one, the grant and the signer
@@ -241,7 +269,7 @@ decorator; autosign() names it in a warning.</p>
                     <div class="decorator decorator-renamed">@renamed(parent=&#39;parent_credential&#39;)</div>
 
         <span class="def">def</span>
-        <span class="name">sign_intent</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'unspecified'</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'unspecified'</span>,</span><span class="param">	<span class="n">amount</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../../vouch.html#Signer">vouch.Signer</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">extra</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent_credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">publish</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>:</span></span>
+        <span class="name">sign_intent</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'unspecified'</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'unspecified'</span>,</span><span class="param">	<span class="n">amount</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../../vouch.html#Signer">vouch.Signer</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">extra</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent_credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">publish</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>:</span></span>
 
         
     </div>
@@ -260,9 +288,11 @@ that caps spending. Give 0 for an action that spends nothing.</p>
 <p>Pass <code>parent_credential</code> (a delegation grant credential from
 <code>delegate()</code>, or the grant chain a delegatee was handed) to chain this
 credential under it; the protocol's resource-narrowing rule (§9.3) is
-enforced - a child can only narrow the granted authority. Without it, the
-grant the environment variable <code>VOUCH_GRANT</code> names is used, when there
-is one.</p>
+enforced - a child can only narrow the granted authority. Without it, a
+helper (<code><a href="../../vouch.html#AgentIdentity.helper">vouch.AgentIdentity.helper()</a></code>) given as <code>signer</code> signs
+under the grant it holds, and so does the agent that made it for a
+<code>resource</code> on that job card. Else the grant the environment variable
+<code>VOUCH_GRANT</code> names is used, when there is one.</p>
 
 <p>The credential carries two proofs by default, Ed25519 and ML-DSA (and
 SLH-DSA too when the signer holds that key). <code>post_quantum=False</code> signs
@@ -356,7 +386,7 @@ fixed word when a grant is the reason, for example <code>scope_exceeds_parent</c
                             <div id="SigningRefusedError.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">SigningRefusedError</span><span class="signature pdoc-code condensed">(<span class="param"><span class="o">*</span><span class="n">args</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">signer_said</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">SigningRefusedError</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span><span class="n">args</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">signer_said</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">decision</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../../vouch.html#Decision">vouch.Decision</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -364,9 +394,22 @@ fixed word when a grant is the reason, for example <code>scope_exceeds_parent</c
     
             <div class="docstring"><p><code>signer_said</code> is what the signer or the grant check itself said,
 when the message puts words around it. Only those words can give the
-code; words from anywhere else never do.</p>
+code; words from anywhere else never do. <code><a href="#SigningRefusedError.decision">decision</a></code> is the guard's,
+when a wrapper's own <code>guard=</code> refused the call: its help and code
+are this error's.</p>
 </div>
 
+
+                            </div>
+                            <div id="SigningRefusedError.decision" class="classattr">
+                                <div class="attr variable">
+            <span class="name">decision</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SigningRefusedError.decision"></a>
+    
+    
 
                             </div>
                             <div id="SigningRefusedError.help" class="classattr">
@@ -390,8 +433,9 @@ code; words from anywhere else never do.</p>
     </div>
     <a class="headerlink" href="#SigningRefusedError.code"></a>
     
-            <div class="docstring"><p>The fixed code when a grant is the reason, or None. It is spelled
-the same in every language.</p>
+            <div class="docstring"><p>The fixed code when a grant is the reason, or the guard given as
+<code>guard=</code> refused the call, or None. It is spelled the same in every
+language.</p>
 </div>
 
 

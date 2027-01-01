@@ -116,6 +116,7 @@ from vouch.guard._engine import (
     Guard,
     short_resource,
     with_help_case,
+    may_be_under_a_card,
 )
 from vouch.policy.rules import REASON_NO_MATCHING_RULE
 from vouch.guard._peer import check_peer_reader
@@ -132,6 +133,7 @@ from vouch.guard._resource import (
     call_spend,
     check_amount_setting,
     json_ready,
+    what_it_takes,
     resource_problem,
 )
 
@@ -1765,8 +1767,12 @@ def _wrap(
     check_amount_setting(amount, _argument_names(fn), tool_name)
     # What a client may send: a parameter the SDK fills in is none of it.
     names = _argument_names(fn)
-    sent = None if names is None else [name for name in names if name not in resolved]
-    fixed = fixed_resource_problem(resource_fn, sent, tool_name)
+    sendable = None if names is None else [name for name in names if name not in resolved]
+    # The arguments it reads, unless it takes any (``**kwargs``).
+    open_ended = names is None or any(
+        p.kind is inspect.Parameter.VAR_KEYWORD for p in inspect.signature(fn).parameters.values()
+    )
+    fixed = fixed_resource_problem(resource_fn, sendable, tool_name)
     if fixed:
         # The server still starts, and says why each call to this tool is
         # refused: one credential must not cover calls with any arguments.
@@ -1802,6 +1808,12 @@ def _wrap(
             log_args=digest,
             resource_error=error,
             resource_as_sent=sent,
+            # Under a job card the call signs the hash of its arguments: the
+            # ones the tool runs with, or the ones the client sent.
+            arguments=counted,
+            arguments_as_sent=payload,
+            takes=(sendable if as_sent else names) or [],
+            takes_any=open_ended,
             amount=call_spend(counted, amount),
             peer_spiffe_id=_peer_of(peer_certificate, context),
         )
@@ -2116,23 +2128,25 @@ def _registered_tool(server: Any, name: str) -> Any:
     return get_tool(name) if callable(get_tool) else None
 
 
+async def _tool_schema(server: Any, lowlevel: Any, name: str, context: Any = None) -> Any:
+    """A tool's published input schema, or None when the server lists none."""
+    tool = _registered_tool(server, name)
+    if tool is not None:
+        return getattr(tool, "parameters", None)
+    try:
+        if _by_method(lowlevel):
+            return await _listed_schema(lowlevel, name, context)
+        lookup = getattr(lowlevel, "_get_cached_tool_definition", None)
+        return getattr(await lookup(name), "inputSchema", None) if callable(lookup) else None
+    except Exception:  # noqa: BLE001 - the server's own listing failed
+        return None
+
+
 async def _tool_properties(
     server: Any, lowlevel: Any, name: str, context: Any = None
 ) -> Dict[str, Any]:
     """The arguments a tool's published schema lists, by name."""
-    tool = _registered_tool(server, name)
-    schema = getattr(tool, "parameters", None)
-    if tool is None:
-        try:
-            if _by_method(lowlevel):
-                schema = await _listed_schema(lowlevel, name, context)
-            else:
-                lookup = getattr(lowlevel, "_get_cached_tool_definition", None)
-                if not callable(lookup):
-                    return {}
-                schema = getattr(await lookup(name), "inputSchema", None)
-        except Exception:  # noqa: BLE001 - the server's own listing failed
-            return {}
+    schema = await _tool_schema(server, lowlevel, name, context)
     properties = schema.get("properties") if isinstance(schema, dict) else None
     return properties if isinstance(properties, dict) else {}
 
@@ -2725,6 +2739,9 @@ def guard_server(
         payload = {k: v for k, v in arguments.items() if k != CREDENTIAL_ARG}
         given = resources.get(name)
         counted = await with_defaults(name, payload, context)
+        takes: Dict[str, Any] = {}
+        if may_be_under_a_card(credential, guard.policy.credential.max_bytes):
+            takes = what_it_takes(await _tool_schema(server, lowlevel, name, context))
         try:
             value, error = call_resource(payload if given is None else counted, given), None
         except Exception as exc:  # noqa: BLE001 - refused as not canonical
@@ -2746,6 +2763,8 @@ def guard_server(
             log_resource=_log_resource(value if given and not error else None),
             log_args=digest,
             resource_error=error,
+            arguments=payload,
+            **takes,
             amount=call_spend(counted, amounts.get(name)),
             peer_spiffe_id=_peer_of(peer_certificate, context),
         )
@@ -2813,29 +2832,32 @@ def guard_server(
     async def own_credential(
         name: str, arguments: Dict[str, Any], meta: Any, context: Any = None
     ) -> Tuple[Optional[Decision], bool]:
-        """``(refusal or None, ask again)`` for a ``credential`` argument that
-        is not the caller's (that one came in ``_meta``) and that the tool
-        takes itself: it is removed from the arguments, so the tool would run
-        without it. Asked before the guard, it reads only the tool list this
-        caller sees, so the refusal never shows a tool the list hides. For any
-        other tool, ``ask again`` is True: ``own_credential_after`` answers
-        once the guard has allowed the call."""
+        """``(refusal or None, refuse after the guard)`` for a ``credential``
+        argument that is not the caller's (that one came in ``_meta``) and
+        that the tool takes itself: it is removed from the arguments, so the
+        tool would run without it. The tool's arguments are read from the
+        tool as the server holds it, never from a list. A tool the caller
+        sees in its tool list is refused here, before the guard. For one it
+        is not seen to list, the second value is True: the guard refuses it
+        in place of an allow (``_own_instead``), after every check and before
+        anything is spent, so the refusal never shows a tool the list hides."""
         if _meta_value(meta) in (None, "") or arguments.get(CREDENTIAL_ARG) in (None, ""):
             return None, False
-        seen, schema = await _caller_sees(lowlevel, name, context)
-        if not seen:
-            return None, True
-        properties = schema.get("properties") if isinstance(schema, dict) else None
-        if not isinstance(properties, dict) or CREDENTIAL_ARG not in properties:
-            return None, False
-        return own_refused(name), False
-
-    async def own_credential_after(name: str, context: Any = None) -> Optional[Decision]:
-        """The same refusal, for a call the guard allowed to a tool the caller
-        was not seen to list: read from the tool as the server holds it."""
         if CREDENTIAL_ARG not in await _tool_properties(server, lowlevel, name, context):
-            return None
-        return own_refused(name)
+            return None, False
+        seen, _schema = await _caller_sees(lowlevel, name, context)
+        if seen:
+            return own_refused(name), False
+        return None, True
+
+    def _own_instead(_allowed: Decision, _listed: Optional[str]) -> Decision:
+        """The own-credential refusal, given by the guard in place of an allow."""
+        return Decision(False, REASON_NOT_PROTECTED, DETAIL_OWN_CREDENTIAL)
+
+    async def decide(credential: Any, call: Any, again: bool) -> Decision:
+        if again:
+            return await guard.acheck(credential, call, then=_own_instead)
+        return await guard.acheck(credential, call)
 
     async def check(name: str, arguments: Dict[str, Any], meta: Any, context: Any) -> Any:
         if meta is None:
@@ -2845,15 +2867,12 @@ def guard_server(
         if refusal is not None:
             return refusal.refusal_text(name), arguments
         credential, call = await call_for(name, arguments, meta, context)
-        decision = await guard.acheck(credential, call)
+        decision = await decide(credential, call, again)
         if not decision.allowed:
             decision = await _say_listed(
                 decision, guard, name, lowlevel, context, getattr(call, "peer_spiffe_id", None)
             )
             return _round_note(decision, context).refusal_text(name), arguments
-        refusal = await own_credential_after(name, context) if again else None
-        if refusal is not None:
-            return refusal.refusal_text(name), arguments
         return None, {k: v for k, v in arguments.items() if k != CREDENTIAL_ARG}
 
     if lowlevel is not None:
@@ -2895,15 +2914,12 @@ def guard_server(
             if refusal is not None:
                 raise _tool_error(refusal, name)
             credential, call = await call_for(name, args, meta, context)
-            decision = await guard.acheck(credential, call)
+            decision = await decide(credential, call, again)
             if not decision.allowed:
                 decision = await _say_listed(
                     decision, guard, name, lowlevel, context, getattr(call, "peer_spiffe_id", None)
                 )
                 raise _tool_error(_round_note(decision, context), name)
-            refusal = await own_credential_after(name, context) if again else None
-            if refusal is not None:
-                raise _tool_error(refusal, name)
             stripped = {k: v for k, v in args.items() if k != CREDENTIAL_ARG}
             result = original(name, stripped, *rest, **kw)
             if inspect.isawaitable(result):

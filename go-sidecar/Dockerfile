@@ -13,7 +13,7 @@
 #     -e VOUCH_SIDECAR_TOKEN -e VOUCH_POLICY=/policy/vouch-policy.json \
 #     -v "$HOME/.vouch/keys:/home/vouch/.vouch/keys:ro" \
 #     -v "$PWD:/policy:ro" \
-#     ghcr.io/vouch-protocol/sidecar:1.0.0 --host 0.0.0.0
+#     ghcr.io/vouch-protocol/sidecar:1.1.0 --host 0.0.0.0
 #
 # Inside a container the sidecar has to listen on all addresses for the port
 # mapping to reach it, so it requires VOUCH_SIDECAR_TOKEN. In a Kubernetes pod,

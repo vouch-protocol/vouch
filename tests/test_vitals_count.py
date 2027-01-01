@@ -119,7 +119,10 @@ class Job:
         rules = Rules(target=TARGET, roots=roots or [self.owner.did])
         for action in ACTIONS:
             rules = rules.allow(action, resource="job:*/*")
-        options = {"vitals": self.vitals.did, "store_id": self.store.store_id, **store}
+        # A busy machine may take longer over one answer than the 2 seconds a
+        # guard waits by default. A test of that wait gives its own.
+        options = {"vitals": self.vitals.did, "store_id": self.store.store_id, "timeout": 20.0}
+        options.update(store)
         # Each guard is a server of its own, with a replay store of its own.
         return Guard(
             rules,
@@ -400,6 +403,9 @@ def test_a_slow_counter_times_out_into_a_refusal():
         server.shutdown()
         server.server_close()
     assert decision.code == "job_store_unavailable", decision
+    # The caller is not told why. The owner's log is.
+    assert decision.note.startswith("the vitals service could not be reached (")
+    assert "reached (" not in decision.refusal_text("t")
     assert took < 2.5
 
 
@@ -494,6 +500,7 @@ def parse(*argv: str) -> Any:
     return parse_vitals_args(vitals_server.add_arguments, list(argv))
 
 
+@pytest.mark.post_quantum_default
 def test_vouch_vitals_counter_counts_under_its_own_did(keystore, tmp_path):
     """The card names the service's DID (countedAt.vitals), and the counter
     counts under it; a card counted at a store of its own is refused. A
@@ -512,11 +519,13 @@ def test_vouch_vitals_counter_counts_under_its_own_did(keystore, tmp_path):
         with pytest.raises(ValueError, match="job_counted_elsewhere"):
             VitalsJobStore(url, vitals=did, store_id=did).stop(sign_stop(owner, card), card)
     # A restart counts in the same store.
-    os.close(vitals_server._HELD_DATA_DIRS.pop(str(data.resolve())))
+    for fd in vitals_server._HELD_DATA_DIRS.pop(str(data.resolve())):
+        os.close(fd)
     again, same = vitals_server.build_vitals(parse(*flags, "--data-dir", str(data)))
     assert same == did and again.state.counter.store_id == did
 
 
+@pytest.mark.post_quantum_default
 def test_vouch_vitals_counter_needs_a_token_beyond_this_machine(keystore, tmp_path, monkeypatch):
     from vouch.servers.vitals import server as vitals_server
 

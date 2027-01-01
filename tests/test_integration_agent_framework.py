@@ -107,12 +107,12 @@ async def test_signed_call_is_accepted_and_a_tampered_one_refused():
     assert not check(trusting(agent, "calendar"), tampered(seen[0]), "calendar").allowed
 
 
-async def test_the_original_tool_is_left_unsigned_and_a_plain_function_works():
+async def test_the_original_tool_is_signed_too_and_a_plain_function_works():
     agent = party()
     ran, seen = [], []
     original = calendar_tool(ran)
     sign_tools([original], signer=agent)
-    assert not getattr(original.func, "__vouch_signed__", False)
+    assert original.func.__vouch_signed__
 
     def lookup(city: str) -> str:
         """Look a city up."""

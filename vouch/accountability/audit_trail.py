@@ -31,15 +31,16 @@ import socket
 import stat
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Tuple, TypeVar
 
 from vouch._corecall import check_whole_numbers, exact_canonical_text
 from vouch._limits import too_deep
+from vouch._paths import name_after
 from vouch.accountability._owner import issuer_of, proof_problem, type_list
-from vouch.crypto import data_integrity
+from vouch.crypto.record_proofs import POST_QUANTUM_REASONS, sign_record, signer_keys
 from vouch._limits import is_count
 
 GENESIS_HASH = "0" * 64
@@ -106,6 +107,8 @@ def _open_regular(path: str, flags: int) -> Tuple[int, os.stat_result]:
         if not stat.S_ISREG(info.st_mode):
             raise ValueError("audit trail path is not a regular file")
         _check_owner_and_links(info)
+        if flags & os.O_RDWR and os.name == "posix" and info.st_nlink == 0:
+            raise ValueError("audit trail file was taken away while it was opened")
     except BaseException:
         os.close(fd)
         raise
@@ -269,6 +272,8 @@ _RELEASE_WAIT = 2.0
 
 _log = logging.getLogger(__name__)
 
+T = TypeVar("T")
+
 
 def _windows_process_ended(pid: int) -> bool:
     """Whether no program on this Windows computer has the number ``pid``,
@@ -322,12 +327,12 @@ def _older_than(path: str, seconds: float) -> bool:
 def _clear_stale_lock(lock: str) -> bool:
     """Clear the lock when it names a program on this computer that has
     ended, and say whether it did; False means wait. The lock is moved to a
-    name of its own first, and removed only if the moved file still holds the
-    same text: a live writer's lock moved in between is put back, by a link
-    that never replaces a lock that is there. A lock of another computer, or
-    one this user cannot read, is refused at once. A lock with no owner in it
-    (a writer of a folder without links, part way through) is cleared only
-    when it is a minute old."""
+    name of its own first, so its name is free at once. It is never put back:
+    when another writer took the lock in between, that writer's turn is over,
+    and it takes another (:class:`_Turn`). A lock of another computer, or one
+    this user cannot read, is refused at once. A lock with no owner in it (a
+    writer of a folder without links, part way through) is cleared only when
+    it is a minute old."""
     text, unreadable = _read_lock(lock)
     if text is None:
         if not unreadable:
@@ -354,48 +359,253 @@ def _clear_stale_lock(lock: str) -> bool:
         # Gone already, or not ours to move (a shared folder): wait.
         return False
     try:
-        if _lock_text(moved) == text:
-            return True
-        try:
-            os.link(moved, lock)
-        except OSError:
-            pass
-        return False
-    finally:
-        try:
-            os.unlink(moved)
-        except OSError:
-            pass
-
-
-#: The end of the names writers give their part-made and moved lock files.
-_LEFTOVER = re.compile(r"\.(new|stale)\.[0-9]+\.[0-9a-f]+")
-
-
-def _sweep_leftovers(lock: str) -> None:
-    """Delete this user's ``<lock>.new.*`` and ``<lock>.stale.*`` files left
-    by a writer that stopped part way, once they are a minute old."""
-    folder = os.path.dirname(lock) or "."
-    base = os.path.basename(lock)
-    try:
-        names = os.listdir(folder)
+        os.unlink(moved)
     except OSError:
-        return
-    geteuid = getattr(os, "geteuid", None)
-    for name in names:
-        if not (name.startswith(base) and _LEFTOVER.fullmatch(name[len(base) :])):
-            continue
-        path = os.path.join(folder, name)
+        pass
+    return True
+
+
+#: The end of the names writers give the files they make next to a lock.
+_LEFTOVER = re.compile(r"\.(new|stale|copy|turn)(\.[0-9]+\.[0-9a-f]+)")
+
+
+class _TurnLost(Exception):
+    """Another program took this writer's turn over (:class:`_Turn`)."""
+
+
+class _Turn:
+    """One writer's turn at the trail, with its lock held: a file next to the
+    lock, ``<trail>.lock.turn.<pid>.<hex>``, that is there for as long as the
+    turn is.
+
+    A lock says who may write, but it can go while its writer stands still: two
+    writers may clear one old lock, or a person deletes it. So in every
+    language a writer does this:
+
+    1. take the lock;
+    2. make its turn file;
+    3. look for the turn files of others. There is one only when another turn
+       was not brought to its end. Then write a mark in it, delete the copy
+       that turn was making (``.copy.`` in place of ``.turn.``), make a copy of
+       the trail, move that over the trail, and only then delete the marked
+       file;
+    4. open the trail, and see that its own turn file has no mark;
+    5. read, and write its line at the end;
+    6. see that its turn file has no mark. Only then is the line recorded;
+    7. delete its turn file, then its lock.
+
+    A writer that stood still finds its turn file marked or gone, and what it
+    still writes goes to the old file, which nobody reads any more. It takes
+    another turn and looks first whether the copy has its line.
+    core/vouch-core/src/trail_file.rs says more.
+    """
+
+    def __init__(self, trail: str) -> None:
+        self._trail = trail
+        self._lock = trail + ".lock"
+        self._file = ""
+        self._copy = ""
+
+    def begin(self) -> None:
+        """Steps 2 and 3."""
+        name = f".{os.getpid()}.{secrets.token_hex(6)}"
+        self._copy = f"{self._lock}.copy{name}"
+        file = f"{self._lock}.turn{name}"
         try:
-            st = os.lstat(path)
-            if not stat.S_ISREG(st.st_mode):
+            os.close(self._make(file))
+        except OSError as error:
+            raise _cannot_make(self._lock, error, "turn") from error
+        self._file = file
+        others = self._others()
+        if not others:
+            return
+        try:
+            for turn, copy in others:
+                with suppress(FileNotFoundError):
+                    fd = os.open(turn, os.O_WRONLY | _O_NOFOLLOW | _O_NONBLOCK | _O_CLOEXEC)
+                    try:
+                        os.write(fd, b"x")
+                    finally:
+                        os.close(fd)
+                with suppress(FileNotFoundError):
+                    os.unlink(copy)
+            self._copy_over()
+        except (OSError, ValueError) as error:
+            in_use = os.name == "nt" and isinstance(error, PermissionError)
+            if in_use or isinstance(error, FileNotFoundError) or self._lost():
+                time.sleep(_LOCK_PAUSE)
+                raise _TurnLost from None
+            why = getattr(error, "strerror", None) or error
+            raise OSError(
+                getattr(error, "errno", None) or errno.EIO,
+                f"a program stopped while it wrote to the audit trail {self._trail}, and its "
+                f"turn could not be brought to an end ({why}). Nothing was written. Try "
+                f"again; if this stays, and no program is writing the trail, delete {others[0][0]}",
+            ) from error
+        for turn, _ in others:
+            with suppress(OSError):
+                os.unlink(turn)
+
+    @staticmethod
+    def _make(path: str) -> int:
+        """A new file, only if there is none, readable by its owner only."""
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_CLOEXEC | _O_BINARY
+        return os.open(path, flags, 0o600)
+
+    def _others(self) -> List[Tuple[str, str]]:
+        """The turn files of others, each with the name of its copy. Deletes
+        this user's other files next to the lock, once they are a minute old."""
+        folder, base = os.path.split(self._lock)
+        geteuid = getattr(os, "geteuid", None)
+        others = []
+        for name in os.listdir(folder or "."):
+            end = _LEFTOVER.fullmatch(name_after(name, base) or "")
+            if end is None:
                 continue
-            if geteuid is not None and st.st_uid != geteuid():
+            path = os.path.join(folder, name)
+            if end.group(1) == "turn":
+                if name != os.path.basename(self._file):
+                    others.append((path, f"{self._lock}.copy{end.group(2)}"))
                 continue
-            if time.time() - st.st_mtime >= _ORPHAN_AGE:
-                os.unlink(path)
-        except OSError:
-            pass
+            try:
+                st = os.lstat(path)
+                if not stat.S_ISREG(st.st_mode):
+                    continue
+                if geteuid is not None and st.st_uid != geteuid():
+                    continue
+                if time.time() - st.st_mtime >= _ORPHAN_AGE:
+                    os.unlink(path)
+            except OSError:
+                pass
+        return others
+
+    def _copy_over(self) -> None:
+        """Copy the trail and move the copy over it, if there is a trail."""
+        try:
+            fd, info = _open_regular(self._trail, os.O_RDONLY | _O_NONBLOCK)
+        except FileNotFoundError:
+            return
+        with os.fdopen(fd, "rb", buffering=0) as old:
+            with os.fdopen(self._make(self._copy), "wb", buffering=0) as new:
+                # Who takes this turn over marks it first, and then deletes the
+                # copy: one made after that is seen here, one made before is
+                # gone when it is moved.
+                self.check()
+                last = b"\n"
+                # A line that is being written at this moment is there in full soon.
+                for _ in range(20):
+                    while True:
+                        part = old.read(1 << 20)
+                        if not part:
+                            break
+                        _write_all(new.fileno(), part)
+                        last = part[-1:]
+                    if last == b"\n":
+                        break
+                    time.sleep(0.01)
+                if hasattr(os, "fchown"):
+                    if os.fstat(new.fileno()).st_gid != info.st_gid:
+                        with suppress(OSError):
+                            os.fchown(new.fileno(), -1, info.st_gid)
+                    os.fchmod(new.fileno(), stat.S_IMODE(info.st_mode))
+                os.fsync(new.fileno())
+        os.replace(self._copy, self._trail)
+        if os.name == "posix":
+            folder = os.open(os.path.dirname(self._trail) or ".", os.O_RDONLY | _O_CLOEXEC)
+            try:
+                os.fsync(folder)
+            finally:
+                os.close(folder)
+
+    def _lost(self) -> bool:
+        try:
+            return os.lstat(self._file).st_size > 0
+        except FileNotFoundError:
+            return True
+
+    def check(self) -> None:
+        """Steps 4 and 6: raise when another program took the turn over."""
+        if self._lost():
+            raise _TurnLost
+
+    def end(self) -> None:
+        """Step 7, before the lock."""
+        for file in (self._copy, self._file):
+            with suppress(OSError):
+                os.unlink(file)
+
+
+#: How often a trail is read again while another program puts a copy in its
+#: place, and the pause before each.
+_READ_TRIES = 100
+_READ_PAUSE = 0.01
+
+
+def _replaced(trail: str, info: os.stat_result) -> bool:
+    """Whether another program is putting a copy in the trail's place, or has
+    since ``info``, the file that was read, was opened. That file may then hold
+    a line that the copy lacks: one written late, by a writer that stood still.
+    The order matters: a copy that is gone by the first look was moved over the
+    trail, and the second look sees that."""
+    folder, base = os.path.split(trail)
+    try:
+        names = os.listdir(folder or ".")
+    except OSError:
+        names = []  # A folder this user may not list.
+    for name in names:
+        end = _LEFTOVER.fullmatch(name_after(name, base + ".lock") or "")
+        if end is not None and end.group(1) == "copy":
+            return True
+    try:
+        return not os.path.samestat(os.stat(trail), info)
+    except OSError:
+        return True
+
+
+def _read_settled(
+    trail: str, open_trail: Callable[[str], int]
+) -> Tuple[bytes, os.stat_result, bool]:
+    """The trail's bytes, how the file looked then, and whether no copy was
+    being put in its place at the end. Read again, for about a second, while one
+    is. Raises FileNotFoundError when there is no trail."""
+    for left in reversed(range(_READ_TRIES)):
+        fd = open_trail(trail)
+        try:
+            with _locked(fd, shared=True):
+                data = _read_all(fd)
+                after = os.fstat(fd)
+            settled = not _replaced(trail, after)
+            if settled or not left:
+                return data, after, settled
+        finally:
+            os.close(fd)
+        time.sleep(_READ_PAUSE)
+    raise AssertionError("not reached")
+
+
+def _in_turns(trail: str, step: Callable[[_Turn], T]) -> T:
+    """Do ``step`` in a turn at the trail, and in another one when a program
+    took the turn over, for at most a minute (``_LOCK_WAIT``)."""
+    until = time.monotonic() + _LOCK_WAIT
+    while True:
+        with _lock_file(trail):
+            turn = _Turn(trail)
+            try:
+                turn.begin()
+                try:
+                    return step(turn)
+                except Exception:
+                    turn.check()
+                    raise
+            except _TurnLost:
+                pass
+            finally:
+                turn.end()
+        if time.monotonic() >= until:
+            raise TimeoutError(
+                f"other programs keep taking over the audit trail {trail}. The change is not "
+                "counted as made. Open the trail again to see whether it is there"
+            )
 
 
 def _busy(error: OSError, lock: str) -> bool:
@@ -406,15 +616,16 @@ def _busy(error: OSError, lock: str) -> bool:
     )
 
 
-def _cannot_make(lock: str, error: OSError) -> OSError:
-    """The error for a lock that cannot be made, in the core's words."""
+def _cannot_make(lock: str, error: OSError, kind: str = "lock") -> OSError:
+    """The error for a lock file or a turn file that cannot be made, in the
+    core's words."""
     reason = (
         "permission denied"
         if isinstance(error, PermissionError)
         else (error.strerror or str(error)).lower()
     )
     trail = lock[: -len(".lock")] if lock.endswith(".lock") else lock
-    made = type(error)(f"could not make the lock file of the trail file {trail} ({reason})")
+    made = type(error)(f"could not make the {kind} file of the trail file {trail} ({reason})")
     made.errno = error.errno
     return made
 
@@ -439,7 +650,8 @@ def _make_lock(lock: str, me: str) -> bool:
         os.link(own, lock)
         return True
     except OSError as error:
-        if _busy(error, lock):
+        # Its own file is gone when it stood still for a minute: try again.
+        if _busy(error, lock) or isinstance(error, FileNotFoundError):
             return False
         if not isinstance(error, PermissionError) and error.errno not in _NO_LINKS:
             raise
@@ -493,11 +705,11 @@ def _lock_file(path: str) -> Iterator[None]:
     """Hold ``<trail>.lock``, a file made only when nobody else holds it, as
     the TypeScript SDK and the core do, around a write. Node has no system
     file lock, so this file is what makes writers in every language take
-    turns. Waits at most a minute (``_LOCK_WAIT``), then raises TimeoutError."""
+    turns. Waits at most a minute (``_LOCK_WAIT``), then raises TimeoutError.
+    What holds when it goes while the write is under way is at :class:`_Turn`."""
     lock = path + ".lock"
     me = f"{os.getpid()}@{socket.gethostname()}"
     until = time.monotonic() + _LOCK_WAIT
-    _sweep_leftovers(lock)
     while not _make_lock(lock, me):
         if _clear_stale_lock(lock):
             continue
@@ -518,19 +730,10 @@ def _check_owner_and_links(info: os.stat_result) -> None:
     geteuid = getattr(os, "geteuid", None)
     if geteuid is None:  # pragma: no cover - Windows has neither check
         return
-    if info.st_nlink != 1:
+    if info.st_nlink > 1:
         raise ValueError("audit trail file has more than one hard link; refusing it")
     if info.st_uid != geteuid():
         raise ValueError("audit trail file is owned by another user; refusing it")
-
-
-def _identity(info: os.stat_result) -> Tuple[int, int, int]:
-    """Which file this is: device, inode and owner.
-
-    A file deleted and recreated by the same user can be given the same inode
-    number back; the owner at least tells another user's file apart.
-    """
-    return (info.st_dev, info.st_ino, info.st_uid)
 
 
 def _fingerprint(info: os.stat_result) -> Tuple[int, int, int, int, int]:
@@ -655,6 +858,12 @@ class AuditEntry:
         )
 
 
+#: What a person can do about a file that does not hold the writer's chain.
+_LOOK_FIRST = (
+    "Nothing was written. Look at the file, and open the trail again if it is the right one"
+)
+
+
 class AuditTrail:
     """
     An append-only, hash-chained audit trail. Optionally persists to a JSONL
@@ -664,14 +873,16 @@ class AuditTrail:
     Opening a path that already holds a trail loads it, verifies the chain
     (raising ValueError if it does not verify) and continues from its head. Pass
     ``head`` (a document from ``signed_head``) and ``head_public_key`` to also
-    refuse a file that was truncated. New files are created owner-only (0600),
-    appends take an exclusive file lock, on Windows too, and each entry is
+    refuse a file that was truncated. ``head_mldsa_public_key`` and
+    ``require_post_quantum`` are those of :func:`verify_against_head`. New
+    files are created owner-only (0600), appends take an exclusive file lock, on Windows too, and each entry is
     flushed and fsynced. Readers wait for a write to finish.
 
     The path must name a regular file. It is opened without following a
-    symbolic link, and every append checks that the file is still the one this
-    writer opened (same device, inode and owner), so a link planted at the path
-    or a file swapped in under it is refused with ValueError. On POSIX the file
+    symbolic link, at open and at every append, so a link planted at the path is
+    refused with ValueError, and so is another file that does not hold this
+    writer's whole chain. (A writer that finds the turn of a program that stopped
+    part way puts a copy of the trail in the trail's place.) On POSIX the file
     must also have exactly one hard link and belong to the user running the
     writer, at open and at every append. Only the last component of the path is
     protected: a symbolic link in a parent directory is followed, so keep the
@@ -692,6 +903,12 @@ class AuditTrail:
     writer's head, and the head seen at open must still be there. A file that
     was truncated, rewritten or forked behind the writer's back is refused with
     ValueError, and nothing is written.
+
+    When a trail is opened while another program is putting a copy in its place,
+    its last line is not certain yet: the copy may lack it. Until this writer's
+    first append, that one line may differ, and no other. Who can write to the
+    trail's folder could put a copy file there to cause this, so keep the folder
+    to its writers. A signed head is what proves the trail.
 
     A crash in the middle of a write can leave a torn last line, and the file
     then no longer opens. :func:`truncate_torn_tail` removes it; it is never run
@@ -715,6 +932,8 @@ class AuditTrail:
         *,
         head: Optional[Dict[str, Any]] = None,
         head_public_key: Any = None,
+        head_mldsa_public_key: Any = None,
+        require_post_quantum: bool = True,
     ) -> None:
         self._entries: List[AuditEntry] = []
         self._path = path
@@ -725,30 +944,26 @@ class AuditTrail:
         self._hasher = hashlib.sha256()
         self._ends_newline = True
         self._last = b""
-        # The file this writer opened (device, inode, owner), and how it looked when
-        # this writer last left it (see _fingerprint).
-        self._identity: Optional[Tuple[int, int, int]] = None
+        # How the file looked when this writer last left it (see _fingerprint).
         self._seen: Optional[Tuple[int, int, int, int, int]] = None
-        data = b""
+        data, settled = b"", True
         if path:
-            try:
-                fd, info = _open_regular(path, os.O_RDONLY | _O_NONBLOCK)
-            except FileNotFoundError:
-                fd = -1
-            if fd >= 0:
-                try:
-                    with _locked(fd, shared=True):
-                        data = _read_all(fd)
-                        after = os.fstat(fd)
-                finally:
-                    os.close(fd)
-                self._identity = _identity(info)
+            with suppress(FileNotFoundError):
+                data, after, settled = _read_settled(
+                    path, lambda p: _open_regular(p, os.O_RDONLY | _O_NONBLOCK)[0]
+                )
                 if after.st_size == len(data):
                     self._seen = _fingerprint(after)
         if data:
             entries = _parse_entries(data)
             if head is not None:
-                ok, reasons = verify_against_head(entries, head, head_public_key)
+                ok, reasons = verify_against_head(
+                    entries,
+                    head,
+                    head_public_key,
+                    mldsa_public_key=head_mldsa_public_key,
+                    require_post_quantum=require_post_quantum,
+                )
                 if not ok:
                     raise ValueError(f"audit trail does not match its signed head: {reasons}")
             ok, broken = verify_entries(entries)
@@ -760,11 +975,25 @@ class AuditTrail:
             self._ends_newline = data.endswith(b"\n")
             self._last = _last_line(data)
         elif head is not None:
-            ok, reasons = verify_against_head([], head, head_public_key)
+            ok, reasons = verify_against_head(
+                [],
+                head,
+                head_public_key,
+                mldsa_public_key=head_mldsa_public_key,
+                require_post_quantum=require_post_quantum,
+            )
             if not ok:
                 raise ValueError(f"audit trail file is missing or empty: {reasons}")
         self._opened_count = len(self._entries)
         self._opened_head = self.head
+        # A copy was still being put in the trail's place, and it may lack the
+        # last line: a writer that stood still wrote it late, and it was never
+        # counted as recorded. Until the first append this writer then holds the
+        # file only to the lines before that one, or to its signed head.
+        self._unsettled = not settled and len(self._entries) > (head or {}).get("count", 0)
+        if self._unsettled:
+            self._opened_count -= 1
+            self._opened_head = self._entries[-1].prev_hash
 
     @property
     def path(self) -> Optional[str]:
@@ -789,14 +1018,6 @@ class AuditTrail:
         """The entry count and head hash this writer saw when it opened the file."""
         return self._opened_count, self._opened_head
 
-    def _check_identity(self, info: os.stat_result) -> None:
-        """Refuse a file that is not the one this writer opened."""
-        if self._identity is not None and _identity(info) != self._identity:
-            raise ValueError(
-                "audit trail file was replaced: the path no longer names the file this "
-                "writer opened"
-            )
-
     def _resync_from_disk(self, fd: int, size_on_disk: int) -> None:
         """
         Under the file lock: adopt entries another writer appended since we looked.
@@ -809,7 +1030,7 @@ class AuditTrail:
         head. Anything else is a truncated, rewritten or forked file, and raises
         ValueError before anything is written.
         """
-        mine = len(self._entries)
+        mine, my_head = len(self._entries), self.head
         unchanged = False
         if size_on_disk >= self._size:
             os.lseek(fd, 0, os.SEEK_SET)
@@ -849,6 +1070,8 @@ class AuditTrail:
             self._ends_newline = appended.endswith(b"\n")
             self._last = _last_line(appended)
             return
+        if self._unsettled:
+            mine, my_head = self.opened_head
         data = _read_all(fd)
         disk = _parse_entries(data)
         ok, broken = verify_entries(disk)
@@ -857,12 +1080,12 @@ class AuditTrail:
         if len(disk) < mine:
             raise ValueError(
                 f"audit trail file was truncated: it holds {len(disk)} entries, "
-                f"this writer holds {mine}"
+                f"this writer holds {mine}. {_LOOK_FIRST}"
             )
-        if mine and disk[mine - 1].entry_hash != self.head:
+        if mine and disk[mine - 1].entry_hash != my_head:
             raise ValueError(
                 f"audit trail file was rewritten or forked: entry {mine - 1} no "
-                "longer carries this writer's head hash"
+                f"longer carries this writer's head hash. {_LOOK_FIRST}"
             )
         opened_count, opened_head = self.opened_head
         if opened_count and disk[opened_count - 1].entry_hash != opened_head:
@@ -920,26 +1143,33 @@ class AuditTrail:
                 entry, _ = self._build(*given)
                 self._entries.append(entry)
                 return entry
-            with _lock_file(self._path):
-                return self._append_to_file(given)
+            wrote: List[AuditEntry] = []
+            return _in_turns(self._path, lambda turn: self._append_to_file(given, turn, wrote))
 
-    def _append_to_file(self, given: Tuple[Any, ...]) -> AuditEntry:
-        """The part of append that writes, under the trail's lock file."""
+    def _append_to_file(
+        self, given: Tuple[Any, ...], turn: _Turn, wrote: List[AuditEntry]
+    ) -> AuditEntry:
+        """The part of append done in a turn. ``wrote``: the entry that the
+        last turn which was lost had written, or nothing."""
         fd, info = _open_regular(self._path, os.O_RDWR | os.O_APPEND | os.O_CREAT)
         try:
             with _locked(fd):
+                turn.check()
                 info = os.fstat(fd)
-                self._check_identity(info)
-                if self._identity is None:
-                    self._identity = _identity(info)
                 if not self._unchanged_since_last_write(fd, info):
                     self._resync_from_disk(fd, info.st_size)
+                self._unsettled = False
+                for mine in wrote:
+                    if self._entries[mine.seq : mine.seq + 1] == [mine]:
+                        return mine  # the copy has it
                 entry, text = self._build(*given)
                 line = (text + "\n").encode("utf-8")
                 if self._size and not self._ends_newline:
                     line = b"\n" + line
+                wrote[:] = [entry]
                 _write_all(fd, line)
                 os.fsync(fd)
+                turn.check()
                 self._size += len(line)
                 self._hasher.update(line)
                 self._ends_newline = True
@@ -1114,22 +1344,32 @@ def verify_entries(entries: List[AuditEntry]) -> Tuple[bool, Optional[int]]:
 
 
 def load_trail(
-    path: str, *, head: Optional[Dict[str, Any]] = None, head_public_key: Any = None
+    path: str,
+    *,
+    head: Optional[Dict[str, Any]] = None,
+    head_public_key: Any = None,
+    head_mldsa_public_key: Any = None,
+    require_post_quantum: bool = True,
 ) -> AuditTrail:
     """Load a trail from a JSONL file without re-hashing (call ``verify`` on it).
 
     Raises ValueError("entry_malformed: ...") on a line that is not a valid
     entry. With ``head`` (from ``signed_head``) and ``head_public_key``, also
     raises ValueError when the file is shorter than, or disagrees with, the
-    signed head.
+    signed head. ``head_mldsa_public_key`` and ``require_post_quantum`` are
+    those of :func:`verify_against_head`.
     """
     trail = AuditTrail()
-    with open(path, "rb") as fh:
-        with _locked(fh.fileno(), shared=True):
-            data = _read_all(fh.fileno())
+    data, _, _ = _read_settled(path, lambda p: os.open(p, os.O_RDONLY | _O_CLOEXEC | _O_BINARY))
     trail._entries = _parse_entries(data)
     if head is not None:
-        ok, reasons = verify_against_head(trail._entries, head, head_public_key)
+        ok, reasons = verify_against_head(
+            trail._entries,
+            head,
+            head_public_key,
+            mldsa_public_key=head_mldsa_public_key,
+            require_post_quantum=require_post_quantum,
+        )
         if not ok:
             raise ValueError(f"audit trail does not match its signed head: {reasons}")
     return trail
@@ -1147,31 +1387,44 @@ def truncate_torn_tail(path: str) -> int:
     writer runs it by itself. It takes the same lock as a writer and refuses a
     symbolic link or a file that is not a regular file (ValueError).
     """
+    # A file that is not there is refused before a lock is made next to it.
+    os.close(_open_regular(path, os.O_RDWR)[0])
+    cut: List[int] = []
+    return _in_turns(path, lambda turn: _cut_torn_tail(path, turn, cut))
+
+
+def _cut_torn_tail(path: str, turn: _Turn, cut_before: List[int]) -> int:
+    """The part of truncate_torn_tail done in a turn. ``cut_before``: what the
+    turns that were lost took off, which may be off already."""
     fd, _ = _open_regular(path, os.O_RDWR)
     try:
-        with _lock_file(path):
-            return _cut_torn_tail(fd)
+        with _locked(fd):
+            turn.check()
+            cut = _cut_open_file(fd)
+            if cut:
+                cut_before[:] = [cut]
+            turn.check()
+            return cut or sum(cut_before)
     finally:
         os.close(fd)
 
 
-def _cut_torn_tail(fd: int) -> int:
-    """The part of truncate_torn_tail done under the trail's lock file."""
-    with _locked(fd):
-        data = _read_all(fd)
-        if not data or data.endswith(b"\n"):
+def _cut_open_file(fd: int) -> int:
+    """Cut a torn last line off; how many bytes that took off."""
+    data = _read_all(fd)
+    if not data or data.endswith(b"\n"):
+        return 0
+    cut = data.rfind(b"\n") + 1
+    last = data[cut:]
+    try:
+        if last.strip():
+            AuditEntry.from_dict(json.loads(last.decode("utf-8")))
             return 0
-        cut = data.rfind(b"\n") + 1
-        last = data[cut:]
-        try:
-            if last.strip():
-                AuditEntry.from_dict(json.loads(last.decode("utf-8")))
-                return 0
-        except (ValueError, RecursionError):
-            pass
-        os.ftruncate(fd, cut)
-        os.fsync(fd)
-        return len(data) - cut
+    except (ValueError, RecursionError):
+        pass
+    os.ftruncate(fd, cut)
+    os.fsync(fd)
+    return len(data) - cut
 
 
 # ---------------------------------------------------------------------------
@@ -1179,30 +1432,40 @@ def _cut_torn_tail(fd: int) -> int:
 # ---------------------------------------------------------------------------
 
 
-def _raw_priv(signer: Any):
-    raw = getattr(signer, "_raw_priv", None)
-    if raw is None:
-        raise ValueError("signed export requires a Signer with an Ed25519 key")
-    return raw
-
-
-def _proof_reasons(document: Dict[str, Any], party: Any, public_key: Any, prefix: str) -> List[str]:
-    """Why ``document`` is not one ``party`` signed with ``public_key``."""
-    key = _pubkey(public_key) if public_key is not None else None
-    problem = proof_problem(document, party, key)
+def _proof_reasons(
+    document: Dict[str, Any],
+    party: Any,
+    public_key: Any,
+    prefix: str,
+    mldsa_public_key: Any,
+    require_post_quantum: bool,
+) -> List[str]:
+    """Why ``document`` is not one ``party`` signed with its keys."""
+    key, mldsa = signer_keys(public_key, mldsa_public_key, party)
+    problem = proof_problem(
+        document,
+        party,
+        _pubkey(key) if key is not None else None,
+        mldsa_public_key=mldsa,
+        require_post_quantum=require_post_quantum,
+    )
     if problem is None:
         return []
+    if problem in POST_QUANTUM_REASONS:
+        return [prefix + problem]
     return [
         f"{prefix}proof_not_by_signer" if problem == "not_by_party" else f"{prefix}proof_invalid"
     ]
 
 
-def signed_export(trail: AuditTrail, signer: Any) -> Dict[str, Any]:
+def signed_export(trail: AuditTrail, signer: Any, *, post_quantum: bool = True) -> Dict[str, Any]:
     """
     Produce a signed export that commits to the whole trail. The export binds
     the entry count, the genesis prev_hash, and the chain head; signing it makes
     the entire chain non-repudiable. Verifiers recompute the chain and check the
     head matches before trusting the proof.
+
+    ``post_quantum=False`` signs with the Ed25519 key alone.
     """
     entries = trail.entries
     manifest = {
@@ -1214,26 +1477,40 @@ def signed_export(trail: AuditTrail, signer: Any) -> Dict[str, Any]:
         "exportedAt": _now_iso(),
         "entries": [e.to_dict() for e in entries],
     }
-    manifest["proof"] = data_integrity.build_proof(
-        manifest, _raw_priv(signer), signer.verification_method_id()
-    )
-    return manifest
+    return sign_record(signer, manifest, post_quantum=post_quantum)
 
 
-def verify_export(manifest: Dict[str, Any], public_key) -> Tuple[bool, List[str]]:
+def verify_export(
+    manifest: Dict[str, Any],
+    public_key,
+    *,
+    mldsa_public_key: Any = None,
+    require_post_quantum: bool = True,
+) -> Tuple[bool, List[str]]:
     """
     Verify a signed audit-trail export: that it is one, the Data Integrity proof,
     the chain integrity, and that the declared head matches the recomputed head.
     The proof must name a key of the party in ``exportedBy``, and ``public_key``
-    is that party's key: an Ed25519 key object, a Multikey string or a JWK. A
-    malformed manifest or entry gives a reason (``manifest_malformed``,
+    is that party's key: an Ed25519 key object, a Multikey string or a JWK.
+    With ``mldsa_public_key``, the party's ML-DSA key (raw bytes or a "u"
+    Multikey), the export must carry both proofs, and one with the Ed25519
+    proof alone is ``post_quantum_required``. ``public_key`` may also be the
+    party's own identity, which holds both keys. ``require_post_quantum=False``
+    checks the Ed25519 proof alone, for a record made with an older version. A malformed manifest or entry gives a reason (``manifest_malformed``,
     ``entry_malformed:<i>``), never an exception.
     """
     if not isinstance(manifest, dict) or not isinstance(manifest.get("entries", []), list):
         return False, ["manifest_malformed"]
     if manifest.get("type") != TRAIL_EXPORT_TYPE:
         return False, ["not_a_trail_export"]
-    reasons = _proof_reasons(manifest, manifest.get("exportedBy"), public_key, "")
+    reasons = _proof_reasons(
+        manifest,
+        manifest.get("exportedBy"),
+        public_key,
+        "",
+        mldsa_public_key,
+        require_post_quantum,
+    )
 
     entries: List[AuditEntry] = []
     for i, d in enumerate(manifest.get("entries", [])):
@@ -1263,12 +1540,14 @@ def verify_export(manifest: Dict[str, Any], public_key) -> Tuple[bool, List[str]
     return (not reasons), reasons
 
 
-def signed_head(trail: AuditTrail, signer: Any) -> Dict[str, Any]:
+def signed_head(trail: AuditTrail, signer: Any, *, post_quantum: bool = True) -> Dict[str, Any]:
     """
     Sign the trail's current length and head hash. Store the result somewhere
     the trail's writer cannot rewrite (another system, a transparency log, a
     printed page). A trail that later loses entries from its end no longer
     matches it, which is the only way tail truncation shows up.
+
+    ``post_quantum=False`` signs with the Ed25519 key alone.
     """
     doc = {
         "@context": CONTEXT,
@@ -1278,14 +1557,16 @@ def signed_head(trail: AuditTrail, signer: Any) -> Dict[str, Any]:
         "signedBy": signer.get_did(),
         "signedAt": _now_iso(),
     }
-    doc["proof"] = data_integrity.build_proof(
-        doc, _raw_priv(signer), signer.verification_method_id()
-    )
-    return doc
+    return sign_record(signer, doc, post_quantum=post_quantum)
 
 
 def verify_against_head(
-    entries: List[AuditEntry], head_doc: Dict[str, Any], public_key: Any
+    entries: List[AuditEntry],
+    head_doc: Dict[str, Any],
+    public_key: Any,
+    *,
+    mldsa_public_key: Any = None,
+    require_post_quantum: bool = True,
 ) -> Tuple[bool, List[str]]:
     """
     Check a trail against a signed head: the head's proof, the chain itself, that
@@ -1293,7 +1574,10 @@ def verify_against_head(
     entry at that count still hashes to the head (``head_mismatch``). Entries
     appended after the head was signed are fine. The proof must name a key of
     the party in ``signedBy`` (``head_proof_not_by_signer``), and ``public_key``
-    is that party's key.
+    is that party's key. With ``mldsa_public_key``, its ML-DSA key, the head
+    must carry both proofs, and one with the Ed25519 proof alone is
+    ``head_post_quantum_required``. ``require_post_quantum`` is that of
+    :func:`verify_export`.
 
     An older head also passes with an older copy of the trail, so keep the
     newest head you have.
@@ -1304,7 +1588,14 @@ def verify_against_head(
     declared = head_doc.get("head")
     if not is_count(count) or not isinstance(declared, str):
         return False, ["head_malformed"]
-    reasons = _proof_reasons(head_doc, head_doc.get("signedBy"), public_key, "head_")
+    reasons = _proof_reasons(
+        head_doc,
+        head_doc.get("signedBy"),
+        public_key,
+        "head_",
+        mldsa_public_key,
+        require_post_quantum,
+    )
     ok, broken = verify_entries(entries)
     if not ok:
         reasons.append(f"chain_broken_at_seq:{broken}")
@@ -1330,6 +1621,7 @@ def build_human_oversight_attestation(
     decision: str,
     note: Optional[str] = None,
     reviewed_at: Optional[str] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     A signed credential in which the signer states that a named reviewer reached
@@ -1347,6 +1639,7 @@ def build_human_oversight_attestation(
         URL identifying the action.
       decision: the reviewer's decision, e.g. "approved" or "rejected".
       note: optional free-text rationale.
+      post_quantum: False signs with the Ed25519 key alone.
     """
     credential = {
         "@context": [
@@ -1364,20 +1657,33 @@ def build_human_oversight_attestation(
     }
     if note:
         credential["credentialSubject"]["note"] = note
-    credential["proof"] = data_integrity.build_proof(
-        credential, _raw_priv(signer), signer.verification_method_id()
-    )
-    return credential
+    return sign_record(signer, credential, post_quantum=post_quantum)
 
 
-def verify_human_oversight_attestation(credential: Dict[str, Any], public_key) -> bool:
+def verify_human_oversight_attestation(
+    credential: Dict[str, Any],
+    public_key,
+    *,
+    mldsa_public_key: Any = None,
+    require_post_quantum: bool = True,
+) -> bool:
     """Verify a human-oversight attestation: that it is one, and its Data
     Integrity proof, which must name a key of its ``issuer``.
 
     A True result means the issuer signed it. It does not mean the named
     reviewer reviewed anything. ``public_key`` is the issuer's key: a key
-    object, Multikey or JWK. Any other kind of record is False.
+    object, Multikey or JWK. ``mldsa_public_key`` is its ML-DSA key (raw bytes
+    or a "u" Multikey), and the attestation must then carry both proofs. Any
+    other kind of record is False. ``require_post_quantum`` is that of
+    :func:`verify_export`.
     """
     if OVERSIGHT_TYPE not in type_list(credential) or public_key is None:
         return False
-    return not _proof_reasons(credential, issuer_of(credential), public_key, "")
+    return not _proof_reasons(
+        credential,
+        issuer_of(credential),
+        public_key,
+        "",
+        mldsa_public_key,
+        require_post_quantum,
+    )

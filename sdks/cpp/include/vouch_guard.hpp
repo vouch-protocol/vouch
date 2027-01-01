@@ -63,6 +63,12 @@ namespace vouch {
 // -- why a call was refused ------------------------------------------------------
 
 // Every reason a guard can give, the same text in every language.
+// The A2A extension of Vouch Protocol. An agent card that declares it holds its
+// credential in the params of that declaration, and a signed call goes in the
+// metadata of an A2A message under it.
+inline constexpr const char* A2A_EXTENSION_URI =
+    "https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md";
+
 inline constexpr const char* REASON_NO_CREDENTIAL = "no credential";
 inline constexpr const char* REASON_NOT_READABLE = "credential not readable";
 inline constexpr const char* REASON_BODY_TOO_LARGE = "request body too large";
@@ -863,6 +869,10 @@ struct Call {
   // each DER bytes or PEM. When it is set, or the guard reads certificates,
   // the workload comes from it alone and peer_spiffe_id is ignored.
   std::optional<std::vector<std::string>> peer_certificate;
+  // The DIDs your own code gives something to, outside the policy (a role for
+  // one DID, say). The guard checks a call by one of them as it does one by a
+  // DID its policy names.
+  std::vector<std::string> callers_by_name;
 };
 
 // What else came with a call signed with AgentIdentity::sign_call, for
@@ -878,6 +888,7 @@ struct CheckCallOptions {
   std::optional<std::string> spiffe_binding;  // a VouchSpiffeBinding that came with the call, as JSON
   bool peer_read = false;                     // your server looked which workload calls, whatever it found
   std::optional<std::vector<std::string>> peer_certificate;  // the caller's client certificate, as in Call
+  std::vector<std::string> callers_by_name;   // the DIDs your own code gives something to, as in Call
 };
 
 namespace guard_detail {
@@ -1094,10 +1105,13 @@ class RevocationRegistry {
 // grant of a chain must then hold its delegate's current epoch.
 class AuthorityEpochs {
  public:
-  // `trusted_json` is {authority DID: base64 Ed25519 key, or null for a
-  // did:key}, or a list of did:key DIDs.
-  explicit AuthorityEpochs(const std::string& trusted_json) try
-      : trusted_(guard_detail::Json::parse(trusted_json)) {
+  // `trusted_json` is {authority DID: {"ed25519": base64 key, or null for a
+  // did:key, "mldsa": "u" Multikey}}. A state carries two signatures and both
+  // are checked. require_post_quantum = false (new in 5.1.0) reads a state with
+  // one signature, made with 5.0.0 or older; a pin may then be the Ed25519 key
+  // alone, and `trusted_json` a list of did:key DIDs.
+  explicit AuthorityEpochs(const std::string& trusted_json, bool require_post_quantum = true) try
+      : trusted_(guard_detail::Json::parse(trusted_json)), require_post_quantum_(require_post_quantum) {
     bool empty;
     try {
       empty = trusted_.names().empty();
@@ -1121,6 +1135,7 @@ class AuthorityEpochs {
       request.set("trustedAuthorities", trusted_);
       request.set("nowIso", Json::text(guard_detail::protocol_time(std::chrono::system_clock::now())));
       request.set("clockSkewSeconds", Json::integer(30));
+      request.set("requirePostQuantum", Json::boolean(require_post_quantum_));
       const Json answer = Json::parse(verify_authority_state_bound(state_json, request.dump()));
       if (!answer.at("valid").as_boolean()) throw VouchError(refused);
       const Json& passport = answer.at("passport");
@@ -1169,6 +1184,7 @@ class AuthorityEpochs {
   }
 
   guard_detail::Json trusted_;
+  bool require_post_quantum_ = true;
   mutable std::mutex mutex_;
   std::map<std::string, std::map<std::string, int64_t>> highest_;  // subject, then authority
 };
@@ -1528,8 +1544,9 @@ struct GuardOptions {
   std::shared_ptr<ReplayStore> replay_store;
 
   // These fetch over the network, and give back the text they got. Use https
-  // only, do not follow redirects, and limit the time and the size. Without
-  // one, a credential that needs it is refused.
+  // only, do not follow redirects, and limit the time and the size. Throw when
+  // the fetch fails: an empty text is an answer that came, and is refused.
+  // Without one, a credential that needs it is refused.
   std::function<std::string(const std::string& did)> fetch_document;     // a DID document
   std::function<std::string(const std::string& did)> fetch_did_log;      // a did:webvh log
   std::function<std::string(const std::string& url)> fetch_status_list;  // a status list
@@ -2075,7 +2092,8 @@ class Guard {
     return checked(credential, without, amount ? amount : [] { return std::optional<double>(); });
   }
 
-  // Whether the credential of an A2A agent card is good for the card. `card` is
+  // Whether the credential of an A2A agent card is good for the card. A card that
+  // declares A2A_EXTENSION_URI holds it in the params of that declaration. `card` is
   // the text you received. A card is shown to many, so its credential is not
   // used up, unless `single_use` is true.
   Decision check_agent_card(const std::string& card, bool single_use = false) const {
@@ -2253,6 +2271,7 @@ class Guard {
     call.spiffe_binding = with.spiffe_binding;
     call.peer_read = with.peer_read;
     call.peer_certificate = with.peer_certificate;
+    call.callers_by_name = with.callers_by_name;
     return call;
   }
 
@@ -2547,6 +2566,11 @@ class Guard {
     if (call.spiffe_binding) out.set("spiffeBinding", parsed(*call.spiffe_binding));
     if (call.peer_read) out.set("peerRead", Json::boolean(true));
     optional("logResource", call.log_resource);
+    if (!call.callers_by_name.empty()) {
+      Json named = Json::array();
+      for (const std::string& did : call.callers_by_name) named.push(Json::text(did));
+      out.set("callersByName", std::move(named));
+    }
     return out;
   }
 
@@ -2902,6 +2926,9 @@ class Guard {
         Json got;
         try {
           if (Clock::now() < deadline) got = answer_for(kind, name);
+        } catch (const UnusableAnswer&) {
+          // The server answered with no document or log: the core refuses an empty one.
+          if (kind == "documents" || kind == "logs") got = fetched(kind, name, "");
         } catch (...) {
           // No answer: it stays null.
         }
@@ -2915,7 +2942,7 @@ class Guard {
   // Ask one of the host's functions. A text that was fetched goes to the core
   // as text, and the core reads it.
   Json answer_for(const std::string& kind, const std::string& name) const {
-    if (kind == "documents") return Json::text_or_null(options_.fetch_document(name));
+    if (kind == "documents") return fetched(kind, name, options_.fetch_document(name));
     if (kind == "statusLists" || kind == "freshStatusLists") {
       const bool may_be_kept = kind == "statusLists" && options_.kept_status_list;
       const std::string kept = may_be_kept ? options_.kept_status_list(name) : std::string();
@@ -2935,9 +2962,20 @@ class Guard {
     if (kind == "lastPulse") {
       out.set("at", Json::text_or_null(options_.last_pulse(name)));
     } else {
-      out.set("text", Json::text(options_.fetch_did_log(name)));
-      out.set("seen", Json::text_or_null(guard_detail::DidVersions::shared().newest(name)));
+      return fetched(kind, name, options_.fetch_did_log(name));
     }
+    return out;
+  }
+
+  // What a server sent for a DID. Empty text came too, and the core refuses
+  // it: only a fetch that throws is a document or a log that is missing. Text
+  // that is not UTF-8 is handed on as empty, so it is refused as well.
+  static Json fetched(const std::string& kind, const std::string& did, const std::string& sent) {
+    const std::string text = guard_detail::is_utf8(sent) ? sent : std::string();
+    if (kind != "logs") return Json::text(text);
+    Json out = Json::object();
+    out.set("text", Json::text(text));
+    out.set("seen", Json::text_or_null(guard_detail::DidVersions::shared().newest(did)));
     return out;
   }
 
@@ -3028,6 +3066,9 @@ class HasuraWebhook {
     Json request = Json::object();
     request.set("headers", std::move(lines));
     request.set("resource", Json::text(resource_));
+    // The DIDs that have a role here: the guard then takes no key for one of
+    // them that only a grant further down names.
+    request.set("roles", roles_);
     if (!header_.empty()) request.set("header", Json::text(header_));
     const Json read = guard_detail::ask_core(vouch_guard_rules, "hasuraCall", std::move(request));
     const Json& call = read.at("call");

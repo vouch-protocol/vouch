@@ -30,6 +30,8 @@ public final class ReputationLedger {
     }
 
     private final Function<String, String> keyOf;
+    private final Function<String, String> mldsaKeyOf;
+    private final boolean requirePostQuantum;
     private final Map<String, List<Held>> receipts = new HashMap<>();
     private final Set<String> seen = new HashSet<>();
     private final Set<String> excludedIds = new HashSet<>();
@@ -37,12 +39,54 @@ public final class ReputationLedger {
     private final Set<String> excludedClaims = new HashSet<>();
 
     /**
-     * An empty ledger.
+     * An empty ledger. Each receipt carries two signatures, so this form, with no look-up of ML-DSA
+     * keys, admits none: use {@link #ReputationLedger(Function, Function)}.
      *
-     * @param keyOf gives an issuer's key, or null when you do not know it
+     * @param keyOf gives an issuer's Ed25519 key, or null when you do not know it
      */
     public ReputationLedger(Function<String, String> keyOf) {
+        this(keyOf, null, true);
+    }
+
+    /**
+     * An empty ledger that checks both signatures (new in 5.1.0).
+     *
+     * @param keyOf gives an issuer's Ed25519 key, or null when you do not know it
+     * @param mldsaKeyOf gives an issuer's ML-DSA key, a "u" Multikey, or null when you do not know it
+     */
+    public ReputationLedger(Function<String, String> keyOf, Function<String, String> mldsaKeyOf) {
+        this(keyOf, mldsaKeyOf, true);
+    }
+
+    /**
+     * {@link #ReputationLedger(Function, Function)}, with {@code requirePostQuantum} false to admit
+     * records of 5.0.0, which have one signature.
+     *
+     * @param mldsaKeyOf may then be null
+     */
+    public ReputationLedger(Function<String, String> keyOf, Function<String, String> mldsaKeyOf,
+            boolean requirePostQuantum) {
         this.keyOf = keyOf;
+        this.mldsaKeyOf = mldsaKeyOf;
+        this.requirePostQuantum = requirePostQuantum;
+    }
+
+    private String mldsaKey(String issuer) {
+        if (mldsaKeyOf == null || issuer == null) return null;
+        try {
+            return mldsaKeyOf.apply(issuer);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static String issuerOf(String record) {
+        try {
+            Object said = JsonReader.objectStrict(record).get("issuer");
+            return said instanceof String ? (String) said : JsonReader.string(said, "id");
+        } catch (IllegalArgumentException e) {
+            return null; // the rule says what is wrong with it
+        }
     }
 
     private String key(String issuer) {
@@ -61,15 +105,11 @@ public final class ReputationLedger {
      * @throws LimitRefusedException when it cannot be admitted
      */
     public synchronized boolean append(String receipt) {
-        String issuer = null;
-        try {
-            Object said = JsonReader.objectStrict(receipt).get("issuer");
-            issuer = said instanceof String ? (String) said : JsonReader.string(said, "id");
-        } catch (IllegalArgumentException e) {
-            // The rule says what is wrong with it.
-        }
+        String issuer = issuerOf(receipt);
         Map<String, Object> request = map("fn", "reputation.admit", "receipt", receipt,
-                "publicKey", issuer == null ? null : key(issuer));
+                "publicKey", issuer == null ? null : key(issuer), "requirePostQuantum", requirePostQuantum);
+        String mldsa = mldsaKey(issuer);
+        if (mldsa != null) request.put("mldsaPublicKey", mldsa);
         Map<String, Object> admitted = LimitRules.mustAllow(LimitRules.ask(request));
         String agent = LimitRules.text(admitted.get("agent"));
         Held held = new Held(receipt, LimitRules.text(admitted.get("issuer")),
@@ -87,12 +127,15 @@ public final class ReputationLedger {
     private Map<String, Object> scored(String agent, Instant at) {
         List<String> texts = new ArrayList<>();
         Map<String, String> keys = new LinkedHashMap<>();
+        Map<String, String> mldsaKeys = new LinkedHashMap<>();
         for (Held held : receipts.getOrDefault(agent, List.of())) {
             texts.add(held.text);
             String key = key(held.issuer);
             if (key != null) keys.put(held.issuer, key);
+            String mldsa = mldsaKey(held.issuer);
+            if (mldsa != null) mldsaKeys.put(held.issuer, mldsa);
         }
-        return Reputation.score(agent, texts, keys, at, excludedIds, excludedDigests, excludedClaims);
+        return Reputation.score(agent, texts, keys, mldsaKeys, requirePostQuantum, at, excludedIds, excludedDigests, excludedClaims);
     }
 
     private int counted(String agent, Map<String, Object> score) {
@@ -133,13 +176,27 @@ public final class ReputationLedger {
 
     /**
      * Check an arbiter's resolution and, when it upholds the dispute, leave the
-     * receipt out.
+     * receipt out. The arbiter's ML-DSA key comes from the ledger's look-up.
      *
      * @return true when the dispute was upheld and a receipt was left out
      * @throws LimitRefusedException when the resolution does not hold
      */
     public synchronized boolean applyResolution(String resolution, String arbiterPublicKey) {
-        RecordCheck check = Reputation.verifyDisputeResolution(resolution, arbiterPublicKey);
+        return applyResolution(resolution, arbiterPublicKey,
+                new RecordChecking().mldsaPublicKey(mldsaKey(issuerOf(resolution)))
+                        .requirePostQuantum(requirePostQuantum));
+    }
+
+    /**
+     * {@link #applyResolution(String, String)}, with the arbiter's ML-DSA key given here (new in 5.1.0).
+     *
+     * @param checking the arbiter's ML-DSA key, or the opt-out for a resolution of 5.0.0
+     * @return true when the dispute was upheld and a receipt was left out
+     * @throws LimitRefusedException when the resolution does not hold
+     */
+    public synchronized boolean applyResolution(String resolution, String arbiterPublicKey,
+            RecordChecking checking) {
+        RecordCheck check = Reputation.verifyDisputeResolution(resolution, arbiterPublicKey, checking);
         if (!check.allowed() || check.subject() == null) {
             throw new LimitRefusedException(check.reasons(), null);
         }
@@ -164,15 +221,23 @@ public final class ReputationLedger {
     }
 
     /**
-     * A signed score of the agent as the ledger has it now.
+     * A signed score of the agent as the ledger has it now, with both signatures.
      *
      * @param issuer who signs
      * @param agent whose score
      * @param validSeconds how long it lasts, or null
      */
     public synchronized String snapshot(AgentIdentity issuer, String agent, Long validSeconds) {
+        return snapshot(issuer, agent, validSeconds, true);
+    }
+
+    /**
+     * {@link #snapshot(AgentIdentity, String, Long)}, with {@code postQuantum} false to sign with the Ed25519
+     * key alone (new in 5.1.0).
+     */
+    public synchronized String snapshot(AgentIdentity issuer, String agent, Long validSeconds, boolean postQuantum) {
         Map<String, Object> score = scored(agent, null);
         return Reputation.buildReputationCredential(issuer, agent, GuardNative.write(score.get("score")),
-                (String) score.get("evidenceRoot"), (long) counted(agent, score), validSeconds);
+                (String) score.get("evidenceRoot"), (long) counted(agent, score), validSeconds, postQuantum);
     }
 }

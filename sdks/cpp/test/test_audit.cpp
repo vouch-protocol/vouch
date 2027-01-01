@@ -49,8 +49,10 @@ static std::string replaced(std::string text, const std::string& from, const std
 
 static const std::string kDid = "did:web:agent.example";
 static const std::string kKey = "1UIH2hlJd9z0atv+wrwudbUtWopCGE/t/cAAJPDj6No=";
+// The tests that use this signer are about other rules: its records carry one
+// signature, and are checked with requirePostQuantum false.
 static const std::string kSigner =
-    "{\"did\":\"did:web:agent.example\",\"verificationMethod\":\"did:web:agent.example#key-1\","
+    "{\"postQuantum\":false,\"did\":\"did:web:agent.example\",\"verificationMethod\":\"did:web:agent.example#key-1\","
     "\"created\":\"2026-01-01T00:00:00Z\",\"seed\":\"FRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRU=\"}";
 static const std::string kOtherKey = "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w=";
 
@@ -74,6 +76,8 @@ static void history_vector() {
     const std::string name = item.at("name").as_text();
     Json request = Json::object();
     request.set("did", vector.at("did"));
+    // The vector's records carry one signature.
+    request.set("requirePostQuantum", Json::boolean(false));
     const Json& args = item.at("args");
     for (const std::string& arg : args.names()) {
       const auto renamed = names.find(arg);
@@ -381,13 +385,13 @@ static void audit_trail() {
     check(slurp(path) == before, "a refused entry writes nothing");
 
     const std::string head = document(trail.signed_head(kSigner));
-    check(ok(trail.verify(head, kKey)), "trail matches its head");
-    check(!ok(trail.verify(head, kOtherKey)), "a head is refused under another key");
-    check(vouch::AuditTrail(path, head, kKey).proven_count() == 2, "head covers two entries");
+    check(ok(trail.verify(head, kKey, "", false)), "trail matches its head");
+    check(!ok(trail.verify(head, kOtherKey, "", false)), "a head is refused under another key");
+    check(vouch::AuditTrail(path, head, kKey, "", false).proven_count() == 2, "head covers two entries");
 
     const std::string exported = document(trail.signed_export(kSigner));
     const auto verify_export = [&](const std::string& text, const std::string& key) {
-      return ok(vouch::verify_export("{\"document\":" + quoted(text) + ",\"publicKey\":" +
+      return ok(vouch::verify_export("{\"requirePostQuantum\":false,\"document\":" + quoted(text) + ",\"publicKey\":" +
                                      quoted(key) + "}"));
     };
     check(verify_export(exported, kKey), "export verifies");
@@ -401,7 +405,7 @@ static void audit_trail() {
     check(refused([&] { vouch::AuditTrail broken(path); }), "a changed trail does not open");
     std::ofstream(path, std::ios::binary) << whole.substr(0, whole.find('\n') + 1);
     check(ok(vouch::AuditTrail::read(path)), "a cut chain is still a chain");
-    check(!ok(vouch::AuditTrail::read(path, head, kKey)), "the head shows the cut");
+    check(!ok(vouch::AuditTrail::read(path, head, kKey, "", false)), "the head shows the cut");
   }
   std::remove(path.c_str());
 }
@@ -414,7 +418,7 @@ static void outcomes() {
   const std::string commitment = document(commit);
   const std::string secret = Json::parse(commit).at("secret").as_text();
   const auto holds = [&](const std::string& text, const std::string& key) {
-    return ok(vouch::verify_commitment("{\"commitment\":" + quoted(text) +
+    return ok(vouch::verify_commitment("{\"requirePostQuantum\":false,\"commitment\":" + quoted(text) +
                                        ",\"publicKey\":" + quoted(key) + "}"));
   };
   check(holds(commitment, kKey), "commitment verifies");
@@ -426,7 +430,7 @@ static void outcomes() {
       ",\"outcome\":{\"price\":11},\"secret\":" + quoted(secret) + "}");
   const auto attested = [&](const std::string& text) {
     return ok(vouch::verify_attestation(
-        "{\"attestation\":" + quoted(text) + ",\"publicKey\":" + quoted(kKey) +
+        "{\"requirePostQuantum\":false,\"attestation\":" + quoted(text) + ",\"publicKey\":" + quoted(kKey) +
         ",\"commitment\":" + quoted(commitment) + ",\"committerPublicKey\":" + quoted(kKey) + "}"));
   };
   check(attested(document(attest)), "attestation verifies");
@@ -445,7 +449,7 @@ static void capabilities() {
       quoted("{\"id\":\"c1\",\"type\":\"value_ceiling\",\"params\":{\"field\":\"amount\",\"max\":100}}") +
       "],\"validFrom\":\"2026-01-01T00:00:00Z\",\"now\":\"2026-01-01T00:00:00Z\"}"));
   const auto ask = [&](const std::string& text, const char* amount) {
-    return "{\"chain\":[" + quoted(text) + "],\"context\":" +
+    return "{\"requirePostQuantum\":false,\"chain\":[" + quoted(text) + "],\"context\":" +
            quoted(std::string("{\"action\":\"pay\",\"amount\":") + amount + "}") +
            ",\"rootIssuer\":" + quoted(kDid) + ",\"now\":\"2026-01-01T00:10:00Z\"}";
   };

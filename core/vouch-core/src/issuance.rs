@@ -17,6 +17,7 @@ use serde_json::{json, Map, Value};
 use crate::attenuation;
 use crate::data_integrity::{self, BuildProofOptions};
 use crate::decision::{known_grant_keys, KNOWN_KEY_MEMBERS};
+use crate::delegatee_keys::NamedKeys;
 use crate::delegation::{self, KnownGrantKeys, Unchecked};
 use crate::error::{CoreError, Result};
 use crate::grant_chain::{self, py_repr_str};
@@ -202,6 +203,13 @@ pub const PARENT_SIGNATURE_INVALID: &str =
 pub const PARENT_MALFORMED: &str =
     "Delegation refused: the parent grant is not a well-formed Vouch Credential";
 
+/// The refusal when a parent grant names another post-quantum key for an
+/// agent than the one that agent signs with (the verifier's reason follows).
+pub const PARENT_NAMES_OTHER_KEY: &str =
+    "Delegation refused: the grant names another post-quantum key for this agent than the one \
+     it signs with. Ask whoever gave the grant for a new one, with the agent's line from \
+     vouch whoami --keys";
+
 /// One thing about a parent grant that could not be checked while signing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UncheckedGrant {
@@ -225,8 +233,9 @@ fn check_grant_proofs(
     let now = parse_protocol_time_ns(now)?;
     let skew = crate::time::check_clock_skew(crate::decision::DEFAULT_CLOCK_SKEW_SECONDS)?;
     let mut unchecked = Vec::new();
+    let mut named = NamedKeys::new();
     for grant in grants {
-        match delegation::check_grant_for_signing(grant, now, skew, known) {
+        match delegation::check_grant_naming(grant, now, skew, known, &mut named) {
             Ok(None) => {}
             Ok(Some(what)) => unchecked.push(UncheckedGrant {
                 did: crate::decision::issuer_did(grant)
@@ -238,6 +247,8 @@ fn check_grant_proofs(
             Err(reason) => {
                 let refusal = if reason == grant_chain::REASON_MALFORMED {
                     PARENT_MALFORMED
+                } else if reason == crate::delegatee_keys::REASON_KEY_MISMATCH {
+                    PARENT_NAMES_OTHER_KEY
                 } else {
                     PARENT_SIGNATURE_INVALID
                 };
@@ -364,6 +375,15 @@ pub fn links_from_parent(
             crate::decision::shown_did(delegatee),
             py_repr_str(signer_did)
         )));
+    }
+    // The signer knows its own key, so this needs no key of the grant's
+    // issuer: every server that reads the grant would refuse the call.
+    let own = known.mldsa.get(signer_did);
+    let named = crate::delegatee_keys::named_mldsa(parent_intent);
+    if let (Some(own), Some(named)) = (own, named) {
+        if *own != named {
+            return Err(refused(PARENT_NAMES_OTHER_KEY));
+        }
     }
     let links = grant_chain::check_grant_chain(&grants, intent)?;
     let child =

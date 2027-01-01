@@ -12,11 +12,15 @@ import { b64, core, coreMessage, ruleCall, stripKind } from '../core';
 import { rulesRequest, type Members } from '../rules-request';
 import { POST_QUANTUM_DEFAULTS } from '../pq-defaults';
 import { pinnedMldsaKeys } from '../mldsa-pins';
+import { withSecondKeys } from '../record-proofs';
 
 export type MediaAnswer = Record<string, any>;
 
+const SIGNS = ['recordSign', 'provenanceSign', 'attributionRecord', 'attributionFinalize'];
+const CHECKS = ['recordStep', 'provenanceVerify', 'replayCheck', 'attributionVerify', 'attributionBlame'];
+
 function run(fn: string, members: Members, needsNow: boolean): MediaAnswer {
-  return ruleCall('mediaRules', rulesRequest(fn, members, needsNow));
+  return ruleCall('mediaRules', withSecondKeys(rulesRequest(fn, members, needsNow), SIGNS, CHECKS));
 }
 
 /** One rule on raw bytes. `data` is changed in place by `watermarkEmbed`. */
@@ -47,7 +51,9 @@ export function computeFileDigest(data: Uint8Array): string {
  * Sign a file and get the record that goes beside it. `members` takes `did`,
  * `displayName` and, as you like, `email`, `claim` (`captured`, `signed` or
  * `shared`), `exif`, `parent` (the record text, for `shared`),
- * `credentialType` and `credentials`.
+ * `credentialType` and `credentials`. The record carries two
+ * signatures: give `mldsaSecretKey` and `mldsaPublicKey` too, or
+ * `postQuantum: false` to sign with the Ed25519 key alone.
  *
  * @example
  * ```ts
@@ -55,8 +61,9 @@ export function computeFileDigest(data: Uint8Array): string {
  *
  * const keys = await generateDidKeyIdentity();
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url');
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
  * const file = new TextEncoder().encode('picture bytes');
- * const { record } = signImageNative(file, seed, { did: keys.did, displayName: 'Ana' });
+ * const { record } = signImageNative(file, seed, { did: keys.did, displayName: 'Ana', mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey });
  * console.log(record); // keep it beside the file
  * ```
  */
@@ -71,8 +78,9 @@ export function signImageNative(data: Uint8Array, seed: Uint8Array, members: Mem
  * ```ts
  * import { finishImageNative } from '@vouch-protocol-official/sdk';
  *
- * // unsigned: a record made for a key held elsewhere; signatureB64: that key's signature over it.
- * const finish = (unsigned: string, signatureB64: string) => finishImageNative({ unsigned, signatureB64 }).record;
+ * // unsigned: a record made for keys held elsewhere; the two signatures over it, and the ML-DSA public key.
+ * const finish = (unsigned: string, signatureB64: string, mldsaSignatureB64: string, mldsaPublicKey: string) =>
+ *   finishImageNative({ unsigned, signatureB64, mldsaSignatureB64, mldsaPublicKey }).record;
  * ```
  */
 export function finishImageNative(members: Members): MediaAnswer {
@@ -89,7 +97,9 @@ export interface MediaHost {
 
 /**
  * Check the record that goes beside `data`. `members` takes `publicKey` to pin
- * the signer's key and `minVersion`. The answer has `valid`, `reason`, `did`,
+ * the signer's key, `mldsaPublicKey` its ML-DSA key, and `minVersion`.
+ * `requirePostQuantum: false` reads a record with one signature, made with
+ * 5.0.0 or older. The answer has `valid`, `reason`, `did`,
  * `claimed`, `keySource` and `warning`. With no `host`, a `did:key` signer of a
  * format 3.2 record is checked offline.
  *
@@ -99,9 +109,10 @@ export interface MediaHost {
  *
  * const keys = await generateDidKeyIdentity();
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url');
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
  * const file = new TextEncoder().encode('picture bytes');
- * const { record } = signImageNative(file, seed, { did: keys.did, displayName: 'Ana' });
- * console.log(verifyImageNative(file, record).valid); // true
+ * const { record } = signImageNative(file, seed, { did: keys.did, displayName: 'Ana', mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey });
+ * console.log(verifyImageNative(file, record, { mldsaPublicKey: mldsa.publicKey }).valid); // true
  * ```
  */
 export function verifyImageNative(
@@ -110,7 +121,7 @@ export function verifyImageNative(
   members: Members = {},
   host: MediaHost = {},
 ): MediaAnswer {
-  const request = rulesRequest('recordStep', members, true);
+  const request = withSecondKeys(rulesRequest('recordStep', members, true), SIGNS, CHECKS);
   request.record = record;
   request.canFetch = host.fetchDocument !== undefined;
   const digests: Record<string, string | null> = {};
@@ -139,8 +150,9 @@ export function verifyImageNative(
  *
  * const keys = await generateDidKeyIdentity();
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url');
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
  * const file = new TextEncoder().encode('picture bytes');
- * const { record } = signImageNative(file, seed, { did: keys.did, displayName: 'Ana' });
+ * const { record } = signImageNative(file, seed, { did: keys.did, displayName: 'Ana', mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey });
  * console.log(verifyMediaChain({ records: [record] }).linked); // true
  * ```
  */
@@ -165,8 +177,9 @@ export const suggestClaim = (members: Members) => run('suggestClaim', members, t
  *
  * const keys = await generateDidKeyIdentity();
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url');
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
  * const file = new TextEncoder().encode('picture bytes');
- * const { record } = signImageNative(file, seed, { did: keys.did, displayName: 'Ana' });
+ * const { record } = signImageNative(file, seed, { did: keys.did, displayName: 'Ana', mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey });
  * console.log(generateVerifyShortlink({ record }).url);
  * ```
  */
@@ -180,8 +193,9 @@ export const generateVerifyShortlink = (members: Members) => run('badge', member
  *
  * const keys = await generateDidKeyIdentity();
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url');
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
  * const seedB64 = seed.toString('base64');
- * const { credential } = signInferenceProvenance({ seedB64, output: 'the answer', modelWeightsHash: 'umhKQONmgCu0M9qfqBZylCoE0SQYauHhIzxoT6v3zOyw', chunks: ['first source'] });
+ * const { credential } = signInferenceProvenance({ seedB64, mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey, output: 'the answer', modelWeightsHash: 'umhKQONmgCu0M9qfqBZylCoE0SQYauHhIzxoT6v3zOyw', chunks: ['first source'] });
  * console.log(credential);
  * ```
  */
@@ -195,9 +209,10 @@ export const signInferenceProvenance = (members: Members) => run('provenanceSign
  *
  * const keys = await generateDidKeyIdentity();
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url');
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
  * const seedB64 = seed.toString('base64');
- * const { credential } = signInferenceProvenance({ seedB64, output: 'the answer', modelWeightsHash: 'umhKQONmgCu0M9qfqBZylCoE0SQYauHhIzxoT6v3zOyw', chunks: ['first source'] });
- * console.log(verifyInferenceProvenance({ credential, publicKey: keys.did, chunks: ['first source'] }).valid); // true
+ * const { credential } = signInferenceProvenance({ seedB64, mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey, output: 'the answer', modelWeightsHash: 'umhKQONmgCu0M9qfqBZylCoE0SQYauHhIzxoT6v3zOyw', chunks: ['first source'] });
+ * console.log(verifyInferenceProvenance({ credential, publicKey: keys.did, mldsaPublicKey: mldsa.publicKey, chunks: ['first source'] }).valid); // true
  * ```
  */
 export const verifyInferenceProvenance = (members: Members) => run('provenanceVerify', members, false);
@@ -210,9 +225,10 @@ export const verifyInferenceProvenance = (members: Members) => run('provenanceVe
  *
  * const keys = await generateDidKeyIdentity();
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url');
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
  * const seedB64 = seed.toString('base64');
- * const { credential } = signInferenceProvenance({ seedB64, output: 'the answer', modelWeightsHash: 'umhKQONmgCu0M9qfqBZylCoE0SQYauHhIzxoT6v3zOyw', chunks: ['first source'] });
- * console.log(checkReplay({ credential, publicKey: keys.did, output: 'the answer' }).valid); // true
+ * const { credential } = signInferenceProvenance({ seedB64, mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey, output: 'the answer', modelWeightsHash: 'umhKQONmgCu0M9qfqBZylCoE0SQYauHhIzxoT6v3zOyw', chunks: ['first source'] });
+ * console.log(checkReplay({ credential, publicKey: keys.did, mldsaPublicKey: mldsa.publicKey, output: 'the answer' }).valid); // true
  * ```
  */
 export const checkReplay = (members: Members) => run('replayCheck', members, false);
@@ -262,9 +278,10 @@ export const observeAttribution = (members: Members) => run('attributionObserve'
  *
  * const keys = await generateDidKeyIdentity();
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url');
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
  * const seedB64 = seed.toString('base64');
  * const { state } = observeAttribution({ seedB64, path: 'add.py', content: 'x = 1\n' });
- * const edit = recordAttributionEdit({ seedB64, state, path: 'add.py', after: 'x = 2\n', model: 'test-model' });
+ * const edit = recordAttributionEdit({ seedB64, mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey, state, path: 'add.py', after: 'x = 2\n', model: 'test-model' });
  * console.log(edit.attestation);
  * ```
  */
@@ -278,11 +295,12 @@ export const recordAttributionEdit = (members: Members) => run('attributionRecor
  *
  * const keys = await generateDidKeyIdentity();
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url');
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
  * const seedB64 = seed.toString('base64');
  * const { state } = observeAttribution({ seedB64, path: 'add.py', content: 'x = 1\n' });
- * const edit = recordAttributionEdit({ seedB64, state, path: 'add.py', after: 'x = 2\n', model: 'test-model' });
+ * const edit = recordAttributionEdit({ seedB64, mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey, state, path: 'add.py', after: 'x = 2\n', model: 'test-model' });
  * const files = { 'add.py': 'x = 2\n' };
- * const { manifest } = finalizeAttribution({ state: edit.state, aiKey: keys.did, files, humanSeedB64: seedB64 });
+ * const { manifest } = finalizeAttribution({ state: edit.state, aiKey: keys.did, aiMldsaKey: mldsa.publicKey, files, humanSeedB64: seedB64, humanMldsaSecretKey: mldsa.privateKey, humanMldsaPublicKey: mldsa.publicKey });
  * console.log(manifest);
  * ```
  */
@@ -296,12 +314,13 @@ export const finalizeAttribution = (members: Members) => run('attributionFinaliz
  *
  * const keys = await generateDidKeyIdentity();
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url');
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
  * const seedB64 = seed.toString('base64');
  * const { state } = observeAttribution({ seedB64, path: 'add.py', content: 'x = 1\n' });
- * const edit = recordAttributionEdit({ seedB64, state, path: 'add.py', after: 'x = 2\n', model: 'test-model' });
+ * const edit = recordAttributionEdit({ seedB64, mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey, state, path: 'add.py', after: 'x = 2\n', model: 'test-model' });
  * const files = { 'add.py': 'x = 2\n' };
- * const { manifest } = finalizeAttribution({ state: edit.state, aiKey: keys.did, files, humanSeedB64: seedB64 });
- * console.log(verifyAttributionManifest({ manifest, humanKey: keys.did, aiKey: keys.did, files }).valid); // true
+ * const { manifest } = finalizeAttribution({ state: edit.state, aiKey: keys.did, aiMldsaKey: mldsa.publicKey, files, humanSeedB64: seedB64, humanMldsaSecretKey: mldsa.privateKey, humanMldsaPublicKey: mldsa.publicKey });
+ * console.log(verifyAttributionManifest({ manifest, humanKey: keys.did, humanMldsaKey: mldsa.publicKey, aiKey: keys.did, aiMldsaKey: mldsa.publicKey, files }).valid); // true
  * ```
  */
 export const verifyAttributionManifest = (members: Members) => run('attributionVerify', members, false);
@@ -314,12 +333,13 @@ export const verifyAttributionManifest = (members: Members) => run('attributionV
  *
  * const keys = await generateDidKeyIdentity();
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url');
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
  * const seedB64 = seed.toString('base64');
  * const { state } = observeAttribution({ seedB64, path: 'add.py', content: 'x = 1\n' });
- * const edit = recordAttributionEdit({ seedB64, state, path: 'add.py', after: 'x = 2\n', model: 'test-model' });
+ * const edit = recordAttributionEdit({ seedB64, mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey, state, path: 'add.py', after: 'x = 2\n', model: 'test-model' });
  * const files = { 'add.py': 'x = 2\n' };
- * const { manifest } = finalizeAttribution({ state: edit.state, aiKey: keys.did, files, humanSeedB64: seedB64 });
- * console.log(blameAttribution({ manifest, humanKey: keys.did, aiKey: keys.did, files, path: 'add.py' }).lines);
+ * const { manifest } = finalizeAttribution({ state: edit.state, aiKey: keys.did, aiMldsaKey: mldsa.publicKey, files, humanSeedB64: seedB64, humanMldsaSecretKey: mldsa.privateKey, humanMldsaPublicKey: mldsa.publicKey });
+ * console.log(blameAttribution({ manifest, humanKey: keys.did, humanMldsaKey: mldsa.publicKey, aiKey: keys.did, aiMldsaKey: mldsa.publicKey, files, path: 'add.py' }).lines);
  * ```
  */
 export const blameAttribution = (members: Members) => run('attributionBlame', members, false);

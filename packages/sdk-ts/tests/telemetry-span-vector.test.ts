@@ -2,7 +2,6 @@
  * What goes on a trace, against the shared vectors at
  * test-vectors/telemetry-span, which the Python SDK made.
  */
-import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -17,6 +16,7 @@ import {
   showableAction,
   showableText,
 } from '../src/telemetry';
+import { newEd25519KeyPair } from '../src/ed25519-key';
 
 type Obj = Record<string, any>;
 
@@ -64,7 +64,7 @@ const RUN: Record<string, (given: Obj) => Promise<void>> = {
     await guard.check('{}', { ...call, resource: 'reports/q3', transport });
   },
   async sign({ did, intent, credential }) {
-    const privateKey = crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' });
+    const privateKey = newEd25519KeyPair().privateKey.export({ format: 'jwk' });
     const signer = new Signer({ privateKey: JSON.stringify(privateKey), did });
     Object.assign(signer, { signCore: async () => credential });
     await signer.sign({ intent });

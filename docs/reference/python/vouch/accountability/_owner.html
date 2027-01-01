@@ -41,13 +41,7 @@
                     <a class="function" href="#names_party">names_party</a>
             </li>
             <li>
-                    <a class="function" href="#signs_for">signs_for</a>
-            </li>
-            <li>
                     <a class="function" href="#proof_problem">proof_problem</a>
-            </li>
-            <li>
-                    <a class="function" href="#proof_holds">proof_holds</a>
             </li>
             <li>
                     <a class="variable" href="#KEY_REQUIRED">KEY_REQUIRED</a>
@@ -87,6 +81,9 @@ record only when the proof says so too. This is the rule
 party, which key may sign for it is the caller's to know: check each record
 with the key of the party it names. With no key for such a party the answer is
 <code>key_required</code>, never a yes: a signature nobody checked proves nothing.</p>
+
+<p>A record may carry an ML-DSA proof beside its Ed25519 one, checked with the
+party's ML-DSA key (<code><a href="../crypto/record_proofs.html">vouch.crypto.record_proofs</a></code>).</p>
 </div>
 
                 
@@ -133,25 +130,8 @@ with the key of the party it names. With no key for such a party the answer is
     </div>
     <a class="headerlink" href="#names_party"></a>
     
-            <div class="docstring"><p>True when <code>record</code> carries one proof, made to assert it, that names a
-key of <code>party</code>.</p>
-</div>
-
-
-                </section>
-                <section id="signs_for">
-                    <div class="attr function">
-            
-        <span class="def">def</span>
-        <span class="name">signs_for</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">party</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">key</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
-
-        
-    </div>
-    <a class="headerlink" href="#signs_for"></a>
-    
-            <div class="docstring"><p>True when <code>key</code> may sign for <code>party</code>. A did:key holds its one key,
-so no other key signs for it. The key of any other DID is the caller's to
-know.</p>
+            <div class="docstring"><p>True when each proof <code>record</code> carries was made to assert it, and names
+a key of <code>party</code>.</p>
 </div>
 
 
@@ -160,35 +140,22 @@ know.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">proof_problem</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">record</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>, </span><span class="param"><span class="n">party</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">key</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+        <span class="name">proof_problem</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">record</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">party</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">option</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'require_post_quantum=False'</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#proof_problem"></a>
     
-            <div class="docstring"><p>Why <code>record</code> is not one <code>party</code> signed with <code>key</code>: None when it
-is, else <code>proof_malformed</code> (no proof, or one that cannot be checked),
-<code>not_by_party</code> (the proof names no key of the party) or <code>proof_invalid</code>
-(the key may not sign for the party, or the signature does not verify).</p>
+            <div class="docstring"><p>Why <code>record</code> is not one <code>party</code> signed with <code>key</code> (Ed25519) and
+<code>mldsa_public_key</code>: None when it is, else <code>proof_malformed</code> (no proof,
+or one that cannot be checked), <code>not_by_party</code> (a proof names no key of
+the party), <code>proof_invalid</code> (a key may not sign for the party, or a
+signature does not verify), <code>post_quantum_required</code> or
+<code>mldsa_key_missing</code>.</p>
 
-<p>For a party that is not a did:key, the key is the caller's to know: check
-each record with the key of the party it names.</p>
-</div>
-
-
-                </section>
-                <section id="proof_holds">
-                    <div class="attr function">
-            
-        <span class="def">def</span>
-        <span class="name">proof_holds</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">record</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>, </span><span class="param"><span class="n">key</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
-
-        
-    </div>
-    <a class="headerlink" href="#proof_holds"></a>
-    
-            <div class="docstring"><p>True when the record's proof verifies under <code>key</code>; a record that
-cannot be checked does not.</p>
+<p>For a party that is not a did:key, the keys are the caller's to know: check
+each record with the keys of the party it names. <code>option</code> is how the
+caller reads a record with one signature, for the log.</p>
 </div>
 
 
@@ -224,14 +191,15 @@ cannot be checked does not.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">unkeyed_problem</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">record</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>, </span><span class="param"><span class="n">party</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+        <span class="name">unkeyed_problem</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">record</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">party</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">option</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'require_post_quantum=False'</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#unkeyed_problem"></a>
     
-            <div class="docstring"><p><code><a href="#proof_problem">proof_problem()</a></code> when the caller gives no key. A did:key holds its
-key, so the proof is checked with it. For any other party nothing here can
+            <div class="docstring"><p><code><a href="#proof_problem">proof_problem()</a></code> when the caller gives no Ed25519 key. A did:key
+holds its key, so the proof is checked with it, and the ML-DSA proof beside
+it with <code>mldsa_public_key</code>. For any other party nothing here can
 check the signature, so the answer is never None: <code>key_required</code> when the
 proof is well formed (pass the party's key to check it), else one of the
 reasons of <code><a href="#proof_problem">proof_problem()</a></code>.</p>

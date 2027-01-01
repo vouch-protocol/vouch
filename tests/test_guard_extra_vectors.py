@@ -106,6 +106,12 @@ def test_late_nothing_is_asked_or_marked_for_a_call_refused_before():
 # -- agent-card ------------------------------------------------------------------
 
 
+def test_card_the_extension_is_named_the_same_everywhere():
+    from vouch.integrations.a2a import A2A_EXTENSION_URI
+
+    assert A2A_EXTENSION_URI == CARDS["extension"]
+
+
 @each(CARDS["cases"])
 def test_card_the_guard_decides_as_the_vector_says(case):
     _as_stored(case, card.checked(case))
@@ -116,18 +122,23 @@ def test_card_what_its_credential_must_name(case):
     _as_stored(case, card.read(json.loads(case["card"])))
 
 
+def test_a_card_is_signed_as_the_vector_says():
+    assert json.loads(json.dumps(card.signing())) == CARDS["signing"]
+
+
 @each(CARDS["unreadable"])
 def test_card_a_text_that_is_no_card_is_refused(case):
-    try:
-        given = json.loads(case["card"])
-    except ValueError:
-        return  # the host cannot read it, so there is no card to ask about
-    if isinstance(given, dict):
-        pytest.skip("Python is given the card after its host has read it")
     from vouch.guard import Guard, Policy
     from vouch.guard.a2a import check_agent_card
 
-    assert not check_agent_card(Guard(Policy.from_dict(json.loads(case["policy"]))), given).allowed
+    guard = Guard(Policy.from_dict(json.loads(case["policy"])))
+    text = case["card"]
+    for given in (text, text.encode()):
+        decision = check_agent_card(guard, given)
+        assert (decision.allowed, decision.reason) == (False, "credential not readable")
+    if "signatures" in case["name"] and "there twice" not in case["name"]:
+        # The same for the dict that a host makes of it. A dict has no name twice.
+        assert not check_agent_card(guard, json.loads(text)).allowed
 
 
 # -- other-calls -----------------------------------------------------------------
@@ -239,6 +250,8 @@ def test_span_of_an_operation(case):
 
 
 def test_span_the_words_that_may_be_shown():
+    # The agent card check adds its fixed words when it is imported.
+    import vouch.guard.a2a  # noqa: F401
     from vouch import telemetry
 
     for case in SPANS["reasons"]:

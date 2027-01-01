@@ -34,6 +34,7 @@ from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from vouch.job._owner_proofs import owner_pin, pin_the_mldsa_key, proofs_hold
 from vouch.job._rules import now_text, rule
 from vouch.timefmt import parse_protocol_time
 from vouch.job.store import JobStore
@@ -155,6 +156,8 @@ class _Taken(JobStore):
         families_file: Optional[str] = None,
         signer: Any = None,
         pauses: Any = None,
+        post_quantum: bool = True,
+        require_post_quantum: bool = True,
     ) -> None:
         self._store = store
         self.store_id = store.store_id
@@ -181,7 +184,14 @@ class _Taken(JobStore):
             folder = getattr(store, "folder", None)
             if not isinstance(folder, str):
                 raise ValueError("a job family file needs a job store kept in a folder")
-            self._families_log = SignedLog(families_file, signer, folder, name="families")
+            self._families_log = SignedLog(
+                families_file,
+                signer,
+                folder,
+                name="families",
+                post_quantum=post_quantum,
+                require_post_quantum=require_post_quantum,
+            )
             self._load_families(families_file, self._families_log.entries)
 
     def _load_families(self, path: str, entries: List[Dict[str, Any]]) -> None:
@@ -392,17 +402,25 @@ class VitalsCounter:
         holds them: ``{did: {"ed25519": "z...", "mldsa": "u..."}}``. An
         owner pinned with an ML-DSA key must sign its cards, yeses, stops
         and reads with that key too. Calls are counted only under the cards
-        of an owner pinned this way: see below. An owner with no pin has its
-        reads, yeses and stops checked under the ML-DSA key its card names.
+        of an owner pinned this way: see below. The word of an owner
+        with no pin is checked under the keys its DID document lists, and a
+        did:key owner with no pin is refused: an ML-DSA key its own card
+        names never counts.
 
-    The agents' own calls and grants are counted with their Ed25519 proof
-    alone, since helpers made at run time have no ML-DSA key anyone could
-    pin. The counter's guard keeps the post-quantum default and lets such a
-    call through only under a card whose owner is pinned with both keys,
-    and only when the card names that same ML-DSA key. A call under the
-    card of an owner with no ML-DSA pin is refused: pin it with
-    ``vouch vitals --mldsa-key DID=KEY``. An agent that signs with both
-    keys is still refused here, because its ML-DSA key is not known.
+    The agents' own calls and grants carry both proofs, Ed25519 and ML-DSA.
+    Only the owner's key is pinned: the card names the ML-DSA key of the
+    agent it is for, and each grant below it the key of its helper. An agent
+    whose key is named that way needs both proofs. When nothing here names
+    an agent's ML-DSA key, as under a card made for its DID alone, its
+    Ed25519 proof is checked, and the log says so. That holds only under a
+    card whose owner is pinned with both keys, and only when the card names
+    that same ML-DSA key. A call under the card of an owner with no ML-DSA
+    pin is refused: pin it with ``vouch vitals --mldsa-key DID=KEY``.
+
+    The logs in ``families_file`` and ``pauses_file`` are signed with both of
+    ``signer``'s keys. ``post_quantum_logs=False`` uses the Ed25519 key alone.
+    ``require_post_quantum_logs=False`` reads logs made with an older version, which have
+    one signature, and signs them again with both.
     """
 
     def __init__(
@@ -419,6 +437,8 @@ class VitalsCounter:
         pauses_file: Optional[str] = None,
         pause_after: Optional[int] = PAUSE_AFTER,
         owner_keys: Optional[Mapping[str, Mapping[str, str]]] = None,
+        post_quantum_logs: bool = True,
+        require_post_quantum_logs: bool = True,
     ) -> None:
         from vouch.replay import MemoryReplayStore
         from vouch.servers.vitals.pauses import JobPauses
@@ -434,10 +454,20 @@ class VitalsCounter:
         self._owner_keys = _owner_pins(owner_keys, self._owners)
         # Set by the vitals app: whether an agent's job passes are frozen.
         self.job_frozen: Optional[Callable[[str], bool]] = None
+        #: How the logs kept here, and each card's family record, are signed and read.
+        self.log_rule = {
+            "post_quantum": post_quantum_logs,
+            "require_post_quantum": require_post_quantum_logs,
+        }
+        self._signer = signer
         self.pauses = JobPauses(
-            store.store_id, pauses_file, signer, anchor_folder=getattr(store, "folder", None)
+            store.store_id,
+            pauses_file,
+            signer,
+            anchor_folder=getattr(store, "folder", None),
+            **self.log_rule,
         )
-        self._store = _Taken(store, families_file, signer, self.pauses)
+        self._store = _Taken(store, families_file, signer, self.pauses, **self.log_rule)
         if pause_after is not None and (isinstance(pause_after, bool) or pause_after < 1):
             raise ValueError("pause_after must be a whole number from 1, or None")
         self._pause_after = pause_after
@@ -489,11 +519,9 @@ class VitalsCounter:
         every action, under a card from a trusted owner.
 
         The post-quantum default stays on. The card carries both proofs,
-        checked under the owner's pinned keys. The agent's own call and
-        grants are taken with Ed25519 alone only because the guard lets
-        such a call through under a card whose owner is pinned with both
-        keys, when the card names that same ML-DSA key. A card from an
-        owner with no ML-DSA pin counts nothing."""
+        checked under the owner's pinned keys, and so do the agent's grants
+        and its call, checked under the keys the card and those grants name.
+        A card from an owner with no ML-DSA pin counts nothing."""
         from vouch.policy import Rules
 
         credential: Dict[str, Any] = {}
@@ -510,11 +538,10 @@ class VitalsCounter:
         or None when the card is not one whose owner can be checked here.
 
         The owner's ML-DSA proof is checked under the owner's pinned keys,
-        else under the ML-DSA key the card names, once the card's own proofs
-        hold under that key. The post-quantum default stays on, so the word
-        of an owner with no ML-DSA key known either way, which carries the
-        Ed25519 proof alone, is refused. A known ML-DSA key always needs its
-        proof."""
+        else under the ones its DID document lists. An ML-DSA key the card
+        names for itself never counts. The post-quantum default stays on, so
+        the word of an owner with no ML-DSA key known is refused, and the log
+        says how to pin it. A known ML-DSA key always needs its proof."""
         from vouch.exceptions import PolicyError
         from vouch.policy import Rules
 
@@ -523,15 +550,15 @@ class VitalsCounter:
         owner = _issuer(card)
         if not isinstance(owner, str) or owner not in self._owners:
             return None
-        pin = self._owner_keys.get(owner)
-        named = (_job_of(card) or {}).get("mldsaPublicKey")
-        if pin is None and isinstance(named, str) and owner.startswith("did:key:"):
-            pin = {"ed25519": owner[len("did:key:") :], "mldsa": named}
+        pin = owner_pin(owner, self._owner_keys)
         try:
             rules = Rules(target=target, issuers=[owner])
             if pin is not None:
                 rules = rules.trust_key(owner, pin["ed25519"], pin.get("mldsa"))
-            if not _card_holds(card, rules.policy()):
+            strict = rules.policy().credential.require_post_quantum
+            if not proofs_hold(card, owner, pin, strict):
+                if strict and pin is None and owner.startswith("did:key:"):
+                    logger.warning(pin_the_mldsa_key(owner))
                 return None
         except (PolicyError, ValueError, TypeError):
             return None
@@ -1201,37 +1228,6 @@ def _one_per_line(waiting: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         else:
             mine["count"] += 1
     return out
-
-
-def _card_holds(card: Mapping[str, Any], policy: Any) -> bool:
-    """True when the card's own proofs hold under the keys ``policy`` pins
-    (the owner's), and under its post-quantum rule. Its dates do not matter
-    here: it is checked at the time it starts."""
-    from vouch.verifier import Verifier
-
-    try:
-        moment = parse_protocol_time(card.get("validFrom"))  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        return False
-    pins = policy.trust.keys
-
-    def finder(suite: str) -> Callable[[str], Any]:
-        return lambda did: getattr(pins[did], suite) if did in pins else None
-
-    outcome = Verifier.verify(
-        dict(card),
-        as_grant=True,
-        check_status=False,
-        allow_did_resolution=True,
-        key_resolver=finder("ed25519"),
-        mldsa_key_resolver=finder("mldsa"),
-        slhdsa128_key_resolver=finder("slhdsa128"),
-        require_pinned_did_key=False,
-        replay_store=False,
-        now=moment,
-        require_post_quantum=policy.credential.require_post_quantum,
-    )
-    return bool(outcome.valid)
 
 
 def _owner_pins(

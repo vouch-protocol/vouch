@@ -1,0 +1,324 @@
+{
+  "description": "What a call to a wrapped tool signs under a job card. See README.md.",
+  "target": "acme-dev",
+  "grants": {
+    "card": [
+      {
+        "issuer": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "credentialSubject": {
+          "intent": {
+            "action": [
+              "crm_lookup",
+              "deploy",
+              "read_file",
+              "send_email"
+            ],
+            "target": "acme-dev",
+            "resource": "job:CsFXbjXghw9E3bxgTZwZkQ",
+            "delegatee": "did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG",
+            "policy": {
+              "job": {
+                "format": 1,
+                "title": "Fix the login bug and email Asha when done",
+                "lines": [
+                  {
+                    "id": "f1",
+                    "action": "read_file",
+                    "where": {
+                      "path": {
+                        "within": "acme-app/"
+                      }
+                    }
+                  },
+                  {
+                    "id": "l1",
+                    "action": "crm_lookup",
+                    "different": "customer_id",
+                    "max": 20
+                  },
+                  {
+                    "id": "l2",
+                    "action": "send_email",
+                    "where": {
+                      "to": {
+                        "value": "asha@acme.com"
+                      }
+                    },
+                    "max": 1
+                  },
+                  {
+                    "id": "a1",
+                    "action": "deploy",
+                    "ask": true
+                  }
+                ],
+                "countedAt": {
+                  "store": "st_SYjgm9eTNd96B9jJnGdzTJ"
+                }
+              }
+            }
+          }
+        }
+      }
+    ],
+    "helper": [
+      {
+        "issuer": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "credentialSubject": {
+          "intent": {
+            "action": [
+              "crm_lookup",
+              "deploy",
+              "read_file",
+              "send_email"
+            ],
+            "target": "acme-dev",
+            "resource": "job:CsFXbjXghw9E3bxgTZwZkQ",
+            "delegatee": "did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG",
+            "policy": {
+              "job": {
+                "format": 1,
+                "title": "Fix the login bug and email Asha when done",
+                "lines": [
+                  {
+                    "id": "f1",
+                    "action": "read_file",
+                    "where": {
+                      "path": {
+                        "within": "acme-app/"
+                      }
+                    }
+                  },
+                  {
+                    "id": "l1",
+                    "action": "crm_lookup",
+                    "different": "customer_id",
+                    "max": 20
+                  },
+                  {
+                    "id": "l2",
+                    "action": "send_email",
+                    "where": {
+                      "to": {
+                        "value": "asha@acme.com"
+                      }
+                    },
+                    "max": 1
+                  },
+                  {
+                    "id": "a1",
+                    "action": "deploy",
+                    "ask": true
+                  }
+                ],
+                "countedAt": {
+                  "store": "st_SYjgm9eTNd96B9jJnGdzTJ"
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "issuer": "did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG",
+        "credentialSubject": {
+          "intent": {
+            "action": "crm_lookup",
+            "target": "acme-dev",
+            "resource": "job:CsFXbjXghw9E3bxgTZwZkQ",
+            "delegatee": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
+          }
+        }
+      }
+    ],
+    "helperAlone": [
+      {
+        "issuer": "did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG",
+        "credentialSubject": {
+          "intent": {
+            "action": "crm_lookup",
+            "target": "acme-dev",
+            "resource": "job:CsFXbjXghw9E3bxgTZwZkQ",
+            "delegatee": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
+          }
+        }
+      }
+    ],
+    "plain": [
+      {
+        "issuer": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "credentialSubject": {
+          "intent": {
+            "action": "crm_lookup",
+            "target": "acme-dev",
+            "resource": "customers"
+          }
+        }
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "the lead's call",
+      "grant": "card",
+      "tool": "crm_lookup",
+      "arguments": {
+        "customer_id": "C1"
+      },
+      "postQuantum": null,
+      "expect": {
+        "resource": "job:CsFXbjXghw9E3bxgTZwZkQ/sha256:c71c89258f8738fa891fe013869eef09fc7486f575f1a6ddca3390068f14dfea",
+        "postQuantum": true
+      }
+    },
+    {
+      "name": "a helper's call",
+      "grant": "helper",
+      "tool": "crm_lookup",
+      "arguments": {
+        "customer_id": "C1"
+      },
+      "postQuantum": null,
+      "expect": {
+        "resource": "job:CsFXbjXghw9E3bxgTZwZkQ/sha256:c71c89258f8738fa891fe013869eef09fc7486f575f1a6ddca3390068f14dfea",
+        "postQuantum": true
+      }
+    },
+    {
+      "name": "no arguments",
+      "grant": "helperAlone",
+      "tool": "crm_lookup",
+      "arguments": {},
+      "postQuantum": null,
+      "expect": {
+        "resource": "job:CsFXbjXghw9E3bxgTZwZkQ/sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+        "postQuantum": true
+      }
+    },
+    {
+      "name": "the order of the arguments does not count",
+      "grant": "card",
+      "tool": "deploy",
+      "arguments": {
+        "b": 1,
+        "a": [
+          true
+        ]
+      },
+      "postQuantum": null,
+      "expect": {
+        "resource": "job:CsFXbjXghw9E3bxgTZwZkQ/sha256:708747538ba81fd60b5aac8c646370de5e24abf70ab1872f67458a5a4f3af05d",
+        "postQuantum": true
+      }
+    },
+    {
+      "name": "text that is not plain ASCII",
+      "grant": "helper",
+      "tool": "crm_lookup",
+      "arguments": {
+        "customer_id": "café/☃"
+      },
+      "postQuantum": null,
+      "expect": {
+        "resource": "job:CsFXbjXghw9E3bxgTZwZkQ/sha256:f7b26f85eda0954ac1a9969099ea058c964feb52fbd4137c4a39e4e22082ff8b",
+        "postQuantum": true
+      }
+    },
+    {
+      "name": "both proofs when asked for",
+      "grant": "helper",
+      "tool": "crm_lookup",
+      "arguments": {
+        "customer_id": "C1"
+      },
+      "postQuantum": true,
+      "expect": {
+        "resource": "job:CsFXbjXghw9E3bxgTZwZkQ/sha256:c71c89258f8738fa891fe013869eef09fc7486f575f1a6ddca3390068f14dfea",
+        "postQuantum": true
+      }
+    },
+    {
+      "name": "one proof when asked for",
+      "grant": "helper",
+      "tool": "crm_lookup",
+      "arguments": {
+        "customer_id": "C1"
+      },
+      "postQuantum": false,
+      "expect": {
+        "resource": "job:CsFXbjXghw9E3bxgTZwZkQ/sha256:c71c89258f8738fa891fe013869eef09fc7486f575f1a6ddca3390068f14dfea",
+        "postQuantum": false
+      }
+    },
+    {
+      "name": "a tool the card does not list",
+      "grant": "card",
+      "tool": "wire_money",
+      "arguments": {},
+      "postQuantum": null,
+      "expect": {
+        "refused": "outside the job card: the action 'wire_money' is not on the job card"
+      }
+    },
+    {
+      "name": "an address the card does not list",
+      "grant": "card",
+      "tool": "send_email",
+      "arguments": {
+        "to": "eve@evil.com"
+      },
+      "postQuantum": null,
+      "expect": {
+        "refused": "outside the job card: 'to' is not the value on the job card"
+      }
+    },
+    {
+      "name": "a file outside the folder",
+      "grant": "card",
+      "tool": "read_file",
+      "arguments": {
+        "path": "../secrets"
+      },
+      "postQuantum": null,
+      "expect": {
+        "refused": "outside the job card: 'path' is outside 'acme-app/' on the job card"
+      }
+    },
+    {
+      "name": "a line with no value to count",
+      "grant": "helper",
+      "tool": "crm_lookup",
+      "arguments": {},
+      "postQuantum": null,
+      "expect": {
+        "refused": "outside the job card: the call has no 'customer_id', which the job card rules on"
+      }
+    },
+    {
+      "name": "no job card",
+      "grant": "plain",
+      "tool": "crm_lookup",
+      "arguments": {
+        "customer_id": "C1"
+      },
+      "postQuantum": null,
+      "expect": {
+        "resource": null,
+        "postQuantum": true
+      }
+    },
+    {
+      "name": "no job card, one proof",
+      "grant": "plain",
+      "tool": "crm_lookup",
+      "arguments": {
+        "customer_id": "C1"
+      },
+      "postQuantum": false,
+      "expect": {
+        "resource": null,
+        "postQuantum": false
+      }
+    }
+  ]
+}

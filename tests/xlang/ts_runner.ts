@@ -295,6 +295,7 @@ async function runCase(op: string, input: Obj): Promise<Record<string, Outcome>>
             input.caller ?? null,
             input.nowIso,
             input.clockSkewSeconds ?? 30,
+            input.requirePostQuantum,
           ),
         ),
       };

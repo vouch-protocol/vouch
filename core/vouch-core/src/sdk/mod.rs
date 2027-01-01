@@ -5,7 +5,7 @@
 //! the clock, and the language bindings never turn it on:
 //!
 //! ```toml
-//! vouch-core = { version = "4", features = ["sdk"] }
+//! vouch-core = { version = "5", features = ["sdk"] }
 //! ```
 //!
 //! An agent signs what it is about to do, and a server asks its guard before
@@ -46,6 +46,8 @@ mod guard;
 mod identity;
 mod job;
 pub mod job_store;
+#[cfg(test)]
+mod job_tools_tests;
 mod peer;
 mod policy;
 mod replay;
@@ -70,6 +72,7 @@ pub mod outcomes;
 pub mod pacing;
 pub mod reputation;
 pub mod robot_tools;
+mod second_signature;
 pub mod sidecar;
 pub mod telemetry;
 pub mod tools;
@@ -94,10 +97,10 @@ pub use guard::{
     HasuraWebhook, HttpCall, HttpDecision, HttpGuard, HttpRoute, MemoryRevocationStore, Refused,
     RevocationRegistry, RevocationStore, SpiffeBindings, ToolOptions,
 };
-pub use heartbeat::{HeartbeatSession, HeartbeatTarget};
+pub use heartbeat::{HeartbeatSession, HeartbeatTarget, HeartbeatsAtOptions};
 pub use identity::{
-    grant_chain, AgentIdentity, DelegateOptions, SignFunction, SignOptions, VerifyOptions,
-    VerifyOutcome,
+    grant_chain, AgentCardOptions, AgentIdentity, DelegateOptions, SignFunction, SignOptions,
+    VerifyOptions, VerifyOutcome,
 };
 pub use job::{CheckCallOptions, HelperOptions, SignCallOptions};
 pub use job_store::{jobs_folder, JobStore, MemoryJobStore};
@@ -121,6 +124,7 @@ pub use robot_tools::{
     check_motor_command, issue_robot_grant, robot_peer_message, MotorCheck, MotorCommand,
     RobotApprovalRequest, RobotCall, RobotGrantOptions, RobotTool, RobotTools, RobotToolsOptions,
 };
+pub use second_signature::SecondSignature;
 pub use sidecar::SidecarClient;
 pub use tools::*;
 pub use transport::*;

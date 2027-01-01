@@ -88,6 +88,33 @@ public enum Job {
         return job.text
     }
 
+    /// The post-quantum keys of the vitals service that `card` is counted at:
+    /// `{"vitals","keys","namedBy"}` as JSON, or
+    /// `{"problem":"job_vitals_key_mismatch"}` when the card names another key
+    /// than the one you gave. Then refuse the call.
+    ///
+    /// Give it a job card that you have verified, as JSON. A key you give
+    /// stands first. A key the card names counts only when its owner signed the
+    /// card with an ML-DSA key you already had. Take no key for the service from
+    /// anywhere else: not from a pass, not from its own answers.
+    ///
+    /// - Parameters:
+    ///   - card: the verified job card, as JSON.
+    ///   - ownerMldsaPublicKey: the ML-DSA key you have for the card's owner, as a Multikey.
+    ///   - given: the keys you have for the service itself, as JSON
+    ///     (`{"mldsa","slhdsa128"}`, one or both).
+    /// - Throws: ``VouchError`` when the core refused the request.
+    public static func vitalsKeys(
+        _ card: String, ownerMldsaPublicKey: String? = nil, given: String? = nil
+    ) throws -> String {
+        var members = [Json.Member("card", try object(card, "the card"))]
+        if let ownerMldsaPublicKey {
+            members.append(Json.Member("ownerMldsaPublicKey", .string(ownerMldsaPublicKey)))
+        }
+        if let given { members.append(Json.Member("given", try object(given, "the given keys"))) }
+        return try ask("job.vitalsKeys", members).text
+    }
+
     /// The session proof of `call`, the signed call credential, by the session
     /// key with this 32-byte Ed25519 seed. It travels beside the call: as
     /// `_meta` member ``sessionProofMetaKey`` in MCP, or in `Call`'s
@@ -624,7 +651,9 @@ public struct JobCardOptions {
 }
 
 public extension AgentIdentity {
-    /// Sign a job card for the agent `to`, with this identity as the owner: one
+    /// Sign a job card for the agent `to`, given by its line (``agentLine()``),
+    /// so that the card names its ML-DSA key and no guard has to pin it. With a
+    /// DID alone, a guard must have that key. This identity is the owner: one
     /// grant for a whole job, which the agent and every helper it makes work
     /// under, with one set of limits counted in one place. For owners who run a
     /// service; from a terminal, `vouch job` does this.
@@ -639,7 +668,7 @@ public extension AgentIdentity {
     /// ```swift
     /// let store = try MemoryJobStore()
     /// let card = try owner.jobCard(
-    ///     "Look up 20 customers", to: agent.did, tools: #"[{"name":"crm_lookup"}]"#,
+    ///     "Look up 20 customers", to: try agent.agentLine(), tools: #"[{"name":"crm_lookup"}]"#,
     ///     target: "acme-dev",
     ///     options: JobCardOptions(store: store, approve: { screen, _ in print(screen); return true }))
     /// ```

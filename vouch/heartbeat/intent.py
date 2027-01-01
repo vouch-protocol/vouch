@@ -251,19 +251,14 @@ def post_quantum_rule(require_post_quantum: bool, **keys: Any) -> Dict[str, Any]
       ValueError: ``require_post_quantum`` is not True or False, or a key is
         not an ML-DSA public key.
     """
-    from vouch.crypto import multikey
-    from vouch.verifier import _coerce_mldsa_public_key
+    from vouch.crypto.record_proofs import mldsa_multikey
 
     if require_post_quantum is not True and require_post_quantum is not False:
         raise ValueError("require_post_quantum is True or False")
     members: Dict[str, Any] = {"requirePostQuantum": require_post_quantum}
     for name, key in keys.items():
-        if key is None:
-            continue
-        raw = _coerce_mldsa_public_key(key)
-        if raw is None:
-            raise ValueError(f"{name} is not an ML-DSA public key (raw bytes or a 'u' Multikey)")
-        members[name] = multikey.encode_mldsa_public(raw)
+        if key is not None:
+            members[name] = mldsa_multikey(key, name)
     return members
 
 

@@ -154,6 +154,7 @@ def main() -> None:
         ai_did=worker.get_did(),
         ai_private_key_jwk=worker_kp.private_key_jwk,
         ai_public_key_jwk=worker_kp.public_key_jwk,
+        ai_mldsa_keypair=worker_kp.mldsa_keypair(),
         model="worker-agent",
     )
     session.record_edit("report.md", after_content=report_body, before_content="")

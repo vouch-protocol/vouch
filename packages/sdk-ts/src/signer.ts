@@ -17,6 +17,7 @@
  */
 
 import * as crypto from 'crypto';
+import { newEd25519KeyPair } from './ed25519-key';
 import { mldsaKeysMatch } from './mldsa-check';
 import * as jose from 'jose';
 
@@ -553,6 +554,12 @@ export class Signer {
     if (opts.parentCredential !== undefined && opts.parentCredential !== null) {
       request.parentCredential = plainParent(opts.parentCredential);
       Object.assign(request, await knownGrantKeys(request.parentCredential, opts));
+      if (this.hasMLDSAKey()) {
+        // A grant that names another key for this signer is no use to it: said
+        // here, before any server has to refuse the call.
+        const known = request.mldsaKeys as Record<string, unknown> | undefined;
+        request.mldsaKeys = { ...known, [this.did]: this.publicKeyMLDSAMultikey() };
+      }
     }
     return request;
   }
@@ -852,9 +859,8 @@ export async function generateIdentity(
   if (typeof postQuantum !== 'boolean') throw new TypeError('postQuantum must be true or false');
   // The level is checked before anything is made.
   const level = postQuantum ? mldsaLevelOfSuite(opts?.postQuantumSuite ?? MLDSA44_CRYPTOSUITE_ID) : undefined;
-  const { publicKey, privateKey } = await jose.generateKeyPair('EdDSA', {
-    crv: 'Ed25519',
-  });
+  // Made from random bytes, so exporting it can never freeze Node 20 (see ed25519-key.ts).
+  const { publicKey, privateKey } = newEd25519KeyPair();
 
   const privateJwk = await jose.exportJWK(privateKey);
   const publicJwk = await jose.exportJWK(publicKey);

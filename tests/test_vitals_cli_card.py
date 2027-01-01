@@ -186,7 +186,6 @@ def _call(guard: Guard, agent: Any, card: Dict[str, Any], action: str, **argumen
         target=TARGET,
         resource=call_resource(card_id, arguments),
         parent_credential=card,
-        post_quantum=False,
     )
     return guard.check(
         credential,
@@ -221,9 +220,7 @@ def test_the_command_line_counter_counts_a_card_that_names_it_from_start_to_stop
         assert vitals.startswith("did:key:")
         # It counts under its own DID: the id a card names in countedAt.vitals.
         assert said["counter"] == vitals
-        card = issue_card(
-            owner, lead.did, _body(vitals), store_id=new_ids()["storeId"], target=TARGET
-        )
+        card = issue_card(owner, lead, _body(vitals), store_id=new_ids()["storeId"], target=TARGET)
         _beat(lead, service.url, card)
         guards = [_guard(owner, service.url, card) for _ in range(2)]
         lookups = [
@@ -256,13 +253,13 @@ def test_the_command_line_counter_counts_a_card_that_names_it_from_start_to_stop
         elsewhere = [
             issue_card(
                 owner,
-                lead.did,
+                lead,
                 {k: v for k, v in _body(vitals).items() if k != "vitals"},
                 store_id=new_ids()["storeId"],
                 target=TARGET,
             ),
             issue_card(
-                owner, lead.did, _body(other_vitals), store_id=new_ids()["storeId"], target=TARGET
+                owner, lead, _body(other_vitals), store_id=new_ids()["storeId"], target=TARGET
             ),
         ]
         for other in elsewhere:
@@ -290,9 +287,7 @@ def test_a_counter_with_an_unpinned_owner_says_how_to_pin_it_and_counts_nothing(
     service = Service(home, owner.did)
     try:
         vitals = service.start()["vitals"]
-        card = issue_card(
-            owner, lead.did, _body(vitals), store_id=new_ids()["storeId"], target=TARGET
-        )
+        card = issue_card(owner, lead, _body(vitals), store_id=new_ids()["storeId"], target=TARGET)
         card_id = card["credentialSubject"]["intent"]["resource"].split(":", 1)[1]
         arguments = {"customer_id": "C1"}
         credential = lead.sign(

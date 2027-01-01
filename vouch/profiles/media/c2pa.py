@@ -1182,6 +1182,7 @@ def _identity_problem(
             # The DID is tied to the manifest's signer above; the issuer
             # must be that DID (checked next).
             require_pinned_did_key=False,
+            _callers_by_name=(claimed.did,),
             require_post_quantum=bool(require_post_quantum),
             mldsa_key_resolver=(dict(mldsa_keys).get if mldsa_keys else None),
         )

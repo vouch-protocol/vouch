@@ -106,15 +106,15 @@ def main() -> None:
     grandchild = AgentIdentity(persist=False)
     deployer = AgentIdentity(persist=False)
     store = MemoryJobStore()
-    card = issue_card(owner, lead.did, BODY, store_id=store.store_id, target=TARGET)
+    card = issue_card(owner, lead, BODY, store_id=store.store_id, target=TARGET)
     card_id = card["credentialSubject"]["intent"]["resource"].split(":", 1)[1]
-    to_helper = lead.delegate(to=helper.did, action=["crm_lookup"], parent_credential=[card])
+    to_helper = lead.delegate(to=helper, action=["crm_lookup"], parent_credential=[card])
     helper_chain = grant_chain([card], to_helper)
     to_grandchild = helper.delegate(
-        to=grandchild.did, action=["crm_lookup"], parent_credential=helper_chain
+        to=grandchild, action=["crm_lookup"], parent_credential=helper_chain
     )
     grandchild_chain = grant_chain(helper_chain, to_grandchild)
-    to_deployer = lead.delegate(to=deployer.did, action=["deploy"], parent_credential=[card])
+    to_deployer = lead.delegate(to=deployer, action=["deploy"], parent_credential=[card])
     deployer_chain = grant_chain([card], to_deployer)
     chains = {
         "lead": [card],

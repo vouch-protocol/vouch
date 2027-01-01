@@ -163,8 +163,43 @@ public final class AgentIdentity {
             return this;
         }
 
-        /** Sign the grant with the post-quantum keys too. Default: true. False signs with the Ed25519 key alone. */
+        /**
+         * Sign the grant with the post-quantum keys too. Default: true. False signs with the Ed25519 key
+         * alone.
+         */
         public DelegateOptions postQuantum(boolean value) {
+            postQuantum = value;
+            return this;
+        }
+    }
+
+    /** What {@link #signAgentCard(String, AgentCardOptions)} can also say. */
+    public static final class AgentCardOptions {
+        private String parentCredential;
+        private Integer validSeconds;
+        private boolean postQuantum = true;
+
+        /**
+         * The grant, or the grant chain, to sign under, as JSON. Left out, the
+         * card is signed under none: the one VOUCH_GRANT names is for calls.
+         */
+        public AgentCardOptions parentCredential(String value) {
+            parentCredential = value;
+            return this;
+        }
+
+        /**
+         * How long the credential lasts. Left out, 30 days for a card that lists
+         * the extension (the most a guard takes by default), and the identity's own default
+         * for any other card.
+         */
+        public AgentCardOptions validSeconds(int value) {
+            validSeconds = value;
+            return this;
+        }
+
+        /** Sign the card with the post-quantum keys too. Default: true. False signs with the Ed25519 key alone. */
+        public AgentCardOptions postQuantum(boolean value) {
             postQuantum = value;
             return this;
         }
@@ -173,7 +208,7 @@ public final class AgentIdentity {
     /** What {@link #helper(List, HelperOptions)} can also say. */
     public static final class HelperOptions {
         private String parentCredential;
-        private boolean postQuantum;
+        private boolean postQuantum = true;
 
         /**
          * The job card (or the chain down to this agent's grant) to make the
@@ -186,11 +221,11 @@ public final class AgentIdentity {
         }
 
         /**
-         * Sign the helper's grant with both keys, Ed25519 and ML-DSA. Off by
-         * default: a helper is made while the job runs, so no guard can pin its
-         * ML-DSA key. Its calls are let through with Ed25519 alone only under a
-         * card whose owner the guard pins with both keys. Turn it on for an
-         * agent whose ML-DSA key the guard pins.
+         * Sign the helper's grant with both keys, Ed25519 and ML-DSA (the
+         * default). The grant names the helper's own ML-DSA key, so no guard
+         * has to be told of it. False signs the grant with Ed25519 alone and
+         * names no key. Such a helper's calls need false too, and a guard
+         * whose policy sets requirePostQuantum to false.
          */
         public HelperOptions postQuantum(boolean value) {
             postQuantum = value;
@@ -202,7 +237,7 @@ public final class AgentIdentity {
     public static final class SignCallOptions {
         private String target;
         private String parentCredential;
-        private boolean postQuantum;
+        private boolean postQuantum = true;
 
         /** The guard's target. Left out, it is the card's. */
         public SignCallOptions target(String value) {
@@ -217,10 +252,10 @@ public final class AgentIdentity {
         }
 
         /**
-         * Sign the call with both keys, Ed25519 and ML-DSA. Off by default, as
-         * for {@link HelperOptions#postQuantum(boolean)}. Turn it on for an
-         * agent whose ML-DSA key the guard pins: a pinned key always needs its
-         * proof.
+         * Sign the call with both keys, Ed25519 and ML-DSA (the default).
+         * False signs with the Ed25519 key alone, for a guard whose policy
+         * sets requirePostQuantum to false and a card or grant that names no
+         * key.
          */
         public SignCallOptions postQuantum(boolean value) {
             postQuantum = value;
@@ -246,9 +281,13 @@ public final class AgentIdentity {
         private String policy;
         private boolean keyLocked;
 
-        /** The DID of the agent the card is for. */
-        public JobCardOptions to(String did) {
-            to = did;
+        /**
+         * The line of the agent the card is for ({@link #agentLine()}). The
+         * card then names its ML-DSA key, so no guard has to pin it. A DID
+         * alone works too: a guard must then have that key.
+         */
+        public JobCardOptions to(String line) {
+            to = line;
             return this;
         }
 
@@ -408,22 +447,9 @@ public final class AgentIdentity {
     private Map<String, Object> extra = new LinkedHashMap<>();
     private Function<byte[], byte[]> backend;
     // The grant chain this identity works under (root first), when it was
-    // made by helper or as a replica; null otherwise.
+    // made by helper or as a replica, or was given its job card once; null
+    // otherwise.
     private volatile List<Object> held;
-
-    // The grant (or chain) to sign under, as JSON: the one given, else the
-    // chain this identity was made with, else null (then VOUCH_GRANT).
-    final String under(String given) {
-        if (given != null && !given.isEmpty()) return given;
-        List<Object> chain = held;
-        return chain == null ? null : GuardNative.write(chain);
-    }
-
-    // True when the grant to sign under is one the code gave, or the chain
-    // this identity was made with, rather than the one VOUCH_GRANT names.
-    final boolean named(String given) {
-        return (given != null && !given.isEmpty()) || held != null;
-    }
 
     // One call of the core; a refusal is thrown.
     private static Map<String, Object> call(java.util.function.BiFunction<String, PointerByReference, Pointer> run,
@@ -471,12 +497,28 @@ public final class AgentIdentity {
         return store(request);
     }
 
-    // The grant to sign under, or null: the one given, else the chain this
-    // identity was made with, else the one VOUCH_GRANT names.
-    final Object grantUnder(String given) {
-        String chosen = under(given);
-        if (chosen != null) return grantOf(chosen);
-        return store(request("fn", "grant", "did", did)).get("parentCredential");
+    // A grant to sign under, or null, the words that say which it is, and
+    // whether it is the one VOUCH_GRANT names.
+    static final class GrantUnder {
+        final Object parent;
+        final boolean fromEnvironment;
+        final String words;
+
+        GrantUnder(Object parent, boolean fromEnvironment) {
+            this.parent = parent;
+            this.fromEnvironment = fromEnvironment;
+            words = parent == null ? ""
+                    : fromEnvironment ? " under the grant VOUCH_GRANT names" : " under the grant";
+        }
+    }
+
+    // The grant to sign under: the one given, else the chain this identity
+    // holds, else the one VOUCH_GRANT names.
+    final GrantUnder grantUnder(String given) {
+        if (given != null && !given.isEmpty()) return new GrantUnder(grantOf(given), false);
+        if (held != null) return new GrantUnder(held, false);
+        Object parent = store(request("fn", "grant", "did", did)).get("parentCredential");
+        return new GrantUnder(parent, parent != null);
     }
 
     /**
@@ -484,12 +526,13 @@ public final class AgentIdentity {
      * publishes for it, then send it. {@code arguments} is a JSON object. What
      * comes back is the result of tools/call; a refusal by the server comes
      * back the same way. The call carries the Ed25519 proof and the
-     * post-quantum proof.
+     * post-quantum proof. Under a job card it carries the Ed25519 proof alone,
+     * as {@code signCall} signs it.
      *
      * @throws CallNotSentException the call was not sent
      */
     public final String call(McpSession session, String tool, String arguments) {
-        return VouchCalls.call(this, session, tool, arguments, null, null, true);
+        return VouchCalls.call(this, session, tool, arguments, null, null, null);
     }
 
     /**
@@ -498,17 +541,19 @@ public final class AgentIdentity {
      * @param target the name the server's policy checks calls against, or null
      *     for the one your grant is for
      * @param parentCredential the grant, or grant chain, to sign under, as
-     *     JSON, or null for the one VOUCH_GRANT names
+     *     JSON, or null for the one this identity holds (a helper's), else the
+     *     one VOUCH_GRANT names
      */
     public final String call(McpSession session, String tool, String arguments, String target,
             String parentCredential) {
-        return VouchCalls.call(this, session, tool, arguments, target, parentCredential, true);
+        return VouchCalls.call(this, session, tool, arguments, target, parentCredential, null);
     }
 
     /**
      * {@link #call(McpSession, String, String, String, String)}, with
      * {@code postQuantum} false to sign with the Ed25519 key alone, as an
      * identity with no ML-DSA key, or one whose key is held elsewhere, must.
+     * True signs with both, under a job card too.
      */
     public final String call(McpSession session, String tool, String arguments, String target,
             String parentCredential, boolean postQuantum) {
@@ -637,10 +682,7 @@ public final class AgentIdentity {
         Map<String, Object> keys = new LinkedHashMap<>(extra);
         keys.put("did", did);
         keys.put("ed25519Seed", seedB64);
-        // The core takes the key in standard base64, whatever form it was given in.
-        StringBuilder standard = new StringBuilder(publicB64.replace('-', '+').replace('_', '/'));
-        while (standard.length() % 4 != 0) standard.append('=');
-        keys.put("ed25519PublicKey", standard.toString());
+        keys.put("ed25519PublicKey", standardPublicKeyB64());
         return keys;
     }
 
@@ -720,6 +762,81 @@ public final class AgentIdentity {
         Heartbeats.start(this, did, send, every, onProblem);
     }
 
+    /** {@link #startHeartbeatsAt(String, HeartbeatsAtOptions)} every 60 seconds, under the card this agent holds. */
+    public final void startHeartbeatsAt(String url) {
+        startHeartbeatsAt(url, null);
+    }
+
+    /**
+     * Send heartbeats to the vitals service at {@code url} that counts the job
+     * card this agent works under, until {@link #stopHeartbeats()}. Its calls
+     * under the card then carry the job pass and session proof that service
+     * gives: {@code call} and signed tools send them. The service is the one
+     * the card names (countedAt.vitals). New in 5.1.0.
+     *
+     * <pre>{@code
+     * AgentIdentity helper = lead.helper(List.of("look_up"));
+     * helper.startHeartbeatsAt("http://127.0.0.1:8088");
+     * }</pre>
+     *
+     * @throws AgentIdentityException when the agent holds no card, or no vitals service counts it
+     */
+    public final void startHeartbeatsAt(String url, HeartbeatsAtOptions options) {
+        Heartbeats.startAt(this, url, options == null ? new HeartbeatsAtOptions() : options);
+    }
+
+    /** What {@link #startHeartbeatsAt(String, HeartbeatsAtOptions)} can also say. New in 5.1.0. */
+    public static final class HeartbeatsAtOptions {
+        String card;
+        double every = 60;
+        java.util.function.Consumer<String> onProblem;
+        VouchFetch.VouchNetwork network;
+
+        /** The job card, as JSON. Left out, it is the one the agent holds. */
+        public HeartbeatsAtOptions card(String value) {
+            card = value;
+            return this;
+        }
+
+        /** How often to send, in seconds. 60 when left out. */
+        public HeartbeatsAtOptions every(double value) {
+            every = value;
+            return this;
+        }
+
+        /** Hears each refusal or failed send in plain words. */
+        public HeartbeatsAtOptions onProblem(java.util.function.Consumer<String> value) {
+            onProblem = value;
+            return this;
+        }
+
+        /** How to reach the vitals service, when the usual way does not do. */
+        public HeartbeatsAtOptions network(VouchFetch.VouchNetwork value) {
+            network = value;
+            return this;
+        }
+    }
+
+    /**
+     * The job pass for the card of {@link #startHeartbeatsAt(String)}, as JSON,
+     * or null. It is asked for when there is none or it has 10 seconds left or
+     * less, so this may wait for the vitals service. Send it with each call
+     * under the card, together with {@link #sessionProof(String)}. New in 5.1.0.
+     */
+    public final String jobPass() {
+        return Heartbeats.jobPass(this);
+    }
+
+    /**
+     * The session proof of the signed call {@code credential}, by this agent's
+     * session key: what a call under a card counted at a vitals service needs
+     * beside its job pass. Null before {@link #startHeartbeatsAt(String)}. New
+     * in 5.1.0.
+     */
+    public final String sessionProof(String credential) {
+        return Heartbeats.sessionProof(this, credential);
+    }
+
     /** Stop the heartbeats. The next session follows the one that ended. */
     public final void stopHeartbeats() {
         Heartbeats.stop(this);
@@ -755,9 +872,20 @@ public final class AgentIdentity {
     }
 
     /**
-     * Give another agent ({@code to}, its DID) a permission: this action, at this
-     * service, on this and what is under it. Returns the grant, or under
-     * VOUCH_GRANT the whole chain, ready to hand on.
+     * Give another agent a permission: this action, at this service, on this and
+     * what is under it. Returns the grant, or under VOUCH_GRANT or
+     * the chain this identity holds ({@link #helper}) the whole chain, ready to hand on.
+     *
+     * {@code to} is the agent's line ({@link #agentLine()}). The grant then names
+     * its post-quantum key, and a server that trusts you takes the agent's calls
+     * with nothing more to set up. A DID alone works too: a server must then have
+     * the agent's ML-DSA key in its policy.
+     *
+     * @param to the agent's line, or its DID
+     * @param action what the agent may do
+     * @param target at which service
+     * @param resource on what, and what is under it
+     * @return the grant, as JSON text
      */
     public final String delegate(String to, String action, String target, String resource) {
         return delegate(to, action, target, resource, new DelegateOptions());
@@ -789,7 +917,7 @@ public final class AgentIdentity {
      * <pre>
      *   MemoryJobStore store = new MemoryJobStore();
      *   String card = owner.jobCard("Look up 20 customers", new AgentIdentity.JobCardOptions()
-     *       .to(agent.did()).tools("[{\"name\":\"crm_lookup\",\"arguments\":[\"customer_id\"]}]")
+     *       .to(agent.agentLine()).tools("[{\"name\":\"crm_lookup\",\"arguments\":[\"customer_id\"]}]")
      *       .target("acme-dev").store(store)
      *       .approve((screen, body) -&gt; { System.out.println(screen); return true; }));
      * </pre>
@@ -1007,6 +1135,40 @@ public final class AgentIdentity {
                 "sign", what));
     }
 
+    /**
+     * Sign an A2A Agent Card. {@code card} is the card as JSON text, as it will
+     * be served. What comes back is the card with this identity's credential on
+     * it: in the extension {@link Guard#A2A_EXTENSION_URI} when the card
+     * declares it, else as its {@code vouchCredential}. Whoever receives it
+     * checks it with {@code Guard.checkAgentCard}.
+     *
+     * @throws AgentIdentityException an address in the card is not a plain https
+     *     address, or does not belong to this identity. The message says which
+     *     one, and what to do.
+     */
+    public final String signAgentCard(String card, AgentCardOptions options) {
+        AgentCardOptions o = options == null ? new AgentCardOptions() : options;
+        boolean given = o.parentCredential != null && !o.parentCredential.isEmpty();
+        Map<String, Object> request = request("fn", "signCard", "card", card, "issuer", did);
+        if (given) request.put("parentCredential", grantOf(o.parentCredential));
+        Map<String, Object> asked;
+        try {
+            asked = GuardNative.ask(GuardNative.CORE::guardRules, request);
+        } catch (Vouch.VouchException e) {
+            throw new AgentIdentityException(coreWords(e));
+        }
+        Number lasts = o.validSeconds != null ? o.validSeconds : (Number) asked.get("validSeconds");
+        String credential = made(new LinkedHashMap<>(object(asked.get("intent"))), lasts == null ? null : lasts.intValue(),
+                null, o.parentCredential, o.postQuantum, false);
+        return GuardNative.write(GuardNative.ask(GuardNative.CORE::guardRules, request("fn", "signedCard", "card", card,
+                "credential", JsonReader.parseStrict(credential))).get("card"));
+    }
+
+    /** {@link #signAgentCard(String, AgentCardOptions)} with nothing more to say. */
+    public final String signAgentCard(String card) {
+        return signAgentCard(card, null);
+    }
+
     private static Object grantOf(String text) {
         try {
             return JsonReader.parseStrict(text);
@@ -1015,13 +1177,21 @@ public final class AgentIdentity {
         }
     }
 
-    // Sign what (the core's S): under the grant given or the one VOUCH_GRANT
-    // names, with this identity's key or with the function that holds it.
+    // Sign what (the core's S): under the grant given, else the chain this
+    // identity holds, else the one VOUCH_GRANT names, with this identity's key
+    // or with the function that holds it.
     final String made(Map<String, Object> what, Integer validSeconds, Integer reputationScore,
             String parentCredential, boolean postQuantum) {
+        return made(what, validSeconds, reputationScore, parentCredential, postQuantum, true);
+    }
+
+    // The same. useHeld false: under the grant given or none, never one it
+    // holds or the one VOUCH_GRANT names.
+    private String made(Map<String, Object> what, Integer validSeconds, Integer reputationScore,
+            String parentCredential, boolean postQuantum, boolean useHeld) {
         String signed = null;
         try {
-            signed = signing(what, validSeconds, reputationScore, parentCredential, postQuantum);
+            signed = signing(what, validSeconds, reputationScore, parentCredential, postQuantum, useHeld);
             return signed;
         } finally {
             Telemetry.signed(did, what, signed);
@@ -1029,16 +1199,14 @@ public final class AgentIdentity {
     }
 
     private String signing(Map<String, Object> what, Integer validSeconds, Integer reputationScore,
-            String chosen, boolean postQuantum) {
-        String parentCredential = under(chosen);
+            String parentCredential, boolean postQuantum, boolean useHeld) {
         what.put("defaultValidSeconds", (long) defaultExpirySeconds);
         if (validSeconds != null) what.put("validSeconds", (long) validSeconds);
         if (reputationScore != null) what.put("reputationScore", (long) reputationScore);
         boolean grant = what.containsKey("delegatee");
         boolean given = parentCredential != null && !parentCredential.isEmpty();
-        Object parent = given
-                ? grantOf(parentCredential)
-                : store(request("fn", "grant", "did", did)).get("parentCredential");
+        Object parent = given ? grantOf(parentCredential) : useHeld ? held : null;
+        if (parent == null && useHeld) parent = store(request("fn", "grant", "did", did)).get("parentCredential");
         if (parent != null) what.put("parentCredential", parent);
         Object credential;
         if (backend != null) {
@@ -1083,11 +1251,13 @@ public final class AgentIdentity {
     // identity holds when it was made by helper (then the replica works under
     // the same job card). It is never signed under the grant VOUCH_GRANT names:
     // the replica copies this identity, it is not a step further down a chain.
-    private String replicaGrant(String replicaDid, String action, String target, String resource, int validSeconds,
+    private String replicaGrant(AgentIdentity replica, String action, String target, String resource, int validSeconds,
             String credentialStatus, boolean postQuantum, List<Object> chain) {
-        if (did.equals(replicaDid)) throw new AgentIdentityException("a replica needs a DID of its own");
+        if (did.equals(replica.did())) throw new AgentIdentityException("a replica needs a DID of its own");
+        // The grant names the copy's post-quantum key, so no server has to be told of a copy made
+        // a moment ago.
         Map<String, Object> what = request("action", action, "target", target, "resource", resource,
-                "delegatee", replicaDid, "replicaOf", did, "validSeconds", (long) validSeconds);
+                "delegatee", postQuantum ? replica.agentLine() : replica.did(), "replicaOf", did, "validSeconds", (long) validSeconds);
         if (credentialStatus != null) {
             Object status;
             try {
@@ -1157,7 +1327,7 @@ public final class AgentIdentity {
         ReplicaOptions o = options == null ? new ReplicaOptions() : options;
         AgentIdentity replica = o.replica() != null ? o.replica() : AgentIdentity.create((String) null);
         List<Object> chain = held;
-        String grant = replicaGrant(replica.did(), action, target, resource,
+        String grant = replicaGrant(replica, action, target, resource,
                 o.validSeconds() != null ? o.validSeconds() : DEFAULT_REPLICA_SECONDS, o.credentialStatus(),
                 o.postQuantum(), chain);
         Object signed = JsonReader.parseStrict(grant);
@@ -1190,7 +1360,7 @@ public final class AgentIdentity {
     // The whole chain this identity works under, root first: the one given,
     // the one it was made with, or the one VOUCH_GRANT names.
     @SuppressWarnings("unchecked")
-    private List<Object> heldChain(String given) {
+    List<Object> heldChain(String given) {
         Object found;
         if (given != null && !given.isEmpty()) {
             found = grantOf(given);
@@ -1256,9 +1426,10 @@ public final class AgentIdentity {
         Map<String, Object> own = intentOf(chain.get(chain.size() - 1));
         List<Object> names = new ArrayList<>(new java.util.TreeSet<>(actions));
         AgentIdentity made = AgentIdentity.create((String) null);
+        boolean both = options == null || options.postQuantum;
         Map<String, Object> what = request("action", names, "target", own.get("target"), "resource",
-                own.get("resource"), "delegatee", made.did());
-        String grant = made(what, null, null, GuardNative.write(chain), options != null && options.postQuantum);
+                own.get("resource"), "delegatee", both ? made.agentLine() : made.did());
+        String grant = made(what, null, null, GuardNative.write(chain), both);
         made.held = chainWith(chain, JsonReader.parseStrict(grant));
         keep(chain, given);
         return made;
@@ -1331,10 +1502,7 @@ public final class AgentIdentity {
      */
     public final synchronized VerifyOutcome verifyWithOptions(String credentialJson, AgentVerifyOptions options) {
         try {
-            Map<String, Object> own = request("did", did, "ed25519PublicKey", publicB64);
-            for (String name : new String[] {"mldsaPublicKey", "slhdsa128PublicKey"}) {
-                if (extra.get(name) != null) own.put(name, extra.get(name));
-            }
+            Map<String, Object> own = publicKeys();
             Map<String, Object> roots = new LinkedHashMap<>();
             for (Map.Entry<String, String> e : trusted.entrySet()) {
                 if (e.getKey().equals(did)) continue;
@@ -1471,6 +1639,27 @@ public final class AgentIdentity {
         return key instanceof String ? (String) key : null;
     }
 
+    /**
+     * The line this agent hands to whoever gives it permission: its DID and, for
+     * a did:key, every post-quantum key it signs with, as public text
+     * ({@code did:key:z6Mk...=uZg...}). {@code vouch whoami --keys} prints the
+     * same line. Give it to {@link #delegate(String, String, String, String)},
+     * and a server that trusts the owner needs to be told nothing about this
+     * agent.
+     */
+    public final String agentLine() {
+        return (String) rules(request("fn", "agentLine", "keys", publicKeys())).get("line");
+    }
+
+    // The keys without their secrets, as the core takes them.
+    private Map<String, Object> publicKeys() {
+        Map<String, Object> keys = request("did", did, "ed25519PublicKey", standardPublicKeyB64());
+        for (String name : new String[] {"mldsaPublicKey", "slhdsa128PublicKey"}) {
+            if (extra.get(name) != null) keys.put(name, extra.get(name));
+        }
+        return keys;
+    }
+
     /** Package-private: the raw seed, for same-package ergonomic layers (e.g. VouchFleet). */
     final String seedB64() {
         return seedB64;
@@ -1494,9 +1683,11 @@ public final class AgentIdentity {
         return this;
     }
 
-    /** Package-private: the Ed25519 public key in standard base64. */
+    /** Package-private: the Ed25519 public key in standard base64, whatever form it was given in. */
     final String standardPublicKeyB64() {
-        return (String) keys().get("ed25519PublicKey");
+        StringBuilder standard = new StringBuilder(publicB64.replace('-', '+').replace('_', '/'));
+        while (standard.length() % 4 != 0) standard.append('=');
+        return standard.toString();
     }
 
     /** Package-private: sign these bytes (base64) where the key is held. */
@@ -1659,7 +1850,8 @@ public final class AgentIdentity {
                 + ",\"now\":" + VouchCredentials.str(iso(Instant.now()))
                 + ",\"clockSkewSeconds\":30,\"trustedKeys\":" + keys
                 + ",\"mldsaKeys\":" + mldsaKeys + ",\"requirePostQuantum\":" + requirePostQuantum
-                + ",\"requireTrustedIssuer\":true,\"statusLists\":" + readableLists(check)
+                // No policy names anybody beside the trusted keys above.
+                + ",\"requireTrustedIssuer\":true,\"callersByName\":[],\"statusLists\":" + readableLists(check)
                 + ",\"checkStatus\":" + (check.statusLists != null) + "}";
         String answer;
         try {

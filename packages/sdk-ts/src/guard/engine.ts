@@ -55,6 +55,7 @@ import {
   type Policy,
 } from '../policy';
 import { RevocationUnavailable } from '../revocation-registry';
+import { callersByName, namesDocument } from '../policy/names';
 import { RevokedList, listNames } from '../policy/revoked';
 import { pathAsWritten } from '../paths';
 import {
@@ -127,6 +128,8 @@ import {
   replayIdentity,
   statusRefusal,
   issuerMldsaKeyOf,
+  onEd25519Of,
+  type OnEd25519,
   verifyWithoutSpan,
 } from '../verifier';
 
@@ -351,6 +354,17 @@ const REVOKED_HERE: Record<string, string> = {
 
 const MAX_NESTING = 64;
 
+/**
+ * On a {@link Call}: the job counters that counted this very call a moment
+ * ago, for a guard around the same tool. A counter among them does not count
+ * it again, and one that counts it now is added. Two counters with the same
+ * store id are two: each counts the call. Not in the package's exports, so
+ * nothing that comes with a request can say it.
+ *
+ * @internal
+ */
+export const COUNTED: unique symbol = Symbol('counted');
+
 /** One call, as the guard sees it. */
 export interface Call {
   /** The tool name, the route's action, `operate` for a card. */
@@ -379,6 +393,23 @@ export interface Call {
    * card may sign either set; the card's lines then read the set it signed.
    */
   argumentsAsSent?: Record<string, unknown>;
+  /**
+   * The names of the arguments the tool takes, when the adapter knows them. A
+   * call under a job card that has any other argument is refused: the tool
+   * would run without it, and the card may count by it. Left out, nothing is
+   * checked.
+   */
+  takes?: readonly string[];
+  /**
+   * The tool takes arguments that are not in `takes` too, such as one whose
+   * schema has `additionalProperties`. Nobody can say what it does with one of
+   * those. So when the job card goes by an argument, a call that sends one is
+   * refused. For a tool that names no argument at all (`takes` is empty), a
+   * call may send the arguments the card's lines name.
+   */
+  takesAny?: boolean;
+  /** Set by our own tool wrappers alone (see {@link COUNTED}). */
+  [COUNTED]?: Set<unknown>;
   tier?: string;
   livePass?: unknown;
   /**
@@ -396,6 +427,12 @@ export interface Call {
   peerRead?: boolean;
   /** A `VouchSpiffeBinding` that came with the call. Used only by bindings that accept presented ones. */
   spiffeBinding?: unknown;
+  /**
+   * The DIDs your own code gives something to, outside the policy (a role for
+   * one DID, say). The guard checks a call by one of them as it does one by a
+   * DID its policy names. New in 6.1.0.
+   */
+  callersByName?: readonly string[];
   /**
    * What the decision log line shows for what the call acts on. A refused
    * line shows its digest. With `logArgs` set, undefined means the line shows
@@ -431,6 +468,13 @@ export interface Decision {
   issuer?: string;
   /** For the operator's log line only. */
   note?: string;
+  /**
+   * For an allowed call under a job card: the agents below the card that were
+   * checked on their Ed25519 signature alone. The record carries no other, or
+   * this guard has no ML-DSA key for them (`note` then says so, and so does the
+   * log). Pin an agent's ML-DSA key in `trust.keys` to require both from it.
+   */
+  oneSignature?: string[];
   /** What to do next, in one or two plain sentences: fixed text, set on a refusal that the table has help for. */
   help?: string;
   /**
@@ -453,6 +497,11 @@ export interface Decision {
    * valid: only a time from a signature that holds. A hidden key, as `code` is.
    */
   helpTime?: string;
+  /**
+   * On the answer for a web request: whether the guard looked for a credential in the request's body. When it is
+   * false, nobody checked a `vouchProtocol` member there, so do not use one. A hidden key, as `code` is. New in 6.1.0.
+   */
+  lookedInBody?: boolean;
 }
 
 /**
@@ -462,9 +511,11 @@ export interface Decision {
  * - `currentStatus`: the authority's current status, when known.
  * - `liveCosignOk`: whether a live co-sign came with the call and verified.
  * - `state`: the AuthorityState attached to the call (object or JSON text).
- * - `trustedAuthorities`: `{authority DID: base64 key, or null for a
- *   did:key}` or a list of did:keys; with it, `state` must verify under a
+ * - `trustedAuthorities`: `{authority DID: {ed25519: base64 key, or null for
+ *   a did:key, mldsa: "u" Multikey}}`; with it, `state` must verify under a
  *   trusted authority and match the live pass's `authorityStateDigest`.
+ * - `requirePostQuantum`: `false` takes an attached state with one signature,
+ *   from an authority on 5.0.0 or older.
  * - `livePassEpoch`: the epoch the live pass was minted under, when the host
  *   knows it from elsewhere (otherwise it is read from a live pass that records
  *   a verified state; a lone `authorityEpoch` never counts).
@@ -480,6 +531,7 @@ export interface AuthorityFacts {
   liveCosignOk?: boolean | null;
   state?: unknown;
   trustedAuthorities?: unknown;
+  requirePostQuantum?: boolean;
   livePassEpoch?: number | null;
   equivocations?: unknown[];
   equivocationKeys?: Record<string, EquivocationKey>;
@@ -516,7 +568,12 @@ export interface GuardOptions {
   /**
    * With it, a call is allowed only when `peerSpiffeId` (the caller's mTLS
    * SPIFFE ID) is the one a valid binding, signed by the verified issuer,
-   * names. Off when not given.
+   * names. Off when not given. An object of your own needs `refusal(did,
+   * peerSpiffeId, options)`. Give it `spiffeIds(did)` too, which returns the
+   * SPIFFE IDs you keep for that agent, or an empty list. An agent with an ID
+   * there needs a key you have for it yourself, or one that the root's own
+   * grant names. Without `spiffeIds` that holds for every agent, except
+   * under a job card.
    */
   spiffe?: SpiffeBindings;
   /**
@@ -659,6 +716,13 @@ export const BODY_BOUND_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];
 
 const BODY_BOUND_WHEN_PRESENT = ['DELETE'];
 
+/**
+ * The member of a JSON request body that carries the credential, the live pass
+ * and the session proof in place of the headers:
+ * `{"vouchProtocol": {"credential": {...}}, ...}`.
+ */
+export const BODY_MEMBER = 'vouchProtocol';
+
 export { urlText };
 
 /** The start of a web address and its path, query and fragment. */
@@ -671,8 +735,32 @@ const URL_PIECES = /^([A-Za-z][A-Za-z0-9+.-]*:\/\/[^/?#]*)([^?#]*)(?:\?([^#]*))?
  * written in the one form the guards sign (see urlText), an empty path is
  * `/`, and a fragment, which a client never sends, is left out. Same as
  * Python's `vouch.guard.http_resource`.
+ *
+ * To send the credential in the body instead of a header, give `body` as a
+ * plain object, and send that object with the credential in it. The hash is then
+ * that of the object in its one canonical form (RFC 8785), without
+ * `vouchProtocol`.
+ *
+ * ```ts
+ * const url = 'https://api.example/charge';
+ * const body = { amount: 5 };
+ * const credential = await agent.sign({
+ *   action: 'charge', target: 'shop', resource: httpResource('POST', url, body),
+ * });
+ * await fetch(url, {
+ *   method: 'POST',
+ *   headers: { 'content-type': 'application/json' },
+ *   body: JSON.stringify({ ...body, vouchProtocol: { credential } }),
+ * });
+ * ```
+ *
+ * @throws Error the object holds something with no exact JSON form.
  */
-export function httpResource(method: string, url: string, body?: Uint8Array): string {
+export function httpResource(method: string, url: string, body?: Uint8Array | Record<string, unknown>): string {
+  if (body !== undefined && !ArrayBuffer.isView(body)) {
+    const { [BODY_MEMBER]: _proofs, ...rest } = body;
+    body = new TextEncoder().encode(canonicalizeExact(rest));
+  }
   const pieces = URL_PIECES.exec(url);
   if (pieces !== null) {
     url = pieces[1] + (urlText(pieces[2]) || '/') + (pieces[3] === undefined ? '' : `?${urlText(pieces[3], true)}`);
@@ -777,12 +865,52 @@ function jobResourceOf(claimed: unknown, args: Record<string, unknown>): string 
  * gives no new pass, so a helper's call ends up here. */
 const PASS_GONE = new Set(['job_pass_missing', 'job_pass_stale', 'job_session_proof_missing']);
 
+/**
+ * A job card may count by an argument the tool never reads, so the call says
+ * one number there and the tool runs with another.
+ */
+const NOT_TAKEN: JobDecision = {
+  allowed: false,
+  code: 'job_outside',
+  detail: 'the call has an argument this tool does not take',
+};
+
+const NOT_LISTED: JobDecision = {
+  allowed: false,
+  code: 'job_outside',
+  detail: 'this tool takes any argument, and the call has one that the tool does not list',
+};
+
+/** The arguments the card's lines for `action` go by: the ones they rule on, count or add up. */
+function argumentsNamed(card: unknown, action: unknown): Set<string> {
+  const lines = (jobOf(card)?.lines ?? []) as { action: string; where?: object; different?: string; total?: { argument: string } }[];
+  return new Set(
+    lines
+      .filter((line) => line.action === action)
+      .flatMap((line) => [...Object.keys(line.where ?? {}), line.different, line.total?.argument])
+      .filter((name): name is string => name !== undefined),
+  );
+}
+
+/** The refusal of a call under a job card that sends an argument the tool may not read. */
+function notTaken(credential: unknown, call: Call): JobDecision | undefined {
+  if (call.takes === undefined && !call.takesAny) return undefined;
+  const sent = Object.keys(call.arguments ?? {});
+  if (sent.every((name) => call.takes?.includes(name))) return undefined;
+  if (!call.takesAny) return NOT_TAKEN;
+  const { delegationChain } = (credential as { credentialSubject: { delegationChain: { parentCredential: unknown }[] } }).credentialSubject;
+  const named = argumentsNamed(delegationChain[0].parentCredential, call.action);
+  const unlisted = named.size > 0 && (call.takes?.length || !sent.every((name) => named.has(name)));
+  return unlisted ? NOT_LISTED : undefined;
+}
+
 /** The guard's refusal for the core's job answer, in its words. */
 function jobRefusal(decided: JobDecision | undefined): Decision {
   const code = typeof decided?.code === 'string' ? decided.code : 'job_outside';
   const reason = typeof decided?.reason === 'string' ? decided.reason : jobReason(code);
   const detail = typeof decided?.detail === 'string' ? decided.detail : undefined;
-  return deny(reason, detail, { code: code as RefusalCode });
+  // The note is why the counter gave no answer: for the owner's log alone.
+  return deny(reason, detail, { code: code as RefusalCode, ...(decided?.note !== undefined && { note: decided.note }) });
 }
 
 /** The core's words for a job refusal code. */
@@ -929,18 +1057,107 @@ function withExtra(decision: Decision, extra: Partial<Decision>): Decision {
 export const NOTE_JOB_CALL_ED25519_ALONE = 'the call under the job card is signed with Ed25519 alone';
 
 /**
+ * The start of the note when an ML-DSA proof below the card was not checked,
+ * since this guard has no ML-DSA key for who signed it; their names follow
+ * (guard::NOTE_ONLY_ED25519_CHECKED).
+ */
+export const NOTE_ONLY_ED25519_CHECKED = 'only the Ed25519 signature was checked for';
+
+/**
  * The start of the log note for a credential that did not verify because
  * the policy pins no ML-DSA key for a did:key it trusts, in the core's words
  * (guard::NOTE_NO_MLDSA_PIN).
  */
 export const NOTE_NO_MLDSA_PIN = 'post-quantum checks are on, and the policy pins no ML-DSA key for';
 
+/**
+ * The start of the log note for an agent whose grant does not say which
+ * ML-DSA key is its own, in the core's words (guard::NOTE_GRANT_NAMES_NO_KEY).
+ */
+export const NOTE_GRANT_NAMES_NO_KEY = 'a grant does not name the ML-DSA key of';
+
+/** That note for the agent `did`, and the two ways out (the core's words). */
+function grantNamesNoKeyNote(did: string): string {
+  return (
+    `${NOTE_GRANT_NAMES_NO_KEY} ${did}. Have the agent write its line with \`vouch whoami --keys > agent.txt\`, ` +
+    'and make its grant or job card again for that line (`vouch delegate --to agent.txt`). Or pin its key here: ' +
+    '`vouch trust --mldsa-key agent.txt`. A helper made with 5.1.0 or later needs neither'
+  );
+}
+
+/** A did:key of an Ed25519 key: plain letters and digits, so safe in a log line. */
+const ED25519_DID = /^did:key:z6Mk[1-9A-HJ-NP-Za-km-z]{44}/;
+
+/** True for this guard's own words about a did:key, whatever the caller sent. */
+function isGrantNamesNoKeyNote(note: string): boolean {
+  const did = ED25519_DID.exec(note.slice(NOTE_GRANT_NAMES_NO_KEY.length + 1))?.[0];
+  return did !== undefined && note === grantNamesNoKeyNote(did);
+}
+
+/**
+ * The start of the log note for a call or a grant with one signature, where
+ * the policy asks for both, in the core's words (guard::NOTE_ONE_SIGNATURE).
+ */
+export const NOTE_ONE_SIGNATURE = 'this policy asks for two signatures, Ed25519 and ML-DSA, and';
+
+const [ONE_SIGNATURE_CALL, ONE_SIGNATURE_GRANT] = ['the call', 'a grant in its chain'].map(
+  (what) =>
+    `${NOTE_ONE_SIGNATURE} ${what} has Ed25519 alone. Make the grant and sign the call with Vouch Protocol 5.1.0 or ` +
+    'later, which signs with both. To take one signature instead, set credential.requirePostQuantum to false in this policy',
+) as [string, string];
+
+/** That note when the call or a grant of its chain carries the Ed25519 proof alone. */
+function oneSignatureNote(credential: Record<string, unknown>): string | undefined {
+  if (ed25519Alone(credential)) return ONE_SIGNATURE_CALL;
+  return chainGrants(credential).some(ed25519Alone) ? ONE_SIGNATURE_GRANT : undefined;
+}
+
+/**
+ * The first signer below the root whose ML-DSA proof has no key to check it
+ * with: this policy pins none, and the grant it signs under names none.
+ */
+function signerNoGrantNames(
+  credential: Record<string, unknown>,
+  claimed: string,
+  pinned: Policy['trust']['keys'],
+): string | undefined {
+  const documents = [...chainGrants(credential), credential];
+  for (let i = 1; i < documents.length; i++) {
+    const signed = documents[i]!;
+    const did = signed === credential ? claimed : issuerDid(signed);
+    if (did === undefined || ED25519_DID.exec(did)?.[0] !== did || pinned.get(did)?.mldsa) continue;
+    const intent = asObj(asObj(documents[i - 1]!.credentialSubject)?.intent);
+    if (carriesMldsa(signed) && asObj(intent?.delegateeKeys)?.mldsa === undefined) return did;
+  }
+  return undefined;
+}
+
+/** Why a grant was refused, in the core's words (hybrid::CAUSE_KEY_NOT_KNOWN and hybrid::CAUSE_PROOF_MISSING). */
+const CAUSE_KEY_NOT_KNOWN = 'a proof whose key is not known';
+const CAUSE_PROOF_MISSING = 'a post-quantum proof is missing';
+/** The core's reason when a call has one signature and needs both (decision::REASON_NEEDS_PQ_PROOF). */
+const REASON_NEEDS_PQ_PROOF = 'a post-quantum proof is required';
+
+/** The log note when the `spiffe` object cannot say whom it knows, and only a grant says which ML-DSA key an agent has. */
+const NOTE_NO_SPIFFE_IDS =
+  'only a grant names the ML-DSA key of an agent in this chain, and the spiffe object cannot say whether it knows ' +
+  'that agent. Add spiffeIds(did) to the object: it returns the SPIFFE IDs you keep for that agent, or an empty ' +
+  "list. Or pin the agent's key in trust.keys";
+
+/**
+ * The verifier's reason when a signer this server names itself was checked
+ * with no key of the server's own (the core's decision::MISSING_MLDSA_KEY).
+ */
+const REASON_NAMED_SIGNER = 'missing_mldsa_key';
+/** The core's reason when the chain holds and nobody says which ML-DSA key the caller has. */
+const REASON_NO_MLDSA_KEY = 'no ML-DSA key to check the post-quantum proof with';
+
 /** The note for the did:key `did` that has no ML-DSA key pinned, and how to pin it. */
 function noMldsaPinNote(did: string): string {
   const ed25519 = did.slice('did:key:'.length);
   return (
     `${NOTE_NO_MLDSA_PIN} ${did}: a did:key names only its Ed25519 key. Pin its ML-DSA key in trust.keys: ` +
-    `"${did}": {"ed25519": "${ed25519}", "mldsa": "<its ML-DSA public key, starting with u>"}`
+    `"${did}": {"ed25519": "${ed25519}", "mldsa": "<what vouch whoami --mldsa-key prints on the signer's computer>"}`
   );
 }
 
@@ -1002,13 +1219,32 @@ function cardOwnerPinned(credential: Record<string, unknown>, keys: Policy['trus
   return named.every((byte, i) => byte === pinned[i]);
 }
 
+/** The cryptosuite of each proof a credential carries ('' for one that names none). */
+function suitesOf(credential: Record<string, unknown>): string[] {
+  const { proof } = credential;
+  return (Array.isArray(proof) ? proof : [proof]).map((p) => String(asObj(p)?.cryptosuite ?? ''));
+}
+
+/**
+ * Whether the policy asks this caller for a post-quantum proof, on its call
+ * and on its workload binding. Only under a card from a pinned owner may the
+ * Ed25519 proof decide alone; every other call follows the policy. A caller
+ * whose ML-DSA key is known, from a pin or from the card or grant it signs
+ * under, needs both proofs whatever this says.
+ */
+function asksPostQuantum(policy: Policy, ownerPinned: boolean): boolean {
+  return policy.credential.requirePostQuantum && !ownerPinned;
+}
+
 /** True when the credential carries an ML-DSA proof. */
-function carriesMldsa(credential: unknown): boolean {
-  const proof = (credential as { proof?: unknown } | null)?.proof;
-  const proofs = Array.isArray(proof) ? proof : [proof];
-  return proofs.some(
-    (p) => typeof p === 'object' && p !== null && String((p as { cryptosuite?: unknown }).cryptosuite ?? '').startsWith('mldsa'),
-  );
+function carriesMldsa(credential: Record<string, unknown>): boolean {
+  return suitesOf(credential).some((suite) => suite.startsWith('mldsa'));
+}
+
+/** True when every proof the credential carries is an Ed25519 one. */
+function ed25519Alone(credential: Record<string, unknown>): boolean {
+  const suites = suitesOf(credential);
+  return suites.length > 0 && suites.every((suite) => suite === 'eddsa-jcs-2022');
 }
 
 /**
@@ -1049,6 +1285,9 @@ export class Guard {
   /** The folder stores of the cards this guard counted for, by store id (a few at most). */
   private readonly folderStores = new Map<string, FileJobStore>();
   private readonly named: Set<string>;
+  /** What the core reads to say which callers this policy names one by one, and its answer. */
+  private readonly namesDocument: Record<string, unknown>;
+  private readonly byName: Set<string>;
   /** The log notes that name a rule of this policy with an except. */
   private readonly fenceNotes: Set<string>;
   /** The trusted heartbeat vitals services' keys, `{DID: Multikey}`. */
@@ -1108,6 +1347,8 @@ export class Guard {
     this.revokedList = RevokedList.of(policy);
     this.revokedCount = this.revokedList?.atStart() ?? 0;
     this.named = new Set([...policy.trust.issuers, ...policy.trust.keys.keys(), ...policy.trust.roots]);
+    this.namesDocument = namesDocument(policy);
+    this.byName = new Set(callersByName(this.namesDocument));
     this.fenceNotes = fenceNotes(policy.rules);
     // Where each decision is recorded. A file named on purpose that cannot be
     // written stops the start.
@@ -1223,9 +1464,9 @@ export class Guard {
    * const lead = await AgentIdentity.create(undefined, { persist: false });
    * const store = new MemoryJobStore();
    * const tools = [{ name: 'crm_lookup', arguments: ['customer_id'] }];
-   * const card = await owner.jobCard('Look up 20 customers', { to: lead.did, tools, target: 'shop', store, approve: () => true });
-   * // The guard pins both of the owner's keys. A call under the owner's card
-   * // then needs the Ed25519 proof alone, as signCall signs it by default.
+   * const card = await owner.jobCard('Look up 20 customers', { to: lead.agentLine, tools, target: 'shop', store, approve: () => true });
+   * // The guard pins both of the owner's keys. The card names both of the
+   * // lead's, so the guard needs to be told nothing about the lead.
    * const owned = { ed25519: await owner.signer.getPublicKeyMultikey(), mldsa: owner.signer.publicKeyMLDSAMultikey() };
    * const guard = new Guard(policyFromObject({
    *   version: 1, target: 'shop', trust: { roots: [owner.did], keys: { [owner.did]: owned } },
@@ -1494,10 +1735,6 @@ export class Guard {
     // This server's revoked list: read once, so that the whole call is decided
     // on one reading of it.
     const listed = this.revokedList?.text();
-    // A call under a card from an owner pinned with the card's ML-DSA key
-    // may carry the Ed25519 proof alone (a helper's call): the card itself
-    // still needs both proofs, and the card's lines must decide the call.
-    const ownerPinned = cardOwnerPinned(credential, p.trust.keys);
 
     // 5. The rules on the claimed values (D4). The excepts of the DIDs in its
     // chain wait for step 7, once the chain is verified.
@@ -1505,9 +1742,17 @@ export class Guard {
     // so an except holds on every host there.
     const anyHost = call.transport === 'http';
     let rules = p.rules.check(claimed, call.action, target ?? '', call.resource, [], { anyHost });
-    let tier = call.tier ?? rules.tier ?? p.freshness.defaultTier;
+    const byName = this.callersByName(claimed, credential, call);
+    // A call under a card from an owner pinned with the card's ML-DSA key may
+    // stand on the Ed25519 proof of an agent whose ML-DSA key nothing here
+    // names: the card itself still needs both proofs, and the card's lines
+    // must decide the call.
+    const ownerPinned = cardOwnerPinned(credential, p.trust.keys);
+    // A stricter tier of an agent above the caller holds already here: it says
+    // how old a status list may be.
+    let tier = this.tier(call, rules, target, claimedChain(credential));
     if (!rules.allow) {
-      const [failed, passport] = await this.verified(credential, claimed, tier, text, listed, new Map(), ownerPinned);
+      const [failed, passport] = await this.verified(credential, claimed, tier, text, listed, new Map(), byName, ownerPinned);
       if (!failed) return deny(rules.reason, undefined, { passport, issuer: shown, ...fenceNote(rules) });
       return withExtra(failed, { issuer: shown, note: `${RULES_FIRST}${rules.reason}` });
     }
@@ -1515,13 +1760,14 @@ export class Guard {
     // 6. Verify, without marking. `listEnds` keeps, for each status list used,
     // the last moment it counts, to judge it again below.
     const listEnds = new Map<string, bigint>();
-    const [failed, passport, issuerKey, issuerMldsaKey] = await this.verified(
+    const [failed, passport, issuerKey, issuerMldsaKey, onEd25519] = await this.verified(
       credential,
       claimed,
       tier,
       text,
       listed,
       listEnds,
+      byName,
       ownerPinned,
     );
     if (failed) return withExtra(failed, { issuer: shown });
@@ -1539,7 +1785,7 @@ export class Guard {
       .filter((did): did is string => typeof did === 'string');
     rules = p.rules.check(passport.issuer as string, call.action, target ?? '', call.resource, chain, { anyHost });
     if (!rules.allow) return deny(rules.reason, undefined, { passport, issuer: shown, ...fenceNote(rules) });
-    tier = call.tier ?? rules.tier ?? p.freshness.defaultTier;
+    tier = this.tier(call, rules, target, chain);
 
     // 8. Freshness for the tier.
     // The last pulse and the authority source's answer are asked for once: the
@@ -1577,10 +1823,15 @@ export class Guard {
     if (this.options.spiffe) {
       const pinnedKeys = p.trust.keys.get(passport.issuer as string);
       // Any suite other than Ed25519, required here or on the call, is a
-      // post-quantum one: the binding then needs both proofs.
-      const suites = [...p.credential.requireSuites, ...proofSuites(credential)];
+      // post-quantum one: the binding then needs both proofs. An ML-DSA proof
+      // on the call counts only when it was checked: under a job card one with
+      // no known key is not.
+      const checked = proofSuites(credential).filter(
+        (suite) => issuerMldsaKey !== undefined || !suite.startsWith('mldsa'),
+      );
+      const suites = [...p.credential.requireSuites, ...checked];
       const postQuantum = Boolean(
-        p.credential.requirePostQuantum ||
+        asksPostQuantum(p, ownerPinned) ||
           suites.some((suite) => suite !== 'eddsa-jcs-2022') ||
           pinnedKeys?.mldsa ||
           pinnedKeys?.slhdsa128,
@@ -1662,12 +1913,19 @@ export class Guard {
         if (!job.job) job = undefined;
         else if (!job.decision?.allowed) return withExtra(jobRefusal(job.decision), { issuer: shown, passport });
       }
+      const refused = job === undefined ? undefined : notTaken(credential, call);
+      if (refused) return withExtra(jobRefusal(refused), { issuer: shown, passport });
     }
 
     const allowed: Decision = { allowed: true, passport, ruleId: rules.ruleId, issuer: shown };
-    // Helpers are made while the job runs, so no guard can pin their ML-DSA
-    // keys yet: the decision and the log line say the call is Ed25519 alone.
-    if (job !== undefined && !carriesMldsa(credential)) allowed.note = NOTE_JOB_CALL_ED25519_ALONE;
+    // Where one signature was enough, the decision and the log line say so.
+    if (job !== undefined) {
+      const notChecked = onEd25519?.mldsaNotChecked ?? [];
+      if (onEd25519?.oneSignature.length) allowed.oneSignature = onEd25519.oneSignature;
+      if (notChecked.length > 0) {
+        allowed.note = `${NOTE_ONLY_ED25519_CHECKED} ${notChecked.map((did) => loggable(did)).join(', ')}`;
+      } else if (!carriesMldsa(credential)) allowed.note = NOTE_JOB_CALL_ED25519_ALONE;
+    }
     let other = extras.then?.(allowed);
     // Awaited only when it must be, so a check that answers at once stays one step.
     if (other instanceof Promise) other = await other;
@@ -1800,21 +2058,29 @@ export class Guard {
    * folder store the card names on this computer (`$VOUCH_DIR/jobs/<store
    * id>`, the one `vouch job` makes), as every other language does. Where
    * there is none (a browser, or no such folder) the call is refused, with
-   * nothing counted. The guard keeps one folder store per store id, so on
+   * nothing counted. A call that is counted already is only asked about a
+   * stop. The guard keeps one folder store per store id, so on
    * Windows its folder's access list is asked about once.
    */
   private async jobTake(step: JobGuardStep, call: Call, credential: Record<string, unknown>): Promise<JobTaken> {
     const check = (step.check ?? {}) as JobCheck;
     let store = this.options.jobStore;
+    const counters = call[COUNTED];
     if (countsSignedCalls(store)) {
       // A store on another server (a vitals counter) is handed the signed
-      // call, which it checks again before it counts.
+      // call, which it checks again before it counts. Its last look says
+      // whether the job was stopped.
+      const { url, vitals, storeId } = store as { url?: unknown; vitals?: unknown; storeId: string };
+      const counter = url === undefined ? store : JSON.stringify([url, vitals, storeId]);
+      if (counters?.has(counter)) return { answer: 'allowed' };
       try {
-        return await store.count(check, call.arguments ?? {}, jobTime(this.now()), {
+        const taken = await store.count(check, call.arguments ?? {}, jobTime(this.now()), {
           credential,
           livePass: call.livePass,
           sessionProof: call.sessionProof,
         });
+        if (taken.answer === 'allowed') counters?.add(counter);
+        return taken;
       } catch {
         return { answer: 'unavailable' };
       }
@@ -1830,8 +2096,11 @@ export class Guard {
       this.folderStores.set(id, store as FileJobStore);
     }
     try {
-      if (step.store === 'free') return store.free(check);
-      return store.take(check, call.arguments ?? {}, jobTime(this.now()));
+      const counter = store instanceof FileJobStore ? store.folder : store;
+      if (step.store === 'free' || counters?.has(counter)) return store.free(check);
+      const taken = store.take(check, call.arguments ?? {}, jobTime(this.now()));
+      if (taken.answer === 'allowed') counters?.add(counter);
+      return taken;
     } catch {
       return { answer: 'unavailable' };
     }
@@ -1946,6 +2215,35 @@ export class Guard {
     return undefined;
   }
 
+  /**
+   * The tier of a call: its own, else the strictest the rules ask of the
+   * caller and of the agents in its chain, else the policy's.
+   */
+  private tier(call: Call, rules: RuleDecision, target: string | undefined, chain: readonly string[]): string {
+    if (call.tier !== undefined) return call.tier;
+    const { rules: all, freshness } = this.policy;
+    return all.strictestTier(rules.tier, call.action, target ?? '', call.resource, chain, freshness.defaultTier);
+  }
+
+  /**
+   * The signers of this call that the server names itself: in its policy, in
+   * the adapter's own list, or in the SPIFFE bindings it keeps
+   * (`spiffeIds(did)` of the `spiffe` object). An object that cannot say whom
+   * it knows may know each of them, so no key counts that a grant further down
+   * names. The core says so (`callersByName`), for every guard alike.
+   */
+  private callersByName(claimed: string, credential: Record<string, unknown>, call: Call): string[] {
+    const spiffe = this.options.spiffe;
+    const given = call.callersByName ?? [];
+    const also = (did: string): boolean =>
+      given.includes(did) ||
+      (spiffe !== undefined && (saysWhomItKnows(spiffe) ? spiffe.spiffeIds(did).length > 0 : true));
+    const signers = [...new Set([claimed, ...claimedChain(credential)])];
+    const more = signers.filter((did) => !this.byName.has(did) && also(did));
+    const known = more.length > 0 ? new Set(callersByName(this.namesDocument, more)) : this.byName;
+    return signers.filter((did) => known.has(did));
+  }
+
   private async verified(
     credential: Record<string, unknown>,
     claimed: string,
@@ -1953,8 +2251,9 @@ export class Guard {
     text: string | undefined,
     listed: string | undefined,
     listEnds: Map<string, bigint>,
+    byName: readonly string[],
     ownerPinned: boolean,
-  ): Promise<[Decision | undefined, Record<string, unknown> | undefined, string | undefined, string?]> {
+  ): Promise<[Decision | undefined, Record<string, unknown> | undefined, string | undefined, string?, OnEd25519?]> {
     const p = this.policy;
     const pinned = p.trust.keys;
     // Why a status list was not used, for the log only.
@@ -1967,7 +2266,7 @@ export class Guard {
     let result;
     const clock = (): bigint => dateToNs(this.now());
     let started = 0n;
-    const postQuantum = p.credential.requirePostQuantum && !ownerPinned;
+    const postQuantum = asksPostQuantum(p, ownerPinned);
     try {
       started = clock();
       // No vouch.verify span here: this guard's span reports the outcome, and
@@ -1980,8 +2279,6 @@ export class Guard {
         slhdsa128KeyResolver: (did: string) => pinned.get(did)?.slhdsa128 ?? null,
         slhdsa128PublicKey: pinned.get(claimed)?.slhdsa128,
         trustedRoot: chainRoots(p.trust),
-        // Only a call under a card from a pinned owner may carry the Ed25519
-        // proof alone; every other call follows the policy.
         requirePostQuantum: postQuantum,
         requireSuites: p.credential.requireSuites,
         allowDidResolution: p.network.didResolution,
@@ -1995,7 +2292,7 @@ export class Guard {
         // This engine decides issuer trust itself (step 2).
         requirePinnedDidKey: false,
         revokedList: listed,
-      }, clock, ends);
+      }, byName, clock, ends, ownerPinned);
     } catch (error) {
       const note = this.unpinnedNote(credential, claimed, postQuantum) ?? (error instanceof Error ? error.name : 'Error');
       return [deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { note }), undefined, undefined];
@@ -2030,7 +2327,21 @@ export class Guard {
       // check needed one: the log says how to pin it. The caller is told no
       // more than before.
       if (refusal.reason === REASON_DID_NOT_VERIFY && refusal.detail === DETAIL_FAILED) {
-        note = this.unpinnedNote(credential, claimed, postQuantum) ?? note;
+        if (result.reason === REASON_NAMED_SIGNER) {
+          const { spiffe } = this.options;
+          const unsaid = spiffe !== undefined && !saysWhomItKnows(spiffe);
+          note = unsaid ? NOTE_NO_SPIFFE_IDS : this.namedSignerNote(credential, claimed, byName) ?? note;
+        }
+        const asked = p.credential.requirePostQuantum;
+        note = this.unpinnedNote(credential, claimed, asked) ?? note;
+        // Under a pinned owner's card one signature can be enough, so there
+        // the note needs that very reason.
+        const oneIsWhy = !ownerPinned || result.reason === REASON_NEEDS_PQ_PROOF;
+        if (asked && (note === CAUSE_PROOF_MISSING || (note === undefined && oneIsWhy))) note = oneSignatureNote(credential) ?? note;
+        if (note === CAUSE_KEY_NOT_KNOWN || (note === undefined && result.reason === REASON_NO_MLDSA_KEY)) {
+          const unnamed = signerNoGrantNames(credential, claimed, pinned);
+          if (unnamed !== undefined) note = grantNamesNoKeyNote(unnamed);
+        }
       }
       return [withExtra(refusal, { note, code: result.code, helpCase, helpTime }), undefined, undefined];
     }
@@ -2040,7 +2351,7 @@ export class Guard {
       const kept = listEnds.get(url);
       listEnds.set(url, kept !== undefined && kept < end ? kept : end);
     }
-    return [undefined, passport, result.issuerKey, issuerMldsaKeyOf(result)];
+    return [undefined, passport, result.issuerKey, issuerMldsaKeyOf(result), onEd25519Of(result)];
   }
 
   /**
@@ -2057,7 +2368,23 @@ export class Guard {
     const owner = issuerDid(chainGrants(credential)[0]);
     const did = [claimed, owner].find(
       (d): d is string =>
-        typeof d === 'string' && d.startsWith('did:key:z6Mk') && this.named.has(d) && !this.policy.trust.keys.get(d)?.mldsa,
+        typeof d === 'string' &&
+        d.startsWith('did:key:z6Mk') &&
+        (this.named.has(d) || this.byName.has(d)) &&
+        !this.policy.trust.keys.get(d)?.mldsa,
+    );
+    return did === undefined ? undefined : noMldsaPinNote(did);
+  }
+
+  /**
+   * For the server's log: the signer this server names itself, below the first
+   * agent of the chain, that has no ML-DSA key pinned here.
+   */
+  private namedSignerNote(credential: Record<string, unknown>, claimed: string, byName: readonly string[]): string | undefined {
+    const below = chainGrants(credential).slice(2).reverse().map(issuerDid);
+    const did = [claimed, ...below].find(
+      (d): d is string =>
+        typeof d === 'string' && d.startsWith('did:key:z6Mk') && byName.includes(d) && !this.policy.trust.keys.get(d)?.mldsa,
     );
     return did === undefined ? undefined : noMldsaPinNote(did);
   }
@@ -2311,10 +2638,13 @@ export class Guard {
    * True when `note` is the missing ML-DSA pin note for a did:key this policy
    * names: the policy's own text, so a log line shows it as written.
    */
-  private isUnpinnedNote(note: string): boolean {
+  private isUnpinnedNote(note: string, issuer: string | undefined): boolean {
+    // The caller's own note names the caller, a did:key of plain letters.
+    if (issuer?.startsWith('did:key:z6Mk') && note === noMldsaPinNote(issuer)) return true;
+    if (note === ONE_SIGNATURE_CALL || note === ONE_SIGNATURE_GRANT || isGrantNamesNoKeyNote(note)) return true;
     if (!note.startsWith(`${NOTE_NO_MLDSA_PIN} did:key:`)) return false;
     const did = note.slice(NOTE_NO_MLDSA_PIN.length + 1).split(':', 3).join(':');
-    return this.named.has(did) && note === noMldsaPinNote(did);
+    return (this.named.has(did) || this.byName.has(did)) && note === noMldsaPinNote(did);
   }
 
   /** The issuer's pinned key, or the key its did:key carries. */
@@ -2336,7 +2666,12 @@ export class Guard {
       }
       const parts = shown === undefined ? [] : [loggable(cut(shown, 300), 300)];
       if (args !== undefined) parts.push(loggable(args));
-      if (decision.note === NOTE_JOB_CALL_ED25519_ALONE) parts.push(`[${NOTE_JOB_CALL_ED25519_ALONE}]`);
+      if (decision.note === NOTE_JOB_CALL_ED25519_ALONE || decision.note?.startsWith(NOTE_ONLY_ED25519_CHECKED)) {
+        parts.push(`[${decision.note}]`);
+      }
+      // This server has the caller's post-quantum key from a grant.
+      const namedBy = (decision.passport as { keyNamedBy?: unknown } | undefined)?.keyNamedBy;
+      if (typeof namedBy === 'string') parts.push(`[key named by ${loggable(namedBy)}]`);
       // What the credential was verified for. A newline in one of these would
       // forge a log line.
       line = `ALLOW  ${decision.issuer ? loggable(decision.issuer) : '-'}  ${loggable(call.action)}  ${parts.join(' ')}`.trimEnd();
@@ -2354,7 +2689,7 @@ export class Guard {
       // A note about an except names the policy's own rule, so it is the
       // owner's text and is shown as written.
       if (decision.note) {
-        const note = this.fenceNotes.has(decision.note) || this.isUnpinnedNote(decision.note) ? decision.note : refusedNote(decision.note);
+        const note = this.fenceNotes.has(decision.note) || this.isUnpinnedNote(decision.note, issuer) ? decision.note : refusedNote(decision.note);
         detail += ` [${loggable(note, 400)}]`;
       }
       // The exact code, only when it says more than the reason and the detail do.
@@ -2508,13 +2843,15 @@ const FIXED_NOTES = new Set([
   'the status list host is not in network.fetchHosts',
   'the status list has no validFrom, so its age is not known',
   'the status list is older than this tier accepts',
-  NOTE_NOT_DECIDED_BY_CARD,
   // Which proof of a grant was refused (the core's causes).
   'a proof whose key is not known',
+  'did_deactivated',
+  "the signer's DID document could not be fetched, so its ML-DSA key is not known",
   'a post-quantum proof is missing',
   // Whether the signature of a credential refused for its time window holds (the core's causes).
   'the signature holds',
   'the signature does not hold',
+  NOTE_NO_SPIFFE_IDS,
 ]);
 
 /** The policy errors a guard is built against. */
@@ -2727,6 +3064,19 @@ async function askRevoked(registry: RevocationCheck, did: string, ms: number): P
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Whether the `spiffe` object (one of your own, perhaps) can say which SPIFFE IDs it keeps for an agent. */
+function saysWhomItKnows(spiffe: SpiffeBindings): boolean {
+  return typeof (spiffe as { spiffeIds?: unknown }).spiffeIds === 'function';
+}
+
+/** The DIDs a credential's delegation chain names, as claimed. */
+function claimedChain(credential: Record<string, unknown>): string[] {
+  const links = asObj(credential.credentialSubject)?.delegationChain;
+  return (Array.isArray(links) ? links : [])
+    .flatMap((link) => [asObj(link)?.issuer, asObj(link)?.subject])
+    .filter((did): did is string => typeof did === 'string');
 }
 
 /**

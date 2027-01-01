@@ -120,14 +120,20 @@ public sealed class AuthorityEpochs
     private const string Refused = "the authority state does not verify under a trusted authority";
 
     private readonly string _trusted;
+    private readonly bool _requirePostQuantum;
     private readonly object _lock = new();
     // Subject DID, then authority DID: the highest epoch it said.
     private readonly Dictionary<string, Dictionary<string, long>> _highest = new(StringComparer.Ordinal);
 
-    /// <param name="trustedJson"><c>{authority DID: base64 Ed25519 key, or null for a did:key}</c>, or a list of did:key DIDs.</param>
+    /// <param name="trustedJson"><c>{authority DID: {"ed25519": base64 key or null for a did:key, "mldsa": "u" Multikey}}</c>:
+    /// the authorities whose states count, with both their keys. A key alone (base64, or null), or a list of did:key
+    /// DIDs, names the Ed25519 key only, for authorities that sign with one.</param>
+    /// <param name="requirePostQuantum">Ask for both signatures (true by default). False takes states with one
+    /// signature, from an authority on 5.0.0 or older (new in 5.1.0).</param>
     /// <exception cref="VouchException">Nobody is named, or it cannot be read.</exception>
-    public AuthorityEpochs(string trustedJson)
+    public AuthorityEpochs(string trustedJson, bool requirePostQuantum = true)
     {
+        _requirePostQuantum = requirePostQuantum;
         bool some;
         try
         {
@@ -155,6 +161,7 @@ public sealed class AuthorityEpochs
             w.WriteJson("trustedAuthorities", _trusted);
             w.WriteString("nowIso", Guard.Time(DateTimeOffset.UtcNow));
             w.WriteNumber("clockSkewSeconds", 30);
+            w.WriteBoolean("requirePostQuantum", _requirePostQuantum);
             w.WriteEndObject();
         }
         if (stateJson.Contains('\0')) throw new VouchException(Refused);
@@ -348,6 +355,9 @@ public sealed class HasuraWebhook
                 }
                 w.WriteEndArray();
                 w.WriteText("resource", _resource);
+                // The DIDs that have a role here: the guard then takes no key for
+                // one of them that only a grant further down names.
+                w.WriteJson("roles", _roles);
                 if (Header is not null) w.WriteText("header", Header);
             })));
             Decision decision = _guard.DecideHasura(read.GetProperty("credential").GetString(), read.GetProperty("call"));

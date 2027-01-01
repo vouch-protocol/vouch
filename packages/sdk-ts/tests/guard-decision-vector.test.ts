@@ -154,6 +154,7 @@ function passportOf(p: Obj | undefined): Obj | null {
     reputationScore: p.reputationScore ?? null,
     delegationChain: p.delegationChain,
     parentGrantDigest: p.parentGrantDigest ?? null,
+    ...(p.keyNamedBy === undefined ? {} : { keyNamedBy: p.keyNamedBy }),
   };
 }
 

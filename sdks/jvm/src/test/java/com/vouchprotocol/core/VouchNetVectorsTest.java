@@ -175,6 +175,43 @@ class VouchNetVectorsTest {
         assertEquals(List.of(), wrong);
     }
 
+    // A server that answers with no document or log did answer: a guard refuses
+    // the agent, also with both of its keys pinned. An error page is a fetch that
+    // failed, and then the pins count.
+    @Test
+    void aGuardTellsAnUnusableAnswerFromAFailedFetch(@TempDir Path dir) throws Exception {
+        Map<String, byte[]> cases = Map.of(
+                "a-did-document-that-is-not-json-and-both-pins", "<html></html>".getBytes(StandardCharsets.UTF_8),
+                "a-did-log-that-is-an-empty-body-and-both-pins", new byte[] {(byte) 0xff});
+        int ran = 0;
+        try (VouchWire wire = new VouchWire(dir)) {
+            VouchFetch.VouchNetwork network = wire.network("93.184.215.14");
+            for (Map<String, Object> given : list(GuardTest.vectors("delegatee-keys/vector.json"), "guards")) {
+                byte[] unusable = cases.get((String) given.get("name"));
+                if (unusable == null) continue;
+                Map<String, Object> request = new java.util.LinkedHashMap<>();
+                for (String member : new String[] {"action", "arguments", "credential"}) {
+                    request.put(member, given.get(member));
+                }
+                for (boolean down : new boolean[] {false, true}) {
+                    wire.answer(down ? "HTTP/1.1 500 Down\r\nContent-Length: 0\r\n\r\n"
+                            .getBytes(StandardCharsets.US_ASCII) : VouchWire.ok(unusable));
+                    Guard guard = new Guard(Policy.fromJson(GuardNative.write(given.get("policy"))), new Guard.Options()
+                            .replayStore(new MemoryReplayStore()).audit(Audit.off()).log((line, d) -> { })
+                            .jobStore(new MemoryJobStore((String) given.get("storeId")))
+                            .clock(java.time.Clock.fixed(ProtocolTime.parseProtocolTime((String) given.get("now")),
+                                    java.time.ZoneOffset.UTC))
+                            .fetchDocument(did -> VouchFetch.safeFetchDidDocument(did, null, network))
+                            .fetchDidLog(did -> VouchFetch.safeFetchDidLog(did, null, network)));
+                    Decision decision = guard.checkCall(GuardNative.write(request));
+                    assertEquals(down, decision.allowed(), given.get("name") + ": " + decision.reason());
+                    ran++;
+                }
+            }
+        }
+        assertEquals(4, ran);
+    }
+
     // The client reads HOME from its process, so the sidecar cases, the saved
     // token file among them, run in a process of their own with its own HOME.
     @Test

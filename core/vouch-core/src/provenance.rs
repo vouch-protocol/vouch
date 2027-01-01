@@ -33,6 +33,7 @@ use zeroize::Zeroizing;
 use crate::error::{CoreError, Result};
 use crate::keys::Ed25519KeyPair;
 use crate::rule_request::object;
+use crate::signed_record::{method_names_party, signature_problem, SecondProof, SignerKeys};
 
 const VC_CONTEXT_V2: &str = "https://www.w3.org/ns/credentials/v2";
 const VOUCH_CONTEXT_V1: &str = "https://vouch-protocol.com/contexts/v1";
@@ -219,13 +220,20 @@ fn optional_object<'a>(
 }
 
 /// A signed statement of model, context and output.
+///
+/// It carries an Ed25519 proof made with the seed. With `mldsaSecretKey` and
+/// `mldsaPublicKey` it carries an ML-DSA proof too.
 pub(crate) fn provenance_sign_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
+    let given = request;
     let request = object(
         request,
         &[
             "fn",
             "seedB64",
+            "mldsaSecretKey",
+            "mldsaPublicKey",
+            "postQuantum",
             "did",
             "output",
             "outputB64",
@@ -326,12 +334,15 @@ pub(crate) fn provenance_sign_json(request: &Value) -> Result<Value> {
     credential.insert("credentialSubject".into(), Value::Object(subject));
     let credential = Value::Object(credential);
 
-    let options = crate::data_integrity::BuildProofOptions::new(
-        crate::verification_method::ed25519_method(&did),
-        now,
-    );
+    let mldsa = crate::hybrid::record_signer(given, true)?;
     let seed = Zeroizing::new(pair.seed());
-    let signed = crate::data_integrity::sign(&credential, &seed[..], &options)?;
+    let signed = crate::hybrid::sign_record(
+        &credential,
+        &seed[..],
+        &crate::verification_method::ed25519_method(&did),
+        mldsa.as_ref(),
+        &now,
+    )?;
     Ok(json!({ "credential": document_text(&signed)? }))
 }
 
@@ -344,9 +355,9 @@ fn non_empty(value: Option<&Value>) -> Option<&str> {
     value.and_then(Value::as_str).filter(|s| !s.is_empty())
 }
 
-/// The subject of a statement that is signed by `key`, names a key of its
-/// issuer, and has the shape the reference asks for. None for anything else.
-fn verified_subject(credential: &Value, key: &[u8; 32]) -> Option<Map<String, Value>> {
+/// The subject of a statement that is signed by its issuer with `keys` and
+/// has the shape the reference asks for. None for anything else.
+fn verified_subject(credential: &Value, keys: &SignerKeys) -> Option<Map<String, Value>> {
     let credential_map = credential.as_object()?;
     let named = match credential_map.get("type") {
         Some(Value::String(t)) => t == PROVENANCE_TYPE,
@@ -362,17 +373,10 @@ fn verified_subject(credential: &Value, key: &[u8; 32]) -> Option<Map<String, Va
     }
     .and_then(Value::as_str)
     .filter(|i| crate::rule_text::is_did(i))?;
-    let proof = credential_map.get("proof").and_then(Value::as_object)?;
-    if !crate::verification_method::proof_method_names(proof, issuer) {
-        return None;
-    }
-    if issuer.starts_with("did:key:") {
-        let embedded = crate::keys::did_key_to_ed25519(issuer).ok()?;
-        if embedded[..] != key[..] {
-            return None;
-        }
-    }
-    if !crate::proof_json::verify_eddsa(credential, key).unwrap_or(false) {
+    let key = keys.ed25519.as_ref()?;
+    if !method_names_party(credential, issuer, key)
+        || signature_problem(credential, issuer, key, keys.rule()).is_some()
+    {
         return None;
     }
 
@@ -398,37 +402,55 @@ fn verified_subject(credential: &Value, key: &[u8; 32]) -> Option<Map<String, Va
     (bindings > 0).then_some(subject)
 }
 
-/// The statement and the key of a check request, and the subject when the
-/// statement verifies.
-fn checked(request: &Map<String, Value>) -> Result<Option<Map<String, Value>>> {
+/// The statement and the keys of a check request, and the subject when the
+/// statement verifies, else why not.
+fn checked(
+    request: &Map<String, Value>,
+) -> Result<core::result::Result<Map<String, Value>, &'static str>> {
     let credential = text_member(request, "credential")?;
-    let Some(key) = crate::rule_text::public_key_member(request, "publicKey")? else {
-        return Ok(None);
+    let keys = SignerKeys {
+        ed25519: crate::rule_text::public_key_member(request, "publicKey")?,
+        mldsa: crate::hybrid::mldsa_public_member(request.get("mldsaPublicKey"), "mldsaPublicKey")?,
+        second: SecondProof::from_json(request.get("requirePostQuantum"))?,
     };
     let Ok(credential) = document(credential) else {
-        return Ok(None);
+        return Ok(Err(REASON_INVALID_PROOF));
     };
-    Ok(verified_subject(&credential, &key))
+    Ok(verified_subject(&credential, &keys).ok_or_else(|| {
+        keys.problem(&credential, crate::credentials::issuer_did(&credential))
+            .map_or(REASON_INVALID_PROOF, |p| p.reason(REASON_INVALID_PROOF))
+    }))
 }
 
-fn answer(subject: Option<Map<String, Value>>, reason: Option<&str>) -> Value {
-    match subject {
-        None => json!({"valid": false, "reason": REASON_INVALID_PROOF, "subject": null}),
-        Some(s) => json!({"valid": reason.is_none(), "reason": reason, "subject": s}),
-    }
+fn refused(reason: &str) -> Value {
+    json!({"valid": false, "reason": reason, "subject": null})
 }
 
-/// Whether a statement is signed, and, when context is given, whether it
-/// hashes to the root the statement holds.
+fn answer(subject: Map<String, Value>, reason: Option<&str>) -> Value {
+    json!({"valid": reason.is_none(), "reason": reason, "subject": subject})
+}
+
+/// Whether a statement is signed with `publicKey` and `mldsaPublicKey` (with
+/// the first alone when `requirePostQuantum` is false), and, when context is
+/// given, whether it hashes to the root the statement holds.
 pub(crate) fn provenance_verify_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let request = object(
         request,
-        &["fn", "credential", "publicKey", "chunks", "chunksB64"],
+        &[
+            "fn",
+            "credential",
+            "publicKey",
+            "mldsaPublicKey",
+            "requirePostQuantum",
+            "chunks",
+            "chunksB64",
+        ],
     )?;
     let chunks = chunk_bytes(request)?;
-    let Some(subject) = checked(request)? else {
-        return Ok(answer(None, None));
+    let subject = match checked(request)? {
+        Ok(subject) => subject,
+        Err(reason) => return Ok(refused(reason)),
     };
     let mut reason = None;
     if let Some(chunks) = chunks {
@@ -448,7 +470,7 @@ pub(crate) fn provenance_verify_json(request: &Value) -> Result<Value> {
             Some(_) => None,
         };
     }
-    Ok(answer(Some(subject), reason))
+    Ok(answer(subject, reason))
 }
 
 /// Whether a run made again fits a signed statement: the output it gave, the
@@ -461,6 +483,8 @@ pub(crate) fn replay_check_json(request: &Value) -> Result<Value> {
             "fn",
             "credential",
             "publicKey",
+            "mldsaPublicKey",
+            "requirePostQuantum",
             "output",
             "outputB64",
             "modelWeightsHash",
@@ -471,8 +495,9 @@ pub(crate) fn replay_check_json(request: &Value) -> Result<Value> {
     if output.is_none() && weights.is_none() {
         return refuse("give the output made again, \"modelWeightsHash\", or both");
     }
-    let Some(subject) = checked(request)? else {
-        return Ok(answer(None, None));
+    let subject = match checked(request)? {
+        Ok(subject) => subject,
+        Err(reason) => return Ok(refused(reason)),
     };
     let mut reason = None;
     if let Some((bytes, _)) = output {
@@ -491,5 +516,5 @@ pub(crate) fn replay_check_json(request: &Value) -> Result<Value> {
             }
         }
     }
-    Ok(answer(Some(subject), reason))
+    Ok(answer(subject, reason))
 }

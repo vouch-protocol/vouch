@@ -2,10 +2,10 @@ package signer
 
 import (
 	"crypto/ed25519"
-	"encoding/base64"
 	"fmt"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pqdefault"
 )
 
 // AuthorityFacts is what your server knows about a caller's authority right
@@ -24,6 +24,9 @@ type AuthorityFacts struct {
 	// did:key. With it, State must verify under one of them and match the live
 	// pass's authorityStateDigest.
 	TrustedAuthorities map[string]ed25519.PublicKey
+	// AuthorityChecking names the ML-DSA keys of those authorities: a state
+	// carries both signatures (new in 5.1.0).
+	AuthorityChecking
 	// LivePassEpoch is the epoch the live pass was made under, when you know it
 	// from elsewhere.
 	LivePassEpoch *int64
@@ -196,12 +199,9 @@ func (f *AuthorityFacts) request() (map[string]any, error) {
 		if err != nil {
 			return nil, err
 		}
-		trusted := map[string]any{}
-		for did, key := range keys {
-			trusted[did] = base64.StdEncoding.EncodeToString(key)
-		}
-		out["trustedAuthorities"] = trusted
+		out["trustedAuthorities"] = trustedJSON(keys, f.MLDSAKeys)
 	}
+	out["requirePostQuantum"] = pqdefault.Resolve(f.RequirePostQuantum)
 	if f.Equivocations != nil {
 		out["equivocations"] = f.Equivocations
 	}

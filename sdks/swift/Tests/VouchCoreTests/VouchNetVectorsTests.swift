@@ -245,6 +245,39 @@ final class VouchNetVectorsTests: XCTestCase {
         }
     }
 
+    // A server that answers with no document or log did answer: a guard refuses
+    // the agent, also with both of its keys pinned. An error page is a fetch that
+    // failed, and then the pins count.
+    func testAGuardTellsAnUnusableAnswerFromAFailedFetch() throws {
+        let wire = Wire()
+        let network = wire.network(["93.184.215.14"])
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "delegatee-keys", withExtension: "json"))
+        let guards = list(try JsonReader.read(String(contentsOf: url, encoding: .utf8))["guards"])
+        let down = Data("HTTP/1.1 500 Down\r\nContent-Length: 0\r\n\r\n".utf8)
+        for (name, body) in [
+            ("a-did-document-that-is-not-json-and-both-pins", Data("<html></html>".utf8)),
+            ("a-did-log-that-is-an-empty-body-and-both-pins", Data([0xff])),
+        ] {
+            let given = try XCTUnwrap(guards.first { $0["name"]?.string == name })
+            let now = try ProtocolTime.parseProtocolTime(XCTUnwrap(given["now"]?.string)).date
+            var members: [Json.Member] = []
+            for member in ["action", "arguments", "credential"] {
+                members.append(Json.Member(member, try XCTUnwrap(given[member])))
+            }
+            for (reply, allowed) in [(ok(body), false), (down, true)] {
+                wire.answer(reply)
+                let gate = try Guard(
+                    Policy.parse(XCTUnwrap(given["policy"]).text), replayStore: MemoryReplayStore(),
+                    fetchDocument: { try VouchFetch.safeFetchDidDocument($0, hosts: [], network: network) },
+                    fetchDidLog: { try VouchFetch.safeFetchDidLog($0, hosts: [], network: network) },
+                    clock: { now }, log: { _ in }, audit: .off,
+                    jobStore: MemoryJobStore(storeId: XCTUnwrap(given["storeId"]?.string)))
+                let decision = gate.checkCall(Json.object(members).text)
+                XCTAssertEqual(decision.allowed, allowed, "\(name): \(decision.reason ?? "")")
+            }
+        }
+    }
+
     // Nil when this API cannot make the case's request.
     private func call(_ client: SidecarClient, _ one: Json) -> (() throws -> String)? {
         let body = one["body"]

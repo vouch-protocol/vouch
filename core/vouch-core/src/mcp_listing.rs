@@ -38,10 +38,11 @@ use std::collections::BTreeMap;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-use crate::call_text::{field_names, fill_template, fixed_texts, template_problem};
+use crate::call_text::{field_names, fill_template, fixed_texts, takes_others, template_problem};
 use crate::error::{CoreError, Result};
 use crate::grant_chain::{py_repr, py_repr_str, truthy};
 use crate::jcs;
+use crate::job::Takes;
 use crate::nesting::Nested;
 use crate::py_json_line::{self, Style};
 use crate::py_printable::is_printable;
@@ -307,6 +308,7 @@ fn read_entry(listed: &Map<String, Value>, said: &Value) -> Result<Kind> {
         target,
         defaults: defaults(properties),
         names,
+        open: takes_others(listed.get("inputSchema")),
         required,
     }))
 }
@@ -398,7 +400,7 @@ fn defaults(properties: Option<&Map<String, Value>>) -> Map<String, Value> {
 ///
 /// `{"fn": "toolCall", "seen": text | null, "tool": text, "arguments": {...} |
 /// null, "target": text | null, "parentCredential"?: grant or grant chain,
-/// "listed"?: bool}` to one of:
+/// "listed"?: bool, "postQuantum"?: bool | null}` to one of:
 ///
 /// - `{"list": true}`: `seen` holds nothing for the tool. Read the listing
 ///   with `readListing`, then ask again with `"listed": true`.
@@ -411,6 +413,12 @@ fn defaults(properties: Option<&Map<String, Value>>) -> Map<String, Value> {
 ///
 /// `target` null takes the target of the grant. A call to `tool` with a
 /// target the server publishes too must name the same one.
+///
+/// With `postQuantum` in the request, the answer to sign holds `postQuantum`
+/// too (see [`chosen_post_quantum`]). Under a job card the call signs the hash
+/// of its own arguments, and one the card does not allow is refused. Under a
+/// card that a vitals service counts, the host sends the agent's job pass and
+/// session proof beside it (`job.passAsk`).
 pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
     let members = object(
         request,
@@ -422,6 +430,7 @@ pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
             "target",
             "parentCredential",
             "listed",
+            "postQuantum",
         ],
     )?;
     let tool = tool_name(members)?;
@@ -442,6 +451,7 @@ pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
     };
     let seen = Seen::read(members.get("seen"))?;
     let parent = members.get("parentCredential").filter(|v| !v.is_null());
+    let post_quantum = chosen_post_quantum(members)?;
     let not_sent = format!("{tool} was not sent");
 
     let target = match target {
@@ -482,7 +492,7 @@ pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
         );
         return Ok(refusal(&not_sent, &why));
     }
-    match strict_intent(listed, &given, parent) {
+    match strict_intent(tool, &target, listed, &given, parent) {
         Err(why) => Ok(refusal(&not_sent, &why)),
         Ok((resource, amount)) => {
             let mut sign = json!({
@@ -503,7 +513,7 @@ pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
                  with nothing to answer), so it gets no more credentials. The rounds before \
                  were sent"
             );
-            Ok(json!({
+            let mut answer = json!({
                 "sign": sign,
                 "arguments": given,
                 "rounds": {
@@ -512,7 +522,11 @@ pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
                     "tooMany": too_many,
                     "notSent": format!("the next round of {tool} was not sent"),
                 },
-            }))
+            });
+            if let Some(chosen) = post_quantum {
+                answer["postQuantum"] = json!(chosen);
+            }
+            Ok(answer)
         }
     }
 }
@@ -538,6 +552,8 @@ fn wide_argument(value: &Value) -> bool {
 /// The checks of Python's `check_strictly`, then the resource and the amount
 /// of the call, or why the call does not fit what the server publishes.
 fn strict_intent(
+    tool: &str,
+    target: &str,
     listed: &Listed,
     given: &Map<String, Value>,
     parent: Option<&Value>,
@@ -556,8 +572,12 @@ fn strict_intent(
     let mut values = listed.defaults.clone();
     values.extend(given.iter().map(|(k, v)| (k.clone(), v.clone())));
     // Under a job card the call signs its own arguments, so no template is
-    // filled.
-    let card = job_card_id(parent);
+    // filled, and it fits the arguments the tool lists.
+    let takes = Takes {
+        listed: Some(&listed.names),
+        any: listed.open,
+    };
+    let card = under_card(parent, tool, &json!(target), given, takes)?;
     if let Some(template) = listed.resource.as_ref().filter(|_| card.is_none()) {
         let mut extra: Vec<&String> = given
             .keys()
@@ -632,7 +652,7 @@ fn strict_intent(
         );
     }
     let resource = match (card, &listed.resource) {
-        (Some(card), _) => job_resource(card, given)?,
+        (Some(card), _) => card,
         (None, Some(template)) => {
             fill_template(template, &values).map_err(|why| template_shown(why, template))?
         }
@@ -679,9 +699,10 @@ fn field_text(value: &Value, field: &str) -> core::result::Result<String, String
 /// `{"fn": "functionCall", "name": text, "arguments": {...} | null, "target":
 /// template | null, "resource": template | null, "amount": argument name |
 /// null, "defaults"?: {...}, "parentCredential"?: grant or grant chain,
-/// "grantFromEnvironment"?: bool, "validSeconds"?: number}` to
-/// `{"sign": {"action", "target", "resource", "amount"?, "parentCredential"?,
-/// "validSeconds"?}, "arguments": {...}}` or `{"refusal": text}`.
+/// "grantFromEnvironment"?: bool, "validSeconds"?: number, "postQuantum"?:
+/// bool | null, "guard"?: bool}` to `{"sign": {"action", "target", "resource",
+/// "amount"?, "parentCredential"?, "validSeconds"?}, "arguments": {...},
+/// "postQuantum"?: bool}` or `{"refusal": text}`.
 ///
 /// - The target is `target` filled from the arguments, else the grant's
 ///   target, else the first of the arguments `target`, `url`, `endpoint`,
@@ -694,6 +715,16 @@ fn field_text(value: &Value, field: &str) -> core::result::Result<String, String
 ///   read them. The derived target and resource do not.
 /// - `grantFromEnvironment` says the grant is the one `VOUCH_GRANT` names, for
 ///   the words of a refusal.
+/// - Under a job card or a grant under one, the resource is the card's: the
+///   hash of the call's own arguments. A call the card does not allow is
+///   refused.
+/// - `postQuantum` is what the caller chose, or null: see
+///   [`chosen_post_quantum`].
+/// - `guard` says a guard in this process checks the call once it is signed.
+///   It takes only calls under a job card. The answer then holds `counted`,
+///   what to say when the function fails after the guard let it through. A
+///   function does not say which arguments it takes, so it counts as one that
+///   takes any (see [`crate::job::Takes`]).
 pub(crate) fn function_call_json(request: &Value) -> Result<Value> {
     let members = object(
         request,
@@ -708,6 +739,8 @@ pub(crate) fn function_call_json(request: &Value) -> Result<Value> {
             "parentCredential",
             "grantFromEnvironment",
             "validSeconds",
+            "postQuantum",
+            "guard",
         ],
     )?;
     let name = match members.get("name") {
@@ -734,17 +767,26 @@ pub(crate) fn function_call_json(request: &Value) -> Result<Value> {
         Some(Value::Object(defaults)) => defaults.clone(),
         Some(_) => return Err(bad("\"defaults\" must be an object")),
     };
-    let from_environment = match members.get("grantFromEnvironment") {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(yes)) => *yes,
-        Some(_) => return Err(bad("\"grantFromEnvironment\" must be true or false")),
+    let flag = |name: &str| match members.get(name) {
+        None | Some(Value::Null) => Ok(false),
+        Some(Value::Bool(yes)) => Ok(*yes),
+        Some(_) => Err(bad(&format!("\"{name}\" must be true or false"))),
     };
+    let from_environment = flag("grantFromEnvironment")?;
+    let guarded = flag("guard")?;
     let valid_seconds = match members.get("validSeconds") {
         None | Some(Value::Null) => None,
         Some(seconds @ Value::Number(_)) => Some(seconds.clone()),
         Some(_) => return Err(bad("\"validSeconds\" must be a number")),
     };
     let parent = members.get("parentCredential").filter(|v| !v.is_null());
+    let post_quantum = chosen_post_quantum(members)?;
+    if guarded && job_card_id(parent).is_none() {
+        let text = format!(
+            "{name} was not run: the guard checks calls under a job card, and this call is under none"
+        );
+        return Ok(json!({ "refusal": text }));
+    }
     let under = match (parent, from_environment) {
         (None, _) => "",
         (Some(_), false) => " under the grant",
@@ -761,7 +803,13 @@ pub(crate) fn function_call_json(request: &Value) -> Result<Value> {
             "its arguments nest more than {MAX_NESTING} levels deep"
         ))
     } else {
-        function_intent(name, &filled, &given, target, resource, amount, parent)
+        let takes = Takes {
+            listed: None,
+            any: guarded,
+        };
+        function_intent(
+            name, &filled, &given, target, resource, amount, parent, takes,
+        )
     };
     match worked_out {
         Err(why) => {
@@ -784,13 +832,24 @@ pub(crate) fn function_call_json(request: &Value) -> Result<Value> {
             if let Some(seconds) = valid_seconds {
                 sign["validSeconds"] = seconds;
             }
-            Ok(json!({ "sign": sign, "arguments": given }))
+            let mut answer = json!({ "sign": sign, "arguments": given });
+            if let Some(chosen) = post_quantum {
+                answer["postQuantum"] = json!(chosen);
+            }
+            if guarded {
+                answer["counted"] = json!(format!(
+                    "{name} was let through under its job card before it failed, so the call \
+                     still counts."
+                ));
+            }
+            Ok(answer)
         }
     }
 }
 
 /// The target, resource and amount of one function call, or why it cannot be
 /// signed.
+#[allow(clippy::too_many_arguments)]
 fn function_intent(
     name: &str,
     filled: &Map<String, Value>,
@@ -799,6 +858,7 @@ fn function_intent(
     resource: Option<&str>,
     amount: Option<&str>,
     parent: Option<&Value>,
+    takes: Takes,
 ) -> core::result::Result<(Value, String, Option<Value>), String> {
     let target = match target.map(|t| fill_template(t, filled)).transpose()? {
         Some(text) if !text.is_empty() => Value::String(text),
@@ -807,15 +867,14 @@ fn function_intent(
             _ => Value::String(derived_target(given)),
         },
     };
-    let resource = match resource.map(|r| fill_template(r, filled)).transpose()? {
-        Some(text) if !text.is_empty() => text,
-        _ => derived_resource(given, name),
-    };
-    // Under a job card a call signs the hash of its own arguments, as sent,
-    // as Python's sign_function does.
-    let resource = match job_card_id(parent) {
-        Some(card) => job_resource(card, given)?,
-        None => resource,
+    // Under a job card a call signs the hash of its own arguments, as sent, and
+    // no template counts, as Python's sign_function does.
+    let resource = match under_card(parent, name, &target, given, takes)? {
+        Some(card) => card,
+        None => match resource.map(|r| fill_template(r, filled)).transpose()? {
+            Some(text) if !text.is_empty() => text,
+            _ => derived_resource(given, name),
+        },
     };
     let spend = call_amount(amount, filled, parent, false)?;
     if !scope_value(&target) {
@@ -868,7 +927,8 @@ fn scope_value(value: &Value) -> bool {
 /// For a refusal under a grant of a function that does not say what it acts
 /// on: what to write, from the granted resource and the call's own arguments.
 fn resource_hint(parent: Option<&Value>, given: &Map<String, Value>) -> String {
-    if parent.is_none() {
+    // Under a job card the resource is always the card's: no hint fits.
+    if parent.is_none() || job_card_id(parent).is_some() {
         return String::new();
     }
     let granted = granted_intent(parent).and_then(|intent| intent.get("resource"));
@@ -964,27 +1024,44 @@ fn call_amount(
     Ok(Some(value.clone()))
 }
 
-/// The intent a grant (or the last grant of a grant chain) grants, when it
-/// has one.
-/// The card id when the grant a call is signed under is a job card or a grant
-/// under one (its resource is `job:<card id>`), else None. Mirrors Python's
-/// `_job_card_id` in vouch/autosign.py.
+/// The card id when the call is signed under a job card or a grant under one.
 fn job_card_id(parent: Option<&Value>) -> Option<&str> {
-    let granted = granted_intent(parent)?.get("resource")?.as_str()?;
-    let id = granted.strip_prefix(crate::job::RESOURCE_PREFIX)?;
-    (!id.is_empty() && !id.contains('/')).then_some(id)
+    parent.and_then(crate::job::held_card_id)
 }
 
-/// The resource a call under the job card `card_id` signs: its own arguments,
-/// as sent, as `job:<card id>/sha256:<hex of their JCS>`. The guard counts the
-/// call on them.
-fn job_resource(card_id: &str, given: &Map<String, Value>) -> core::result::Result<String, String> {
-    crate::job::call_resource(card_id, &Value::Object(given.clone())).map_err(|e| match e {
+/// What a call under a job card signs, else None: see
+/// [`crate::job::card_resource`].
+fn under_card(
+    parent: Option<&Value>,
+    action: &str,
+    target: &Value,
+    given: &Map<String, Value>,
+    takes: Takes,
+) -> core::result::Result<Option<String>, String> {
+    let Some(parent) = parent else {
+        return Ok(None);
+    };
+    let arguments = Value::Object(given.clone());
+    crate::job::card_resource(parent, action, target, &arguments, takes).map_err(|e| match e {
         CoreError::Json(why) => why,
         other => other.to_string(),
     })
 }
 
+/// Whether a call is signed with the post-quantum keys too, when the request
+/// asks: what the caller chose, and for null yes. A helper made while the job
+/// runs signs with both too: its grant names its ML-DSA key.
+fn chosen_post_quantum(members: &Map<String, Value>) -> Result<Option<bool>> {
+    match members.get("postQuantum") {
+        None => Ok(None),
+        Some(Value::Null) => Ok(Some(true)),
+        Some(Value::Bool(chosen)) => Ok(Some(*chosen)),
+        Some(_) => Err(bad("\"postQuantum\" must be true, false or null")),
+    }
+}
+
+/// The intent a grant (or the last grant of a grant chain) grants, when it
+/// has one.
 fn granted_intent(parent: Option<&Value>) -> Option<&Map<String, Value>> {
     let grant = match parent? {
         Value::Array(chain) => chain.last()?,
@@ -1101,7 +1178,7 @@ fn shown(value: &Value) -> String {
 
 /// Python's `repr` text as its `ascii` writes it: every character past
 /// ASCII as `\x`, `\u` or `\U` and its number.
-fn ascii_only(repr: &str) -> String {
+pub(crate) fn ascii_only(repr: &str) -> String {
     let mut text = String::new();
     for c in repr.chars() {
         match c as u32 {
@@ -1230,6 +1307,8 @@ struct Listed {
     defaults: Map<String, Value>,
     /// The arguments the tool's schema lists, sorted.
     names: Vec<String>,
+    /// The schema says that the tool takes others too.
+    open: bool,
     required: Vec<String>,
 }
 
@@ -1304,17 +1383,20 @@ fn write_entries(entries: &BTreeMap<String, Entry>) -> Value {
     for (name, entry) in entries {
         let kind = match &entry.kind {
             Kind::Unclear(why) => json!({ "said": entry.said, "unclear": why }),
-            Kind::Listed(listed) => json!({
-                "said": entry.said,
-                "listed": {
+            Kind::Listed(listed) => {
+                let mut kept = json!({
                     "resource": listed.resource,
                     "amount": listed.amount,
                     "target": listed.target,
                     "defaults": listed.defaults,
                     "names": listed.names,
                     "required": listed.required,
-                },
-            }),
+                });
+                if listed.open {
+                    kept["open"] = json!(true);
+                }
+                json!({ "said": entry.said, "listed": kept })
+            }
         };
         out.insert(name.clone(), kind);
     }
@@ -1340,7 +1422,7 @@ fn read_listed(value: &Value) -> Option<Listed> {
     let members = object(
         value,
         &[
-            "resource", "amount", "target", "defaults", "names", "required",
+            "resource", "amount", "target", "defaults", "names", "open", "required",
         ],
     )
     .ok()?;
@@ -1365,6 +1447,11 @@ fn read_listed(value: &Value) -> Option<Listed> {
         target: text("target")?,
         defaults: members.get("defaults")?.as_object()?.clone(),
         names,
+        open: match members.get("open") {
+            None => false,
+            Some(Value::Bool(true)) => true,
+            Some(_) => return None,
+        },
         required: texts("required")?,
     })
 }

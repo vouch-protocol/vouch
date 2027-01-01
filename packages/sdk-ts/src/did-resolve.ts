@@ -32,7 +32,7 @@ import { wideNumbersAsZero } from './core';
 import { ed25519PublicKeyFromRaw } from './data-integrity';
 import { decode as decodeMultikey } from './multikey';
 import { proofCall } from './proof-rules';
-import { safeFetchJson, type JsonFetcher } from './safe-fetch';
+import { UnusableAnswerError, safeFetchJson, type JsonFetcher } from './safe-fetch';
 
 type Obj = Record<string, unknown>;
 
@@ -47,6 +47,13 @@ export class DidResolutionError extends Error {
     this.name = 'DidResolutionError';
   }
 }
+
+/**
+ * An answer came for a DID document, and it is not a JSON object that can be
+ * read. A document that could not be fetched is a plain DidResolutionError.
+ * @internal
+ */
+export class UnusableDocumentError extends DidResolutionError {}
 
 // ---------------------------------------------------------------------------
 // did:key
@@ -174,11 +181,16 @@ export async function fetchDidWebDocument(did: string, fetchJson?: JsonFetcher):
   let doc: unknown;
   try {
     doc = await (fetchJson ?? ((u: string) => safeFetchJson(u, { strict: true })))(url);
-  } catch {
-    throw new DidResolutionError('the DID document could not be fetched');
+  } catch (error) {
+    const Kind =
+      error instanceof UnusableAnswerError || error instanceof SyntaxError ? UnusableDocumentError : DidResolutionError;
+    throw new Kind('the DID document could not be fetched');
   }
   const o = asObj(doc);
-  if (!o) throw new DidResolutionError('the DID document is not a JSON object');
+  if (!o) {
+    const Kind = doc === null || doc === undefined ? DidResolutionError : UnusableDocumentError;
+    throw new Kind('the DID document is not a JSON object');
+  }
   return o;
 }
 

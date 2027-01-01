@@ -31,7 +31,11 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional, Sequence, Tuple, Union
 
-from vouch.delegation.grants import REASON_REPLICA_CHAIN_TOO_LONG, REPLICA_OF
+from vouch.delegation.grants import (
+    REASON_REPLICA_CHAIN_TOO_LONG,
+    REPLICA_OF,
+    delegatee_members,
+)
 
 
 def issue_replica_identity(
@@ -96,11 +100,13 @@ def issue_replica_identity(
         for name, value in (("action", action), ("target", target), ("resource", resource)):
             if value is None:
                 raise ValueError(f"give {name}=, or pass the grant the parent holds")
+    # The grant names the replica's post-quantum keys, so no server has to be
+    # told of a copy made a moment ago.
     intent: Dict[str, Any] = {
         "action": action if under.parent is None else _replica_action(action, under.parent),
         "target": _inherited(target, "target", under.parent),
         "resource": _inherited(resource, "resource", under.parent),
-        "delegatee": replica.did,
+        **delegatee_members(replica if post_quantum else replica.did),
         REPLICA_OF: own.did,
     }
     if under.parent is None:
@@ -111,6 +117,7 @@ def issue_replica_identity(
             post_quantum=post_quantum,
         )
         replica._held = [grant]
+        replica._made_with_grant = True
         return replica, grant
     options: Dict[str, Any] = {"valid_seconds": valid_seconds, "post_quantum": post_quantum}
     if credential_status is not None:
@@ -121,6 +128,7 @@ def issue_replica_identity(
 
         made = grant_chain(under.parent, made)
     replica._held = made if isinstance(made, list) else [made]
+    replica._made_with_grant = True
     return replica, made
 
 

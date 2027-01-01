@@ -34,7 +34,7 @@ import re
 import types
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from vouch.exceptions import PolicyError
 
@@ -202,7 +202,8 @@ def entry_for(
         # A copy that someone changed is another grant to the server, and
         # revoking it would leave the real one working. One with a slot here
         # is, word for word, what this computer signed.
-        problem = signed_problem(grant, policy, saved_keys=saved_keys)
+        above = held[:-1] if isinstance(held, list) else []
+        problem = signed_problem(grant, policy, saved_keys=saved_keys, above=above)
         if problem is not None:
             which = "that grant" if file is None else f"the grant in {file}"
             lines = [
@@ -518,15 +519,65 @@ def _plain(text: Any) -> str:
 
 
 def signed_problem(
-    grant: Dict[str, Any], policy: Any, *, saved_keys: Optional[SavedKeys] = None
+    grant: Dict[str, Any],
+    policy: Any,
+    *,
+    saved_keys: Optional[SavedKeys] = None,
+    above: Sequence[Any] = (),
 ) -> Optional[str]:
     """Why a grant's signature does not hold, or cannot be checked, or None.
     Its dates do not matter here: it is checked at the time it starts. Keys
     come from the policy's pinned keys, then from ``saved_keys(grant)`` (the
-    terminal's lookup of the keys saved on this computer), then from the DID
-    itself. The core makes the decision, the same one ``revoked_list_file``
-    makes for every other SDK.
+    terminal's lookup of the keys saved on this computer), then from the
+    grants ``above`` it, root first, which name the keys of the agent each is
+    for, then from the DID itself. The core makes the decision, the same one
+    ``revoked_list_file`` makes for every other SDK.
     """
+    from vouch.delegation.grants import note_named_keys
+    from vouch.policy._names import callers_by_name, names_document
+
+    by_name = [] if policy is None else callers_by_name(names_document(policy))
+    roots = [] if policy is None else policy.trust.chain_roots()
+    named: Dict[str, Dict[str, str]] = {}
+    walked: List[Any] = []
+    for held in above:
+        if not isinstance(held, dict) or walked and walked[-1] != issuer_name(held):
+            break
+        subject = held.get("credentialSubject")
+        intent = subject.get("intent") if isinstance(subject, dict) else None
+        delegatee = intent.get("delegatee") if isinstance(intent, dict) else None
+        walked = walked or [issuer_name(held)]
+        # An agent that comes twice ends the walk: no real chain has one.
+        if not isinstance(delegatee, str) or delegatee in walked:
+            break
+        # What the policy says of one DID holds for that agent alone, so its
+        # key comes from the owner, or from a trusted root's own grant.
+        roots_word = len(walked) == 1 and walked[0] in roots
+        walked.append(delegatee)
+        # A grant names keys only when its post-quantum proof holds, under a
+        # key that it does not name itself.
+        if not _problem(held, policy, saved_keys, named, names_keys=True):
+            noted = note_named_keys(
+                named,
+                held,
+                require_post_quantum=True,
+                by_name=delegatee in by_name and not roots_word,
+            )
+            named = noted if isinstance(noted, dict) else named
+    return _problem(grant, policy, saved_keys, named)
+
+
+def _problem(
+    grant: Dict[str, Any],
+    policy: Any,
+    saved_keys: Optional[SavedKeys],
+    named: Mapping[str, Mapping[str, str]],
+    *,
+    names_keys: bool = False,
+) -> Optional[str]:
+    """:func:`signed_problem` for one grant, with the keys ``named`` by the
+    grants above it. ``names_keys``: its post-quantum proof must hold too,
+    under a key from elsewhere than a job card itself."""
     from vouch.timefmt import parse_protocol_time
     from vouch.verifier import Verifier
 
@@ -534,33 +585,27 @@ def signed_problem(
         moment = parse_protocol_time(grant.get("validFrom"))  # type: ignore[arg-type]
     except (TypeError, ValueError):
         return "it has no start date"
-    from vouch.job._rules import job_of
-
     pins = {} if policy is None else policy.trust.keys
     # The grant is checked as the policy's guard checks it: a policy that
     # takes a classical proof alone takes it here too. With no policy, the
     # verifier's default holds.
     options: Dict[str, Any] = {}
-    if policy is not None:
+    if names_keys:
+        options["require_post_quantum"] = True
+    elif policy is not None:
         options["require_post_quantum"] = policy.credential.require_post_quantum
     saved = {} if saved_keys is None else saved_keys(grant)
-    # A job card names its owner's ML-DSA key under the Ed25519 proof, and
-    # that key checks the card's second proof when nothing else gives one,
-    # as at every guard.
-    subject = grant.get("credentialSubject") or {}
-    root = not subject.get("parentGrantDigest") and not subject.get("delegationChain")
-    named = (job_of(grant) or {}).get("mldsaPublicKey") if root else None
-    owner = issuer_name(grant)
+    # An ML-DSA key a job card names for its own owner never counts: the card
+    # is signed with it. The key comes from a pin, a saved identity or the
+    # owner's DID document.
 
     def finder(suite: str) -> Callable[[str], Any]:
         def find(did: str) -> Any:
-            if did in pins:
-                return getattr(pins[did], suite)
+            key = getattr(pins[did], suite) if did in pins else None
             found = saved.get(suite)
-            key = None if found is None else found(did)
-            if key is None and suite == "mldsa" and did == owner:
-                return named
-            return key
+            if key is None and found is not None:
+                key = found(did)
+            return key if key is not None else named.get(did, {}).get(suite)
 
         return find
 

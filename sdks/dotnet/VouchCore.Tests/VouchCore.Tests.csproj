@@ -179,6 +179,10 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>job-calls.json</Link>
     </None>
+    <None Include="../../../test-vectors/delegatee-keys/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>delegatee-keys.json</Link>
+    </None>
     <None Include="../../../test-vectors/job/job-pass.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>job-pass.json</Link>

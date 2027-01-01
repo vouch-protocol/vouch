@@ -73,9 +73,9 @@ A verifier accepts each credential once, so verifying the same credential a seco
 
 One agent can hand another a smaller permission. A guard then lets a call run only when the permission covers it.
 
-Every credential here carries two signatures, Ed25519 and ML-DSA. A did:key name holds only the Ed25519 key. So the guard must be told both keys of every agent that signs, with `trustKey`.
+Every credential here carries two signatures, Ed25519 and ML-DSA. A did:key name holds only the Ed25519 key. So tell the guard both keys of the one at the start of the chain, with `trustKey`. Each grant names the keys of the agent it is for, when you give `delegate` that agent's `agentLine`. A company with fifty agents gives a server its own two keys, once.
 
-(`AgentIdentity` and `Rules` are new in 6.0.0)
+(`AgentIdentity` and `Rules` are new in 6.0.0, `agentLine` in 6.1.0)
 
 ```typescript
 import { AgentIdentity, Guard, Rules } from '@vouch-protocol-official/sdk';
@@ -85,21 +85,21 @@ const boss = await AgentIdentity.create(undefined, { persist: false });
 const helper = await AgentIdentity.create(undefined, { persist: false });
 
 // Delegate: the boss hands the helper a smaller permission
-const grant = await boss.delegate({ action: 'read', target: 'files', resource: 'reports', to: helper.did });
+const grant = await boss.delegate({ action: 'read', target: 'files', resource: 'reports', to: helper.agentLine });
 const credential = await helper.sign({
   action: 'read', target: 'files', resource: 'reports/q3', parentCredential: grant,
 });
 
 // Guard: only calls that start from the boss and match a rule may run
-let rules = new Rules({ target: 'files', trustedRoot: boss.did }).allow('read', { resource: 'reports/**' });
-for (const agent of [boss, helper]) {
-  // both public keys of each agent that signs
-  rules = rules.trustKey(agent.did, await agent.signer.getPublicKeyMultikey(), agent.signer.publicKeyMLDSAMultikey());
-}
+const rules = new Rules({ target: 'files', trustedRoot: boss.did })
+  .trustKey(boss.did, await boss.signer.getPublicKeyMultikey(), boss.signer.publicKeyMLDSAMultikey())
+  .allow('read', { resource: 'reports/**' });
 const guard = new Guard(rules, { audit: false }); // leave this out to keep a record of every decision
 const decision = await guard.check(credential, { action: 'read', resource: 'reports/q3' });
 console.log(decision.allowed); // true
 ```
+
+`decision.passport.keyNamedBy` says who named the caller's second key, when the guard has it from a grant alone. An agent that your policy names itself needs a key you pinned, or one that the company's own grant names.
 
 ### Why a check failed
 
@@ -133,7 +133,7 @@ console.log(result.revokedEntry); // set when your own revoked list refused it
 
 A policy can cap how long a grant may last. An `except` list leaves resources out of a rule. Rules written in code take the same limit: `new Rules({ credential: { maxGrantLifetime: '1h' } })`.
 
-(`credential.maxGrantLifetime`, `except`, `AgentIdentity` and `Rules` are new in 6.0.0)
+(`credential.maxGrantLifetime`, `except`, `AgentIdentity` and `Rules` are new in 6.0.0, `agentLine` in 6.1.0)
 
 ```typescript
 import { AgentIdentity, Guard, policyFromObject } from '@vouch-protocol-official/sdk';
@@ -152,7 +152,7 @@ const guard = new Guard(policyFromObject({
   target: 'files',
   trust: {
     roots: [boss.did],
-    keys: { [boss.did]: await keysOf(boss), [helper.did]: await keysOf(helper) },
+    keys: { [boss.did]: await keysOf(boss) }, // the grant names the helper's
   },
   credential: { maxGrantLifetime: '1h' }, // no grant may last longer than this
   rules: [{
@@ -162,7 +162,7 @@ const guard = new Guard(policyFromObject({
 }), { audit: false });
 
 const grant = await boss.delegate({
-  action: 'read', target: 'files', resource: 'reports', to: helper.did, validSeconds: 600,
+  action: 'read', target: 'files', resource: 'reports', to: helper.agentLine, validSeconds: 600,
 });
 for (const resource of ['reports/q3', 'reports/private/pay']) {
   const credential = await helper.sign({ action: 'read', target: 'files', resource, parentCredential: grant });
@@ -171,7 +171,7 @@ for (const resource of ['reports/q3', 'reports/private/pay']) {
 }
 
 const long = await boss.delegate({
-  action: 'read', target: 'files', resource: 'reports', to: helper.did, validSeconds: 7200,
+  action: 'read', target: 'files', resource: 'reports', to: helper.agentLine, validSeconds: 7200,
 });
 const credential = await helper.sign({ action: 'read', target: 'files', resource: 'reports/q3', parentCredential: long });
 console.log((await guard.check(credential, { action: 'read', resource: 'reports/q3' })).reason);
@@ -354,7 +354,7 @@ The credential comes in the handler's `credential` argument (removed before the 
 
 The answer a caller gets (`refusalPayload`, `refusalResponse`) has a `code` when its reason and detail have one, such as `nonce_replay` for a credential that was already used. For your own log, `decision.code` holds the exact code.
 
-For HTTP, `checkRequest(guard, request, { action })` takes a web-standard `Request`, reads the `Vouch-Credential` header, binds POST, PUT and PATCH bodies (and a DELETE body) by default, with a resource of `METHOD url#sha256:<hex>` (`bindBody: false` gives `METHOD url`). With `resource: 'reports/{name}'` and `params` (the route's path parameters: `c.req.param()` in Hono, `req.params` in Express) a grant for `reports` covers the route. `amount: 'body:total'` holds a spending cap in the caller's grant to what the request spends, here `total` in the JSON body. Write the place your handler reads: `body:total`, `path:total` (from `params`) or `query:total`. A plain `total` works too: it is read from `params`, or else from the JSON body, or from the query on a GET, and the guard logs once what to write. For an amount in the path: `checkRequest(guard, request, { action: 'pay', amount: 'path:total', params: c.req.param() })`. On a route with an amount, the query and a form may each have at most 500 fields, and a GET has no body. A request that also says it somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused. So is one that comes with an upload, or whose body something read before the guard, when the amount is in the URL. Set `bodyHasNoAmount: true` when the handler never takes the amount from the body. `refusalResponse(decision, action)` gives the matching 401, 403, 413 or 503. `requireAll(guard, handlers)` guards a list with one replay store. For MCP servers use `@vouch-protocol-official/mcp-guard` (`guardServer`, `McpServer`). A guard throws when it is built with a policy that cannot protect anything, and the policy file's sections are described in the main README.
+For HTTP, `checkRequest(guard, request, { action })` takes a web-standard `Request`, reads the `Vouch-Credential` header, or `vouchProtocol.credential` in a JSON body (for a credential larger than a header may be), binds POST, PUT and PATCH bodies (and a DELETE body) by default, with a resource of `METHOD url#sha256:<hex>` (`bindBody: false` gives `METHOD url`). With `bindBody: false` or `resource`, the signature does not cover the body, so the guard does not look in it, and `decision.lookedInBody` is false: use nothing from `vouchProtocol` there. `bodyCredential: true` takes a credential from the body there too, and the guard then refuses a body it cannot read whole as JSON. With `resource: 'reports/{name}'` and `params` (the route's path parameters: `c.req.param()` in Hono, `req.params` in Express) a grant for `reports` covers the route. `amount: 'body:total'` holds a spending cap in the caller's grant to what the request spends, here `total` in the JSON body. Write the place your handler reads: `body:total`, `path:total` (from `params`) or `query:total`. A plain `total` works too: it is read from `params`, or else from the JSON body, or from the query on a GET, and the guard logs once what to write. For an amount in the path: `checkRequest(guard, request, { action: 'pay', amount: 'path:total', params: c.req.param() })`. On a route with an amount, the query and a form may each have at most 500 fields, and a GET has no body. A request that also says it somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused. So is one that comes with an upload, or whose body something read before the guard, when the amount is in the URL. Set `bodyHasNoAmount: true` when the handler never takes the amount from the body. `refusalResponse(decision, action)` gives the matching 401, 403, 413 or 503. `requireAll(guard, handlers)` guards a list with one replay store. For MCP servers use `@vouch-protocol-official/mcp-guard` (`guardServer`, `McpServer`). A guard throws when it is built with a policy that cannot protect anything, and the policy file's sections are described in the main README.
 
 ### Job cards (new in 6.0.0)
 
@@ -365,7 +365,7 @@ import { AgentIdentity, Guard, MemoryJobStore, callMcpTool } from '@vouch-protoc
 
 const store = new MemoryJobStore();
 const card = await owner.jobCard('Look up 20 customers', {
-  to: agent.did, tools: [{ name: 'crm_lookup', arguments: ['customer_id'] }], target: 'acme-dev', store,
+  to: agent, tools: [{ name: 'crm_lookup', arguments: ['customer_id'] }], target: 'acme-dev', store,
   approve: (screen) => { console.log(screen); return true; },
 });
 const guard = new Guard(policy, { jobStore: store }); // the same store
@@ -378,7 +378,8 @@ await callMcpTool(agent, client, 'crm_lookup', { customer_id: 'C1' }, { parentCr
 - `store.read()` shows the counts and the calls that wait for you. Sign your yes to one of them with `owner.signJobApproval(card, request)` and keep it with `store.approve(n, approval, card)`. `owner.signJobStop(card)` signs a stop of that card, for `store.stop(stop, card)`.
 - `jobCardText`, `jobCardFromText` and `showJobCard` give the card's text and the screen the owner reads.
 - When the owner's key has an ML-DSA part, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44, and the guard checks both.
-- `agent.helper(...)` and `agent.signCall(...)` sign with the Ed25519 key alone by default. A helper is made while the job runs, so no guard can pin its ML-DSA key. A guard lets such a call through, with the post-quantum default left on, only under a card whose owner it pins with both keys in `trust.keys`: `"<owner DID>": {"ed25519": "z6Mk...", "mldsa": "u..."}`. Give `postQuantum: true` for an agent whose ML-DSA key the guard pins, since a pinned key always needs its proof.
+- `agent.helper(...)` and `agent.signCall(...)` sign with both keys, Ed25519 and ML-DSA. A helper gets both when it is made, and its grant names them. The card names the lead's keys when you make it `to: agent`. So a guard has to know one thing: the owner's two keys, in `trust.keys`: `"<owner DID>": {"ed25519": "z6Mk...", "mldsa": "u..."}`. A card for a DID alone, or a helper made with an older version, names no second key: when the guard pins the owner with both keys, it checks that agent's Ed25519 signature, and the log and the answer (`oneSignature`) name the agent. When the owner is not pinned this way, the guard refuses the call. To take one signature for every call, set `requirePostQuantum` to false in the policy's `credential`, make the card for the DID alone, and give `postQuantum: false` to both.
+- From 6.1.0, pass a helper as the `signer` of `signTools`, `signAiSdkTools` or `signMastraTools`, or call `callMcpTool(helper, ...)`, and each call is signed under the card the helper holds. Give the tool wrappers `guard` too, and it checks and counts each call before the tool runs: `signTools({ crm_lookup }, { signer: helper, guard })`. Leave `guard` out when the tool's server has a guard of its own. A tool that does not say which arguments it takes, such as a plain function in `signTools`, gets only the ones the card's line names; list the others in the `inputSchema` of `signAiSdkTools`. A lead that made helpers signs under its card, and a call outside it is refused. To sign an ordinary call on purpose, pass `signer: lead.signer`.
 - When a guard refuses a credential because it trusts a did:key with no ML-DSA key pinned, its log line says so and shows the pin to add. The caller is told no more than before.
 
 ### Stop an agent from code (new in SDK 6.0.0)
@@ -436,7 +437,17 @@ If your workloads already have SPIFFE identities, `SpiffeBindings` ties each age
 
 ### More things a guard can check
 
-- `checkAgentCard(guard, card)` checks the signed credential on an A2A Agent Card, and that every address in the card belongs to who signed it.
+- `checkAgentCard(guard, card)` checks the signed credential on an A2A Agent Card, and that every address in the card belongs to who signed it. A card that lists `A2A_EXTENSION_URI` in `capabilities.extensions` has its credential in that entry ([the guide](https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md)).
+- `agent.signAgentCard(card)` signs a card of your own:
+
+  ```ts
+  import { AgentIdentity } from '@vouch-protocol-official/sdk';
+
+  const agent = await AgentIdentity.create('agents.example.com', { persist: false });
+  const card = await agent.signAgentCard({ name: 'Billing agent', url: 'https://agents.example.com/a2a' });
+  // Serve it as it is at /.well-known/agent-card.json
+  ```
+
 - `checkToolCall(guard, toolCall, credential)` checks one tool call in the shape the OpenAI API gives it.
 - `new HasuraWebhook(guard, { resource }).authenticate(headers)` gives a Hasura role to a request whose credential passes.
 - `new Guard(policy, { revocationRegistry: new RevocationRegistry() })` refuses a DID that your own list, or the list its domain publishes, says is revoked.
@@ -457,7 +468,13 @@ import * as crypto from 'node:crypto';
 import { Signer, encodeEd25519Public, ed25519KeyFromDidKey, signTools, verify } from '@vouch-protocol-official/sdk';
 
 // Stands in for your key service.
-const pair = crypto.generateKeyPairSync('ed25519');
+// A new key made from 32 random bytes, safe to export on Node 20.
+const privateKey = crypto.createPrivateKey({
+  key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), crypto.randomBytes(32)]),
+  format: 'der',
+  type: 'pkcs8',
+});
+const pair = { privateKey, publicKey: crypto.createPublicKey(privateKey) };
 const raw = Buffer.from((pair.publicKey.export({ format: 'jwk' }) as { x: string }).x, 'base64url');
 const did = `did:key:${encodeEd25519Public(raw)}`;
 
@@ -533,11 +550,14 @@ const authority = await generateDidKeyIdentity();
 const privateKey = crypto.createPrivateKey({ key: JSON.parse(authority.privateKeyJwk), format: 'jwk' });
 const state = signAuthorityState(
   { issuerDid: authority.did!, authorityEpoch: 2, credentialId: 'urn:uuid:state-1', validFrom: new Date(), subjectDid: 'did:web:agent.example' },
-  { privateKey, verificationMethod: `${authority.did}#${authority.did!.slice('did:key:'.length)}` },
+  { privateKey, verificationMethod: `${authority.did}#${authority.did!.slice('did:key:'.length)}`,
+    mldsaSecretKey: authority.additionalKeys[0].privateKey }, // the state carries two signatures
 );
-console.log(verifyAuthorityState(state, authority.publicKeyJwk, new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')).proofValid); // true
+const mldsa = authority.additionalKeys[0].publicKey; // the authority's second public key
+const now = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+console.log(verifyAuthorityState(state, authority.publicKeyJwk, now, 30, { mldsaPublicKey: mldsa }).proofValid); // true
 
-const epochs = new AuthorityEpochs([authority.did!]);
+const epochs = new AuthorityEpochs({ [authority.did!]: { ed25519: null, mldsa } }); // a did:key holds its Ed25519 key
 console.log(epochs.publish(state)); // 2
 ```
 
@@ -559,23 +579,25 @@ Say what you expect before an action, and sign what came of it after. A reasoned
 
 (`commitOutcome`, `signReasonedAction` and `commitIntent` are new in 6.0.0)
 
+Every signed record carries two signatures, Ed25519 and ML-DSA (new in 6.1.0): budgets, reputation receipts, decision records, outcomes, audit heads and the rest. So a signer gives its ML-DSA key pair, and a check needs both public keys (`mldsaPublicKey`). To sign with one, say `postQuantum: false`. To read a record made with 6.0.0 or older, say `requirePostQuantum: false`.
+
 ```typescript
 import { generateDidKeyIdentity, decodeMultikey, commitOutcome, signReasonedAction, commitIntent } from '@vouch-protocol-official/sdk';
 
 const keys = await generateDidKeyIdentity();
 const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
 const verificationMethod = `${keys.did}#${keys.did!.slice('did:key:'.length)}`;
-const signer = { did: keys.did!, verificationMethod, seed, created: '2026-01-01T00:00:00Z' };
+const mldsa = keys.additionalKeys[0];
+const second = { mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: decodeMultikey(mldsa.publicKey).rawKey };
+const signer = { did: keys.did!, verificationMethod, seed, created: '2026-01-01T00:00:00Z', ...second };
 
 const commit = commitOutcome({ signer, claim: { price: 10 }, settlement: { method: 'oracle', resolutionCriteria: 'close' } });
 console.log(Object.keys(commit));
 
 const intent = { action: 'pay', target: 'account:9911' };
-// A reasoned action carries two proofs, Ed25519 and ML-DSA, so it takes the identity's ML-DSA key too.
-const mldsa = keys.additionalKeys[0];
 const reasoned = signReasonedAction({
   seed, issuerDid: keys.did!, verificationMethod, intent,
-  mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: decodeMultikey(mldsa.publicKey).rawKey,
+  ...second,
   justification: { intent, evidenceAnchors: [], commitmentLevel: 1 },
   validFrom: '2026-01-01T00:00:00Z', credentialId: 'urn:uuid:1',
 });
@@ -615,7 +637,13 @@ const parts = {
 };
 console.log((await thresholdAggregate(message, commitments, parts, group.groupPublicKey)).length); // 64
 
-const pair = crypto.generateKeyPairSync('ed25519');
+// A new key made from 32 random bytes, safe to export on Node 20.
+const privateKey = crypto.createPrivateKey({
+  key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), crypto.randomBytes(32)]),
+  format: 'der',
+  type: 'pkcs8',
+});
+const pair = { privateKey, publicKey: crypto.createPublicKey(privateKey) };
 const pq = generateMLDSAKeyPair();
 const signed = signDual(
   { '@context': ['https://www.w3.org/ns/credentials/v2'], id: 'urn:uuid:2', type: ['VerifiableCredential'], issuer: keys.did },

@@ -96,6 +96,15 @@ func (n Network) open(ctx context.Context, addresses []string, port int, host st
 type httpRefused struct {
 	why    string
 	status int
+	// unusable: the server answered, and it is no document or log.
+	unusable bool
+}
+
+// unusableAnswer reports whether err says that a server answered with no
+// document or log, which is no failed fetch.
+func unusableAnswer(err error) bool {
+	var refused *httpRefused
+	return errors.As(err, &refused) && refused.unusable
 }
 
 func (e *httpRefused) Error() string { return e.why }
@@ -140,7 +149,8 @@ func exchange(ctx context.Context, conn net.Conn, request []byte, kind string) (
 		if why, ok := answer["refusal"]; ok {
 			status := 0
 			_ = json.Unmarshal(answer["status"], &status)
-			return "", &httpRefused{why: textOf(why), status: status}
+			_, unusable := answer["unusable"]
+			return "", &httpRefused{why: textOf(why), status: status, unusable: unusable}
 		}
 		if text, ok := answer["text"]; ok {
 			return textOf(text), nil

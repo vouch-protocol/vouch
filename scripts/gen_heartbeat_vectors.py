@@ -285,6 +285,9 @@ class Agent:
 # The vitals service, made from settings the way `vouch vitals` makes it
 # ---------------------------------------------------------------------------
 
+# The authority states here are signed with Ed25519 alone, as 5.0.0 signs them.
+ONE_SIGNATURE = {"requirePostQuantumAuthorityStates": False}
+
 VITALS_DEFAULTS: Dict[str, Any] = {
     "agents": [],
     "acceptAnyDidKey": False,
@@ -339,6 +342,7 @@ def make_vitals(
         require_action_leaf_hashes=s["requireActionLeafHashes"],
         trusted_authorities=dict(s["trustedAuthorities"]) or None,
         max_authority_state_seconds=int(s["maxAuthorityStateSeconds"]),
+        require_post_quantum_authority_states=s.get("requirePostQuantumAuthorityStates", True),
         session_lineage=s["sessionLineage"],
         lapse_requires_reset=bool(s["lapseRequiresReset"]),
         lineage=LineageRegistry(path=lineage_path, exempt=agents, background_compaction=False),
@@ -403,6 +407,13 @@ def _lineage_view(vitals: Any, did: str) -> Dict[str, Any]:
     return out
 
 
+def _lineage_times(vitals: Any, did: str) -> Dict[str, Any]:
+    """When the chain head's session started (`at`) and last beat (`seen`),
+    as kept with lapseRequiresReset; checked by the Rust core's own test."""
+    head = vitals.lineage.head(did) or {}
+    return {k: head[k] for k in ("at", "seen") if k in head}
+
+
 class Script:
     """One vitals service script: settings, then events in order."""
 
@@ -437,6 +448,9 @@ class Script:
 
     def run(self) -> Dict[str, Any]:
         steps = []
+        if self.steps:
+            # The vitals service starts at the time of the first step.
+            CLOCK.now = self.steps[0][0]
         with vitals_of(
             {"settings": self.settings, "agentKeys": self.agent_keys, "revoked": self.revoked,
              "journal": self.journal}
@@ -494,6 +508,9 @@ def _run_event(vitals: Any, event: Dict[str, Any]) -> Dict[str, Any]:
         if isinstance(did, str) and isinstance(sid, str):
             out["session"] = _session_view(vitals.session_state(did, sid))
             out["lineage"] = _lineage_view(vitals, did)
+            times = _lineage_times(vitals, did)
+            if times:
+                out["lineageTimes"] = times
         return out
     if kind == "authorityState":
         kept, reason = vitals.push_authority_state(event["state"])
@@ -547,6 +564,7 @@ def authority_state(
         subject_did=subject,
         credential_id=f"urn:uuid:00000000-0000-4000-a000-{number:012x}",
         created=valid_from,
+        post_quantum=False,
     )
 
 
@@ -778,6 +796,7 @@ def vitals_scripts() -> List[Script]:
         .heartbeat(at(60), h1)
         .heartbeat(at(400), edited(n0, a.signer, issued_at=iso(at(400))))
     )
+    out.extend(_restart_scripts(val, a, agent))
     out.extend(_full_store_scripts(val, a, agent))
 
     # -- the canary chain ------------------------------------------------------
@@ -1313,6 +1332,72 @@ def _lineage_scripts(
     return out
 
 
+def _restart_scripts(val: Key, a: Key, agent: Callable[..., Agent]) -> List[Script]:
+    """With lapseRequiresReset, a vitals service that starts from its journal
+    (a restart) judges the head session by the last heartbeat it took."""
+    from vouch.heartbeat.lineage import opening_text, strip_sidecars
+
+    settings = {"did": val.did, "sessionLineage": "enforce", "lapseRequiresReset": True}
+    out: List[Script] = []
+    g = agent()
+    h0 = g.beat(at(0))
+    for i in (1, 2):
+        g.beat(at(60 * i))
+    entry = {"session": sid(1), "key": a.multikey, "opening": opening_text(strip_sidecars(h0))}
+    lines = [
+        {"op": "succ", "did": a.did, "pred": "genesis", "entry": entry},
+        {"op": "head", "did": a.did, "entry": dict(entry, at=iso(at(0)), seen=iso(at(120)))},
+    ]
+    journal = "".join(
+        json.dumps(line, separators=(",", ":"), sort_keys=True) + "\n" for line in lines
+    )
+    late = g.beat(at(419))
+    out.append(
+        Script(
+            "restart_keeps_a_beating_session",
+            "With lapseRequiresReset, the journal says the session's last heartbeat came "
+            "at 120 s, and it may be up to an interval (60 s) behind. The vitals service "
+            "starts at 419 s, less than a lapse time and an interval later: the session "
+            "goes on, and a heartbeat an interval after the record is written down.",
+            settings,
+            journal=journal,
+        )
+        .heartbeat(at(419), late)
+        .heartbeat(at(449), g.beat(at(449)))
+        .heartbeat(at(479), g.beat(at(479)))
+    )
+    g = agent()
+    for i in (0, 1, 2):
+        g.beat(at(60 * i))
+    out.append(
+        Script(
+            "restart_keeps_a_lapse",
+            "With lapseRequiresReset, the journal says the session's last heartbeat came "
+            "at 120 s. The vitals service starts at 420 s, a whole lapse time and the "
+            "interval the record may be behind later: the session has lapsed, and stays "
+            "lapsed.",
+            settings,
+            journal=journal,
+        ).heartbeat(at(420), g.beat(at(420)))
+    )
+    g = agent()
+    h0 = g.beat(at(0))
+    out.append(
+        Script(
+            "heartbeat_time_written_once_an_interval",
+            "With lapseRequiresReset, the time of a heartbeat taken is kept with the "
+            "session's chain head at most once an interval, so a restart judges the "
+            "session by its last heartbeat, give or take an interval.",
+            settings,
+        )
+        .heartbeat(at(0), h0)
+        .heartbeat(at(60), g.beat(at(60)))
+        .heartbeat(at(90), g.beat(at(90)))
+        .heartbeat(at(120), g.beat(at(120)))
+    )
+    return out
+
+
 def _full_store_scripts(val: Key, a: Key, agent: Callable[..., Agent]) -> List[Script]:
     """A store that is full while an agent's session is lapsed. The store
     lets the oldest quiet session go to make room, with lapseRequiresReset
@@ -1535,7 +1620,7 @@ def _authority_scripts(
     val: Key, a: Key, b: Key, auth: Key, auth2: Key, digest_of: Callable[[Any], str]
 ) -> List[Script]:
     out: List[Script] = []
-    trusted = {"did": val.did, "trustedAuthorities": {auth.did: auth.multikey}}
+    trusted = {"did": val.did, "trustedAuthorities": {auth.did: auth.multikey}, **ONE_SIGNATURE}
 
     def agent(state: Optional[Dict[str, Any]], n: int = 1) -> Agent:
         return Agent(a, sid(n), audience=val.did, authority_state=state)
@@ -1577,7 +1662,7 @@ def _authority_scripts(
         Script(
             "authority_issuer_untrusted",
             "A state from an authority this vitals service does not trust is refused.",
-            {"did": val.did, "trustedAuthorities": {auth2.did: auth2.multikey}},
+            {"did": val.did, "trustedAuthorities": {auth2.did: auth2.multikey}, **ONE_SIGNATURE},
         ).heartbeat(at(0), h0)
     )
     other = authority_state(auth, a.did, 4, number=3)
@@ -1688,6 +1773,7 @@ def _authority_scripts(
     both = {
         "did": val.did,
         "trustedAuthorities": {auth.did: auth.multikey, auth2.did: auth2.multikey},
+        **ONE_SIGNATURE,
     }
     g = agent(full, n=2)
     k0 = g.beat(at(1))
@@ -1761,7 +1847,7 @@ def _order_scripts(
 ) -> List[Script]:
     out: List[Script] = []
     auth = key("authority-1")
-    trusted = {"did": val.did, "trustedAuthorities": {auth.did: auth.multikey}}
+    trusted = {"did": val.did, "trustedAuthorities": {auth.did: auth.multikey}, **ONE_SIGNATURE}
     g = Agent(a, sid(1), audience=val.did)
     h0, h1 = g.beat(at(0)), g.beat(at(60))
     w0 = Agent(web, sid(1), audience=val.did).beat(at(0))
@@ -2808,6 +2894,7 @@ def receipt_cases() -> List[Dict[str, Any]]:
                 private_key=jwk_of[by.name],
                 did=by.did,
                 observed_at=observed,
+                post_quantum=False,
             )
 
     good = receipt("pass", at(0))
@@ -2860,6 +2947,7 @@ def receipt_cases() -> List[Dict[str, Any]]:
             private_key=jwk_of[prober.name],
             did=prober.did,
             observed_at=at(0),
+            post_quantum=False,
         )
         args.update(change)
         try:
@@ -2873,7 +2961,7 @@ def receipt_cases() -> List[Dict[str, Any]]:
                 "what": "A receipt that cannot be made.",
                 "kind": "build",
                 "input": {
-                    k if k != "observed_at" else "observedAt": (
+                    {"observed_at": "observedAt", "post_quantum": "postQuantum"}.get(k, k): (
                         iso(v) if isinstance(v, datetime) else v
                     )
                     for k, v in args.items()
@@ -2941,7 +3029,9 @@ def receipt_cases() -> List[Dict[str, Any]]:
         ("no_proof", {k: v for k, v in good.items() if k != "proof"}, prober, "No proof."),
     ]
     for name, credential, by, what in checks:
-        ok, subject = cr.verify_conformance_receipt(credential, public_key=by.multikey)
+        ok, subject = cr.verify_conformance_receipt(
+            credential, public_key=by.multikey, require_post_quantum=False
+        )
         out.append(
             {
                 "name": f"verify_{name}",
@@ -2972,7 +3062,11 @@ def receipt_cases() -> List[Dict[str, Any]]:
             now = at(when)
             expect: Dict[str, Any] = {}
             last = cr.last_conformant(
-                history, prober_public_key=prober.multikey, holder=holder.did, at_time=now
+                history,
+                prober_public_key=prober.multikey,
+                holder=holder.did,
+                at_time=now,
+                require_post_quantum=False,
             )
             expect["lastConformant"] = (
                 last.strftime("%Y-%m-%dT%H:%M:%S.%fZ") if last is not None else None
@@ -2984,6 +3078,7 @@ def receipt_cases() -> List[Dict[str, Any]]:
                 holder=holder.did,
                 half_life_days=30.0,
                 baseline=100.0,
+                require_post_quantum=False,
             )
             expect["revoke"] = cr.should_revoke(
                 history,
@@ -2991,6 +3086,7 @@ def receipt_cases() -> List[Dict[str, Any]]:
                 lapse_threshold_days=15,
                 prober_public_key=prober.multikey,
                 holder=holder.did,
+                require_post_quantum=False,
             )
             out.append(
                 {
@@ -3602,7 +3698,7 @@ def route_cases() -> List[Route]:
             headers={"authorization": f"Bearer {TOKEN}"},
         )
     )
-    trusted = {"did": val.did, "trustedAuthorities": {auth.did: auth.multikey}}
+    trusted = {"did": val.did, "trustedAuthorities": {auth.did: auth.multikey}, **ONE_SIGNATURE}
     state = authority_state(auth, a.did, 2, number=30)
     out.append(
         Route(

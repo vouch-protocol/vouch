@@ -157,7 +157,8 @@ sees or holds the device's key.</p>
 <ul>
 <li><strong>root:</strong>  the root Signer or AgentIdentity (the durable user identity).</li>
 <li><strong>device_did:</strong>  the DID of the device's own key (for example a did:key the
-device minted locally).</li>
+device minted locally). Give the line <code>vouch whoami --keys</code> prints on
+the device instead, and the grant names its post-quantum key too.</li>
 <li><strong>action / target / resource:</strong>  the scope the device is allowed to act within.</li>
 <li><strong>valid_seconds:</strong>  how long the device grant is valid (default 1 day).</li>
 <li><strong>reputation_score:</strong>  optional self-reported score in [0, 100].</li>
@@ -224,8 +225,9 @@ form.</li>
 <p>Which signatures: each credential needs its Ed25519 signature and, by
 default, its ML-DSA signature too. The keys in <code>trusted_root</code> are
 Ed25519 keys. A did:key names only its Ed25519 key, so pin each issuer's
-ML-DSA key with <code>mldsa_key_resolver</code>. A did:web or did:webvh issuer can
-publish it in its DID document instead.</p>
+ML-DSA key with <code>mldsa_key_resolver</code>. A grant may name its delegatee's
+key (<code>delegateeKeys</code>), and then the root's is the only one to pin. A
+did:web or did:webvh issuer can publish it in its DID document instead.</p>
 
 <p>Each credential's issuer is read as the <code>issuer</code> string, the first
 entry of an issuer list, or an issuer object's string <code>id</code>; anything

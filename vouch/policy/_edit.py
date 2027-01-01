@@ -31,7 +31,7 @@ from typing import (
     TypeVar,
 )
 
-from vouch._paths import path_as_found
+from vouch._paths import name_after, path_as_found
 from vouch.exceptions import PolicyError
 from vouch.policy import Policy, TrustPolicy
 from vouch.policy import _textedit
@@ -243,12 +243,19 @@ def _change(value: str, file: str, personal: bool, add: bool, confirmed: bool) -
     return RootChange(root, file, True, affected, anyone)
 
 
-def pin_mldsa_keys(file: str, pins: Mapping[str, str]) -> List[str]:
-    """Pin each ML-DSA public key in ``pins`` (did:key DID to its "u"
-    Multikey) in ``trust.keys`` of the policy in ``file``, beside the Ed25519
-    key the did:key names. A did:key names its Ed25519 key alone, so its
-    post-quantum proof is checked with the key pinned here. Returns the DIDs
-    whose pin is new or changed. Call it inside :func:`one_at_a_time`.
+def pin_entry(did: str, keys: Mapping[str, str]) -> Dict[str, str]:
+    """The ``trust.keys`` entry of a did:key with its post-quantum keys
+    (``{"mldsa", "slhdsa128"}``)."""
+    return {"ed25519": did[len("did:key:") :], **keys}
+
+
+def pin_keys(file: str, pins: Mapping[str, Mapping[str, str]]) -> List[str]:
+    """Pin the post-quantum public keys in ``pins`` (did:key DID to its
+    ``{"mldsa", "slhdsa128"}`` Multikeys) in ``trust.keys`` of the policy in
+    ``file``, beside the Ed25519 key the did:key names. A did:key names its
+    Ed25519 key alone, so its other proofs are checked with the keys pinned
+    here. Returns the DIDs whose pin is new or changed. Call it inside
+    :func:`one_at_a_time`.
 
     Pinning a key lets nobody new call: with trusted roots, the DID still
     needs a grant from a root. So a DID other than a root is pinned only when
@@ -275,7 +282,7 @@ def pin_mldsa_keys(file: str, pins: Mapping[str, str]) -> List[str]:
     trust: Dict[str, Any] = document["trust"]
     written: Dict[str, Any] = trust.setdefault("keys", {})
     changed: List[str] = []
-    for did, key in pins.items():
+    for did, keys in pins.items():
         if not did.startswith("did:key:"):
             raise PolicyError(
                 f"{did} is not a did:key: a did:web or did:webvh lists its ML-DSA key in its "
@@ -286,12 +293,12 @@ def pin_mldsa_keys(file: str, pins: Mapping[str, str]) -> List[str]:
                 f"pinning a key for {did} would let it call on its own, because {file} trusts "
                 "no root. Trust a root first: vouch trust DID"
             )
-        ed25519 = did[len("did:key:") :]
+        own = pin_entry(did, keys)
         entry = written.get(did)
         old = entry if isinstance(entry, dict) else {"ed25519": entry}
-        if old.get("ed25519") not in (None, ed25519):
+        if old.get("ed25519") not in (None, own["ed25519"]):
             raise PolicyError(f"{file} pins another Ed25519 key for {did}. Fix it by hand")
-        new = {**old, "ed25519": ed25519, "mldsa": key}
+        new = {**old, **own}
         if new != entry:
             written[did] = new
             changed.append(did)
@@ -449,6 +456,12 @@ def in_turns(change: Callable[[], T]) -> T:
         _held.until = None
 
 
+def deadline() -> float:
+    """Until when this change waits for its locks: :data:`LOCK_SECONDS` from
+    its start (:func:`in_turns`), or from now."""
+    return time.monotonic() + LOCK_SECONDS if _held.until is None else _held.until
+
+
 @contextlib.contextmanager
 def one_at_a_time(file: str, *others: str) -> Iterator[None]:
     """Hold the folder of ``file`` while its policy is read and written, so
@@ -486,7 +499,7 @@ def one_at_a_time(file: str, *others: str) -> Iterator[None]:
         :data:`LOCK_SECONDS`.
     """
     folder = os.path.dirname(os.path.realpath(file)) or "."
-    until = time.monotonic() + LOCK_SECONDS if _held.until is None else _held.until
+    until = deadline()
     with _folder_locked(folder, until) as flock, _lock_file(folder, until, flock):
         for each in (file, *others):
             clear_new_files(each)
@@ -509,7 +522,8 @@ def clear_new_files(file: str, ends: Pattern[str] = NEW_FILE) -> None:
     if os.path.join(folder or ".", LOCK_NAME) not in _held.locks:
         return
     for entry in os.listdir(folder):
-        if not entry.startswith(name + ".") or not ends.fullmatch(entry[len(name) + 1 :]):
+        end = name_after(entry, name)
+        if not end or end[0] != "." or not ends.fullmatch(end[1:]):
             continue
         left = os.path.join(folder, entry)
         until = time.monotonic() + RELEASE_SECONDS
@@ -530,7 +544,7 @@ def clear_new_files(file: str, ends: Pattern[str] = NEW_FILE) -> None:
             break
 
 
-def _busy(folder: str, hint: str = "") -> PolicyError:
+def folder_busy(folder: str, hint: str = "") -> PolicyError:
     return PolicyError(
         f"another program keeps the folder {folder} locked. Nothing was changed. Try again "
         f"when it is done{hint}"
@@ -543,10 +557,7 @@ def _folder_locked(folder: str, until: float) -> Iterator[bool]:
     if os.name != "posix":  # pragma: no cover - a folder cannot be locked there
         yield False
         return
-    import fcntl
-
     me = os.getpid()
-
     try:
         fd = os.open(folder, os.O_RDONLY | getattr(os, "O_CLOEXEC", 0))
     except OSError:
@@ -554,25 +565,40 @@ def _folder_locked(folder: str, until: float) -> Iterator[bool]:
         return
     held = False
     try:
-        while True:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                held = True
-            except BlockingIOError:
-                if time.monotonic() >= until:
-                    raise _busy(folder) from None
-                time.sleep(0.05)
-                continue
-            except OSError:  # a file system without locks
-                pass
-            break
+        held = flock_in_time(fd, folder, until)
         yield held
     finally:
         # Closing it is not enough: a child forked meanwhile has it open too,
         # and would keep the lock. That child must not let it go either.
         if held and os.getpid() == me:
+            import fcntl
+
             fcntl.flock(fd, fcntl.LOCK_UN)
         os.close(fd)
+
+
+def flock_in_time(fd: int, folder: str, until: float) -> bool:
+    """``flock`` on the open file ``fd``, which keeps the changes in ``folder``
+    apart, waited for until ``until``. False: this system or this disk has no
+    such lock.
+
+    Raises:
+      PolicyError: something else kept it for all that time.
+    """
+    try:
+        import fcntl
+    except ImportError:  # pragma: no cover - not POSIX
+        return False
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            if time.monotonic() >= until:
+                raise folder_busy(folder) from None
+            time.sleep(0.05)
+        except OSError:  # a file system without locks
+            return False
 
 
 def _lock_rule(rule: str, **members: Any) -> Dict[str, Any]:
@@ -612,7 +638,7 @@ def _lock_file(folder: str, until: float, flock: bool) -> Iterator[None]:
             # Taken away when its program has ended (core/vouch-core/src/lock_owner.rs).
             looked = _lock_rule("lockClear", path=os.path.abspath(lock), flock=flock)
             if not looked["cleared"] and time.monotonic() >= until:
-                raise _busy(folder, looked["hint"]) from None
+                raise folder_busy(folder, looked["hint"]) from None
             time.sleep(0.05)
             continue
         except (FileNotFoundError, NotADirectoryError):
@@ -626,7 +652,7 @@ def _lock_file(folder: str, until: float, flock: bool) -> Iterator[None]:
             if not denied and e.errno != errno.EBUSY:
                 raise OSError(e.errno, e.strerror, folder) from None
             if time.monotonic() >= until:
-                raise _busy(folder) from None
+                raise folder_busy(folder) from None
             time.sleep(0.05)
             continue
         break

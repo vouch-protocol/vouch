@@ -65,6 +65,12 @@ public struct HttpRoute {
     /// as an upload. Such a body is refused otherwise. A plain name is then a path
     /// parameter only. With `"body:total"` it changes nothing.
     public var bodyHasNoAmount: Bool
+    /// Whether a route with a `resource` of its own, or with `bindBody` off, takes a
+    /// credential from the JSON body too, as any other route does. The guard then
+    /// reads every body to its end, and refuses one that is not plain JSON or is over
+    /// the limit, a body sent with a GET, and a request that uses both places (new in
+    /// 5.1.0).
+    public var bodyCredential: Bool
     /// The header that carries the credential.
     public var header: String
     /// The header that carries a LivePass.
@@ -74,8 +80,8 @@ public struct HttpRoute {
     /// `"files/{path...}"`.
     public init(
         action: String, resource: String? = nil, params: [String: String] = [:], bindBody: Bool = true,
-        amount: String? = nil, bodyHasNoAmount: Bool = false, header: String = "Vouch-Credential",
-        livePassHeader: String = "Vouch-Live-Pass"
+        amount: String? = nil, bodyHasNoAmount: Bool = false, bodyCredential: Bool = false,
+        header: String = "Vouch-Credential", livePassHeader: String = "Vouch-Live-Pass"
     ) throws {
         if resource != nil || amount != nil {
             let answer = try GuardCore().askGuard([
@@ -90,6 +96,7 @@ public struct HttpRoute {
         self.bindBody = bindBody
         self.amount = amount
         self.bodyHasNoAmount = bodyHasNoAmount
+        self.bodyCredential = bodyCredential
         self.header = header
         self.livePassHeader = livePassHeader
     }
@@ -107,6 +114,9 @@ public struct HttpDecision {
     public let body: String
     /// The bytes that were checked, when the guard read the body. Give these to the handler.
     public let requestBody: Data?
+    /// Whether the guard looked for a credential in the body. When it is false, nobody
+    /// checked a `vouchProtocol` member there, so do not use one (new in 5.1.0).
+    public let lookedInBody: Bool
 
     /// Whether the handler may run.
     public var allowed: Bool { decision.allowed }
@@ -145,6 +155,7 @@ public struct HttpGuard: Sendable {
     /// Whether `call` may run on `route`. It never throws: what goes wrong is a refusal.
     public func check(_ call: HttpCall, _ route: HttpRoute) -> HttpDecision {
         var read: Data?
+        var looked = false
         let path = call.target.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
         var seen = [
             Json.Member("action", .string(route.action)),
@@ -174,6 +185,7 @@ public struct HttpGuard: Sendable {
                     }
                 }
                 if asked["next"]?.string == "done" { return try gate.refusedByCore(asked) }
+                if case .bool(let did)? = asked["lookedInBody"] { looked = did }
                 guard let made = asked["call"], let members = made.members else { throw GuardFailure.badAnswer }
                 // The workload comes from the client certificate alone: the core
                 // never reads one from the request.
@@ -188,7 +200,7 @@ public struct HttpGuard: Sendable {
             throw GuardFailure.badAnswer
         }
         let spanned = gate.spanned("http", sent) { decision }
-        return answer(spanned, route.action, read)
+        return answer(spanned, route.action, read, looked)
     }
 
     /// The question `httpCall` answers.
@@ -216,6 +228,7 @@ public struct HttpGuard: Sendable {
                     Json.Member("params", .object(route.params.map { Json.Member($0.key, .string($0.value)) })),
                     Json.Member("bindBody", .bool(route.bindBody)), Json.Member("amount", .text(route.amount)),
                     Json.Member("bodyHasNoAmount", .bool(route.bodyHasNoAmount)),
+                    Json.Member("bodyCredential", .bool(route.bodyCredential)),
                     Json.Member("amountLine", .string("amount: \"{}\"")),
                     Json.Member("header", .string(route.header)),
                     Json.Member("livePassHeader", .string(route.livePassHeader)),
@@ -223,9 +236,10 @@ public struct HttpGuard: Sendable {
         ]
     }
 
-    private func answer(_ decision: Decision, _ action: String, _ read: Data?) -> HttpDecision {
+    private func answer(_ decision: Decision, _ action: String, _ read: Data?, _ looked: Bool) -> HttpDecision {
         if decision.allowed {
-            return HttpDecision(decision: decision, status: 200, contentType: "", body: "", requestBody: read)
+            return HttpDecision(
+                decision: decision, status: 200, contentType: "", body: "", requestBody: read, lookedInBody: looked)
         }
         let said = try? gate.core.askGuard([
             Json.Member("fn", .string("httpAnswer")),
@@ -240,6 +254,6 @@ public struct HttpGuard: Sendable {
         if case .number(let text)? = said?["status"], let number = Int(text) { status = number }
         return HttpDecision(
             decision: decision, status: status, contentType: said?["contentType"]?.string ?? "application/json",
-            body: said?["body"]?.string ?? #"{"error":"refused"}"#, requestBody: read)
+            body: said?["body"]?.string ?? #"{"error":"refused"}"#, requestBody: read, lookedInBody: looked)
     }
 }

@@ -20,7 +20,7 @@ public class LimitHardeningTests
         => Budgets.BuildBudgetCredential(_boss, new NewBudget(_agent.Did, "USD") { Daily = daily, PerCounterparty = perPayee });
 
     private BudgetVerifier Verifier(string credential, ILimitStore store)
-        => new(credential, LimitShared.Key(_boss), _agent.Did, store);
+        => new(credential, LimitShared.Key(_boss), _agent.Did, store, mldsaPublicKey: LimitShared.MldsaKey(_boss));
 
     private static Payment Usd(string amount, string? payee = null) => new(amount) { Currency = "USD", Counterparty = payee };
 

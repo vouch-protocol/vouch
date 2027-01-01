@@ -55,6 +55,12 @@ public sealed record Call(string Action, string Resource)
     public IReadOnlyList<byte[]>? PeerCertificate { get; init; }
 
     /// <summary>
+    /// The DIDs your own code gives something to, outside the policy (a role for one DID, say).
+    /// The guard checks a call by one of them as it does one by a DID its policy names.
+    /// </summary>
+    public IReadOnlyCollection<string>? CallersByName { get; init; }
+
+    /// <summary>
     /// The call's arguments, as the text of a JSON object, for a call under a job card:
     /// the card's lines read them, and the counter counts them. Such a call signs
     /// <see cref="Job.CallResource"/> of these arguments, so give that as <see cref="Resource"/>.
@@ -83,6 +89,12 @@ public sealed record Call(string Action, string Resource)
         if (peer is not null) writer.WriteText("peerSpiffeId", peer);
         if (SpiffeBinding is not null) writer.WriteJson("spiffeBinding", SpiffeBinding);
         if (PeerRead) writer.WriteBoolean("peerRead", true);
+        if (CallersByName is { Count: > 0 })
+        {
+            writer.WriteStartArray("callersByName");
+            foreach (string did in CallersByName) writer.WriteStringValue(did);
+            writer.WriteEndArray();
+        }
         writer.WriteEndObject();
     }
 }
@@ -280,7 +292,9 @@ public sealed class GuardOptions
     /// that checks it. It is handed the DID, and the live pass that came with
     /// the call as JSON, or null when none came. Say who said an epoch:
     /// <c>{"lastSeenEpoch":{"by":{"did:web:authority.example":3}}}</c>. What an
-    /// authority on this server's own revoked list said does not count.
+    /// authority on this server's own revoked list said does not count. A state given
+    /// here carries two signatures: name each trusted authority with both keys, or set
+    /// <c>requirePostQuantum</c> to false for states made with 5.0.0 or older.
     /// </summary>
     public Func<string, string?, string?>? AuthoritySource { get; init; }
 
@@ -557,7 +571,10 @@ public sealed partial class Guard : IDisposable
     /// </summary>
     /// <param name="request">The signed call, exactly as it was received.</param>
     /// <param name="options">What else came with the call, such as the live pass. The action, resource and arguments come only from the request.</param>
-    public Decision CheckCall(string? request, CheckCallOptions? options = null)
+    public Decision CheckCall(string? request, CheckCallOptions? options = null) => CheckCall(request, options, null);
+
+    /// <summary><paramref name="after"/>: the other guards of the same tool that let this very credential through a moment ago.</summary>
+    internal Decision CheckCall(string? request, CheckCallOptions? options, IReadOnlyCollection<Guard>? after)
     {
         JsonObject read;
         string? action = null;
@@ -596,6 +613,7 @@ public sealed partial class Guard : IDisposable
                 SpiffeBinding = options?.SpiffeBinding,
                 PeerRead = options?.PeerRead ?? false,
                 PeerCertificate = options?.PeerCertificate,
+                CallersByName = options?.CallersByName,
             };
             credential = LimitRules.Obj(read["credential"]).ToJsonString(TrustNative.Writing);
             jobArguments = LimitRules.Obj(call["arguments"]);
@@ -613,7 +631,7 @@ public sealed partial class Guard : IDisposable
             // The certificate is read once, so every round decides on the same workload.
             string? peer = PeerOf(checkedCall);
             return Decide(Input(credential, w => checkedCall.Write(w, peer)), checkedCall.LivePass, true, arguments, job: jobArguments,
-                signed: new(credential, checkedCall.LivePass, checkedCall.SessionProof));
+                signed: new(credential, checkedCall.LivePass, checkedCall.SessionProof, after));
         }, Plain(checkedCall));
     }
 
@@ -631,6 +649,14 @@ public sealed partial class Guard : IDisposable
             return Decide(Input(credential, w => call.Write(w, peer, withAmount: false)), call.LivePass, call.Consume, default, amount,
                 job: call.JobArguments(), signed: new(credential, call.LivePass, call.SessionProof));
         }, Plain(call));
+
+    /// <summary>
+    /// The A2A extension of Vouch Protocol. An agent card that declares it holds its credential in the
+    /// <c>params</c> of that declaration, and a signed call goes in the <c>metadata</c> of an A2A message
+    /// under it.
+    /// </summary>
+    public const string A2AExtensionUri =
+        "https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md";
 
     /// <summary>
     /// Whether the credential of an A2A agent card is good for the card. A card is shown to many, so its
@@ -1203,6 +1229,11 @@ public sealed partial class Guard : IDisposable
                     if (!AuditReady()) return Decision.AuditNotWritten(null);
                     now = Later(now);
                     taken = TakeJob(answer.GetProperty("take"), jobArguments, now, signed);
+                    // Counted a moment ago by another guard of the same tool, in this very store. Without a store
+                    // of their own, two guards count in the same folder store.
+                    if (LimitRules.TextIfAny(taken["answer"]) == "already_used"
+                        && signed?.After?.Any(g => ReferenceEquals(g._jobStore, _jobStore)) == true)
+                        taken = new JsonObject { ["answer"] = "allowed" };
                     break;
                 case "fetch":
                     Fetch(answer.GetProperty("fetch"), livePass, answers, spent, amount);
@@ -1225,7 +1256,7 @@ public sealed partial class Guard : IDisposable
                     // A call the trail cannot record is refused before its credential is used up, so it
                     // can be sent again.
                     if (!AuditReady()) return Decision.AuditNotWritten(Decision.Read(answer.GetProperty("ifUsed"), arguments));
-                    if (MarkUsed(answer, now) is { } notFirst) return notFirst;
+                    if (MarkUsed(answer, now, signed?.After?.Any(g => ReferenceEquals(g._store, _store)) == true) is { } notFirst) return notFirst;
                     marked = true;
                     break;
                 case "done":
@@ -1311,8 +1342,11 @@ public sealed partial class Guard : IDisposable
         };
     }
 
-    /// <summary>A signed call as it came: its credential, live pass and session proof, each as JSON or null.</summary>
-    private sealed record SignedCall(string? Credential, string? LivePass, string? SessionProof);
+    /// <summary>
+    /// A signed call as it came: its credential, live pass and session proof, each as JSON or null, and the other
+    /// guards of the same tool that let this very credential through a moment ago.
+    /// </summary>
+    private sealed record SignedCall(string? Credential, string? LivePass, string? SessionProof, IReadOnlyCollection<Guard>? After = null);
 
     /// <summary>Get what the core asks for. What cannot be had is null, never left out, and the core refuses a call that needs it.</summary>
     private void Fetch(JsonElement wanted, string? livePass, JsonObject answers, Stopwatch spent, Func<double?>? amount)
@@ -1347,6 +1381,11 @@ public sealed partial class Guard : IDisposable
                 try
                 {
                     found[name] = fetch(name, livePass);
+                }
+                catch (Exception e) when (e.GetBaseException() is SafeFetchException { Unusable: true } && (kind.Name is "documents" or "logs"))
+                {
+                    // The server answered with no document or log: the core refuses an empty one.
+                    found[name] = kind.Name == "logs" ? new JsonObject { ["text"] = "", ["seen"] = _seen.Get(name) } : "";
                 }
                 catch (Exception)
                 {
@@ -1391,8 +1430,10 @@ public sealed partial class Guard : IDisposable
     /// <summary>
     /// Mark the credential used. Null on its first use, else the core's answer for what
     /// the store said. A job's mark has no decision for a first use: the core is asked again.
+    /// <paramref name="before"/>: another guard of the same tool marked it in this very store a
+    /// moment ago, which is no second use.
     /// </summary>
-    private Decision? MarkUsed(JsonElement answer, DateTimeOffset now)
+    private Decision? MarkUsed(JsonElement answer, DateTimeOffset now, bool before = false)
     {
         JsonElement replay = answer.GetProperty("replay");
         string? key = replay.GetProperty("key").GetString();
@@ -1416,7 +1457,7 @@ public sealed partial class Guard : IDisposable
         {
             return failed;
         }
-        if (!firstUse) return used;
+        if (!firstUse && !before) return used;
         if (Later(now) > expiresAt) throw new InvalidOperationException(Ended);
         // A binding may end while the store is asked.
         if (answer.TryGetProperty("bindingUntil", out JsonElement until) && (Later(now) - DateTimeOffset.UnixEpoch).TotalSeconds > until.GetDouble())

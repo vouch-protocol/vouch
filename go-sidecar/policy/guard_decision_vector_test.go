@@ -200,7 +200,7 @@ func publishedEpochs(t *testing.T, states []map[string]any) *signer.AuthorityEpo
 	for _, state := range states {
 		trusted[state["issuer"].(string)] = nil // a did:key holds its own key
 	}
-	epochs, err := signer.NewAuthorityEpochs(trusted)
+	epochs, err := signer.NewAuthorityEpochs(trusted, signer.AuthorityChecking{RequirePostQuantum: signer.Bool(false)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,11 +252,15 @@ func passportValue(p *signer.CredentialPassport) any {
 	}
 	chain := []signer.DelegationLink{}
 	chain = append(chain, p.DelegationChain...)
-	return map[string]any{
+	said := map[string]any{
 		"sub": p.Sub, "issuer": p.Issuer, "validFrom": p.ValidFrom, "validUntil": p.ValidUntil,
 		"credentialId": p.CredentialID, "intent": p.Intent, "reputationScore": p.ReputationScore,
 		"delegationChain": chain, "parentGrantDigest": orNil(p.ParentGrantDigest),
 	}
+	if p.KeyNamedBy != "" {
+		said["keyNamedBy"] = p.KeyNamedBy
+	}
+	return said
 }
 
 func vectorCall(t *testing.T, given map[string]any) signer.GuardCall {
@@ -482,6 +486,11 @@ var goWords = map[string]map[string]any{
 		"detail": "did:web:\ufffd.example", "issuer": "did:web:\ufffd.example", "log": something,
 	},
 	"grants: a running copy passes its grant on": {"note": nil, "log": something},
+	// The host here looks the key up itself, so the guard is told that there is
+	// none, and not why. TestADeactivatedDIDIsNamedInTheNote is the guard that
+	// reads the log.
+	"logs: the DID was given up":                        {"note": nil, "log": something},
+	"logs: the DID was given up since its log was seen": {"note": nil, "log": something},
 }
 
 func compareWithVector(t *testing.T, given *guardCase, expect map[string]any, replay *markedOnce, seen map[string]string, asked map[string][]string) {

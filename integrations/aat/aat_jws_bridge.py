@@ -36,10 +36,9 @@ from typing import Any, Callable, Dict, Mapping, MutableSet, Optional, Sequence,
 
 from vouch import AgentIdentity, Call, Guard
 from vouch._operator_grant import NO_GRANT
-from vouch.delegation.grants import grant_chain
+from vouch.delegation.grants import delegatee_members, grant_chain
 from vouch.job import FileJobStore, JobStore, MemoryJobStore, sign_stop
 from vouch.job._rules import (
-    MLDSA44_SUITE,
     call_resource,
     issue,
     new_ids,
@@ -51,6 +50,7 @@ from vouch.policy import Rules
 
 from .aat_jws import (
     AatJwsResult,
+    PopReplayStore,
     TrustAnchor,
     VerificationParams,
     VerificationPolicy,
@@ -136,8 +136,11 @@ class AatVouchBridge:
         self.expected_root_hash = expected_root_hash
         self.target = target
         self.params = params or VerificationParams()
+        # PoP replay protection is on unless the policy turns it off.
         self.policy = policy or VerificationPolicy()
-        self._replay_store: MutableSet[str] = replay_store if replay_store is not None else set()
+        self._replay_store: MutableSet[str] = (
+            replay_store if replay_store is not None else PopReplayStore()
+        )
         self._lock = threading.Lock()
         self._base_clock: Callable[[], datetime] = (
             clock if clock is not None else lambda: datetime.now(timezone.utc)
@@ -162,11 +165,11 @@ class AatVouchBridge:
             store_id=self.store.store_id,
             now=now_text(start_dt),
             owner_did=owner_signer.get_did(),
-            agent_did=self.lead.did,
+            agent=self.lead,
             target=self.target,
             mldsa_public_key=mldsa,
         )
-        suites = None if mldsa is None else [MLDSA44_SUITE]
+        suites = None if mldsa is None else [owner_signer._mldsa_suite()]
         made = NO_GRANT.grant(
             owner_signer,
             issued["intent"],
@@ -271,6 +274,33 @@ class AatVouchBridge:
             return self._locked_now
         return _require_aware_utc(self._base_clock(), "clock()").replace(microsecond=0)
 
+    @staticmethod
+    def _replay_decision(tool: str, reason: str) -> BridgeDecision:
+        """The refusal at step 7i: `aat_pop_share_full` when a share of the
+        replay store is full (try again soon), else `aat_step_7i` (replayed,
+        or too old to check)."""
+        result = AatJwsResult(verdict="DENY", step="7i", reason=reason)
+        code = "aat_pop_share_full" if PopReplayStore.is_full(reason) else "aat_step_7i"
+        return BridgeDecision(
+            allowed=False,
+            tool=tool,
+            refused_by="aat",
+            code=code,
+            reason=reason,
+            aat_result=result,
+        )
+
+    def _replay_refusal(
+        self, pop_jti: str, pop_iat: int, moment: int, holder: str, tree: str
+    ) -> Optional[str]:
+        """Why this PoP must be refused as a replay (step 7i), or None."""
+        store = self._replay_store
+        if isinstance(store, PopReplayStore):
+            return store.check(pop_jti, pop_iat, moment, self.params.pop_window, holder, tree)
+        if pop_jti in store:
+            return f"replayed PoP jti: {pop_jti!r}"
+        return None
+
     def _worker_for_leaf(
         self,
         leaf_jwk: Mapping[str, Any],
@@ -292,16 +322,13 @@ class AatVouchBridge:
             "action": list(self._card_actions),
             "target": self.target,
             "resource": f"job:{self.card_id}",
-            "delegatee": helper.did,
+            # Names the worker's own ML-DSA key too, so nobody has to pin it.
+            **delegatee_members(helper),
         }
         child_grant = self.lead.signer.sign(
             intent=child_intent,
             parent_credential=[self.card],
             valid_seconds=card_lifetime,
-            # A worker is made while the job runs, so nobody can pin its ML-DSA
-            # key: under the owner's card it signs with Ed25519 alone, as
-            # AgentIdentity.helper() and sign_call() do.
-            post_quantum=False,
             valid_from=self._card_valid_from_dt,
         )
         chain = grant_chain([self.card], child_grant)
@@ -452,6 +479,16 @@ class AatVouchBridge:
             if isinstance(aat_res.pop_claims, Mapping) and "jti" in aat_res.pop_claims
             else ""
         )
+        pop_iat_value = (
+            aat_res.pop_claims.get("iat") if isinstance(aat_res.pop_claims, Mapping) else None
+        )
+        holder = jwk_thumbprint(aat_res.leaf.cnf_jwk)
+        tree = PopReplayStore.tree_of(aat_res.root.iss, aat_res.root.jti)
+        pop_iat = (
+            pop_iat_value
+            if isinstance(pop_iat_value, int) and not isinstance(pop_iat_value, bool)
+            else moment
+        )
 
         if args_json is not None:
             plain_args = json.loads(args_json)
@@ -464,20 +501,13 @@ class AatVouchBridge:
             self._locked_now = moment_dt
             try:
                 # Step 7i replay check BEFORE spending a Vouch Protocol job slot.
-                if self.policy.track_pop_jti and pop_jti in self._replay_store:
-                    replayed = AatJwsResult(
-                        verdict="DENY",
-                        step="7i",
-                        reason=f"replayed PoP jti: {pop_jti!r}",
-                    )
-                    return BridgeDecision(
-                        allowed=False,
-                        tool=tool,
-                        refused_by="aat",
-                        code="aat_step_7i",
-                        reason=replayed.reason,
-                        aat_result=replayed,
-                    )
+                refused = (
+                    self._replay_refusal(pop_jti, pop_iat, moment, holder, tree)
+                    if self.policy.track_pop_jti
+                    else None
+                )
+                if refused is not None:
+                    return self._replay_decision(tool, refused)
 
                 if tool not in self._card_actions:
                     return BridgeDecision(
@@ -520,7 +550,6 @@ class AatVouchBridge:
                         },
                         parent_credential=helper_chain,
                         valid_seconds=min(60, call_remaining),
-                        post_quantum=False,
                         valid_from=moment_dt,
                     )
                 except (TypeError, ValueError) as exc:
@@ -557,7 +586,16 @@ class AatVouchBridge:
 
                 # Both AAT -02 and Vouch Protocol job guard allowed -> commit PoP jti.
                 if self.policy.track_pop_jti:
-                    self._replay_store.add(pop_jti)
+                    store = self._replay_store
+                    if isinstance(store, PopReplayStore):
+                        late = store.remember(
+                            pop_jti, pop_iat, moment, self.params.pop_window, holder, tree
+                        )
+                        if late is not None:
+                            # Another bridge sharing the store took it first.
+                            return self._replay_decision(tool, late)
+                    else:
+                        store.add(pop_jti)
 
                 linked_cred: Optional[Dict[str, Any]] = None
                 if issue_vouch_credential:
@@ -570,7 +608,6 @@ class AatVouchBridge:
                         args=plain_args,
                         now=moment_dt,
                         parent_credential=helper_chain,
-                        post_quantum=False,
                     )
 
                 return BridgeDecision(

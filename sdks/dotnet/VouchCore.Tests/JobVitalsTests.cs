@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json.Nodes;
+using System.Threading.Tasks;
 using VouchProtocol.Core;
 using Xunit;
 
@@ -67,7 +69,7 @@ public sealed class JobVitalsTests : IDisposable
         private readonly string _home = Directory.CreateTempSubdirectory("vouch-vitals-net-").FullName;
         internal readonly string Url, Vitals, StoreId;
 
-        internal PythonVitals(string owner)
+        internal PythonVitals(string owner, bool bothSignatures)
         {
             var start = new ProcessStartInfo(Python)
             {
@@ -75,6 +77,7 @@ public sealed class JobVitalsTests : IDisposable
             };
             start.ArgumentList.Add(Path.Combine(Repo, "packages", "sdk-ts", "tests", "helpers", "vitals_counter.py"));
             start.ArgumentList.Add(owner);
+            if (bothSignatures) start.ArgumentList.Add("--both-signatures");
             start.Environment["PYTHONPATH"] = Repo;
             start.Environment["HOME"] = _home;
             start.Environment["VOUCH_DIR"] = Path.Combine(_home, ".vouch");
@@ -133,10 +136,15 @@ public sealed class JobVitalsTests : IDisposable
         internal VitalsJobStore Store(string? vitals = null, string? storeId = null)
             => new(Vitals.Url, vitals ?? Vitals.Vitals, storeId ?? Vitals.StoreId);
 
-        internal Guard Server(IJobStore store)
+        // ``owner`` is a trusted owner's agent line. When it names the owner's ML-DSA key, the
+        // guard pins that key and asks for both signatures, as by default.
+        internal Guard Server(IJobStore store, string? owner = null)
         {
-            Policy policy = Policy.FromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + Owner.Did + "\"]},"
-                + "\"checks\":{\"revocation\":false},\"credential\":{\"requirePostQuantum\":false},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
+            string[] line = (owner ?? Owner.Did).Split('=', 2);
+            bool both = line.Length == 2;
+            string keys = both ? ",\"keys\":{\"" + line[0] + "\":{\"ed25519\":\"" + line[0]["did:key:".Length..] + "\",\"mldsa\":\"" + line[1] + "\"}}" : "";
+            Policy policy = Policy.FromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + line[0] + "\"]" + keys + "},"
+                + "\"checks\":{\"revocation\":false},\"credential\":{\"requirePostQuantum\":" + (both ? "true" : "false") + "},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
             return new Guard(policy, new GuardOptions { ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, Log = _ => { }, JobStore = store });
         }
 
@@ -174,7 +182,7 @@ public sealed class JobVitalsTests : IDisposable
         internal void Op(string what) => Vitals.Send(new JsonObject { ["op"] = what });
     }
 
-    private Family NewFamily() => new(owner => _vitals = new PythonVitals(owner));
+    private Family NewFamily(bool bothSignatures = false) => new(owner => _vitals = new PythonVitals(owner, bothSignatures));
 
     [Fact]
     public void KeepsOneLimitOneUseAndOneStopAcrossDotNetAndPythonGuards()
@@ -311,6 +319,66 @@ public sealed class JobVitalsTests : IDisposable
     }
 
     /// <summary>A counter elsewhere that counts every call and then says <c>look</c> at the last look.</summary>
+    /// <summary>
+    /// A call under a card that a vitals service counts carries the job pass and session proof of
+    /// the agent's heartbeats: an MCP call, and a wrapped tool with a guard. Without them the guard
+    /// refuses it.
+    /// </summary>
+    [Fact]
+    public async Task ACallUnderAVitalsCardCarriesItsJobPassAndSessionProof()
+    {
+        if (!CanRun()) return;
+        Family f = NewFamily(bothSignatures: true); // both signatures on everything, as by default
+        AgentIdentity agent = AgentIdentity.Create();
+        JsonObject made = f.Vitals.Send(new JsonObject { ["op"] = "vitalsCard", ["agent"] = agent.AgentLine() });
+        string url = made["url"]!.GetValue<string>(), vitals = made["vitals"]!.GetValue<string>();
+        Guard guard = f.Server(new VitalsJobStore(url, vitals, vitals), made["owner"]!.GetValue<string>());
+        AgentIdentity helper = agent.Helper(new[] { "run_tests" }, new HelperOptions { ParentCredential = made["card"]!.ToJsonString() });
+        string? code = null;
+        var session = new McpSession(
+            _ => Task.FromResult("{\"tools\":[{\"name\":\"run_tests\",\"inputSchema\":{\"type\":\"object\"},"
+                + "\"_meta\":{\"com.vouch-protocol/intent\":{\"arguments\":\"all\"}}}]}"),
+            request =>
+            {
+                Decision d = guard.CheckToolCall("{\"name\":\"run_tests\",\"arguments\":" + request.Arguments + ",\"_meta\":" + request.Meta + "}",
+                    inputSchema: "{\"type\":\"object\"}");
+                code = d.Allowed ? "allowed" : d.Code ?? d.Reason;
+                return Task.FromResult("{}");
+            });
+        async Task<string?> Call()
+        {
+            await helper.CallAsync(session, "run_tests");
+            return code;
+        }
+        Assert.Equal("job_pass_missing", await Call());
+        Assert.Null(helper.JobPass());
+        var problems = new List<string>();
+        var at = new HeartbeatsAtOptions { Every = 3600, OnProblem = problems.Add };
+        helper.StartHeartbeatsAt(url, at);
+        try
+        {
+            Assert.Equal("allowed", await Call());
+            string? pass = helper.JobPass();
+            Assert.NotNull(pass);
+            Assert.Equal(pass, helper.JobPass());
+            var tools = VouchTools.SignTools(helper, new Dictionary<string, Func<string, string, Task<string>>>
+            {
+                ["run_tests"] = (_, _) => Task.FromResult("done"),
+            }, new SignToolsOptions { Guard = guard });
+            Assert.Equal("done", await tools["run_tests"]("{}"));
+            // The next session goes on at once: it shows it follows the last one.
+            helper.StopHeartbeats();
+            helper.StartHeartbeatsAt(url, at);
+            Assert.Equal("allowed", await Call());
+        }
+        finally
+        {
+            helper.StopHeartbeats();
+        }
+        Assert.Empty(problems);
+        Assert.Throws<VouchException>(() => f.Owner.StartHeartbeatsAt(url, new HeartbeatsAtOptions { Card = f.Card }));
+    }
+
     private sealed class TwoAnswers : IJobStore, ISignedCallCounter
     {
         private readonly string _look;

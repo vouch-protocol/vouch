@@ -930,6 +930,14 @@ pub fn sign_record(
 }
 
 /// Why a signer with no ML-DSA key is refused when it signs by default.
+/// The refusal of a function of 5.0.0 that has no place for an ML-DSA key.
+pub(crate) fn needs_both_keys(name: &str) -> CoreError {
+    CoreError::Json(format!(
+        "{name} takes no ML-DSA key, and a record is signed with both: call {name}_with and give \
+         it the ML-DSA key pair, or None to sign with the Ed25519 key alone"
+    ))
+}
+
 pub const NO_POST_QUANTUM_KEY: &str = "this signer holds no post-quantum key: give its \
      mldsaSecretKey and mldsaPublicKey, or postQuantum false to sign with the Ed25519 key alone";
 
@@ -942,6 +950,16 @@ pub const NO_POST_QUANTUM_KEY: &str = "this signer holds no post-quantum key: gi
 /// they are never dropped without a word.
 pub fn record_signer(request: &Value, signs: bool) -> Result<Option<MlDsaKeyPair>> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
+    signer_keys(request, ["mldsaSecretKey", "mldsaPublicKey"], signs)
+}
+
+/// [`record_signer`] for a request that names the key pair's two members
+/// itself (a request with the keys of two signers).
+pub(crate) fn signer_keys(
+    request: &Value,
+    [secret_name, public_name]: [&str; 2],
+    signs: bool,
+) -> Result<Option<MlDsaKeyPair>> {
     use base64::engine::general_purpose::STANDARD;
     let post_quantum = match request.get("postQuantum") {
         None | Some(Value::Null) => true,
@@ -960,17 +978,19 @@ pub fn record_signer(request: &Value, signs: bool) -> Result<Option<MlDsaKeyPair
             ))),
         }
     };
-    let pair = match (read("mldsaSecretKey")?, read("mldsaPublicKey")?) {
+    let pair = match (read(secret_name)?, read(public_name)?) {
         (None, None) => None,
         (Some(secret), Some(public)) => {
             Some(MlDsaKeyPair::from_bytes(&secret, &public).map_err(|_| {
-                CoreError::Json("mldsaSecretKey and mldsaPublicKey are not one ML-DSA key".into())
+                CoreError::Json(format!(
+                    "{secret_name} and {public_name} are not one ML-DSA key"
+                ))
             })?)
         }
         _ => {
-            return Err(CoreError::Json(
-                "give mldsaSecretKey and mldsaPublicKey together".into(),
-            ))
+            return Err(CoreError::Json(format!(
+                "give {secret_name} and {public_name} together"
+            )))
         }
     };
     if !signs {
@@ -985,7 +1005,11 @@ pub fn record_signer(request: &Value, signs: bool) -> Result<Option<MlDsaKeyPair
     match (post_quantum, pair) {
         (false, _) => Ok(None),
         (true, Some(pair)) => Ok(Some(pair)),
-        (true, None) => Err(CoreError::Json(NO_POST_QUANTUM_KEY.into())),
+        (true, None) => Err(CoreError::Json(
+            NO_POST_QUANTUM_KEY
+                .replace("mldsaSecretKey", secret_name)
+                .replace("mldsaPublicKey", public_name),
+        )),
     }
 }
 
@@ -1005,7 +1029,12 @@ pub fn require_post_quantum_of(request: &Value) -> Result<bool> {
 /// Multikey ("u", base64url), as a pin is written. None when absent.
 pub fn mldsa_public_of(request: &Value, name: &str) -> Result<Option<Vec<u8>>> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
-    match request.get(name) {
+    mldsa_public_member(request.get(name), name)
+}
+
+/// [`mldsa_public_of`] for the member itself.
+pub(crate) fn mldsa_public_member(value: Option<&Value>, name: &str) -> Result<Option<Vec<u8>>> {
+    match value {
         None | Some(Value::Null) => Ok(None),
         Some(v) => crate::decision::mldsa_key_from_json(v)
             .map(Some)

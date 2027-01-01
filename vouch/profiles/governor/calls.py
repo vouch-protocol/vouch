@@ -380,6 +380,9 @@ class TaskGrantGuard:
             live_pass=live_pass,
             log_args=args_digest(payload) if error is None else "args=-",
             resource_error=error,
+            # A task grant counts for who signed it, so the guard checks the
+            # governor with a key it knows, wherever in the chain it stands.
+            callers_by_name=(self._governor,),
         )
         return self._guard._checked(
             credential,

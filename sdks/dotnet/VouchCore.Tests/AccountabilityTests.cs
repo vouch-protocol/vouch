@@ -17,8 +17,9 @@ public class AccountabilityTests
     private const string Key = "1UIH2hlJd9z0atv+wrwudbUtWopCGE/t/cAAJPDj6No=";
     private const string Multikey = "z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs";
     private const string OtherKey = "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w=";
+    // These tests are about other rules: the records have one signature.
     private const string Signer =
-        "{\"did\":\"did:web:agent.example\",\"verificationMethod\":\"did:web:agent.example#key-1\"," +
+        "{\"postQuantum\":false,\"did\":\"did:web:agent.example\",\"verificationMethod\":\"did:web:agent.example#key-1\"," +
         "\"created\":\"2026-01-01T00:00:00Z\",\"seed\":\"FRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRU=\"}";
 
     private static string Vectors(string path)
@@ -52,7 +53,7 @@ public class AccountabilityTests
         };
         foreach (var item in vector["cases"]!.AsArray())
         {
-            var request = new JsonObject { ["did"] = (string)vector["did"]! };
+            var request = new JsonObject { ["did"] = (string)vector["did"]!, ["requirePostQuantum"] = false };
             foreach (var (arg, value) in item!["args"]!.AsObject())
             {
                 bool paths = arg != "keys" && arg != "audit_head_key" && arg != "log_public_key";
@@ -261,13 +262,13 @@ public class AccountabilityTests
             Assert.Equal(before, File.ReadAllText(path));
 
             string head = Document(trail.SignedHead(Signer));
-            Assert.True(Ok(trail.Verify(head, Key)));
-            Assert.False(Ok(trail.Verify(head, OtherKey)));
-            Assert.Equal(2, new AuditTrail(path, head, Key).ProvenCount);
+            Assert.True(Ok(trail.Verify(head, Key, requirePostQuantum: false)));
+            Assert.False(Ok(trail.Verify(head, OtherKey, requirePostQuantum: false)));
+            Assert.Equal(2, new AuditTrail(path, head, Key, requirePostQuantum: false).ProvenCount);
 
             string exported = Document(trail.SignedExport(Signer));
             bool Export(string text, string key) => Ok(Accountability.VerifyExport(
-                "{\"document\":" + Quoted(text) + ",\"publicKey\":" + Quoted(key) + "}"));
+                "{\"requirePostQuantum\":false,\"document\":" + Quoted(text) + ",\"publicKey\":" + Quoted(key) + "}"));
             Assert.True(Export(exported, Key));
             Assert.False(Export(exported, OtherKey));
             Assert.False(Export(exported.Replace("read_file", "rm_file"), Key));
@@ -277,7 +278,7 @@ public class AccountabilityTests
             Assert.Throws<VouchException>(() => new AuditTrail(path));
             File.WriteAllText(path, before[..(before.IndexOf('\n') + 1)]);
             Assert.True(Ok(AuditTrail.Read(path)));
-            Assert.False(Ok(AuditTrail.Read(path, head, Key)));
+            Assert.False(Ok(AuditTrail.Read(path, head, Key, requirePostQuantum: false)));
         }
         finally
         {
@@ -292,14 +293,14 @@ public class AccountabilityTests
             ",\"claim\":{\"price\":10},\"settlement\":{\"method\":\"oracle\",\"resolutionCriteria\":\"close\"}}"));
         string commitment = Document(commit.ToJsonString());
         bool Holds(string text, string key) => Ok(Accountability.VerifyCommitment(
-            "{\"commitment\":" + Quoted(text) + ",\"publicKey\":" + Quoted(key) + "}"));
+            "{\"requirePostQuantum\":false,\"commitment\":" + Quoted(text) + ",\"publicKey\":" + Quoted(key) + "}"));
         Assert.True(Holds(commitment, Key));
         Assert.False(Holds(commitment, OtherKey));
         Assert.False(Holds(commitment.Replace("oracle", "friend"), Key));
 
         string attested = Document(Accountability.AttestOutcome("{\"signer\":" + Signer + ",\"commitment\":" +
             Quoted(commitment) + ",\"outcome\":{\"price\":11},\"secret\":" + Quoted((string)commit["secret"]!) + "}"));
-        bool Attested(string text) => Ok(Accountability.VerifyAttestation("{\"attestation\":" + Quoted(text) +
+        bool Attested(string text) => Ok(Accountability.VerifyAttestation("{\"requirePostQuantum\":false,\"attestation\":" + Quoted(text) +
             ",\"publicKey\":" + Quoted(Key) + ",\"commitment\":" + Quoted(commitment) +
             ",\"committerPublicKey\":" + Quoted(Key) + "}"));
         Assert.True(Attested(attested));
@@ -315,7 +316,7 @@ public class AccountabilityTests
             ",\"to\":\"did:web:helper.example\",\"attenuation\":" + Quoted("{\"action\":[\"pay\"]}") +
             ",\"caveats\":[" + Quoted("{\"id\":\"c1\",\"type\":\"value_ceiling\",\"params\":{\"field\":\"amount\",\"max\":100}}") +
             "],\"validFrom\":\"2026-01-01T00:00:00Z\",\"now\":\"2026-01-01T00:00:00Z\"}"));
-        string Ask(string text, int amount) => "{\"chain\":[" + Quoted(text) + "],\"context\":" +
+        string Ask(string text, int amount) => "{\"requirePostQuantum\":false,\"chain\":[" + Quoted(text) + "],\"context\":" +
             Quoted("{\"action\":\"pay\",\"amount\":" + amount + "}") + ",\"rootIssuer\":" + Quoted(Did) +
             ",\"now\":\"2026-01-01T00:10:00Z\"}";
         Func<string, string?> key = _ => Multikey;

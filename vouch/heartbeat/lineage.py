@@ -382,6 +382,14 @@ class LineageRegistry:
         # Set by HeartbeatVitals that keep lapses until a reset: a head
         # any of them keeps (`keep(did, head)` is true) is never let go.
         self._keep_head: List[Callable[[str, Dict[str, Any]], bool]] = []
+        # The unlisted heads a rule might still let go, least recently used
+        # first. A head a rule kept leaves it until the head changes or is
+        # dropped: what a rule keeps is a session that lapsed, and a lapse
+        # holds until a reset. So making room never asks the rules twice
+        # about one kept head.
+        self._evictable: "OrderedDict[str, None]" = OrderedDict()
+        self._unlisted = 0
+        self._held = 0
         if path is not None:
             self._load()
 
@@ -397,6 +405,12 @@ class LineageRegistry:
         head = self._heads.get(did)
         return head is not None and any(keep(did, dict(head)) for keep in self._keep_head)
 
+    def _set_bytes(self, did: str, total: Optional[int]) -> None:
+        self._held -= self._bytes.pop(did, 0)
+        if total is not None:
+            self._bytes[did] = total
+            self._held += total
+
     def room_for(self, did: str, opening: Optional[Dict[str, Any]] = None) -> bool:
         """Whether a head for `did` fits under the caps, letting go only of
         heads no rule keeps. Always true for a listed agent or one with a
@@ -409,12 +423,25 @@ class LineageRegistry:
 
     def touch_head(self, did: str, session_id: str, seen: str) -> None:
         """Record that `did`'s head session `session_id` was still beating at
-        `seen` (ISO text), so a restart knows it was alive then."""
+        `seen` (ISO text, the form the vitals service writes), so a restart
+        knows it was alive then. A time older than the one kept is left out.
+        The line is written under the lock and synced to disk after it is let
+        go, before this returns."""
         with self._lock:
             head = self._heads.get(did)
             if head is None or head.get("session") != session_id:
                 return
-            self._write([{"op": "head", "did": did, "entry": dict(head, seen=seen)}])
+            kept = head.get("seen")
+            if isinstance(kept, str) and kept >= seen:
+                return
+            fd = self._write(
+                [{"op": "head", "did": did, "entry": dict(head, seen=seen)}], sync=False
+            )
+        if fd is not None:
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
 
     def unlisted_heads(self) -> List[Tuple[str, Dict[str, Any]]]:
         """The heads of agents not in `exempt`, as (did, head) pairs."""
@@ -475,13 +502,20 @@ class LineageRegistry:
         op = entry.get("op")
         did = entry.get("did")
         if op == "head" and isinstance(did, str):
+            if did not in self._heads and did not in self._exempt:
+                self._unlisted += 1
             self._heads[did] = entry["entry"]
             self._heads.move_to_end(did)
+            if did not in self._exempt:
+                self._evictable[did] = None
+                self._evictable.move_to_end(did)
             self._recount(did)
         elif op == "drop_head" and isinstance(did, str):
-            self._heads.pop(did, None)
+            if self._heads.pop(did, None) is not None and did not in self._exempt:
+                self._unlisted -= 1
+            self._evictable.pop(did, None)
             self._succ.pop(did, None)
-            self._bytes.pop(did, None)
+            self._set_bytes(did, None)
         elif op == "succ" and isinstance(did, str):
             succ = self._succ.setdefault(did, OrderedDict())
             succ.pop(entry["pred"], None)
@@ -509,25 +543,40 @@ class LineageRegistry:
             return
         total = _opening_bytes(self._heads.get(did))
         total += sum(_opening_bytes(r) for r in self._succ.get(did, {}).values())
-        self._bytes[did] = total
+        self._set_bytes(did, total)
 
-    def _write(self, entries: List[Dict[str, Any]]) -> None:
+    def _write(self, entries: List[Dict[str, Any]], sync: bool = True) -> Optional[int]:
+        """Replay and append `entries`. With `sync` the lines are on disk on
+        return; without it, the open file is returned for the caller to sync
+        and close once it lets go of the lock (a compaction that swaps the
+        file meanwhile copies these lines into the new one and syncs it)."""
         for entry in entries:
             self._replay(entry)
         if self._path is None or not entries:
-            return
+            return None
         text = "".join(json.dumps(e, separators=(",", ":"), sort_keys=True) + "\n" for e in entries)
         fd = os.open(self._path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        handed = False
         try:
             os.write(fd, text.encode("utf-8"))
-            os.fsync(fd)
+            if sync:
+                os.fsync(fd)
+            else:
+                handed = True
         finally:
-            os.close(fd)
+            if not handed:
+                os.close(fd)
         if self._compacting is not None:
             self._compacting.append(text)
         self._journal_lines += len(entries)
         if self._compacting is None and self._journal_lines > 4 * self._size() + 1000:
-            self._start_compaction()
+            try:
+                self._start_compaction()
+            except BaseException:
+                if handed:
+                    os.close(fd)
+                raise
+        return fd if handed else None
 
     def _size(self) -> int:
         return (
@@ -798,22 +847,28 @@ class LineageRegistry:
     def _evict_plan(self, adding: str, adding_bytes: int = 0) -> Tuple[List[Dict[str, Any]], bool]:
         """The least recently used unlisted heads to let go while over a cap,
         and whether that brings the heads under the caps. A head a
-        `keep_heads_of` rule keeps is skipped."""
-        over = len([d for d in self._heads if d not in self._exempt]) + (
-            0 if adding in self._heads or adding in self._exempt else 1
-        )
-        held = sum(self._bytes.values())
+        `keep_heads_of` rule keeps is skipped, and is not asked about again
+        until it changes, so the work done is bounded by the heads let go
+        plus the heads newly found kept."""
+        over = self._unlisted + (0 if adding in self._heads or adding in self._exempt else 1)
+        held = self._held
         if adding not in self._exempt:
             held += adding_bytes
         out: List[Dict[str, Any]] = []
-        for did in list(self._heads):
+        kept: List[str] = []
+        for did in self._evictable:
             if not (over > self._max_heads or held > self._max_unlisted_bytes):
                 break
-            if did in self._exempt or did == adding or self._kept_locked(did):
+            if did == adding:
+                continue
+            if self._kept_locked(did):
+                kept.append(did)
                 continue
             out.append({"op": "drop_head", "did": did})
             over -= 1
             held -= self._bytes.get(did, 0)
+        for did in kept:
+            del self._evictable[did]
         return out, not (over > self._max_heads or held > self._max_unlisted_bytes)
 
     def freeze(self, did: str, key: Optional[str], proof: Dict[str, Any]) -> None:

@@ -245,8 +245,12 @@ authority = Signer.from_keypair(generate_identity())
 # The authority issues the agent's state at epoch 5. The agent carries it in its
 # heartbeats; the vitals service trusts the authority and records it in the live pass.
 state5 = sign_authority_state(authority, authority_epoch=5, subject_did=agent.did)
-vitals = HeartbeatVitals(vitals_did=vitals_key.did,
-                               trusted_authorities=[authority.did])
+# Pin both keys of the authority you trust.
+authorities = {authority.did: {
+    "ed25519": authority.get_public_key_multikey(),
+    "mldsa": authority.public_key_mldsa_multikey(),
+}}
+vitals = HeartbeatVitals(vitals_did=vitals_key.did, trusted_authorities=authorities)
 session = HeartbeatSession(
     subject_did=agent.did, signer=agent.signer, audience=vitals_key.did, authority_state=state5
 )
@@ -255,7 +259,7 @@ live_pass = sign_live_pass(result.live_pass, vitals_key)
 
 # The authority has since moved to epoch 6. The verifier verifies that state itself.
 state6 = sign_authority_state(authority, authority_epoch=6, subject_did=agent.did)
-ok, passport = verify_authority_state(state6, trusted_authorities=[authority.did])
+ok, passport = verify_authority_state(state6, trusted_authorities=authorities)
 
 RESOURCE = "https://pay.example.com/transfer"
 policy = {
@@ -290,12 +294,12 @@ print(decision.detail)
 
 # The attached form: the state travels with the call and must match the live pass.
 guard2 = Guard(policy, authority_source=lambda issuer, v: AuthorityFacts(
-    state=state5, trusted_authorities=[authority.did], last_seen_epoch=6))
+    state=state5, trusted_authorities=authorities, last_seen_epoch=6))
 c2 = agent.sign(action="transfer", target="invoice:42", resource=RESOURCE)
 d2 = guard2.check(c2, Call(action="transfer", resource=RESOURCE, tier="sensitive", live_pass=live_pass))
 print(d2.allowed, d2.reason, d2.note)
 guard3 = Guard(policy, authority_source=lambda issuer, v: AuthorityFacts(
-    state=state5, trusted_authorities=[authority.did], last_seen_epoch=5))
+    state=state5, trusted_authorities=authorities, last_seen_epoch=5))
 c3 = agent.sign(action="transfer", target="invoice:42", resource=RESOURCE)
 d3 = guard3.check(c3, Call(action="transfer", resource=RESOURCE, tier="sensitive", live_pass=live_pass))
 print(d3.allowed, d3.reason)
@@ -842,7 +846,7 @@ vitals service checked itself.
    (`HeartbeatSession(authority_state=...)`).
 2. The heartbeat signs its digest (`authorityStateDigest`), so the state can't be
    swapped on the way.
-3. The vitals service trusts a list of authorities, each a DID bound to one key
+3. The vitals service trusts a list of authorities, each a DID bound to its two keys
    (`trusted_authorities=`, or `--trusted-authority DID=KEY` on
    `vouch vitals`).
 4. The live pass then carries `authorityStateDigest`, `authorityEpoch`,
@@ -1022,6 +1026,8 @@ Revocations made with `POST /revoke` are saved in the data directory
 Each vitals service keeps its own sessions and its own revocations. Replicas don't
 share them, so send a revocation to every replica. Give each vitals service its own
 data directory: one that another running vitals service holds is refused at start.
+The second one stops before it writes anything, and its message names the running
+one's pid. A vitals service that was killed or crashed never blocks the next start.
 
 ### Local trial
 

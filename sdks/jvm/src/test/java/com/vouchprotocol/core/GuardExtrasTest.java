@@ -139,7 +139,8 @@ class GuardExtrasTest {
 
     @Test
     void everyAgentCardOfTheSharedVectors(@TempDir Path dir) throws Exception {
-        assertTrue(decisions("agent-card/vector.json", dir) > 120);
+        assertTrue(decisions("agent-card/vector.json", dir) > 195);
+        assertEquals(vectors("agent-card/vector.json").get("extension"), Guard.A2A_EXTENSION_URI);
     }
 
     @Test
@@ -148,6 +149,77 @@ class GuardExtrasTest {
             Guard gate = new Guard(Policy.fromJson((String) c.get("policy")),
                     host(filled(c), new LinkedHashMap<>(), new ArrayList<>()));
             assertFalse(gate.checkAgentCard((String) c.get("card")).allowed(), (String) c.get("name"));
+        }
+    }
+
+    /** What holds a signed card's credential: the params of the extension it declares, else the card. */
+    private static Map<String, Object> placeOf(Map<String, Object> card) {
+        if (card.containsKey("vouchCredential")) return card;
+        for (Map<String, Object> entry : list(JsonReader.member(card.get("capabilities"), "extensions"))) {
+            if (Guard.A2A_EXTENSION_URI.equals(entry.get("uri"))) return GuardNative.object(entry.get("params"));
+        }
+        throw new AssertionError("the card has no credential");
+    }
+
+    @Test
+    void aCardIsSignedAsTheVectorSays() throws Exception {
+        for (Map<String, Object> c : list(vectors("agent-card/vector.json").get("signing"))) {
+            String name = (String) c.get("name");
+            String card = (String) c.get("card");
+            AgentIdentity agent = AgentIdentity.load((String) c.get("issuer"), (String) c.get("seed"),
+                    (String) c.get("publicKey"));
+            Object parent = c.get("parentCredential");
+            AgentIdentity.AgentCardOptions options = new AgentIdentity.AgentCardOptions().postQuantum(false)
+                    .parentCredential(parent == null ? null : GuardNative.write(parent));
+            if (c.get("error") != null) {
+                assertEquals(c.get("error"), assertThrows(AgentIdentity.AgentIdentityException.class,
+                        () -> agent.signAgentCard(card, options), name).getMessage(), name);
+                continue;
+            }
+            Map<String, Object> signed = JsonReader.objectStrict(agent.signAgentCard(card, options));
+            Map<String, Object> place = placeOf(signed);
+            Object subject = JsonReader.member(place.get("vouchCredential"), "credentialSubject");
+            assertEquals(plain(c.get("intent")), plain(JsonReader.member(subject, "intent")), name);
+            // The card is the one that is wanted, but for the credential.
+            Map<String, Object> wanted = JsonReader.objectStrict((String) c.get("signed"));
+            String credential = GuardNative.write(place.get("vouchCredential"));
+            String standIn = GuardNative.write(placeOf(wanted).get("vouchCredential"));
+            assertEquals(plain(wanted),
+                    plain(JsonReader.objectStrict(GuardNative.write(signed).replace(credential, standIn))), name);
+        }
+    }
+
+    /** A guard for signed cards, with these trust.keys and what follows them. */
+    private static Guard cardGuard(String keys) {
+        return new Guard(Policy.fromJson("{\"version\":1,\"target\":\"files\",\"trust\":{\"keys\":" + keys
+                + "},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"operate\",\"target\":\"*\","
+                + "\"resource\":\"a2a:agent-card\"}]}]}"), quiet());
+    }
+
+    @Test
+    void theGuardTakesASignedCardAndRefusesAChangedOne() {
+        AgentIdentity agent = AgentIdentity.create(null);
+        AgentIdentity company = AgentIdentity.create(null);
+        Guard peer = cardGuard(PinnedKeys.text(agent));
+        Guard rooted = cardGuard(PinnedKeys.text(company) + ",\"roots\":[\"" + company.did() + "\"]");
+        String url = "https://agents.acme.example/a2a";
+        AgentIdentity.AgentCardOptions under = new AgentIdentity.AgentCardOptions()
+                // The grant names the agent's second key, so the guard knows the company alone.
+                .parentCredential(company.delegate(agent.agentLine(), "operate", url, "a2a:agent-card"));
+        String anotherKey = agent.did() + company.agentLine().substring(company.did().length());
+        AgentIdentity.AgentCardOptions another = new AgentIdentity.AgentCardOptions()
+                .parentCredential(company.delegate(anotherKey, "operate", url, "a2a:agent-card"));
+        assertTrue(assertThrows(AgentIdentity.AgentIdentityException.class,
+                () -> agent.signAgentCard("{\"url\":\"" + url + "\"}", another)).getMessage().contains("key"));
+        for (String card : Arrays.asList("{\"url\":\"" + url + "\"}", "{\"url\":\"" + url
+                + "\",\"capabilities\":{\"extensions\":[{\"uri\":\"" + Guard.A2A_EXTENSION_URI + "\"}]}}")) {
+            for (Guard gate : Arrays.asList(peer, rooted)) {
+                String signed = gate == peer ? agent.signAgentCard(card) : agent.signAgentCard(card, under);
+                assertTrue(gate.checkAgentCard(signed).allowed());
+                Map<String, Object> changed = new LinkedHashMap<>(JsonReader.objectStrict(signed));
+                changed.put("name", "Other");
+                assertFalse(gate.checkAgentCard(GuardNative.write(changed)).allowed());
+            }
         }
     }
 
@@ -513,6 +585,7 @@ class GuardExtrasTest {
         request.put("seed", authority.get("seed"));
         request.put("verificationMethod", authority.get("did") + "#" + authority.get("did").substring("did:key:".length()));
         request.put("created", now.toString());
+        request.put("postQuantum", false);
         return Vouch.signAuthorityState(GuardNative.write(request));
     }
 
@@ -522,7 +595,11 @@ class GuardExtrasTest {
         assertThrows(IllegalArgumentException.class, () -> new AuthorityEpochs(Collections.<String>emptyList()));
         assertThrows(IllegalArgumentException.class, () -> new AuthorityEpochs(Collections.<String, String>emptyMap()));
         assertThrows(IllegalArgumentException.class, () -> new AuthorityEpochs("did:web:no.key.example"));
-        AuthorityEpochs epochs = new AuthorityEpochs(authority.get("did"), second.get("did"));
+        // These states have the Ed25519 signature alone: the test is about epochs.
+        Map<String, String> both = new LinkedHashMap<>();
+        both.put(authority.get("did"), null);
+        both.put(second.get("did"), null);
+        AuthorityEpochs epochs = new AuthorityEpochs(both, null, false);
         String subject = "did:web:agent.example";
         assertEquals(OptionalLong.empty(), epochs.epoch(subject));
         String five = state(authority, subject, 5);

@@ -69,6 +69,9 @@ export {
   isGrantIntent,
   isReplicaGrant,
   REPLICA_OF,
+  agentLine,
+  readAgentLine,
+  type DelegateeKeys,
 } from './grant-chain';
 
 // Replay protection: give a verifier a store and it accepts each credential once.
@@ -155,7 +158,7 @@ export { safeFetchJson, safeFetchBytes, SafeFetchError } from './safe-fetch';
 export type { JsonFetcher, SafeFetchOptions } from './safe-fetch';
 export { isWeakEd25519Point, isStrictEd25519Signature } from './ed25519-strict';
 export { AgentIdentity } from './agent';
-export type { AgentCreateOptions, AgentVerifyOptions, SignedCall } from './agent';
+export type { AgentCardOptions, AgentCreateOptions, AgentVerifyOptions, SignedCall } from './agent';
 export { Credential } from './credential';
 // Help for refusals and errors: what to do next, in plain words. And the fixed
 // codes for a problem with a chain of grants and for a credential used twice.
@@ -188,6 +191,7 @@ export {
   callSpend,
   GRANT_EPOCH_KEY,
   checkAgentCard,
+  A2A_EXTENSION_URI,
   checkToolCall,
   HasuraWebhook,
 } from './guard/index';
@@ -782,6 +786,9 @@ export {
 export type {
   AuthorityStatePassport,
   AuthorityBinding,
+  AuthorityKeys,
+  AuthorityStateSigning,
+  TrustedAuthorities,
   LivePassAuthority,
   AttachedAuthorityVerdict,
   AuthorityStateCredential,
@@ -791,6 +798,9 @@ export type {
   FreshnessRule,
   AuthorityFreshnessVerdict,
 } from './authority-state';
+
+// How a signed record is signed and checked with two keys
+export type { RecordChecking, RecordKeys, RecordSigning } from './record-proofs';
 
 // Heartbeats: the agent's session, the vitals service and the canary chain.
 export {
@@ -1188,6 +1198,7 @@ export {
   jobAnswer,
   jobCallDigest,
   jobPassContext,
+  jobVitalsKeys,
   sessionProof,
   sessionKeyOf,
   sessionProofProblem,

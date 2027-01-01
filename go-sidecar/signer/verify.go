@@ -49,6 +49,11 @@ type CredentialPassport struct {
 	// (VerifyDelegatedChain). A verify command or tool shows SubGrantNote for
 	// it.
 	ParentGrantDigest string `json:"parentGrantDigest,omitempty"`
+
+	// KeyNamedBy is the DID whose grant names the issuer's post-quantum key,
+	// when you have that key from a grant alone, else "". You then have its
+	// word that this key is the issuer's.
+	KeyNamedBy string `json:"keyNamedBy,omitempty"`
 }
 
 // Action returns intent["action"] as a string, or "" if absent.
@@ -221,12 +226,20 @@ type verifyConfig struct {
 	windowTimeOut     *string
 	keyOut            *string
 	mldsaKeyOut       *string
-	revokedList       *string
-	revokedOut        *string
+	// underPinnedCard is a guard's own: the call's chain starts with a job card
+	// whose owner it pins with the ML-DSA key the card names.
+	underPinnedCard bool
+	onEd25519Out    *onEd25519
+	revokedList     *string
+	revokedOut      *string
 	// listEnds, when set, is filled with the last moment each status list
 	// used still counts (statusEnds), for a caller with more steps to run.
 	listEnds map[string]time.Time
-	err      error
+	// callersByName are the signers that whoever asks names itself, so a key
+	// that only a grant further down names does not count for them. nil is
+	// nobody: a check with no policy. The core is always told.
+	callersByName []string
+	err           error
 }
 
 // nameRoots records the DIDs a chain may start from. Naming none still
@@ -624,6 +637,8 @@ type VerifyOutcome struct {
 	// issuerMLDSAKey is the ML-DSA key it was checked with too (a
 	// Multikey), for the guard's workspace check.
 	issuerMLDSAKey string
+	// onEd25519 is who was checked on Ed25519 alone, for the guard.
+	onEd25519 *onEd25519
 	// RevokedEntry is the DID or the grant's digest on the server's own
 	// revoked list that refused it (WithRevokedList).
 	RevokedEntry string
@@ -647,10 +662,11 @@ func VerifyWithOutcome(credential map[string]any, opts ...VerifyOption) (VerifyO
 // own span reports the decision.
 func verifyWithOutcome(credential map[string]any, opts ...VerifyOption) (VerifyOutcome, error) {
 	var limit, cause, key, mldsaKey, entry, windowTime string
+	var checked onEd25519
 	all := append(append([]VerifyOption(nil), opts...), func(c *verifyConfig) {
 		c.limitOut, c.causeOut, c.keyOut, c.revokedOut = &limit, &cause, &key, &entry
 		c.windowTimeOut = &windowTime
-		c.mldsaKeyOut = &mldsaKey
+		c.mldsaKeyOut, c.onEd25519Out = &mldsaKey, &checked
 	})
 	ok, passport, reason, err := verifyWithReason(credential, all...)
 	code := ""
@@ -663,7 +679,7 @@ func verifyWithOutcome(credential map[string]any, opts ...VerifyOption) (VerifyO
 	return VerifyOutcome{
 		Valid: ok, Passport: passport, Reason: reason, Limit: limit, Cause: cause,
 		WindowTime: windowTime, IssuerKey: key, RevokedEntry: entry, Code: code,
-		issuerMLDSAKey: mldsaKey,
+		issuerMLDSAKey: mldsaKey, onEd25519: &checked,
 	}, err
 }
 
@@ -849,7 +865,10 @@ type coreDecision struct {
 	Passport json.RawMessage `json:"passport"`
 	Key      string          `json:"issuerKey"`
 	MLDSAKey string          `json:"issuerMldsaKey"`
-	Replay   *struct {
+	// Who was checked on Ed25519 alone (under a job card only).
+	OneSignature    []string `json:"oneSignature"`
+	MLDSANotChecked []string `json:"mldsaNotChecked"`
+	Replay          *struct {
 		Key       string  `json:"key"`
 		ExpiresAt float64 `json:"expiresAt"`
 		SingleUse bool    `json:"singleUse"`
@@ -1003,8 +1022,14 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 		"now":                    formatProtocolTime(now),
 		"clockSkewSeconds":       cfg.skew,
 		"requirePostQuantum":     cfg.requirePQ,
+		"callersByName":          append([]string{}, cfg.callersByName...),
 		"checkStatus":            cfg.statusFetch != nil,
 		"maxReplayWindowSeconds": math.Ceil(maxWindow.Seconds()),
+	}
+	if cfg.underPinnedCard {
+		// A guard that pins the owner of the call's job card: an agent below
+		// the card whose ML-DSA key is not known is checked on Ed25519.
+		request["mldsaMayBeUncheckedUnderCard"] = true
 	}
 	cfg.applyTrustedRoots(request)
 	if cfg.hasExpected {
@@ -1288,6 +1313,9 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	if cfg.mldsaKeyOut != nil {
 		*cfg.mldsaKeyOut = decision.MLDSAKey
 	}
+	if cfg.onEd25519Out != nil {
+		*cfg.onEd25519Out = onEd25519{decision.OneSignature, decision.MLDSANotChecked}
+	}
 	passport, err := passportFrom(decision.Passport, credential)
 	if err != nil {
 		return false, nil, "", err
@@ -1390,6 +1418,7 @@ func passportFrom(raw json.RawMessage, credential map[string]any) (*CredentialPa
 		ReputationScore *int             `json:"reputationScore"`
 		DelegationChain []DelegationLink `json:"delegationChain"`
 		ParentGrant     *string          `json:"parentGrantDigest"`
+		KeyNamedBy      string           `json:"keyNamedBy"`
 	}
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return nil, err
@@ -1409,6 +1438,7 @@ func passportFrom(raw json.RawMessage, credential map[string]any) (*CredentialPa
 		ReputationScore: p.ReputationScore,
 		DelegationChain: p.DelegationChain,
 		RawCredential:   credential,
+		KeyNamedBy:      p.KeyNamedBy,
 	}
 	if len(passport.DelegationChain) == 0 {
 		passport.DelegationChain = nil

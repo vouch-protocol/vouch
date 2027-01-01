@@ -59,13 +59,13 @@ public class Delegate {
         String signed = boss.sign("read", "crm", "customers/7");
         System.out.println(boss.verify(signed));   // true
 
-        // give the helper part of your permission; the helper signs under it
-        String grant = boss.delegate(helper.did(), "read", "crm", "customers");
+        // give the helper part of your permission; the helper signs under it. Its line
+        // holds its DID and its ML-DSA key, so nobody has to pin that key
+        String grant = boss.delegate(helper.agentLine(), "read", "crm", "customers");
         String underGrant = helper.sign("read", "crm", "customers/7",
             new AgentIdentity.SignOptions().parentCredential(grant));
 
-        // check it, naming who may start the chain; the helper's ML-DSA key is pinned first
-        boss.trust(helper.did(), helper.publicKeyB64(), helper.mldsaPublicKeyB64());
+        // check it, naming who may start the chain
         VerifyOutcome outcome = boss.verifyWithOptions(underGrant,
             new AgentIdentity.AgentVerifyOptions().trustedRoot(boss.did()).expectedResource("customers/7"));
         System.out.println(outcome.valid() ? "yes" : outcome.reason());
@@ -131,11 +131,11 @@ public class GuardACall {
 
 `run` calls your function only when the guard says yes. Otherwise it throws `RefusedException`, and its `help()` says what the caller can do next. Use `check` to get the `Decision` itself. For an MCP server, `checkToolCall(paramsJson, "customers/{id}")` takes the `params` of a `tools/call`, and the tool should run with the `arguments()` of its decision.
 
-`trustKey(did, ed25519Multikey, mldsaMultikey)` pins a DID's keys, or `trustKey(identity)` for an identity you hold. The guard needs a did:key signer's ML-DSA key pinned to check its post-quantum proof. A DID's keys are pinned once. To accept callers who hold a grant from you, name yourself with `trustedRoot(boss.did())` and pin your keys and theirs.
+`trustKey(did, ed25519Multikey, mldsaMultikey)` pins a DID's keys, or `trustKey(identity)` for an identity you hold. The guard needs a did:key signer's ML-DSA key pinned to check its post-quantum proof. A DID's keys are pinned once. To accept callers who hold a grant from you, name yourself with `trustedRoot(boss.did())` and pin your own keys. A grant made with `helper.agentLine()` names the helper's keys, so they need no pin.
 
 A guard remembers used credentials in memory. If you run several servers, give them one store that they share: `new Guard(policy, new Guard.Options().replayStore(...))`. Anything that goes wrong is a no.
 
-The guard also takes a revocation registry, authority epochs, SPIFFE bindings and a span hook, and checks agent cards (`checkAgentCard`), OpenAI tool calls (`checkOpenAIToolCall`) and Hasura requests (`HasuraWebhook`).
+The guard also takes a revocation registry, authority epochs, SPIFFE bindings and a span hook, and checks agent cards (`checkAgentCard`), OpenAI tool calls (`checkOpenAIToolCall`) and Hasura requests (`HasuraWebhook`). A card that lists the Vouch Protocol A2A extension (`Guard.A2A_EXTENSION_URI`) has its credential in that entry: see [the guide](https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md).
 
 ### Where revocations are kept, and trace spans
 
@@ -155,7 +155,7 @@ AgentIdentity agent = AgentIdentity.create((String) null);
 MemoryJobStore store = new MemoryJobStore();
 
 String card = owner.jobCard("Look up 20 customers", new AgentIdentity.JobCardOptions()
-        .to(agent.did())
+        .to(agent.agentLine())
         .tools("[{\"name\":\"crm_lookup\",\"arguments\":[\"customer_id\"]}]")
         .target("acme-dev")
         .store(store)
@@ -181,7 +181,7 @@ String request = helper.signCall("crm_lookup", "{\"customer_id\":\"C1\"}");
 Decision d = gate.checkCall(request);                                  // run the tool with d.arguments()
 ```
 
-- A helper's grant and its calls carry the Ed25519 proof alone by default. A helper is made while the job runs, so no guard can pin its ML-DSA key. The guard lets these calls through under its default policy when it pins the card's owner with both keys in `trust.keys`, and the card itself still needs both proofs. Use `.postQuantum(true)` on `HelperOptions` or `SignCallOptions` for an agent whose ML-DSA key the guard pins: a pinned key always needs its proof.
+- A helper's grant and its calls carry both signatures, Ed25519 and ML-DSA. A helper gets both keys when it is made, and its grant names them. The job card names the lead's keys when you make it for `agent.agentLine()`. So a guard has to know one thing: the owner's two keys, in `trust.keys`. A card for a DID alone, or a helper made with 5.0.0, names no second key: when the guard pins the owner with both keys, it checks that agent's Ed25519 signature, and the log names the agent. When the owner is not pinned this way, the guard refuses the call. To take one signature for every call, set `requirePostQuantum` to false in the policy's `credential`, make the card for the DID alone, and use `.postQuantum(false)` on `HelperOptions` and `SignCallOptions`.
 
 - A helper may do only what the agent may, and only the tools named. Its calls count against the card's limits with the whole family's. A helper makes helpers of its own the same way, with no card given.
 - The agent keeps the card you gave it once, so its next `helper` and `signCall` need no card.
@@ -189,6 +189,25 @@ Decision d = gate.checkCall(request);                                  // run th
 - Under `vouch job` the agent finds its card by itself (`VOUCH_GRANT`), so `agent.helper(List.of("crm_lookup"))` is enough.
 - `signCall` refuses a tool that is not on the card or not in the helper's grant, before anything is signed. `checkCall` refuses a request whose arguments were changed after signing, and never throws.
 - `issueReplica` gives back the copy as an `AgentIdentity` (the entry's key) with its grant (the value). The copy remembers its grant, so it signs with no parent credential.
+
+### A helper with wrapped tools (new in 5.1.0)
+
+Wrap your own functions once with `VouchTools.signTools`, and give it the helper. Each call is signed under the card the helper holds, and says exactly which arguments it is for:
+
+```java
+Map<String, Function<String, String>> tools = VouchTools.signTools(helper,
+        Map.of("crm_lookup", (arguments, credential) -> lookUp(arguments)),   // your function
+        new VouchTools.SignToolsOptions().guard(gate));
+String customer = tools.get("crm_lookup").apply("{\"customer_id\":\"C1\"}");
+```
+
+`helper.call(session, "crm_lookup", arguments)` does the same for a tool on a guarded MCP server.
+
+A call the card does not allow, or outside the helper's own grant, is not signed and does not run. Each call carries both signatures, Ed25519 and ML-DSA. A helper's do too: its grant names its ML-DSA key. `.postQuantum(false)` signs with Ed25519 alone. A grant you pass in (`parentCredential`) is used first, then the one the helper holds, then the one `VOUCH_GRANT` names. With `guard`, the guard checks and counts each call before the function runs. Leave it out when the tool's server has a guard of its own, or the call is counted twice. A tool with a guard inside another one with a guard: the same guard checks and counts the call once, and two different guards both check it, so the tool runs only when both say yes. Guards that share a job store count the call once, and guards with a store each count it in each. This holds for a call made on the same thread. A tool that calls another one on a new thread makes a new call, which is counted again.
+
+A card counted at a vitals service (`countedAt.vitals`) needs a live session. Start it at that service, and each MCP call under the card sends its job pass and session proof by itself, and so does a wrapped tool with a `guard`: `helper.startHeartbeatsAt("http://127.0.0.1:8088")`. `jobPass` and `sessionProof` give the two for a call you send yourself. New in 5.1.0.
+
+The tool runs with exactly the arguments that were signed. When a server lists what a tool takes, a call with an argument the tool does not take is refused. When the card's line goes by an argument, a tool that takes any argument gets only the ones it lists. One that lists none gets the ones that line names. A function you give a `guard` here is such a tool. A lead keeps the job card it made a helper under, and signs everything under it. A call outside the card does not run. To sign an ordinary call, load the lead again and use that one: it holds no card. A replica's tools sign under the replica's grant, and a call outside that grant does not run. Handing on a part of the card (`delegate`) gives back the whole chain, for the other agent to sign with. When a call the guard counted then fails, the error or the log says that it still counts.
 
 ## Check an HTTP request (new in 5.1.0)
 
@@ -214,6 +233,7 @@ new HttpRoute("charge").amount("body:total");
 
 A few things to know:
 
+- Many servers stop a header at 8 KB, and a credential can be larger. So a request with a JSON body can carry it there, as `{"vouchProtocol": {"credential": {...}}, ...}`, with `livePass` and `sessionProof` beside it (new in 5.1.0). The credential then names the URL and `#sha256:` with the SHA-256 of the other members in canonical form (RFC 8785). A request that uses the body and a header is refused. On a route with its own `resource` or with `bindBody` off, the signature does not cover the body, so the guard does not look in it, and `lookedInBody()` in the answer is false: use nothing from `vouchProtocol` there. Set `.bodyCredential(true)` to take a credential from the body there too. The guard then refuses a body it cannot read whole as JSON.
 - `target` is the whole path the client asked for. In a servlet, take it from `getRequestURI()`. A router that takes a prefix off, such as `/admin`, still counts: a credential for `/x` does not open `/admin/x`.
 - `path:total` is a path parameter you gave with `param`, and `body:total` is a member of the JSON body. Write the place your handler reads. Plain `total` works too, and the guard then looks in the path, then in the JSON body, or in the query on a `GET`. When it reads the amount outside the path, it logs once what to write. For the query, write `query:total`, and read it from `getQueryString()`. `getParameter` looks into a form too. A request that also says the amount somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused.
 - Beside an amount in the URL, a body the guard cannot look into, such as an upload, is refused. Call `bodyHasNoAmount(true)` when the handler never takes the amount from the body.
@@ -369,6 +389,30 @@ server.trust(partnerDid, partnerPublicKeyB64, partnerMldsaPublicKeyB64);
 - Reasoned actions and escrow receipts carry the same two proofs. To sign one, give `mldsaSecretKey` and `mldsaPublicKey` beside the seed, or `"postQuantum": false`. To check one, give the signer's ML-DSA Multikey as `mldsaPublicKey` (the escrow's as `escrowMldsaPublicKey`), or `"requirePostQuantum": false` to accept the Ed25519 proof alone.
 - An ML-DSA key is written as a Multikey that starts with "u". The older "z" form is refused.
 
+## Signed records carry both signatures (new in 5.1.0)
+
+Budgets, reputation receipts, governor records, authority states, audit heads and the other signed records carry two signatures, Ed25519 and ML-DSA, and a check asks for both. A signer with no ML-DSA key is refused: `vouch init --add-post-quantum-key` adds one. A check takes the signer's ML-DSA key from you.
+
+```java
+import com.vouchprotocol.core.*;
+import java.util.Base64;
+
+public class Receipt {
+    public static void main(String[] args) {
+        AgentIdentity bank = AgentIdentity.create((String) null);   // holds both keys
+        String receipt = Reputation.buildStateReceipt(bank, "did:web:agent.example", "order-1", "pay", "success", true);
+
+        // the bank's two public keys, which you got from the bank
+        String ed25519 = Multikey.encodeEd25519Public(Base64.getDecoder().decode(bank.publicKeyB64()));
+        String mldsa = Multikey.encodeMldsaPublic(Base64.getDecoder().decode(bank.mldsaPublicKeyB64()));
+        RecordCheck check = Reputation.verifyStateReceipt(receipt, ed25519, new RecordChecking().mldsaPublicKey(mldsa));
+        System.out.println(check.allowed());   // true
+    }
+}
+```
+
+To read a record made with 5.0.0 or older, which has one signature, pass `new RecordChecking().requirePostQuantum(false)` (in JSON requests, `"requirePostQuantum": false`).
+
 ## Audit trail, history and actions that wait (new in 5.0.0)
 
 Keep a log where a changed or missing line shows, look back at what an agent
@@ -449,14 +493,14 @@ AgentIdentity helper = AgentIdentity.create((String) null);
 String payment = boss.sign("pay", "billing", "invoices/42",
     new AgentIdentity.SignOptions().amount(25).validSeconds(60));
 
-// give a helper part of your permission; the helper signs under it
-String grant = boss.delegate(helper.did(), "read", "crm", "customers",
+// give a helper part of your permission; the helper signs under it. Its line
+// holds its DID and its ML-DSA key, so nobody has to pin that key
+String grant = boss.delegate(helper.agentLine(), "read", "crm", "customers",
     new AgentIdentity.DelegateOptions().validSeconds(600));
 String underGrant = helper.sign("read", "crm", "customers/7",
     new AgentIdentity.SignOptions().parentCredential(grant));
 
-// check it, naming who may start the chain; the helper's ML-DSA key is pinned first
-boss.trust(helper.did(), helper.publicKeyB64(), helper.mldsaPublicKeyB64());
+// check it, naming who may start the chain
 VerifyOutcome outcome = boss.verifyWithOptions(underGrant,
     new AgentIdentity.AgentVerifyOptions().trustedRoot(boss.did()).expectedResource("customers/7"));
 
@@ -472,6 +516,17 @@ String doc = "{\"issuer\":\"" + didKey + "\",\"note\":\"hello\"}";
 String created = "2026-04-26T10:00:00Z";
 String proof = Vouch.buildProof(doc, seedB64, didKey + "#key-1", created);        // the proof alone
 String signedDoc = Vouch.attachProof(doc, seedB64, didKey + "#key-1", created);   // the document with its proof
+```
+
+### Signing an agent card
+
+```java
+import com.vouchprotocol.core.AgentIdentity;
+
+// The card exactly as you will serve it. Every address in it must be the agent's own.
+AgentIdentity billing = AgentIdentity.create("agents.example.com");
+String signed = billing.signAgentCard("{\"name\":\"Billing agent\",\"url\":\"https://agents.example.com/a2a\"}");
+System.out.println(signed);
 ```
 
 ### Signing tool calls (new in 5.0.0)
@@ -628,7 +683,10 @@ Instant when = ProtocolTime.parseProtocolTime("2026-04-26T10:00:00Z");
 
 ```java
 // Accountability and Reasoning take JSON and give JSON.
-String signer = "{\"did\":\"" + did + "\",\"verificationMethod\":\"" + did + "#key-1\","
+// A record is signed with both keys, so the signer holds an ML-DSA key pair too.
+Map<String, Object> pq = object(Vouch.generateMldsa());      // the signer's ML-DSA key pair
+String mldsa = "\"mldsaSecretKey\":\"" + pq.get("secret_b64") + "\",\"mldsaPublicKey\":\"" + pq.get("public_b64") + "\",";
+String signer = "{" + mldsa + "\"did\":\"" + did + "\",\"verificationMethod\":\"" + did + "#key-1\","
     + "\"created\":\"2026-01-01T00:00:00Z\",\"seed\":\"" + seed + "\"}";
 
 // promise an outcome now, prove it later
@@ -645,7 +703,9 @@ String built = Reasoning.buildCapability("{\"signer\":" + signer
 // link is the "document" of the answer above, as a JSON string
 String request = "{\"chain\":[" + link + "],\"context\":\"{\\\"action\\\":\\\"pay\\\",\\\"amount\\\":50}\","
     + "\"rootIssuer\":\"" + did + "\",\"now\":\"2026-01-01T00:10:00Z\"}";
-String allowed = Reasoning.verifyCapability(request, issuer -> multikey, id -> false);  // keys, revoked
+// a check takes both of the issuer's keys from you, never from the record
+String keys = "{\"ed25519\":\"" + multikey + "\",\"mldsa\":\"" + pq.get("multikey") + "\"}";
+String allowed = Reasoning.verifyCapability(request, issuer -> keys, id -> false);  // keys, revoked
 
 // sign an action together with the reason for it
 String intent = "{\"action\":\"pay\",\"target\":\"account:9911\"}";
@@ -653,15 +713,12 @@ String anchor = Vouch.reasoningRules("{\"fn\":\"evidenceAnchor\",\"claim\":\"the
     + "\"reference\":\"urn:msg:42\",\"evidence\":{\"text\":\"pay it\"},\"anchorType\":\"record\"}");
 String why = Vouch.reasoningRules("{\"fn\":\"buildJustification\",\"intent\":" + intent
     + ",\"anchors\":[" + anchor + "]}");
-Map<String, Object> pq = object(Vouch.generateMldsa());      // the signer's ML-DSA key pair
-String reasoned = Reasoning.signReasonedAction("{\"mldsaSecretKey\":\"" + pq.get("secret_b64")
-    + "\",\"mldsaPublicKey\":\"" + pq.get("public_b64") + "\",\"seed\":\"" + seed + "\",\"issuerDid\":\"" + did
+String reasoned = Reasoning.signReasonedAction("{" + mldsa + "\"seed\":\"" + seed + "\",\"issuerDid\":\"" + did
     + "\",\"verificationMethod\":\"" + did + "#key-1\",\"intent\":" + intent + ",\"justification\":" + why
     + ",\"validFrom\":\"2026-07-01T12:00:00Z\",\"credentialId\":\"urn:uuid:1\"}");
 
 // announce a big action first, so someone can veto it while it waits
-String announced = Reasoning.commitIntent("{\"signer\":{\"did\":\"" + did + "\",\"verificationMethod\":\""
-    + did + "#key-1\",\"created\":\"2026-07-01T12:00:00Z\",\"seed\":\"" + seed + "\"},\"intent\":" + intent
+String announced = Reasoning.commitIntent("{\"signer\":" + signer + ",\"intent\":" + intent
     + ",\"reversibilityClass\":\"irreversible-financial\",\"minSeconds\":600,"
     + "\"vetoAuthorities\":[\"did:web:boss.example\"],\"opensAt\":\"2026-07-01T12:00:00Z\"}");
 ```
@@ -801,11 +858,11 @@ AgentIdentity helper = AgentIdentity.create((String) null);
 
 Rules limited = new Rules().target("crm").trustedRoot(boss.did())
     .section("credential", Map.of("maxGrantLifetime", "1h"))
-    .trustKey(boss).trustKey(helper)
+    .trustKey(boss)
     .allow("read", "customers/**", new Rules.Allow().except("customers/vip/**"));
 Guard door = new Guard(limited);
 
-String shortGrant = boss.delegate(helper.did(), "read", "crm", "customers",
+String shortGrant = boss.delegate(helper.agentLine(), "read", "crm", "customers",
     new AgentIdentity.DelegateOptions().validSeconds(600));
 
 for (String name : List.of("customers/7", "customers/vip/1")) {

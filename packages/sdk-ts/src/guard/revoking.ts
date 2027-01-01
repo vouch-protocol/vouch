@@ -39,7 +39,7 @@ import { core, toJsonText } from '../core';
 import { othersCanWrite } from '../file-mode';
 import { powershell } from '../limits/windows-acl';
 import { nodeBuiltin } from '../node-builtin';
-import { realPath, pathAsWritten } from '../paths';
+import { nameAfter, realPath, pathAsWritten } from '../paths';
 import { PolicyError, parsePolicyText, policyFromObject, readOwnFile } from '../policy/index';
 import { parseStrictJson } from '../policy/strict-json';
 import { formatProtocolTime, parseProtocolTime } from '../timefmt';
@@ -618,21 +618,15 @@ const LOCK_NAME = '.vouch-revoked.lock';
 /** How long a change waits for another one on the same folder, in milliseconds. */
 const LOCK_WAIT_MS = 10_000;
 
-/**
- * A lock file older than this that names no program was left by a change that
- * never ended: a change takes milliseconds.
- */
-const LOCK_STALE_MS = 60_000;
-
 /** A lock file younger than this is never taken away, even when its program has ended. */
 const LOCK_MIN_AGE_MS = 2_000;
 
 /**
- * How old a lock file must be before it is taken away when nobody here can
- * ask about its program, and that program had no `flock` to show that it
- * still runs, in milliseconds.
+ * How old a lock file must be before it is taken away, in milliseconds, when
+ * nobody here can ask about its program and that program had no `flock` to show
+ * that it still runs, or when it names no program.
  */
-const LOCK_PASSES_MS = 600_000;
+const LOCK_PASSES_MS = 60_000;
 
 /**
  * What this program writes in a lock file, new for every lock:
@@ -640,12 +634,12 @@ const LOCK_PASSES_MS = 600_000;
  * writes it. What each part means, and how Node, Rust and Python treat each
  * other's locks, is in core/vouch-core/src/lock_owner.rs. In short: Node has
  * no `flock`, and its lock says so (`node`). So when a Node program in
- * another container ends in the middle of a change, its lock goes after ten
- * minutes. So does one whose program still runs, because a worker thread of it
+ * another container ends in the middle of a change, its lock goes after a
+ * minute. So does one whose program still runs, because a worker thread of it
  * may have been ended (`worker.terminate()`). A lock Rust or Python made in
  * another container says `flock`, and the system's `flock` command settles
  * whether its program still runs. Where there is no such command, that lock
- * goes after ten minutes too. A program that only stood still for that long
+ * goes after a minute too. A program that only stood still for that long
  * loses its turn and nothing else: {@link inTurns}.
  */
 export function lockText(fs: Fs): string {
@@ -833,8 +827,7 @@ export function leftHint(fs: Fs, lock: string): string {
     owner = 'passes'; // this user may not read it
   }
   if (owner === 'passes' || owner === 'unnamed') {
-    const after = owner === 'passes' ? '10 minutes' : 'a minute';
-    return `. If the program that made ${lock} has ended, that file goes away by itself ${after} after it was made`;
+    return `. If the program that made ${lock} has ended, that file goes away by itself a minute after it was made`;
   }
   if (owner !== 'unknown') return '';
   return (
@@ -991,7 +984,7 @@ function clearNewFiles(fs: Fs, file: string, ends: RegExp): void {
   const path = nodeBuiltin('node:path') as typeof import('node:path');
   const real = realPath(file);
   const folder = path.dirname(real);
-  const start = `${path.basename(real)}.`;
+  const base = path.basename(real);
   let names: string[];
   try {
     names = fs.readdirSync(folder);
@@ -1000,7 +993,8 @@ function clearNewFiles(fs: Fs, file: string, ends: RegExp): void {
     throw new Refusal(cannotChange(folder, error));
   }
   for (const name of names) {
-    if (!name.startsWith(start) || !ends.test(name.slice(start.length))) continue;
+    const end = nameAfter(name, base);
+    if (!end?.startsWith('.') || !ends.test(end.slice(1))) continue;
     const left = path.join(folder, name);
     const until = Date.now() + RELEASE_WAIT_MS;
     for (;;) {
@@ -1109,9 +1103,8 @@ function readLock(fs: Fs, lock: string): { text: string } | 'gone' | 'unreadable
 
 /**
  * Take away a lock file whose change ended without letting go. Its program has
- * ended, as far as {@link ownerOf} can tell; or it names no program and is
- * older than a minute; or nobody here can ask about its program, and it is
- * older than {@link LOCK_PASSES_MS}. Never one younger than two seconds.
+ * ended, as far as {@link ownerOf} can tell; or it names no program, or one
+ * nobody here can ask about, and is older than {@link LOCK_PASSES_MS}. Never one younger than two seconds.
  * Whether the lock may be tried again at once.
  *
  * Another change can clear the same file and make its own just before this
@@ -1126,13 +1119,16 @@ export function clearIfLeftBehind(fs: Fs, lock: string): boolean {
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === 'ENOENT'; // gone already
   }
-  // Below zero when the clock was set back since it was made.
-  if (age >= 0 && age < LOCK_MIN_AGE_MS) return false;
+  // Below zero when the lock is dated after this clock's now. A little below
+  // zero is a lock made just now: the file's time has a fraction of a
+  // millisecond that Date.now() drops. Far below zero means the clock was set
+  // back since it was made.
+  if (Math.abs(age) < LOCK_MIN_AGE_MS) return false;
   const found = readLock(fs, lock);
   if (found === 'gone') return true;
   if (found === 'unreadable' && process.platform === 'win32') return false; // being let go: wait
   const owner = found === 'unreadable' ? 'passes' : ownerOf(fs, lock, found.text);
-  const old = (owner === 'unnamed' && age > LOCK_STALE_MS) || (owner === 'passes' && age > LOCK_PASSES_MS);
+  const old = (owner === 'unnamed' || owner === 'passes') && age > LOCK_PASSES_MS;
   if (owner !== 'gone' && !old) return false;
   // Judging it can take a while, so it is looked at once more.
   const again = readLock(fs, lock);
