@@ -23,6 +23,7 @@ import {
 } from './root-of-trust';
 import { Signer } from './signer';
 import { verify as verifyCredential } from './verifier';
+import { newEd25519KeyPair } from './ed25519-key';
 
 // Node needs DER-wrapped keys; a raw Ed25519 seed gets this fixed PKCS8 prefix.
 const PKCS8_ED25519_PREFIX = Buffer.from('302e020100300506032b657004220420', 'hex');
@@ -208,7 +209,7 @@ describe('Root of Trust: the action credential is accepted once', () => {
     // key does not stop that) and is not found, at once.
     vi.spyOn(dns.promises, 'lookup').mockRejectedValue(Object.assign(new Error('offline'), { code: 'ENOTFOUND' }));
     onTestFinished(() => vi.restoreAllMocks());
-    const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
+    const { privateKey, publicKey } = newEd25519KeyPair();
     const did = 'did:web:agent.example';
     const web = new Signer({ privateKey: JSON.stringify(privateKey.export({ format: 'jwk' })), did });
     const action = (await web.sign({

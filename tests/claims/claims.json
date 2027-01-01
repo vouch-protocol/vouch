@@ -260,6 +260,17 @@
       ]
     },
     {
+      "id": "cl-mcp-own-credential-refused-before-spending",
+      "source": "CHANGELOG.md",
+      "text": "**A refused MCP call to a tool with its own `credential` argument spends nothing.** When the caller cannot see the tool in its list, the refusal now comes before a credential is marked used or a budget is counted.",
+      "tests": [
+        "tests/test_refusal_help_cases.py::test_a_refused_hidden_tool_spends_nothing"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-live-pass-detail",
       "source": "CHANGELOG.md",
       "text": "**A refused call says what was wrong with its live pass.** \"no live session\" now comes with one of five details: no live pass came, it has expired, it starts later, it is for another agent, or it did not verify.",
@@ -912,6 +923,17 @@
       "languages": [
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-refusals-page-counts-every-code",
+      "source": "CHANGELOG.md",
+      "text": "**The Refusals page counts every fixed code.** It now says there are 29, the job card codes included, and a test keeps that number in step with the list.",
+      "tests": [
+        "tests/test_refusal_code_tables.py::test_every_page_that_counts_the_codes_counts_them_all"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -3699,6 +3721,17 @@
       ]
     },
     {
+      "id": "cl-ros2-same-id-stop-keeps-longer",
+      "source": "CHANGELOG.md",
+      "text": "A stop sent again under the same id never ends the earlier one sooner: the one that lasts longer is kept.",
+      "tests": [
+        "tests/test_ros2_examples.py::TestTwistGateStops::test_a_stop_under_the_same_id_never_ends_an_earlier_one_sooner"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-44-a-store-that-answers-with-anything-but-true",
       "source": "CHANGELOG.md",
       "text": "A store that answers with anything but `True` or `False` is a refusal.",
@@ -5209,6 +5242,17 @@
       ]
     },
     {
+      "id": "cl-mcp-own-credential-single-use-unspent",
+      "source": "CHANGELOG.md",
+      "text": "For example, a credential meant for one use is still unused after that refusal.",
+      "tests": [
+        "tests/test_refusal_help_cases.py::test_a_refused_hidden_tool_spends_nothing"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-a-robot-speed-gets-one-answer-on-every-python",
       "source": "CHANGELOG.md",
       "text": "For example, a robot moving at 1.36, 1.83 and 0.48 m/s in three directions, with a limit of 2.33 m/s, was allowed on Python 3.12 and refused on 3.11.",
@@ -6325,6 +6369,18 @@
         "tests/test_simple_heartbeat.py::test_vitals_refuses_a_heartbeat_from_its_own_did",
         "tests/test_simple_heartbeat.py::test_vitals_refuses_its_own_key_under_another_did",
         "tests/test_simple_heartbeat.py::test_agent_side_refuses_itself_as_vitals"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-ros2-twist-gate-refuses-without-fresh-pose",
+      "source": "CHANGELOG.md",
+      "text": "It refuses every drive command until a pose arrives, and again when the last pose is older than half a second (`maxPoseAgeSeconds`).",
+      "tests": [
+        "tests/test_ros2_examples.py::TestTwistGatePose::test_no_pose_fresh_pose_and_stale_pose",
+        "tests/test_ros2_examples.py::TestTwistGatePose::test_bad_poses_are_not_kept_and_clock_going_back_is_stale"
       ],
       "languages": [
         "python"
@@ -8349,6 +8405,17 @@
       ]
     },
     {
+      "id": "cl-mcp-own-credential-reads-tool-arguments",
+      "source": "CHANGELOG.md",
+      "text": "The check reads the tool's own arguments, never the copy in the tool list.",
+      "tests": [
+        "tests/test_refusal_help_cases.py::test_the_tools_own_arguments_count_not_the_list"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-17-the-written-checks-take-the-credential-header-once",
       "source": "CHANGELOG.md",
       "text": "The checks `vouch onboard` writes for FastAPI, Express and Go refuse a request that sends the `Vouch-Credential` header twice.",
@@ -9693,6 +9760,19 @@
       "text": "Under such a policy, a credential that does not say its action, target and resource is refused too.",
       "tests": [
         "tests/test_verify_applies_rules.py::test_a_credential_with_no_intent_is_refused_under_rules"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-er2-bridge-refuses-without-fresh-pose",
+      "source": "CHANGELOG.md",
+      "text": "Until a fresh pose arrives, and whenever the last one is stale, every call that moves the robot is refused.",
+      "tests": [
+        "tests/test_ros2_er2_bridge.py::TestEr2BridgePose::test_no_motion_until_a_fresh_pose_arrives",
+        "tests/test_ros2_er2_bridge.py::TestEr2BridgePose::test_a_stale_pose_stops_motion",
+        "tests/test_ros2_er2_bridge.py::TestEr2BridgePose::test_a_late_or_other_frame_pose_never_counts"
       ],
       "languages": [
         "python"

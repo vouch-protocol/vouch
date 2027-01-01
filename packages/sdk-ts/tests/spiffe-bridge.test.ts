@@ -52,6 +52,7 @@ import {
 import { DETAIL_NO_WORKSPACE_CHECK } from '../src/guard/engine';
 import { generateMLDSAKeyPair } from '../src/data-integrity-hybrid';
 import { withRealDefaults } from './pq-defaults-helper';
+import { newEd25519KeyPair } from '../src/ed25519-key';
 
 const PEER = 'spiffe://example.org/ns/prod/sa/agent';
 const OTHER = 'spiffe://example.org/ns/prod/sa/intruder';
@@ -830,7 +831,7 @@ describe('files in place of values', () => {
   test('a changed file asks for no key until the agent calls, and a new key may arrive a little later', () => {
     const did = 'did:web:agent.example';
     const other = 'did:web:other.example';
-    const pair = () => crypto.generateKeyPairSync('ed25519');
+    const pair = () => newEd25519KeyPair();
     const [first, second] = [pair(), pair()];
     const bind = (keys: typeof first, id: string, who = did) =>
       issueBinding({ did: who, verificationMethod: `${who}#key-1`, privateKey: keys.privateKey }, id);
@@ -890,7 +891,7 @@ describe('files in place of values', () => {
 
   test('a waiting binding: what takes no key is checked first, a failed lookup is made again, the log says it once', async () => {
     const did = 'did:web:agent.example';
-    const pair = () => crypto.generateKeyPairSync('ed25519');
+    const pair = () => newEd25519KeyPair();
     const [own, thief] = [pair(), pair()];
     const bind = (keys: typeof own, id: string, options = {}) =>
       issueBinding({ did, verificationMethod: `${did}#key-1`, privateKey: keys.privateKey }, id, options);

@@ -36,6 +36,7 @@ import { attachSignature, ed25519RawPublicKey, hashData } from '../src/data-inte
 import { chainLinks } from '../src/grant-chain';
 import { rememberOnce, statusEnds, statusRefusal } from '../src/verifier';
 import { ASSERTION_SEED, basic, privateKey } from './did-webvh-helpers';
+import { newEd25519KeyPair } from '../src/ed25519-key';
 
 type Obj = Record<string, unknown>;
 
@@ -92,7 +93,7 @@ interface Key {
 }
 
 function newKey(did?: string): Key {
-  const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
+  const { privateKey, publicKey } = newEd25519KeyPair();
   const multikey = encodeEd25519Public(ed25519RawPublicKey(publicKey)!);
   const name = did ?? `did:key:${multikey}`;
   return { did: name, method: did ? `${did}#key-1` : `${name}#${multikey}`, priv: privateKey, multikey };

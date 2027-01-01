@@ -5,7 +5,6 @@
  * This is how an agent `vouch job` starts finds the identity made for it.
  */
 
-import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -13,6 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { AgentIdentity } from '../src';
 import { didKeyFor, keyFileText } from '../src/keysource';
+import { newEd25519KeyPair } from '../src/ed25519-key';
 
 const SET = ['VOUCH_KEY', 'VOUCH_DID', 'VOUCH_KEY_PASSPHRASE', 'VOUCH_DIR'];
 
@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 function freshKey(): { jwk: string; seed: Uint8Array } {
-  const { privateKey } = crypto.generateKeyPairSync('ed25519');
+  const { privateKey } = newEd25519KeyPair();
   const jwk = privateKey.export({ format: 'jwk' }) as { d: string };
   return { jwk: JSON.stringify(jwk), seed: new Uint8Array(Buffer.from(jwk.d, 'base64url')) };
 }

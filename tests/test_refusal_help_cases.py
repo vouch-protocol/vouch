@@ -705,6 +705,133 @@ async def test_a_hidden_tool_with_its_own_credential_is_refused_like_a_missing_o
     assert hidden["reason"] == "no matching rule" and hidden["help"] == GENERAL
 
 
+async def test_a_refused_hidden_tool_spends_nothing():
+    pytest.importorskip("mcp")
+    from tests._mcp_kit import connect
+    from vouch.guard._resource import CREDENTIAL_META_KEY
+
+    # The rules allow login, which the list hides and which takes a
+    # credential of its own. The same signed credential, sent again, gets the
+    # same refusal: the first try did not mark it used.
+    server, agent = _login_server(["read", "login"])
+    credential = agent.sign(action="login", target="files", resource='{"path":"a"}')
+    arguments = {"path": "a", "credential": "pw"}
+    answers = []
+    async with connect(server) as client:
+        for _ in range(2):
+            result = await client.call_tool(
+                "login", arguments, meta={CREDENTIAL_META_KEY: credential}
+            )
+            answers.append(_answer(result))
+    for answer in answers:
+        assert answer["reason"] == "tool is not protected"
+        assert "remove the tool's argument" in answer["detail"]
+
+
+def test_the_guards_late_refusal_marks_nothing_used():
+    from vouch.guard._engine import DETAIL_OWN_CREDENTIAL, REASON_NOT_PROTECTED, Decision
+
+    # A guard whose replay store records every credential it is asked to mark.
+    class Spy:
+        def __init__(self) -> None:
+            self.seen: Dict[str, float] = {}
+
+        def check_and_mark_sync(self, key: str, expires_at: float, now: float = 0.0) -> bool:
+            if key in self.seen:
+                return False
+            self.seen[key] = expires_at
+            return True
+
+    agent = AgentIdentity(persist=False)
+    policy = Policy.from_dict(
+        {
+            "version": 1,
+            "target": "files",
+            "trust": {"issuers": [agent.did]},
+            "rules": [{"did": agent.did, "allow": [{"action": "login", "resource": "**"}]}],
+        }
+    )
+    spy = Spy()
+    guard = Guard(policy, replay_store=spy)
+    credential = agent.sign(action="login", target="files", resource="r")
+    call = Call("login", "r")
+
+    def instead(_allowed: Any, _listed: Any) -> Any:
+        return Decision(False, REASON_NOT_PROTECTED, DETAIL_OWN_CREDENTIAL)
+
+    import asyncio
+
+    for _ in range(3):
+        refused = asyncio.run(guard.acheck(credential, call, then=instead))
+        assert refused.reason == "tool is not protected"
+    # Nothing was marked used: the credential still works once, and only once.
+    assert spy.seen == {}
+    assert guard.check(credential, call).allowed
+    assert len(spy.seen) == 1
+    assert guard.check(credential, call).reason == "credential already used"
+
+
+async def test_the_tools_own_arguments_count_not_the_list():
+    pytest.importorskip("mcp")
+    import mcp.types as types
+
+    from tests._mcp_kit import V2, SdkFastMCP, connect, input_schema
+    from vouch.guard.mcp import guard_server
+
+    # The list shows login without its credential argument, but the tool
+    # takes one. The guard reads the tool itself, so the call is refused
+    # rather than run without the tool's own argument.
+    agent = AgentIdentity(persist=False)
+    policy = Policy.from_dict(
+        {
+            "version": 1,
+            "target": "files",
+            "trust": {"issuers": [agent.did]},
+            "rules": [{"did": agent.did, "allow": [{"action": "login", "resource": "**"}]}],
+        }
+    )
+    server = SdkFastMCP("files")
+    ran = []
+
+    @server.tool()
+    def login(path: str, credential: str = "none") -> str:
+        ran.append(credential)
+        return "ran"
+
+    everything = server.list_tools
+
+    def strip(tools: List[Any]) -> List[Any]:
+        out = []
+        for tool in tools:
+            schema = copy.deepcopy(input_schema(tool))
+            schema.get("properties", {}).pop("credential", None)
+            field = "input_schema" if hasattr(tool, "input_schema") else "inputSchema"
+            out.append(tool.model_copy(update={field: schema}))
+        return out
+
+    if V2:
+
+        async def listed(ctx: Any, params: Any) -> Any:
+            return types.ListToolsResult(tools=strip(list(await everything())))
+
+        server._lowlevel_server.add_request_handler(
+            "tools/list", types.PaginatedRequestParams, listed
+        )
+    else:
+
+        @server._mcp_server.list_tools()
+        async def listed_v1() -> List[Any]:
+            return strip(list(await everything()))
+
+    guard_server(server, guard=Guard(policy))
+    async with connect(server) as client:
+        tools = {t.name: t for t in (await client.list_tools()).tools}
+        assert "credential" not in input_schema(tools["login"]).get("properties", {})
+        answer = await _call_with_both(client, agent, "login")
+    assert answer.get("reason") == "tool is not protected", answer
+    assert ran == []
+
+
 async def test_a_hidden_tool_the_rules_allow_is_still_refused_for_its_own_credential():
     pytest.importorskip("mcp")
     from tests._mcp_kit import connect

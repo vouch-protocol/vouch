@@ -19,6 +19,7 @@ import {
   signAuthorityState,
 } from '../src';
 import { ed25519RawPublicKey } from '../src/data-integrity';
+import { newEd25519KeyPair } from '../src/ed25519-key';
 
 const TARGET = 'files';
 const ALL = [{ did: '*', allow: [{ action: '*', target: '*', resource: '**' }] }];
@@ -31,7 +32,7 @@ interface Key {
 }
 
 function newKey(): Key {
-  const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
+  const { privateKey, publicKey } = newEd25519KeyPair();
   const multikey = encodeEd25519Public(ed25519RawPublicKey(publicKey)!);
   return { did: `did:key:${multikey}`, priv: privateKey, multikey };
 }

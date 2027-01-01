@@ -1119,8 +1119,11 @@ export function clearIfLeftBehind(fs: Fs, lock: string): boolean {
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === 'ENOENT'; // gone already
   }
-  // Below zero when the clock was set back since it was made.
-  if (age >= 0 && age < LOCK_MIN_AGE_MS) return false;
+  // Below zero when the lock is dated after this clock's now. A little below
+  // zero is a lock made just now: the file's time has a fraction of a
+  // millisecond that Date.now() drops. Far below zero means the clock was set
+  // back since it was made.
+  if (Math.abs(age) < LOCK_MIN_AGE_MS) return false;
   const found = readLock(fs, lock);
   if (found === 'gone') return true;
   if (found === 'unreadable' && process.platform === 'win32') return false; // being let go: wait

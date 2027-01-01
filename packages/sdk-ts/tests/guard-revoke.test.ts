@@ -51,8 +51,12 @@ const readOrNull = (file: string): string | null => {
   }
 };
 
-afterEach(() => {
+afterEach(async () => {
   vi.restoreAllMocks();
+  // Many tests here wait for a lock without letting go of the thread, some for
+  // 20 seconds. One turn of the event loop after each lets the worker read
+  // Vitest's replies, so a minute of such tests in a row never starves it.
+  await new Promise((resolve) => setImmediate(resolve));
 });
 
 afterAll(() => {
@@ -359,6 +363,21 @@ describe('the files around the list', () => {
 
 // -- two processes at once -------------------------------------------------------
 
+// The build runs beside the test, so the test worker keeps answering Vitest
+// while tsup works.
+const buildRevoking = (out: string) =>
+  new Promise<[number | null, string]>((done) => {
+    const child = spawn(
+      path.join(SDK, 'node_modules', '.bin', 'tsup'),
+      ['src/guard/revoking.ts', '--format', 'cjs', '--out-dir', out, '--silent'],
+      { cwd: SDK },
+    );
+    let said = '';
+    child.stdout.on('data', (chunk) => (said += String(chunk)));
+    child.stderr.on('data', (chunk) => (said += String(chunk)));
+    child.on('close', (code) => done([code, said]));
+  });
+
 const WRITER = `
 const fs = require('fs');
 const sdk = require(process.argv[1]);
@@ -368,14 +387,10 @@ for (let n = 0; n < Number(count); n++) sdk.revoke('did:web:' + prefix + n + '.e
 `;
 
 describe('two processes at once', () => {
-  test('lose no entry', () => {
+  test('lose no entry', async () => {
     const out = newFolder();
-    const build = spawnSync(
-      path.join(SDK, 'node_modules', '.bin', 'tsup'),
-      ['src/guard/revoking.ts', '--format', 'cjs', '--out-dir', out, '--silent'],
-      { cwd: SDK, encoding: 'utf8' },
-    );
-    expect(build.status, `${build.stderr}${build.stdout}`).toBe(0);
+    const [built, buildSaid] = await buildRevoking(out);
+    expect(built, buildSaid).toBe(0);
     writePolicy({ revokedList: 'vouch-revoked.json' });
     write(path.join(dir, 'vouch-revoked.json'), emptyList);
     const start = path.join(dir, 'start');
@@ -444,6 +459,20 @@ describe('two processes at once', () => {
     write(path.join(dir, 'vouch-revoked.json'), emptyList);
     const gone = spawnSync(process.execPath, ['-e', '']).pid;
     write(path.join(dir, '.vouch-revoked.lock'), `${gone}@${place()}/1/none/0\n`);
+    const started = Date.now();
+    expect(revoke('did:web:agent.example', { policy: policyFile }).changed).toBe(true);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(1_500);
+  }, 30_000);
+
+  test.skipIf(process.platform === 'win32')('a lock dated a moment after now is young too', () => {
+    writePolicy({ revokedList: 'vouch-revoked.json' });
+    write(path.join(dir, 'vouch-revoked.json'), emptyList);
+    const gone = spawnSync(process.execPath, ['-e', '']).pid;
+    const lock = path.join(dir, '.vouch-revoked.lock');
+    write(lock, `${gone}@${place()}/1/none/0\n`);
+    // A file's time keeps a fraction of a millisecond that Date.now() drops.
+    const soon = new Date(Date.now() + 500);
+    fs.utimesSync(lock, soon, soon);
     const started = Date.now();
     expect(revoke('did:web:agent.example', { policy: policyFile }).changed).toBe(true);
     expect(Date.now() - started).toBeGreaterThanOrEqual(1_500);
@@ -824,14 +853,10 @@ describe('Node and Python at once', () => {
       ? `${PYTHON} cannot import vouch.policy from ${REPO}`
       : '';
 
-  test.skipIf(why !== '')(`lose no entry${why === '' ? '' : ` (skipped: ${why})`}`, () => {
+  test.skipIf(why !== '')(`lose no entry${why === '' ? '' : ` (skipped: ${why})`}`, async () => {
     const out = newFolder();
-    const build = spawnSync(
-      path.join(SDK, 'node_modules', '.bin', 'tsup'),
-      ['src/guard/revoking.ts', '--format', 'cjs', '--out-dir', out, '--silent'],
-      { cwd: SDK, encoding: 'utf8' },
-    );
-    expect(build.status, `${build.stderr}${build.stdout}`).toBe(0);
+    const [built, buildSaid] = await buildRevoking(out);
+    expect(built, buildSaid).toBe(0);
     writePolicy({ revokedList: 'vouch-revoked.json' });
     write(path.join(dir, 'vouch-revoked.json'), emptyList);
     const start = path.join(dir, 'start');

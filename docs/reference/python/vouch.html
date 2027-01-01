@@ -3548,14 +3548,16 @@ raises: a bad one is refused.</li>
                                 <div class="attr function">
             
         <span class="def">async def</span>
-        <span class="name">acheck</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">call</span><span class="p">:</span> <span class="n"><a href="#Call">Call</a></span></span><span class="return-annotation">) -> <span class="n"><a href="#Decision">Decision</a></span>:</span></span>
+        <span class="name">acheck</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">call</span><span class="p">:</span> <span class="n"><a href="#Call">Call</a></span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">then</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="n"><a href="#Decision">Decision</a></span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]],</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#Decision">Decision</a></span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#Decision">Decision</a></span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#Guard.acheck"></a>
     
             <div class="docstring"><p><code><a href="#Guard.check">check()</a></code> on this guard's own bounded worker pool, after the
-busy limits.</p>
+busy limits. <code>then</code> is as for <code>_checked()</code>: it runs on the
+would-be ALLOW, before the credential is marked used or anything is
+counted, and a decision it returns is the answer instead.</p>
 </div>
 
 

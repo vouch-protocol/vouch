@@ -62,6 +62,7 @@ import {
   suiteEntries,
   TEMPLATE,
 } from './did-webvh-helpers';
+import { newEd25519KeyPair } from '../src/ed25519-key';
 
 type Obj = Record<string, unknown>;
 
@@ -1620,7 +1621,7 @@ describe('createDidWebvhLog', () => {
     for (const key of [JSON.stringify(jwk), jwk]) {
       expect(createDidWebvhLog(key as never, 'example.com', undefined, T0)).toEqual(expected);
     }
-    const other = createDidWebvhLog(crypto.generateKeyPairSync('ed25519').privateKey, 'example.com', undefined, T0);
+    const other = createDidWebvhLog(newEd25519KeyPair().privateKey, 'example.com', undefined, T0);
     expect(other.did).not.toBe(expected.did);
   });
 

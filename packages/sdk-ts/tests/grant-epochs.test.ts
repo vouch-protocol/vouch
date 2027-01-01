@@ -30,6 +30,7 @@ import { ed25519RawPublicKey } from '../src/data-integrity';
 import { DETAIL_GRANT_EPOCH } from '../src/guard/engine';
 import { type EpochSource, epochsLeftOut, grantEpochRefusal, sourceEpochs } from '../src/guard/epochs';
 import { RevokedList } from '../src/policy/revoked';
+import { newEd25519KeyPair } from '../src/ed25519-key';
 
 type Obj = Record<string, unknown>;
 const TOOL = 'tool-call';
@@ -63,7 +64,7 @@ describe('the shared grant-epoch vector', () => {
 });
 
 function authorityKey() {
-  const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
+  const { privateKey, publicKey } = newEd25519KeyPair();
   const did = `did:key:${encodeEd25519Public(ed25519RawPublicKey(publicKey)!)}`;
   return { did, priv: privateKey };
 }

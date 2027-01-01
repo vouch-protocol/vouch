@@ -1,5 +1,4 @@
 /** The media, transport and tool vectors (mt-vec1, mt-vec2), and the SDK's functions. */
-import { generateKeyPairSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -8,6 +7,7 @@ import { encodeEd25519Public } from '../src/multikey';
 import * as media from '../src/media';
 import * as tools from '../src/tools';
 import * as transport from '../src/transport';
+import { newEd25519KeyPair } from '../src/ed25519-key';
 
 const ENTRY = {
   media: 'mediaRules',
@@ -28,7 +28,7 @@ function testSound(samples: number): Uint8Array {
 }
 
 function agent() {
-  const pair = generateKeyPairSync('ed25519');
+  const pair = newEd25519KeyPair();
   const seed = pair.privateKey.export({ format: 'der', type: 'pkcs8' }).subarray(-32);
   const publicKey = pair.publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
   const did = encodeEd25519Public(new Uint8Array(publicKey));
