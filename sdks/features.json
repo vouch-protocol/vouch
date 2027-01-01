@@ -50,7 +50,12 @@
         "AgentIdentity.Signer", "AgentIdentity::create_for_domain",
         "AgentIdentity::default_expiry_seconds", "AgentIdentity::seed", "LoadAgentIdentity",
         "NewAgentIdentity", "identity_rules", "identity::rules_json", "identity::rules_json_text",
-        "AgentIdentity::load_saved", "AgentIdentity.signBytes(_:)"
+        "AgentIdentity::load_saved", "AgentIdentity.signBytes(_:)",
+        "AgentIdentity.toJSON", "Signer.toJSON", "AgentIdentity.String", "AgentIdentity.GoString",
+        "AgentIdentity.Format", "Signer.String", "Signer.GoString", "Signer.Format", "Identity",
+        "Identity.String", "Identity.GoString", "Identity.Format", "Identity.LogValue",
+        "AgentIdentity.LogValue", "Signer.LogValue", "Config", "Config.String", "Config.GoString",
+        "Config.Format", "Config.LogValue"
       ]
     },
     {

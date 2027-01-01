@@ -257,11 +257,11 @@ public struct AgentIdentity {
             keys[issuerDid] = AgentIdentity.jwkText(key)
         }
         // The ML-DSA keys, as Multikeys: this identity's own, and those pinned.
+        // A key pinned for this identity's own DID counts too: its own key,
+        // when it holds one, comes first.
         var mldsaKeys: [String: String] = [:]
+        for (issuerDid, key) in trustedMldsa { mldsaKeys[issuerDid] = key.multikey }
         if let own = mldsaPublicKey { mldsaKeys[did] = try Multikey.encodeMldsaPublic(own) }
-        for (issuerDid, key) in trustedMldsa where issuerDid != did {
-            mldsaKeys[issuerDid] = key.multikey
-        }
         var checkStatus = false
         var lists: [String] = []
         if let given = status.statusLists {
@@ -916,8 +916,8 @@ public struct AgentIdentity {
     /// publishes for it, then send it. `arguments` is a JSON object. Returns the
     /// result of tools/call; a refusal by the server comes back the same way.
     /// A call that is not sent throws ``CallNotSent``. The call carries the
-    /// Ed25519 proof and the post-quantum proof. Under a job card it carries the
-    /// Ed25519 proof alone, as `signCall` signs it. A grant given comes first,
+    /// Ed25519 proof and the post-quantum proof, under a job card too, as
+    /// `signCall` signs it, for a lead and a helper alike. A grant given comes first,
     /// then the one this identity holds, then the one VOUCH_GRANT names.
     public func call(_ session: McpSession, _ tool: String, arguments: String = "{}",
                      target: String? = nil, parentCredential: String? = nil) throws -> String {
@@ -965,8 +965,14 @@ public struct AgentIdentity {
             if let ml = pinnedMldsa[issuerDid] { entry["mldsa"] = ml.key.base64EncodedString() }
             trusted[issuerDid] = entry
         }
+        // The core takes this identity's own DID in `own` only, so an ML-DSA
+        // key pinned for it goes there, when it holds none of its own.
+        var own = publicKeys()
+        if own["mldsaPublicKey"] == nil, let ml = pinnedMldsa[did] {
+            own["mldsaPublicKey"] = ml.key.base64EncodedString()
+        }
         var request: [String: Any] = [
-            "fn": "verifyStep", "credential": credentialJson, "now": AgentIdentity.iso(Date()), "own": publicKeys(),
+            "fn": "verifyStep", "credential": credentialJson, "now": AgentIdentity.iso(Date()), "own": own,
             "trusted": trusted, "checkStatus": true, "requirePostQuantum": options.requirePostQuantum,
             "can": ["documents", "statusLists"],
         ]

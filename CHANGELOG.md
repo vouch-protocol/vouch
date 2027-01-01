@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Printing an identity shows no secret key.** In Swift, `print(agent)`, `dump(agent)` and a crash log now show an `AgentIdentity` with its DID and public keys only. The same holds for Swift's key pairs and robot guard, for Go's `AgentIdentity`, `Signer`, `Identity`, `RecoveredIdentity`, `Config` and robot guard with any `fmt` verb and in `slog`, for TypeScript's `AgentIdentity` and `Signer` in `console.log`, `JSON.stringify` and a copy made with `{...agent}`, and for Python's `KeyPair` and `KeyConfig`. The keys are still there to sign with and to save.
+- **In Go, `json.Marshal` of an `Identity` or a `RecoveredIdentity` leaves out its `Seed`.** The seed is never written as JSON: save it in a key file.
+- **A key you pin for an identity's own DID counts.** Before, an ML-DSA key given to `trust` for the identity's own DID was not used. Now a credential of that DID needs its signature, as with every other pinned key. An identity's own ML-DSA key, when it holds one, still comes first. This is fixed in Swift, .NET, Java, C++ and Rust.
+
 ## [5.1.0] - 2027-01-01
 
 Every signed record now carries two signatures by default: budgets and reputation records, audit exports, authority states, job logs and the calls helpers make under a job card. A server also learns each agent's second key from its grant, so you no longer copy keys around by hand.
