@@ -32,6 +32,18 @@
             <h2>API Documentation</h2>
                 <ul class="memberlist">
             <li>
+                    <a class="function" href="#agent_line">agent_line</a>
+            </li>
+            <li>
+                    <a class="function" href="#note_named_keys">note_named_keys</a>
+            </li>
+            <li>
+                    <a class="function" href="#read_agent_line">read_agent_line</a>
+            </li>
+            <li>
+                    <a class="function" href="#delegatee_members">delegatee_members</a>
+            </li>
+            <li>
                     <a class="variable" href="#REASON_PARENT_MISMATCH">REASON_PARENT_MISMATCH</a>
             </li>
             <li>
@@ -168,6 +180,90 @@ fleet check call into this module, so they agree by construction.</p>
                 
                 
             </section>
+                <section id="agent_line">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">agent_line</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">mldsa</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#agent_line"></a>
+    
+            <div class="docstring"><p>The line an agent hands to whoever gives it permission: its DID, <code>=</code>
+and its post-quantum public keys (Multikey text, a comma between two). A
+<code>did:key</code> names only its Ed25519 key, so the grant names the others for
+it. Any other DID publishes its keys, so its line is the DID alone.</p>
+</div>
+
+
+                </section>
+                <section id="note_named_keys">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">note_named_keys</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">named</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span>,</span><span class="param">	<span class="n">grant</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span>,</span><span class="param">	<span class="n">given</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">by_name</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]],</span> <span class="nb">str</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#note_named_keys"></a>
+    
+            <div class="docstring"><p>The post-quantum keys the grants of a chain name, one more grant down:
+<code>named</code> (<code>{}</code> at first) with what <code>grant</code>, which has verified, names
+for its delegatee. <code>given</code> are the keys the caller has itself. Both are
+<code>{did: {"mldsa", "slhdsa128"}}</code>, and the answer adds <code>"by"</code>: who named
+them. <code>by_name</code>: the server names the delegatee itself, below the root's
+own grant, so only a given key counts for it. A string is the reason the
+chain is refused. The rule is the core's, for every walk alike.</p>
+</div>
+
+
+                </section>
+                <section id="read_agent_line">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">read_agent_line</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">text</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#read_agent_line"></a>
+    
+            <div class="docstring"><p>The DID and the keys (<code>{"mldsa", "slhdsa128"}</code>, or None) in an
+agent's line. A DID alone is a line too.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  it is neither.</li>
+</ul>
+</div>
+
+
+                </section>
+                <section id="delegatee_members">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">delegatee_members</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">to</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#delegatee_members"></a>
+    
+            <div class="docstring"><p>What a grant's intent says of the agent it is for: <code>delegatee</code>, and
+<code>delegateeKeys</code> when <code>to</code> tells its post-quantum keys. <code>to</code> is an
+AgentIdentity, its line (<code><a href="#read_agent_line">read_agent_line()</a></code>) or a DID.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  a line that cannot be read.</li>
+</ul>
+</div>
+
+
+                </section>
                 <section id="REASON_PARENT_MISMATCH">
                     <div class="attr variable">
             <span class="name">REASON_PARENT_MISMATCH</span>        =
@@ -411,9 +507,9 @@ chain itself breaks a rule of <code><a href="#check_grant_chain">check_grant_cha
 <span class="n">manager</span> <span class="o">=</span> <span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="n">worker</span> <span class="o">=</span> <span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="n">reports</span> <span class="o">=</span> <span class="s2">"https://files.example.com/reports"</span>
-<span class="n">grant</span> <span class="o">=</span> <span class="n">root</span><span class="o">.</span><span class="n">delegate</span><span class="p">(</span><span class="n">action</span><span class="o">=</span><span class="s2">"read"</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="s2">"files"</span><span class="p">,</span> <span class="n">resource</span><span class="o">=</span><span class="n">reports</span><span class="p">,</span> <span class="n">to</span><span class="o">=</span><span class="n">manager</span><span class="o">.</span><span class="n">did</span><span class="p">)</span>
+<span class="n">grant</span> <span class="o">=</span> <span class="n">root</span><span class="o">.</span><span class="n">delegate</span><span class="p">(</span><span class="n">action</span><span class="o">=</span><span class="s2">"read"</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="s2">"files"</span><span class="p">,</span> <span class="n">resource</span><span class="o">=</span><span class="n">reports</span><span class="p">,</span> <span class="n">to</span><span class="o">=</span><span class="n">manager</span><span class="p">)</span>
 <span class="n">sub</span> <span class="o">=</span> <span class="n">manager</span><span class="o">.</span><span class="n">delegate</span><span class="p">(</span><span class="n">action</span><span class="o">=</span><span class="s2">"read"</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="s2">"files"</span><span class="p">,</span> <span class="n">resource</span><span class="o">=</span><span class="n">reports</span> <span class="o">+</span> <span class="s2">"/2026"</span><span class="p">,</span>
-                       <span class="n">to</span><span class="o">=</span><span class="n">worker</span><span class="o">.</span><span class="n">did</span><span class="p">,</span> <span class="n">parent_credential</span><span class="o">=</span><span class="n">grant</span><span class="p">)</span>
+                       <span class="n">to</span><span class="o">=</span><span class="n">worker</span><span class="p">,</span> <span class="n">parent_credential</span><span class="o">=</span><span class="n">grant</span><span class="p">)</span>
 <span class="n">handoff</span> <span class="o">=</span> <span class="n">grant_chain</span><span class="p">(</span><span class="n">grant</span><span class="p">,</span> <span class="n">sub</span><span class="p">)</span>  <span class="c1"># give this to the worker</span>
 <span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">handoff</span><span class="p">))</span>  <span class="c1"># 2</span>
 </code></pre>

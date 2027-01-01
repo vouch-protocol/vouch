@@ -195,9 +195,7 @@ out: a call that passes plain data in one of them is not run.</p>
 
 <p>Each credential made here carries two proofs, Ed25519 and ML-DSA.
 <code>post_quantum=False</code> signs with the Ed25519 key alone, for a verifier
-that takes it. A helper's calls under its job card carry the Ed25519 proof
-alone, as with <code><a href="../../vouch.html#AgentIdentity.sign_call">vouch.AgentIdentity.sign_call()</a></code>; <code>post_quantum=True</code>
-signs them with both, for a helper whose ML-DSA key the guard pins.</p>
+that takes it.</p>
 
 <p><code>guard</code> (a <code><a href="../../vouch.html#Guard">vouch.Guard</a></code>) checks each call under a job card right
 here, after it is signed and given to <code>on_signed</code> and before the
@@ -299,10 +297,7 @@ under the grant it holds, and so does the agent that made it for a
 <p>The credential carries two proofs by default, Ed25519 and ML-DSA (and
 SLH-DSA too when the signer holds that key). <code>post_quantum=False</code> signs
 with the Ed25519 key alone, for a key held elsewhere or a verifier that
-accepts that. For a helper (<code><a href="../../vouch.html#AgentIdentity.helper">vouch.AgentIdentity.helper()</a></code>) under its
-job card the default is the Ed25519 proof alone, as with
-<code><a href="../../vouch.html#AgentIdentity.sign_call">vouch.AgentIdentity.sign_call()</a></code>; <code>post_quantum=True</code> adds the
-others.</p>
+accepts that.</p>
 
 <p>With <code>publish</code> on, the current credential is cleared first, so when
 signing fails (no identity, or a call outside the grant) no earlier

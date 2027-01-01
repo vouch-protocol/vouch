@@ -769,7 +769,7 @@ of the arguments that returns it, signed as
 <li><strong>valid_seconds:</strong>  How long each call's credential stays valid.</li>
 <li><strong>post_quantum:</strong>  True signs each call with both proofs, Ed25519 and
 ML-DSA, False with the Ed25519 key alone. Default: both
-proofs, or Ed25519 alone for a helper under its job card.</li>
+proofs.</li>
 <li><strong>guard:</strong>  A <code><a href="../../vouch.html#Guard">vouch.Guard</a></code> that checks each call under a job card
 here, after it is signed and before the tool runs. A call it
 refuses is logged as one that did not run. Leave it out when

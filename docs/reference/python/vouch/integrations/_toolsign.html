@@ -229,9 +229,7 @@ grant that caps spend (<code>maxSpend</code>).</li>
 (Ed25519 and ML-DSA, plus SLH-DSA when the signer holds that
 key), for a verifier that pins the agent's post-quantum key or
 requires one. Needs a signer with its keys in this process. False
-signs with the Ed25519 key alone. Default: the proof set, except
-for a helper under its job card, whose calls carry the Ed25519
-proof alone as <code><a href="../../vouch.html#AgentIdentity.sign_call">vouch.AgentIdentity.sign_call()</a></code> signs them.</li>
+signs with the Ed25519 key alone. Default: the proof set.</li>
 <li><strong>on_signed:</strong>  Receives each credential (one argument).</li>
 <li><strong>on_refused:</strong>  <code>"answer"</code> (the default) or <code>"raise"</code>.</li>
 <li><strong>guard:</strong>  A <code><a href="../../vouch.html#Guard">vouch.Guard</a></code> that checks each call under a job card
