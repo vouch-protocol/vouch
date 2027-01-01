@@ -50,6 +50,9 @@
                     <a class="function" href="#watch_too">watch_too</a>
             </li>
             <li>
+                    <a class="function" href="#carried">carried</a>
+            </li>
+            <li>
                     <a class="function" href="#signed_functions">signed_functions</a>
             </li>
             <li>
@@ -163,7 +166,8 @@ of its own to run it: one that replaces one of <code>entries</code>, what the
 framework calls. Such a method usually goes on to the signed <code>_run</code>. One
 that did the work itself is found out when it answers: no signed call was
 made, or it was refused. The log says so, and with a <code>guard=</code> the answer
-is held back. Empty for a tool that runs the framework's way.</p>
+is held back, unless another signed call of the same tool call was
+allowed. Empty for a tool that runs the framework's way.</p>
 </div>
 
 
@@ -172,14 +176,33 @@ is held back. Empty for a tool that runs the framework's way.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">watch_too</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">tool</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">entries</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>, </span><span class="param"><span class="n">package</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n">Any</span>:</span></span>
+        <span class="name">watch_too</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">tool</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">entries</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">package</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">carry</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">property</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span></span><span class="return-annotation">) -> <span class="n">Any</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#watch_too"></a>
     
             <div class="docstring"><p><code>tool</code>, that <code>sign_tools()</code> leaves as it is because its function or
-its <code>_run</code> is signed already, watched as <code><a href="#watch">watch()</a></code> says.</p>
+its <code>_run</code> is signed already, watched as <code><a href="#watch">watch()</a></code> says. <code>carry</code>
+puts on it the <code><a href="#carried">carried()</a></code> functions it keeps.</p>
+</div>
+
+
+                </section>
+                <section id="carried">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">carried</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">name</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">property</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#carried"></a>
+    
+            <div class="docstring"><p>The plain function a tool keeps as <code>name</code>. While the tool runs, it is
+given with the context of the one call it runs for. A framework may run it
+in a thread that gets no context of its own, as AutoGen does, and its call
+is still noted for that tool call alone.</p>
 </div>
 
 
