@@ -44,6 +44,7 @@ import gc
 import getpass
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -254,10 +255,23 @@ def _run_agent(
         with open(copy, "w", encoding="utf-8") as f:
             json.dump(card, f, indent=2)
         os.chmod(copy, 0o400)
+        workspace = args.workspace or "."
+        # A Python agent needs its Python and its virtual environment, which
+        # often live outside the system folders: they are opened for reading
+        # and running, never for writing.
+        inside = os.path.realpath(workspace)
+        python = [
+            p
+            for p in fence._python_paths(command, writable=(workspace, *args.rw))
+            if not (p == inside or p.startswith(inside + os.sep))
+        ]
+        if python:
+            _say("vouch job: the agent may read and run its Python at: " + ", ".join(python))
         policy = fence.FencePolicy(
-            workspace=args.workspace or ".",
+            workspace=workspace,
             read_only=(shown, *args.ro),
             read_execute=tuple(args.rx),
+            _checked_read_execute=tuple(python),
             read_write=tuple(args.rw),
         )
         return fence.run_fenced(
@@ -323,7 +337,7 @@ def cmd_job_start(args: Any) -> int:
     agent = AgentIdentity(persist=False, allow_key_export=True)
     names: Names = {}
     while True:
-        print(_screen(body, agent.did, tools, locked, fenced, names))
+        print(_screen(body, agent.did, tools, locked, fenced, names) + GUARDED_ONLY + "\n")
         answer = input("[Y]es  [C]hange  [N]o: ").strip().lower()
         if answer in ("y", "yes"):
             break
@@ -359,7 +373,7 @@ def cmd_job_start(args: Any) -> int:
                 "credential.requirePostQuantumJobCards there to refuse cards with no pin:"
             )
             _say(f"  {pin}")
-    _say(f"vouch job: to stop it: vouch revoke {shlex.quote(card_path)}")
+    _say(f"vouch job: to stop it: vouch revoke {store.store_id}")
     for device in (job_of(card) or {}).get("countedAt", {}).get("alone") or []:
         name = names.get(device, device)
         _say(
@@ -367,7 +381,46 @@ def cmd_job_start(args: Any) -> int:
             "its guard count at that id"
         )
     args.card_path = card_path
-    return _run_agent(args, command, card, agent, fenced)
+    code = _run_agent(args, command, card, agent, fenced)
+    for line in _after_run(store, card, fenced):
+        _say(line)
+    return code
+
+
+#: Said under the card screen: which calls the card's limits hold for.
+GUARDED_ONLY = (
+    "Checked: each call that goes through a guard, such as a tool wrapped with "
+    "sign_tools(..., guard=guard) or a tool on a server with a guard. A tool the agent "
+    "calls as a plain function, with no guard, is not checked or counted."
+)
+
+
+def _after_run(store: FileJobStore, card: Dict[str, Any], fenced: bool = True) -> List[str]:
+    """What the guards counted at this job's counter so far. Helpers the
+    agent started may still be running. A guard records every call it
+    checks here, free ones too, so none at all means no call went through a
+    guard on this computer yet. With no fence, the agent could have changed
+    the counts, which are kept in a plain file on this computer with no
+    signature, and that is said too."""
+    try:
+        state = store.read()
+    except ValueError as e:
+        return [f"vouch job: the job's counts cannot be read ({e})"]
+    unsigned = (
+        []
+        if fenced
+        else [
+            "vouch job: the agent ran with no fence, so these counts come from a file on this "
+            "computer that it could change. They carry no signature."
+        ]
+    )
+    if not state.get("members"):
+        return [
+            "vouch job: so far no call went through a guard, so the card checked nothing. Wrap "
+            "the tools with sign_tools(tools, guard=guard)."
+        ] + unsigned
+    lines = report_lines(store.store_id, card, state)
+    return ["vouch job: what the guards checked under this card so far:"] + lines[1:] + unsigned
 
 
 def _stores() -> List[str]:
@@ -586,14 +639,21 @@ def _not_confirmed(what: str, why: Any, again: str) -> str:
     return f"{lead}\nWhy: {why}.\nCheck again with: {again}"
 
 
-def stop_at_vitals(card_path: str, url: str, vitals_did: Optional[str] = None) -> str:
+def stop_at_vitals(
+    card_path: str,
+    url: str,
+    vitals_did: Optional[str] = None,
+    card: Optional[Dict[str, Any]] = None,
+) -> str:
     """``vouch revoke <card file> --vitals URL``: sign the owner's stop of the
     card and send it to the vitals service that counts it. Every guard that
-    counts there refuses the card's calls from its next one on. Returns the
-    card's store id."""
+    counts there refuses the card's calls from its next one on. ``card`` is
+    the card already read from ``card_path`` and checked, when there is one.
+    Returns the card's store id."""
     from vouch.job import sign_stop
 
-    card = _yours_checked(_read_json(card_path, "card"))
+    if card is None:
+        card = _yours_checked(_read_json(card_path, "card"))
     if card is None:
         raise SystemExit(
             f"vouch revoke: {card_path} is not a job card signed by an identity on this computer"
@@ -855,38 +915,80 @@ def cmd_job_import(args: Any) -> int:
 STOP_FILE_KEYS = {"stop", "card"}
 
 
-def stop_job_of(path: str) -> Optional[str]:
+def stop_job_of(path: str) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
     """For ``vouch revoke <card file>`` and ``vouch revoke <stop file>``.
 
-    A card file: when the card's counter is on this computer, stop the job
-    there (every call under the card is refused from the next one on, free
-    ones too). When the card lists devices that count on their own, also sign
-    a stop file beside the card for them, with the owner's key.
+    A card file counts only when its card checks out: signed by an identity
+    saved here. Then the job is stopped there (every call under
+    the card is refused from the next one on, free ones too), and when the
+    card lists devices that count on their own, a stop file for them is
+    signed beside the card with the owner's key. When the copy kept beside
+    the counter differs, the job is stopped all the same, with a note. A
+    card file that names a counter here but does not check out stops
+    nothing, and the error gives the ``vouch revoke st_...`` command
+    instead.
 
     A stop file (``{stop, card}``, which the line above writes): check the
     owner's signature and stop every counter of that card on this computer.
     Nothing else can stop a job here, so a stop file that does not check out
     stops nothing.
 
-    Returns the store ids stopped here, "" when only a stop file was written,
-    or None when the file is neither, or nothing of its card is here."""
+    Returns the store ids stopped here ("" when only a stop file was
+    written, None when nothing of the card is here), and the checked card
+    (None when the file holds no card that checks out), read once, for the
+    rest of ``vouch revoke`` to use in place of the file.
+
+    Raises:
+      SystemExit: the card names a job on this computer, and was not signed by
+        an identity saved here.
+    """
     try:
         with open(path, encoding="utf-8") as f:
             held = json.load(f)
     except (OSError, ValueError):
-        return None
+        return None, None
     if isinstance(held, dict) and set(held) == STOP_FILE_KEYS:
-        return _apply_stop_file(held)
-    card = held
-    job = job_of(card) if isinstance(card, dict) else None
-    counted = (job or {}).get("countedAt") or {}
+        return _apply_stop_file(held), None
+    job = job_of(held) if isinstance(held, dict) else None
+    if job is None:
+        return None, None
+    store_id = (job.get("countedAt") or {}).get("store")
+    here = isinstance(store_id, str) and store_id in _stores()
+    card = _yours_checked(held)
+    if here and card is None:
+        raise SystemExit(
+            f"vouch revoke: this card file was not signed by an identity saved on this computer, "
+            f"so it stops nothing. To stop the job it names: vouch revoke {store_id}"
+        )
+    if card is None:
+        print(
+            "Note: this card was not signed by an identity saved on this computer, so it stops "
+            "no job here.",
+            file=sys.stderr,
+        )
+        return None, None
+    if here and _card_of(store_id) != card:
+        # Your own card: stopping only ever stops, so it stops its job all the same.
+        print(
+            f"Note: the copy of this card kept beside the job {store_id} was changed. The job "
+            "is stopped all the same.",
+            file=sys.stderr,
+        )
+    return stop_job_card(card, path), card
+
+
+def stop_job_card(card: Dict[str, Any], card_path: str) -> Optional[str]:
+    """Stop the job of ``card``, a card that already checked out: its
+    counter here, and a signed stop file beside ``card_path`` for the devices
+    that count on their own. Returns as :func:`stop_job_of` does."""
+    counted = (job_of(card) or {}).get("countedAt") or {}
     store_id = counted.get("store")
     stopped = None
     if isinstance(store_id, str) and store_id in _stores():
         FileJobStore(store_id).stop()
         stopped = store_id
     if counted.get("alone"):
-        written = _write_stop_file(card, path)
+        written = _write_stop_file(card, card_path)
         if written is not None:
             print(
                 f"Wrote the signed stop for the devices that count on their own: {written}\n"
@@ -895,6 +997,32 @@ def stop_job_of(path: str) -> Optional[str]:
             if stopped is None:
                 return ""
     return stopped
+
+
+#: A job's id as ``vouch job`` prints it: ``st_`` and 16 bytes in base58.
+JOB_ID = re.compile(r"st_[1-9A-HJ-NP-Za-km-z]{16,30}")
+
+
+def job_card(job_id: str) -> Tuple[str, Optional[Dict[str, Any]]]:
+    """For ``vouch revoke st_...``: the path of that job's card file on this
+    computer, and its card once it checks out (signed by an identity saved
+    here, naming this job's counter), read once. The card is None when the
+    job is here but its card does not check out: the caller stops the
+    counter by its id alone.
+
+    Raises:
+      SystemExit: there is no such job on this computer.
+    """
+    if job_id not in _stores():
+        raise SystemExit(
+            f"vouch revoke: there is no job {job_id} on this computer. See the jobs with: vouch job"
+        )
+    return os.path.join(jobs_folder(), job_id, CARD_FILE), _card_of(job_id)
+
+
+def stop_job_by_id(job_id: str) -> None:
+    """Stop the counter of the job ``job_id`` on this computer, with no card."""
+    FileJobStore(job_id).stop()
 
 
 def is_stop_file(path: str) -> bool:
@@ -1067,7 +1195,7 @@ def add_parser(subparsers: Any) -> None:
             "Yes, and the agent runs under it. With no prompt, show the jobs on this computer. "
             "vouch job approve N says yes to request N. vouch job watch <card file> shows the "
             "job's family live, from the vitals service that counts it, with a link to the live "
-            "page. To stop a job: vouch revoke <its card file>."
+            "page. To stop a job: vouch revoke <its id or card file>."
         ),
     )
     p.add_argument(
@@ -1100,7 +1228,8 @@ def add_parser(subparsers: Any) -> None:
         action="append",
         default=[],
         metavar="PATH",
-        help="Extra path the agent may read and run (an interpreter or toolchain)",
+        help="Extra path the agent may read and run, such as a toolchain. A Python agent's own "
+        "Python and virtual environment are added on their own",
     )
     p.add_argument(
         "--rw", action="append", default=[], metavar="PATH", help="Extra path the agent may change"

@@ -11,9 +11,9 @@ Job cards are new in release 5.0.0. Specification: Section 9.2.1 of the W3C CG r
 1. The owner runs `vouch job "<prompt>" --tools tools.json -- <command>`.
 2. Vouch Protocol turns the prompt and the tool list into a suggested card. No AI model is used, so the same prompt and tools give the same card every time.
 3. The owner reads the card and says Yes, Change or No. Change opens the card's text (YAML) in the owner's editor. Only a yes signs the card, with the owner's key.
-4. `vouch job` makes a fresh identity for the agent, in memory, and starts the command with it and the card, in `VOUCH_KEY`, `VOUCH_DID` and `VOUCH_GRANT`. The agent's code stays the same: `sign_tools` signs each call under the card by itself.
+4. `vouch job` makes a fresh identity for the agent, in memory, and starts the command with it and the card, in `VOUCH_KEY`, `VOUCH_DID` and `VOUCH_GRANT`. `sign_tools` signs each call under the card by itself, so the agent passes no grant.
 5. Each helper the agent makes gets its own identity and a grant under the card. A helper gets the same card or less, never more.
-6. Every call goes through a guard, a small check in front of each tool. The guard checks the call against the card, then counts it in one place for the whole family.
+6. Each tool sits behind a guard, a small check in front of it. The guard checks each call against the card, then counts it in one place for the whole family. The card holds only for calls that reach a guard: a tool wrapped with `sign_tools(tools, guard=guard)`, or a tool on a server with a guard. A tool the agent calls as a plain function, with no guard, is not checked or counted. When the agent stops, `vouch job` says what the guards checked, or that no call reached one.
 7. When something goes past the card, that one kind of action stops, and the rest of the work carries on.
 
 ## The three groups
@@ -22,7 +22,7 @@ Job cards are new in release 5.0.0. Specification: Section 9.2.1 of the W3C CG r
 - **Limited:** allowed up to a number, for the whole family. Example: 20 different customers, or 1 email, only to asha@acme.com.
 - **Ask me first:** each call waits for the owner's yes. Example: deploy, delete, pay.
 
-Anything that is not on the card is refused.
+A guard refuses anything that is not on the card.
 
 A limited line counts one of three things: calls (`max`), different values of one argument (`max` with `different`), or a total of one argument (`total`). A line can also pin an argument: `within` (a folder), `value` (one exact value) or `oneOf` (a short list).
 
@@ -102,13 +102,13 @@ While the job runs:
 
 - `vouch job` shows each job, its counts and the requests waiting for the owner.
 - `vouch job approve 3` says yes to request 3. It shows the exact call first, and always asks.
-- `vouch revoke ~/.vouch/jobs/<job>/card.json` stops the job. Every call under the card is refused from then on, free ones too. Where a server policy is present, the card's grant also goes on that server's revoked list.
+- `vouch revoke st_...` (the job's id, which `vouch job` prints) or `vouch revoke ~/.vouch/jobs/<job>/card.json` stops the job. Every call under the card is refused from then on, free ones too. Where a server policy is present, the card's grant also goes on that server's revoked list.
 
 ## The owner's key is never the agent's key
 
 The owner and the agent are two programs, so the agent can never sign as the owner.
 
-- On Linux with Landlock, the agent runs inside a fence that can't reach the owner's key or the counts.
+- On Linux with Landlock, the agent runs inside a fence that can't reach the owner's key or the counts. A Python agent's own Python and virtual environment are opened for it to read and run, with no flag: their bin, lib and include folders, and only for a real Python install. They are never opened for writing. A virtual environment in the workspace is the agent's to change, so nothing more is opened for it: add a folder it needs outside with --rx.
 - On other systems, the owner's key needs a passphrase, typed each time `vouch job` signs. `VOUCH_KEY_PASSPHRASE` is not read there, because an agent running as you could read it too.
 - A key saved without a passphrase is refused. So is a key whose lock is kept in the computer's own vault, which is what `vouch init` does by default: the agent runs as you, so it could open the vault too.
 - To make a key locked with a passphrase, run `VOUCH_VAULT=none VOUCH_DIR=<a new folder> vouch init` and choose a passphrase when asked. Then put the same `VOUCH_DIR=<that folder>` in front of `vouch job`.

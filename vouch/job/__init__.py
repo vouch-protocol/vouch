@@ -3,9 +3,11 @@ Job cards: one owner-signed grant for a whole job.
 
 You give your agent one prompt. A job card says what the agent, and every
 helper it makes, is free to do, may do only so many times, and must ask you
-about first. You sign it once. Every call goes through a guard, which checks
-it against the card and counts it in one place, so the whole family shares
-one set of limits.
+about first. You sign it once. Each tool sits behind a guard, which checks
+each call against the card and counts it in one place, so the whole family
+shares one set of limits. A tool called as a plain function, with no guard,
+is not checked: wrap it with ``sign_tools(tools, guard=guard)``, or serve it
+behind a guard.
 
 The rules are the Rust core's (``job_rules``), so every language decides the
 same way. This package holds the Python side: :func:`job_card` for owners who

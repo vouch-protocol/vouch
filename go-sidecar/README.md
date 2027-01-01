@@ -21,7 +21,7 @@ bash build-native.sh        # builds core/uniffi and puts lib/libvouch_core_unif
 go build ./cmd/vouch-sidecar
 ```
 
-Run `build-native.sh` again after the core changes. To build for another platform, set `CARGO_BUILD_TARGET` to the Rust target and build Go with the matching `CC`, `GOOS` and `GOARCH`.
+Run `build-native.sh` again after the core changes. A `go build` before it stops with an error that says to run it. To build for another platform, set `CARGO_BUILD_TARGET` to the Rust target and build Go with the matching `CC`, `GOOS` and `GOARCH`.
 
 ## Examples
 

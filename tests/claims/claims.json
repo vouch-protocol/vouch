@@ -972,6 +972,20 @@
       ]
     },
     {
+      "id": "cl-sidecar-fix-command-whole",
+      "source": "CHANGELOG.md",
+      "text": "**The fix command in a sidecar refusal now comes through whole.** When the sidecar refused a call, it sent the command that fixes it, such as `vouch policy init ... --signer --did ... --action ...`.",
+      "tests": [
+        "tests/test_sidecar_client.py::test_the_fix_command_at_the_end_of_a_refusal_is_kept_whole",
+        "tests/test_sidecar_client.py::test_a_command_too_long_to_be_a_command_is_cut_like_other_words",
+        "packages/sdk-ts/tests/sidecar-client.test.ts::keeps the fix command at the end of a refusal whole, and cuts the words before it"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
       "id": "changelog-guard-log-names-mldsa-pin-command",
       "source": "CHANGELOG.md",
       "text": "**The guard's log says how to pin a missing key.** When a guard refuses a call because it does not know a key, the log line shows the policy line to add and the command that prints the key: `vouch whoami --mldsa-key`.",
@@ -1180,6 +1194,18 @@
       "tests": [
         "tests/test_os_vault.py::test_init_says_what_the_vault_answered",
         "tests/test_os_vault.py::test_the_core_gives_the_reason_on_its_own"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-revoke-job-id",
+      "source": "CHANGELOG.md",
+      "text": "**`vouch revoke st_...` stops a job by its id.** It was refused as \"not a DID\", so you had to find the card file.",
+      "tests": [
+        "tests/test_job_cli.py::test_revoking_a_job_by_its_id_stops_it_like_its_card_file",
+        "tests/test_job_cli.py::test_a_job_whose_card_was_swapped_is_still_stopped_by_its_id"
       ],
       "languages": [
         "python"
@@ -3540,6 +3566,18 @@
       ]
     },
     {
+      "id": "cl-init-no-vault-script-never-asked",
+      "source": "CHANGELOG.md",
+      "text": "A script with no terminal is never asked: it saves nothing and prints the command to run, as before.",
+      "tests": [
+        "tests/test_cli_init_no_vault.py::test_a_script_is_never_asked_and_saves_nothing",
+        "tests/test_cli_init_no_vault.py::test_yes_with_output_going_to_a_file_is_not_asked"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-131-a-second-different-heartbeat-for-the-interval-ac",
       "source": "CHANGELOG.md",
       "text": "A second, different heartbeat for the interval accepted last breaks the chain, an out-of-order heartbeat is refused as `stale_interval_index` only, and quorum members refuse a heartbeat dated more than 2 seconds ahead of their clock or more than 15 seconds before it.",
@@ -5437,6 +5475,18 @@
       ]
     },
     {
+      "id": "cl-job-guarded-third-lookup-refused",
+      "source": "CHANGELOG.md",
+      "text": "For example: wrap the tools with `sign_tools(tools, guard=guard)`, and a third look-up past \"2 different customers\" is refused.",
+      "tests": [
+        "tests/test_job_cli.py::test_a_job_runs_under_its_card_and_an_approval_lets_one_call_go",
+        "tests/test_job_cli.py::test_a_job_whose_tools_skip_the_guard_is_told_nothing_was_checked"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-44-for-this-python-and-typescript-fetch-the-did-document",
       "source": "CHANGELOG.md",
       "text": "For this, Python and TypeScript fetch the DID document of a pinned `did:web` or `did:webvh` issuer when DID resolution is on, and Go reads the log of a pinned `did:webvh` issuer.",
@@ -6794,6 +6844,18 @@
         "tests/test_signed_refuses.py::test_the_core_sign_tools_refuses_too",
         "tests/test_signed_refuses.py::test_a_framework_helper_refuses_a_call_it_cannot_sign",
         "tests/test_signed_refuses.py::test_a_signed_function_inside_a_framework_tool_is_refused"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-job-venv-python-read-run-only",
+      "source": "CHANGELOG.md",
+      "text": "Now the parts of its Python install and its virtual environment that Python needs (their `bin`, `lib` and `include` folders) are opened for reading and running on their own, and never for writing.",
+      "tests": [
+        "tests/test_job_cli.py::test_under_the_fence_a_venv_python_starts_with_no_rx_flag",
+        "tests/test_fence_python_paths.py::test_the_home_folder_and_the_key_store_are_never_opened"
       ],
       "languages": [
         "python"
@@ -8727,6 +8789,18 @@
         "rust",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "cl-verify-trust-keys-file",
+      "source": "CHANGELOG.md",
+      "text": "The file names the agent and both of its keys, and the refusal message prints this command.",
+      "tests": [
+        "tests/test_cli_first_run_journey.py::test_new_user_signs_and_anyone_verifies",
+        "tests/test_cli_first_run_journey.py::test_a_keys_file_for_someone_else_or_a_changed_key_never_verifies"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {

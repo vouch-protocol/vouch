@@ -134,6 +134,11 @@ EXAMPLES: Dict[str, List[Example]] = {
             "vouch verify credential.json --trust acme.com",
             "Accept a delegation chain only when it starts at acme.com.",
         ),
+        Example(
+            "vouch verify credential.json --trust agent.txt",
+            "Check another agent's did:key credential with the keys file it sent you "
+            "(vouch whoami --keys > agent.txt).",
+        ),
     ],
     "history": [
         Example(
@@ -358,8 +363,8 @@ EXAMPLES: Dict[str, List[Example]] = {
         Example("vouch job", "Show the jobs on this computer, their counts and waiting requests."),
         Example("vouch job approve 7", "Say yes to request 7, once, for that exact call."),
         Example(
-            "vouch revoke ~/.vouch/jobs/st_.../card.json",
-            "Stop a job: every call under its card is refused.",
+            "vouch revoke st_...",
+            "Stop a job by the id vouch job prints: every call under its card is refused.",
         ),
     ],
     "run": [
