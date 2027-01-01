@@ -5,14 +5,18 @@
 //! it by default, and it works the same in every language. The rules are
 //! those of the Python reference (`vouch.profiles.media.native`):
 //!
-//! - The record is a JSON object. Its Ed25519 signature covers every member
-//!   but `signature`, as canonical JSON (JCS) after the label
-//!   `vouch-protocol/media-native/v3` and a zero byte.
+//! - The record is a JSON object with two signatures over the same bytes:
+//!   Ed25519 in `signature` and ML-DSA in `mldsa_signature`. Each covers every
+//!   other member, as canonical JSON (JCS) after the label
+//!   `vouch-protocol/media-native/v3` and a zero byte. A record made with an
+//!   older version has the Ed25519 signature alone.
 //! - Format 3.2 carries the digest of the whole file, byte for byte. Formats
 //!   3.1 and 3.0 carry a digest of the decoded pixels; they still verify,
 //!   with a warning, unless the caller asks for a newer format.
 //! - The key must be the signer's DID's own key: the did:key itself, a key
-//!   the caller pins, or a key the did:web document lists for assertions.
+//!   the caller pins, or a key the did:web document lists for assertions. The
+//!   ML-DSA key is one the caller pins or one that document lists. The record
+//!   never names it.
 //!
 //! Until all of that holds, every value in a record is only `claimed`. Even
 //! then the record proves only that the DID's key signed those claims, never
@@ -23,7 +27,10 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::error::{CoreError, Result};
+use crate::hybrid::MLDSA87_ON;
 use crate::media_pixels::FILE_DIGEST_VERSION;
+use crate::pq::{MlDsaKeyPair, MlDsaLevel};
+use crate::record_proof::{MLDSA_KEY_MISSING, POST_QUANTUM_REQUIRED};
 use crate::rule_request::object;
 use crate::rule_text::{hex, is_sha256, optional_text, text_member};
 
@@ -32,6 +39,9 @@ pub(crate) const RECORD_VERSION: &str = "3.2";
 const PAYLOAD_DOMAIN: &[u8] = b"vouch-protocol/media-native/v3\x00";
 /// The longest record text read or written.
 pub(crate) const MAX_RECORD_BYTES: usize = 1 << 20;
+/// The most the two signatures add to an unsigned record's text: 88 letters
+/// for Ed25519, and 6,172 for the longest ML-DSA one with its member's name.
+const MAX_SIGNATURES_TEXT: usize = 88 + 6_172 + 21;
 /// The most credentials one record may carry.
 const MAX_CREDENTIALS: usize = 1000;
 /// The longest chain of shares: every number up to it reads the same in
@@ -92,6 +102,8 @@ pub(crate) struct Record {
     pub chain_depth: u64,
     pub parent_hash: Option<String>,
     pub credentials: Option<Vec<Value>>,
+    /// The ML-DSA signature, None in a record signed with Ed25519 alone.
+    pub mldsa_signature: Option<String>,
 }
 
 fn text_or_null(value: &Option<String>) -> Value {
@@ -99,7 +111,8 @@ fn text_or_null(value: &Option<String>) -> Value {
 }
 
 impl Record {
-    /// Every member, in the reference's order.
+    /// Every member, in the reference's order, with the signatures or
+    /// without them.
     fn members(&self, with_signature: bool) -> Map<String, Value> {
         let mut m = Map::new();
         m.insert("version".into(), Value::String(self.version.clone()));
@@ -127,10 +140,13 @@ impl Record {
             "credentials".into(),
             self.credentials.clone().map_or(Value::Null, Value::Array),
         );
+        if let Some(second) = self.mldsa_signature.as_ref().filter(|_| with_signature) {
+            m.insert("mldsa_signature".into(), Value::String(second.clone()));
+        }
         m
     }
 
-    /// The bytes the signature covers.
+    /// The bytes each signature covers.
     pub(crate) fn payload(&self) -> Vec<u8> {
         let mut out = PAYLOAD_DOMAIN.to_vec();
         out.extend(crate::jcs::canonicalize(&Value::Object(
@@ -208,6 +224,7 @@ const RECORD_MEMBERS: &[&str] = &[
     "chain_depth",
     "parent_hash",
     "credentials",
+    "mldsa_signature",
 ];
 
 /// Read a record's text. The error is the reason, in plain words.
@@ -275,6 +292,10 @@ fn record_from_value(value: &Value) -> core::result::Result<Record, String> {
         chain_depth,
         parent_hash: optional("parent_hash")?,
         credentials,
+        mldsa_signature: match map.contains_key("mldsa_signature") {
+            true => Some(text("mldsa_signature", None)?),
+            false => None,
+        },
     })
 }
 
@@ -297,6 +318,31 @@ fn public_key_from_b64(text: &str) -> Option<Vec<u8>> {
     let raw = STANDARD.decode(text).ok()?;
     crate::keys::strict_verifying_key(&raw).ok()?;
     Some(raw)
+}
+
+/// Whether `signature` (standard base64) is the ML-DSA signature of `key`.
+fn mldsa_signed(key: &[u8], payload: &[u8], signature: &str) -> bool {
+    let Some(level) = MlDsaLevel::of_public_len(key.len()) else {
+        return false;
+    };
+    if level == MlDsaLevel::L87 && !MLDSA87_ON {
+        return false;
+    }
+    STANDARD
+        .decode(signature)
+        .ok()
+        .and_then(|sig| crate::pq::verify(level, key, payload, &sig).ok())
+        .unwrap_or(false)
+}
+
+/// The record's ML-DSA signature with `pair`, in standard base64.
+fn mldsa_sign(pair: &MlDsaKeyPair, payload: &[u8]) -> Result<String> {
+    if pair.level() == MlDsaLevel::L87 && !MLDSA87_ON {
+        return Err(CoreError::Crypto(
+            crate::hybrid::REASON_SUITE_NOT_DEFINED.into(),
+        ));
+    }
+    Ok(STANDARD.encode(pair.sign(payload)?))
 }
 
 /// `now` as the reference writes a record's time:
@@ -473,16 +519,22 @@ const SIGN_MEMBERS: &[&str] = &[
     "fileDigest",
     "credentials",
     "now",
+    "mldsaSecretKey",
+    "mldsaPublicKey",
+    "postQuantum",
 ];
 
 /// `{"seedB64" | "publicKeyB64", "did", "displayName", "email"?,
 /// "credentialType"?, "claim"?, "exif"?, "parent"?, "fileDigest",
 /// "credentials"?, "now"}`.
 ///
-/// With `seedB64` the answer is `{"record", "claim", "warning"}`. With
+/// With `seedB64` the record is signed with both keys, so give
+/// `mldsaSecretKey` and `mldsaPublicKey` too (standard base64), or
+/// `postQuantum` false to sign with the Ed25519 key alone. The answer is
+/// `{"record", "claim", "warning"}`. With
 /// `publicKeyB64`, for a key held elsewhere, it is `{"unsigned",
 /// "signingInput", "claim", "warning"}`: sign the bytes of `signingInput`
-/// and hand both to `recordFinish`.
+/// with each key and hand the signatures to `recordFinish`.
 ///
 /// `claim` is `captured`, `signed`, `shared` or null. Null takes the claim
 /// the camera facts in `exif` suggest. `captured` on a picture whose facts
@@ -509,6 +561,7 @@ pub(crate) fn record_sign_json(request: &Value) -> Result<Value> {
         None => public_key_from_b64(text_member(map, "publicKeyB64")?)
             .ok_or_else(|| refuse("\"publicKeyB64\" is not a usable Ed25519 key"))?,
     };
+    let mldsa = crate::hybrid::record_signer(request, signing_key.is_some())?;
     let did = text_member(map, "did")?;
     check_signer(did, &public_key)?;
     let display_name = text_member(map, "displayName")?;
@@ -589,6 +642,7 @@ pub(crate) fn record_sign_json(request: &Value) -> Result<Value> {
         chain_depth,
         parent_hash,
         credentials,
+        mldsa_signature: None,
     };
     let payload = record.payload();
     let warning = warning.map_or(Value::Null, Value::String);
@@ -596,6 +650,9 @@ pub(crate) fn record_sign_json(request: &Value) -> Result<Value> {
         Some(key) => {
             use ed25519_dalek::Signer;
             record.signature = STANDARD.encode(key.sign(&payload).to_bytes());
+            if let Some(pair) = &mldsa {
+                record.mldsa_signature = Some(mldsa_sign(pair, &payload)?);
+            }
             let text = record.text();
             if text.len() > MAX_RECORD_BYTES {
                 return Err(refuse("the record would be longer than 1 MiB"));
@@ -604,7 +661,7 @@ pub(crate) fn record_sign_json(request: &Value) -> Result<Value> {
         }
         None => {
             let text = record.text();
-            if text.len() + 88 > MAX_RECORD_BYTES {
+            if text.len() + MAX_SIGNATURES_TEXT > MAX_RECORD_BYTES {
                 return Err(refuse("the record would be longer than 1 MiB"));
             }
             Ok(json!({
@@ -617,17 +674,55 @@ pub(crate) fn record_sign_json(request: &Value) -> Result<Value> {
     }
 }
 
-/// `{"fn": "recordFinish", "unsigned", "signatureB64"}` to `{"record"}`:
-/// the record `recordSign` gave for a key held elsewhere, with the signature
-/// made over its `signingInput`. The signature must verify under the
-/// record's key, and the key must still be the signer's DID's, or nothing
-/// comes back.
+/// `{"fn": "recordFinish", "unsigned", "signatureB64", "mldsaSignatureB64"?,
+/// "mldsaPublicKey"?, "postQuantum"?}` to `{"record"}`: the record
+/// `recordSign` gave for a key held elsewhere, with the signatures made over
+/// its `signingInput`. A record carries both, so give the ML-DSA signature
+/// and the ML-DSA key it is checked with (a "u" Multikey), or `postQuantum`
+/// false for the Ed25519 signature alone. Each signature must verify, and the
+/// Ed25519 key must still be the signer's DID's, or nothing comes back.
 pub(crate) fn record_finish_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
-    let map = object(request, &["fn", "unsigned", "signatureB64"])?;
+    let map = object(
+        request,
+        &[
+            "fn",
+            "unsigned",
+            "signatureB64",
+            "mldsaSignatureB64",
+            "mldsaPublicKey",
+            "postQuantum",
+        ],
+    )?;
+    let post_quantum = match map.get("postQuantum") {
+        None | Some(Value::Null) => true,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err(refuse("postQuantum must be true or false")),
+    };
+    let second = match (
+        optional_text(map, "mldsaSignatureB64")?,
+        crate::hybrid::mldsa_public_of(request, "mldsaPublicKey")?,
+    ) {
+        (Some(signature), Some(key)) if post_quantum => Some((signature, key)),
+        (None, None) if !post_quantum => None,
+        _ if post_quantum => {
+            return Err(refuse(
+                "a record has two signatures: give mldsaSignatureB64 and mldsaPublicKey, or \
+                 postQuantum false for the Ed25519 signature alone",
+            ))
+        }
+        _ => {
+            return Err(refuse(
+                "postQuantum is false, so give no mldsaSignatureB64 and no mldsaPublicKey",
+            ))
+        }
+    };
     let mut record = parse_record(text_member(map, "unsigned")?)
         .map_err(|why| refuse(format!("the unsigned record could not be read: {why}")))?;
-    if record.version != RECORD_VERSION || !record.signature.is_empty() {
+    if record.version != RECORD_VERSION
+        || !record.signature.is_empty()
+        || record.mldsa_signature.is_some()
+    {
         return Err(refuse(
             "\"unsigned\" must be a record that recordSign made for a key held elsewhere",
         ));
@@ -641,8 +736,17 @@ pub(crate) fn record_finish_json(request: &Value) -> Result<Value> {
     let signature = STANDARD
         .decode(text_member(map, "signatureB64")?)
         .map_err(|_| refuse("\"signatureB64\" must be standard base64"))?;
-    if !crate::keys::verify(&public_key, &record.payload(), &signature).unwrap_or(false) {
+    let payload = record.payload();
+    if !crate::keys::verify(&public_key, &payload, &signature).unwrap_or(false) {
         return Err(refuse("the signature does not verify for this record"));
+    }
+    if let Some((text, key)) = second {
+        if !mldsa_signed(&key, &payload, text) {
+            return Err(refuse(
+                "the ML-DSA signature does not verify for this record",
+            ));
+        }
+        record.mldsa_signature = Some(text.into());
     }
     record.signature = STANDARD.encode(&signature);
     Ok(json!({"record": record.text()}))
@@ -710,16 +814,13 @@ fn assertion_ids(document: &Value, did: &str) -> Vec<String> {
     ids
 }
 
-/// Whether the DID document lists `raw` as one of the DID's Ed25519
-/// assertion keys.
-fn document_lists_key(document: &Value, did: &str, raw: &[u8]) -> bool {
+/// The keys of `algorithm` the DID document lists for assertions.
+fn document_keys(document: &Value, did: &str, algorithm: &str) -> Vec<Vec<u8>> {
     assertion_ids(document, did)
         .iter()
         .take(MAX_DOCUMENT_KEYS)
-        .any(|id| {
-            crate::did_document::assertion_key(document, did, id, crate::did_document::ED25519)
-                .is_ok_and(|key| key == raw)
-        })
+        .filter_map(|id| crate::did_document::assertion_key(document, did, id, algorithm).ok())
+        .collect()
 }
 
 /// A DID document the host fetched: an object, its JSON text, or null when
@@ -741,6 +842,8 @@ const STEP_MEMBERS: &[&str] = &[
     "record",
     "minVersion",
     "publicKey",
+    "mldsaPublicKey",
+    "requirePostQuantum",
     "canFetch",
     "now",
     "answers",
@@ -790,7 +893,7 @@ fn read_answers(value: Option<&Value>) -> Result<Answers<'_>> {
 }
 
 /// `{"fn": "recordStep", "record", "minVersion"?, "publicKey"?,
-/// "canFetch", "now", "answers"?: {"digests": {"4": hex | null},
+/// "mldsaPublicKey"?, "requirePostQuantum"?, "canFetch", "now", "answers"?: {"digests": {"4": hex | null},
 /// "documents": {did: text | object | null}}}`.
 ///
 /// The answer is `{"next": "need", "digest": 4 | 3 | 2}` (give the file's
@@ -804,6 +907,15 @@ fn read_answers(value: Option<&Value>) -> Result<Answers<'_>> {
 /// `publicKey` pins the signer's key, for a did:web checked offline. It
 /// takes a key in any form the other rules take: a did:key, a Multikey or
 /// a JWK.
+///
+/// Both signatures are checked. `mldsaPublicKey` is the signer's ML-DSA key
+/// (a "u" Multikey). Without it the key comes from the signer's did:web
+/// document. A did:key names the Ed25519 key alone, so for one it must be
+/// given: with no key the reason is `mldsa_key_missing`. A record with one
+/// signature is refused with `post_quantum_required`. `requirePostQuantum`
+/// false checks the Ed25519 signature alone, and a yes then names the signer
+/// in `oneSignature`.
+///
 /// `canFetch` says whether the host may fetch a did:web document.
 /// `minVersion` ("3.0", "3.1" or "3.2") refuses older record formats.
 pub(crate) fn record_step_json(request: &Value) -> Result<Value> {
@@ -821,6 +933,8 @@ pub(crate) fn record_step_json(request: &Value) -> Result<Value> {
                 .to_vec(),
         ),
     };
+    let both = crate::hybrid::require_post_quantum_of(request)?;
+    let mldsa_pin = crate::hybrid::mldsa_public_of(request, "mldsaPublicKey")?;
     let can_fetch = boolean(map, "canFetch")?;
     let now = now_ns(map)?;
     let answers = read_answers(map.get("answers"))?;
@@ -914,32 +1028,63 @@ pub(crate) fn record_step_json(request: &Value) -> Result<Value> {
         }
     }
 
-    // The signature, over every member but itself.
+    // The Ed25519 signature, over every member but the signatures.
+    let payload = record.payload();
     let signature_ok = STANDARD
         .decode(&record.signature)
         .ok()
-        .and_then(|sig| crate::keys::verify(&raw, &record.payload(), &sig).ok())
+        .and_then(|sig| crate::keys::verify(&raw, &payload, &sig).ok())
         .unwrap_or(false);
     if !signature_ok {
         return Ok(refused(REASON_SIGNATURE, r));
     }
 
-    // The did:web document, once the signature holds.
-    if needs_document {
+    // The ML-DSA signature. Its key is the one given, else one the signer's
+    // did:web document lists.
+    let second = match (both, &record.mldsa_signature) {
+        (false, _) => None,
+        (true, None) => return Ok(refused(POST_QUANTUM_REQUIRED, r)),
+        (true, Some(text)) => Some(text.as_str()),
+    };
+    let mut mldsa_keys: Vec<Vec<u8>> = mldsa_pin.into_iter().collect();
+    let look_up = second.is_some()
+        && mldsa_keys.is_empty()
+        && can_fetch
+        && crate::did_web::parse_did_web(did).is_ok();
+
+    // The did:web document, once the Ed25519 signature holds.
+    if needs_document || look_up {
         match answers.documents.and_then(|d| d.get(did)) {
             None => return Ok(json!({"next": "need", "documents": [did]})),
             Some(answer) => match read_document(answer) {
                 None => return Ok(refused(REASON_DOCUMENT, r)),
                 Some(document) => {
-                    if !document_lists_key(&document, did, &raw) {
-                        return Ok(refused(
-                            "the signature's key is not listed in the signer's DID document",
-                            r,
-                        ));
+                    if needs_document {
+                        let listed = document_keys(&document, did, crate::did_document::ED25519);
+                        if !listed.contains(&raw) {
+                            return Ok(refused(
+                                "the signature's key is not listed in the signer's DID document",
+                                r,
+                            ));
+                        }
+                        key_source = Some("did:web");
                     }
-                    key_source = Some("did:web");
+                    if look_up {
+                        mldsa_keys = document_keys(&document, did, crate::did_document::MLDSA);
+                    }
                 }
             },
+        }
+    }
+    if let Some(text) = second {
+        if mldsa_keys.is_empty() {
+            return Ok(refused(MLDSA_KEY_MISSING, r));
+        }
+        if !mldsa_keys
+            .iter()
+            .any(|key| mldsa_signed(key, &payload, text))
+        {
+            return Ok(refused(REASON_SIGNATURE, r));
         }
     }
 
@@ -950,7 +1095,11 @@ pub(crate) fn record_step_json(request: &Value) -> Result<Value> {
     {
         None => Ok(json!({"next": "need", "digest": digest_version})),
         Some(Value::String(digest)) if *digest == record.image_hash => {
-            Ok(done(true, None, r, key_source, warning))
+            let mut answer = done(true, None, r, key_source, warning);
+            if !both {
+                answer[crate::record_proof::ONE_SIGNATURE] = json!([did]);
+            }
+            Ok(answer)
         }
         Some(Value::String(_)) => Ok(refused("the file has changed since it was signed", r)),
         Some(_) => Ok(refused(
@@ -1041,6 +1190,16 @@ mod tests {
         crate::keys::Ed25519KeyPair::from_seed(&SEED).did_key()
     }
 
+    /// The signer's ML-DSA key.
+    fn mldsa() -> &'static MlDsaKeyPair {
+        static KEY: std::sync::OnceLock<MlDsaKeyPair> = std::sync::OnceLock::new();
+        KEY.get_or_init(|| MlDsaKeyPair::generate(MlDsaLevel::L44).unwrap())
+    }
+
+    fn mldsa_multikey(pair: &MlDsaKeyPair) -> String {
+        crate::multikey::encode_mldsa_public(&pair.public_key()).unwrap()
+    }
+
     fn sign(extra: Value) -> Value {
         let mut request = json!({
             "fn": "recordSign",
@@ -1051,6 +1210,8 @@ mod tests {
             "claim": "signed",
             "fileDigest": crate::media_pixels::file_digest(b"picture"),
             "now": NOW,
+            "mldsaSecretKey": STANDARD.encode(&mldsa().secret_key()[..]),
+            "mldsaPublicKey": STANDARD.encode(mldsa().public_key()),
         });
         for (k, v) in extra.as_object().unwrap() {
             if v.is_null() {
@@ -1068,6 +1229,7 @@ mod tests {
             "record": record,
             "canFetch": false,
             "now": NOW,
+            "mldsaPublicKey": mldsa_multikey(mldsa()),
             "answers": {"digests": {"4": crate::media_pixels::file_digest(b"picture")}},
         });
         for (k, v) in extra.as_object().unwrap() {
@@ -1146,27 +1308,122 @@ mod tests {
         let prepared = sign(json!({
             "seedB64": null,
             "publicKeyB64": STANDARD.encode(pair.public_key()),
+            "mldsaSecretKey": null, "mldsaPublicKey": null,
         }));
         let input = STANDARD
             .decode(prepared["signingInput"].as_str().unwrap())
             .unwrap();
         let signature = pair.sign(&input);
-        let finished = record_finish_json(&json!({
-            "fn": "recordFinish",
-            "unsigned": prepared["unsigned"],
-            "signatureB64": STANDARD.encode(signature),
-        }))
-        .unwrap();
+        let finish = |extra: Value| {
+            let mut request = json!({
+                "fn": "recordFinish",
+                "unsigned": prepared["unsigned"],
+                "signatureB64": STANDARD.encode(signature),
+                "mldsaSignatureB64": STANDARD.encode(mldsa().sign(&input).unwrap()),
+                "mldsaPublicKey": mldsa_multikey(mldsa()),
+            });
+            for (k, v) in extra.as_object().unwrap() {
+                request[k] = v.clone();
+            }
+            record_finish_json(&request)
+        };
+        let finished = finish(json!({})).unwrap();
         let answer = step(finished["record"].as_str().unwrap(), json!({}));
-        assert_eq!(answer["valid"], true);
+        assert_eq!(answer["valid"], true, "{answer}");
         let mut wrong = signature;
         wrong[0] ^= 1;
-        assert!(record_finish_json(&json!({
-            "fn": "recordFinish",
-            "unsigned": prepared["unsigned"],
-            "signatureB64": STANDARD.encode(wrong),
-        }))
+        let other = MlDsaKeyPair::generate(MlDsaLevel::L44).unwrap();
+        for bad in [
+            json!({"signatureB64": STANDARD.encode(wrong)}),
+            json!({"mldsaSignatureB64": null}),
+            json!({"mldsaPublicKey": null}),
+            json!({"mldsaSignatureB64": null, "mldsaPublicKey": null}),
+            json!({"mldsaPublicKey": mldsa_multikey(&other)}),
+            json!({"mldsaSignatureB64": STANDARD.encode(other.sign(&input).unwrap())}),
+            // Asked for one, and given two.
+            json!({"postQuantum": false}),
+            json!({"postQuantum": 0}),
+        ] {
+            assert!(finish(bad.clone()).is_err(), "{bad}");
+        }
+        let one = json!({"postQuantum": false, "mldsaSignatureB64": null, "mldsaPublicKey": null});
+        let finished = finish(one).unwrap();
+        let text = finished["record"].as_str().unwrap();
+        assert!(!text.contains("mldsa_signature"));
+        assert_eq!(
+            step(text, json!({"requirePostQuantum": false}))["valid"],
+            true
+        );
+    }
+
+    #[test]
+    fn a_record_has_two_signatures_and_both_are_checked() {
+        let signed = sign(json!({}));
+        let text = signed["record"].as_str().unwrap();
+        let reason = |text: &str, extra: Value| {
+            let answer = step(text, extra);
+            assert_eq!(answer["valid"], false, "{answer}");
+            assert!(answer["did"].is_null());
+            answer["reason"].as_str().unwrap().to_string()
+        };
+        // No key: a did:key names the Ed25519 key alone.
+        assert_eq!(
+            reason(text, json!({"mldsaPublicKey": null})),
+            MLDSA_KEY_MISSING
+        );
+        let other = MlDsaKeyPair::generate(MlDsaLevel::L44).unwrap();
+        let wrong = json!({"mldsaPublicKey": mldsa_multikey(&other)});
+        assert_eq!(reason(text, wrong), REASON_SIGNATURE);
+
+        let mut record: Value = serde_json::from_str(text).unwrap();
+        let second = record["mldsa_signature"].as_str().unwrap().to_string();
+        // Another key's signature over the same record.
+        let payload = parse_record(text).unwrap().payload();
+        for bad in [
+            STANDARD.encode(other.sign(&payload).unwrap()),
+            second[..second.len() - 4].to_string(),
+            String::new(),
+            "not base64".to_string(),
+            record["signature"].as_str().unwrap().to_string(),
+        ] {
+            record["mldsa_signature"] = json!(bad);
+            assert_eq!(reason(&record.to_string(), json!({})), REASON_SIGNATURE);
+        }
+        for bad in [json!(null), json!(1), json!([second])] {
+            record["mldsa_signature"] = bad;
+            assert!(reason(&record.to_string(), json!({})).contains("mldsa_signature"));
+        }
+        // The second signature taken off.
+        record.as_object_mut().unwrap().remove("mldsa_signature");
+        let once = record.to_string();
+        assert_eq!(reason(&once, json!({})), POST_QUANTUM_REQUIRED);
+        let alone = json!({"requirePostQuantum": false, "mldsaPublicKey": null});
+        let answer = step(&once, alone.clone());
+        assert_eq!(answer["valid"], true);
+        assert_eq!(answer["oneSignature"], json!([did_key()]));
+        assert!(step(text, json!({})).get("oneSignature").is_none());
+        assert_eq!(step(text, alone)["valid"], true);
+        assert!(record_step_json(
+            &json!({"fn": "recordStep", "record": text, "canFetch": false,
+            "now": NOW, "requirePostQuantum": "no"})
+        )
         .is_err());
+    }
+
+    #[test]
+    fn a_signer_without_its_second_key_is_refused_unless_it_asks_for_one() {
+        let mut request = json!({
+            "fn": "recordSign", "seedB64": STANDARD.encode(SEED), "did": did_key(),
+            "displayName": "Asha", "fileDigest": "0".repeat(64), "now": NOW,
+        });
+        let error = record_sign_json(&request).unwrap_err().to_string();
+        assert!(error.contains("mldsaSecretKey"), "{error}");
+        request["postQuantum"] = json!(false);
+        let signed = record_sign_json(&request).unwrap();
+        assert!(!signed["record"]
+            .as_str()
+            .unwrap()
+            .contains("mldsa_signature"));
     }
 
     #[test]
@@ -1175,6 +1432,14 @@ mod tests {
         let did = "did:web:example.com";
         let signed = sign(json!({"did": did}));
         let text = signed["record"].as_str().unwrap();
+        // The document gives both keys, so no key is pinned here.
+        let step = |text: &str, extra: Value| {
+            let mut all = json!({"mldsaPublicKey": null});
+            for (k, v) in extra.as_object().unwrap() {
+                all[k] = v.clone();
+            }
+            super::tests::step(text, all)
+        };
         assert_eq!(step(text, json!({}))["valid"], false);
         let asks = step(text, json!({"canFetch": true}));
         assert_eq!(asks, json!({"next": "need", "documents": [did]}));
@@ -1183,14 +1448,29 @@ mod tests {
             "verificationMethod": [{
                 "id": format!("{did}#key-1"), "type": "Multikey", "controller": did,
                 "publicKeyMultibase": pair.public_multikey(),
+            }, {
+                "id": "#key-2", "type": "Multikey", "controller": did,
+                "publicKeyMultibase": mldsa_multikey(mldsa()),
             }],
-            "assertionMethod": ["#key-1"],
+            "assertionMethod": ["#key-1", "#key-2"],
         });
         let digest = crate::media_pixels::file_digest(b"picture");
         let answers = json!({"digests": {"4": digest}, "documents": {did: document.to_string()}});
         let answer = step(text, json!({"canFetch": true, "answers": answers}));
         assert_eq!(answer["valid"], true, "{answer}");
         assert_eq!(answer["keySource"], "did:web");
+        // A pinned Ed25519 key still leaves the ML-DSA key to the document.
+        let pinned = json!({"canFetch": true, "answers": answers,
+            "publicKey": pair.public_multikey()});
+        let answer = step(text, pinned);
+        assert_eq!(answer["valid"], true, "{answer}");
+        assert_eq!(answer["keySource"], "pinned");
+        // A document that does not list the ML-DSA key for assertions.
+        let mut one_key = document.clone();
+        one_key["assertionMethod"] = json!(["#key-1"]);
+        let one_key = json!({"digests": {"4": digest}, "documents": {did: one_key}});
+        let answer = step(text, json!({"canFetch": true, "answers": one_key}));
+        assert_eq!(answer["reason"], MLDSA_KEY_MISSING);
         let failed = json!({"digests": {"4": digest}, "documents": {did: null}});
         assert_eq!(
             step(text, json!({"canFetch": true, "answers": failed}))["valid"],

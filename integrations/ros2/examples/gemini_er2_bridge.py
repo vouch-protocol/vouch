@@ -55,7 +55,9 @@ Emergency stops come in on ``vouch/emergency_stop`` and signed status lists on
 ``vouch/status_list`` (each as JSON text). A stop from a stop authority halts
 every call and every motor command, including those of an order that was
 already signed. A revoked grant does the same, and so does a grant whose
-status list has not arrived.
+status list has not arrived. Each stop is kept once, while it is in date. A
+status list is kept only when a trusted issuer signed it, and an older list
+never replaces a newer one.
 
 A line ``{"peerMessage": {...}}`` on stdin is a signed message from another
 robot (``robot_peer_message``). Its text is printed as ``{"peerText": ...}``
@@ -78,7 +80,16 @@ pin both keys of each DID, as a policy's ``trust.keys`` does:
 ``{did: {"ed25519": Multikey, "mldsa": Multikey}}``. It may also hold
 ``stopAuthorities`` and ``peers`` (pins the same way), ``fleet`` (names a
 stop may use for this robot), ``trail`` and ``peerReplayStore`` (file
-paths).
+paths), and where the robot's pose comes from: ``poseTopic`` (default
+``amcl_pose``), ``poseType`` (``pose_with_covariance_stamped`` by default,
+or ``odometry`` or ``pose_stamped``), ``poseFrame`` (default ``map``, the
+frame of the navigate goals: set it to the frame the work area is drawn in)
+and ``maxPoseAgeSeconds`` (default ``0.5``).
+
+The robot's position comes from that live pose. Until a fresh pose arrives,
+and whenever the last one is older than ``maxPoseAgeSeconds`` by its own
+``header.stamp``, every call that moves the robot is refused. A pose in
+another frame, or stamped ahead of the node's clock, is dropped.
 """
 
 import argparse
@@ -88,7 +99,9 @@ import sys
 import threading
 
 from control_msgs.action import GripperCommand
+from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped
 from nav2_msgs.action import NavigateToPose
+from nav_msgs.msg import Odometry
 import rclpy
 from rclpy.action import ActionClient
 from rclpy.executors import MultiThreadedExecutor
@@ -101,14 +114,32 @@ from vouch.integrations.gemini_robotics import (
     guard_robot_tools,
     robot_tool,
 )
-from vouch.profiles.robotics.blackbox import verify_killswitch_credential
 from vouch_ros2.replaystore import FileReplayStore
+from vouch_ros2.standing import (
+    DEFAULT_MAX_POSE_AGE_SECONDS,
+    POSE_TYPES,
+    PoseTracker,
+    status_list_owners,
+    StatusListBook,
+    StopBook,
+    update_from,
+)
 
 GOAL_SECONDS = 60.0
 APPROVAL_SECONDS = 120.0
 # The top speed of the base, in m/s. Keep it the same as max_vel_x in the Nav2
 # controller, so the speed the check sees is the speed the base drives at.
 NAV_MAX_SPEED_MPS = 0.5
+# Where the robot is, by default: the localizer's pose in the map frame, the
+# frame the navigate goals and the signed work area use.
+DEFAULT_POSE_TOPIC = 'amcl_pose'
+DEFAULT_POSE_TYPE = 'pose_with_covariance_stamped'
+DEFAULT_POSE_FRAME = 'map'
+POSE_MESSAGES = {
+    'odometry': Odometry,
+    'pose_stamped': PoseStamped,
+    'pose_with_covariance_stamped': PoseWithCovarianceStamped,
+}
 
 
 def _wait(future, seconds):
@@ -123,15 +154,31 @@ def _wait(future, seconds):
 class Er2Bridge(Node):
     """Turns checked ER 2 function calls into ROS 2 action goals."""
 
-    def __init__(self, robot_did, robot_key, trust, stop_authorities, fleet):
+    def __init__(self, robot_did, robot_key, trust, stop_authorities, fleet, grant, pose=None):
         super().__init__('vouch_er2_bridge')
+        pose = pose or {}
         self.robot_did = robot_did
         self.robot_key = robot_key  # the robot's pin (both public keys), from this config
         self.trust = trust
         self.stop_authorities = stop_authorities
         self.fleet = fleet
-        self.stops = []
-        self.status_lists = {}
+        self.stops = StopBook(authorities=stop_authorities, targets=[robot_did, *fleet])
+        self.status_lists = StatusListBook(trust=trust, owners=status_list_owners(grant))
+        self.pose_type = pose.get('poseType', DEFAULT_POSE_TYPE)
+        if self.pose_type not in POSE_TYPES:
+            raise ValueError(f'poseType must be one of {", ".join(POSE_TYPES)}')
+        # Measured on the node's own clock, so simulated time works too.
+        self.pose = PoseTracker(
+            float(pose.get('maxPoseAgeSeconds', DEFAULT_MAX_POSE_AGE_SECONDS)),
+            frame=pose.get('poseFrame', DEFAULT_POSE_FRAME),
+            clock=lambda: self.get_clock().now().nanoseconds / 1e9,
+        )
+        self.create_subscription(
+            POSE_MESSAGES[self.pose_type],
+            pose.get('poseTopic', DEFAULT_POSE_TOPIC),
+            self._on_pose,
+            10,
+        )
         self.nav = ActionClient(self, NavigateToPose, 'navigate_to_pose')
         self.gripper = ActionClient(self, GripperCommand, 'gripper_cmd')
         self.requests = self.create_publisher(String, 'vouch/approval_request', 10)
@@ -141,7 +188,6 @@ class Er2Bridge(Node):
         self.create_subscription(String, 'vouch/motor_command_request', self._on_motor_command, 10)
         self.create_subscription(String, 'vouch/emergency_stop', self._on_stop, 10)
         self.create_subscription(String, 'vouch/status_list', self._on_status_list, 10)
-        self.position = [0.0, 0.0, 0.0]
         self.order = None
         self._approvals = {}
         self._arrived = threading.Condition()
@@ -160,13 +206,15 @@ class Er2Bridge(Node):
         @robot_tool(force=0, speed=NAV_MAX_SPEED_MPS)
         def navigate(x: float, y: float, z: float = 0.0) -> str:
             """Drive the base to the point (x, y) on the map, in meters."""
+            # The guard checks the goal against the work area. The robot must
+            # also know where it is now: with no fresh pose, no goal is sent.
+            self.current_position()
             goal = NavigateToPose.Goal()
             goal.pose.header.frame_id = 'map'
             goal.pose.pose.position.x = float(x)
             goal.pose.pose.position.y = float(y)
             goal.pose.pose.orientation.w = 1.0
             self._send(self.nav, goal)
-            self.position = [float(x), float(y), float(z)]
             return f'arrived at ({x}, {y})'
 
         @robot_tool(speed=0, needs_approval=True)
@@ -188,13 +236,24 @@ class Er2Bridge(Node):
 
         return [navigate, grip, run_instruction]
 
+    def current_position(self):
+        """Return where the robot is, from a fresh pose; raise when there is none."""
+        return self.pose.current()
+
+    def _on_pose(self, msg):
+        """Keep a pose that is fresh by its stamp and in the work area's frame."""
+        if not update_from(self.pose, msg, self.pose_type):
+            self.get_logger().warning(
+                'dropped a pose that is stale, stamped ahead, in another frame, or unreadable'
+            )
+
     def read_stops(self):
-        """Return the stops seen so far (the guard and the motor check read them)."""
-        return list(self.stops)
+        """Return the stops in force (the guard and the motor check read them)."""
+        return self.stops.active()
 
     def read_status_list(self, url):
         """Return the signed status list for url (a KeyError refuses the call)."""
-        return self.status_lists[url]
+        return self.status_lists.get(url)
 
     def standing(self):
         """Return the stop and revocation options both checks share."""
@@ -208,34 +267,26 @@ class Er2Bridge(Node):
         }
 
     def _on_stop(self, msg):
-        """Keep a stop signed by a stop authority; anything else is dropped."""
+        """Keep a stop for this robot signed by a stop authority, once, while in date."""
         try:
             stop = json.loads(msg.data)
-            # A stop fails safe: one signed by a stop authority's Ed25519 key
-            # is honored, with or without its ML-DSA proof.
-            ed25519 = {
-                did: key['ed25519'] if isinstance(key, dict) and 'ed25519' in key else key
-                for did, key in self.stop_authorities.items()
-            }
-            ok, _ = verify_killswitch_credential(
-                stop,
-                ed25519,
-                trusted_authorities=set(ed25519),
-                require_post_quantum=False,
-            )
-        except Exception:  # noqa: BLE001 - a stop that cannot be read is dropped
-            ok = False
-        if ok:
-            self.stops.append(stop)
+        except (ValueError, TypeError):
+            return
+        # A stop fails safe: one signed by a stop authority's Ed25519 key is
+        # honored, with or without its ML-DSA proof.
+        if self.stops.add(stop):
             self.get_logger().warning('emergency stop: every call and motor command is refused')
 
     def _on_status_list(self, msg):
-        """Keep the latest status list for its URL. The checks verify its signature."""
+        """Keep a status list only when a trusted issuer signed it and it is newer."""
         try:
             status_list = json.loads(msg.data)
-            self.status_lists[status_list['id']] = status_list
-        except (ValueError, KeyError, TypeError):
-            self.get_logger().warning('dropped a status list that could not be read')
+        except (ValueError, TypeError):
+            status_list = None
+        if not self.status_lists.offer(status_list):
+            self.get_logger().warning(
+                'dropped a status list that is unsigned, untrusted, or older'
+            )
 
     def _on_motor_command(self, msg):
         """Check one motor command from the controller against the signed order."""
@@ -294,6 +345,29 @@ class Er2Bridge(Node):
             return self._approvals.pop(request.action_id) if arrived else None
 
 
+def guard_bridge_tools(bridge, robot, config, peer_store):
+    """
+    Guard the bridge's tools. The robot's position comes from its live pose.
+
+    Until a fresh pose in the work area's frame has arrived, and whenever the
+    last one is stale, every call that moves the robot is refused.
+    """
+    return guard_robot_tools(
+        bridge.tools(),
+        robot=robot,
+        grant=config['grant'],
+        trust=config['trust'],
+        where=bridge.current_position,
+        approve=bridge.approve,
+        approvers=config['approvers'],
+        approval_timeout_seconds=APPROVAL_SECONDS,
+        peers=config.get('peers'),
+        peer_replay_store=peer_store,
+        trail=config.get('trail', 'er2-bridge-audit.jsonl'),
+        **bridge.standing(),
+    )
+
+
 def main():
     """Read ER 2 function calls on stdin and answer each on stdout."""
     parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
@@ -318,25 +392,14 @@ def main():
         config['trust'],
         config.get('stopAuthorities', {}),
         config.get('fleet', []),
+        config['grant'],
+        config,
     )
     peer_store = FileReplayStore(config.get('peerReplayStore', 'er2-bridge-peers.replay'))
     executor = MultiThreadedExecutor()
     executor.add_node(bridge)
     threading.Thread(target=executor.spin, daemon=True).start()
-    robot_tools = guard_robot_tools(
-        bridge.tools(),
-        robot=robot,
-        grant=config['grant'],
-        trust=config['trust'],
-        where=lambda: bridge.position,
-        approve=bridge.approve,
-        approvers=config['approvers'],
-        approval_timeout_seconds=APPROVAL_SECONDS,
-        peers=config.get('peers'),
-        peer_replay_store=peer_store,
-        trail=config.get('trail', 'er2-bridge-audit.jsonl'),
-        **bridge.standing(),
-    )
+    robot_tools = guard_bridge_tools(bridge, robot, config, peer_store)
     try:
         for line in sys.stdin:
             if not line.strip():

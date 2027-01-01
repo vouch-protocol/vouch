@@ -37,6 +37,7 @@ import {
   MLDSA44_PUB_PREFIX,
   REASON_PQ_KEY_NOT_BASE64URL,
 } from '../src/multikey';
+import { newEd25519KeyPair } from '../src/ed25519-key';
 
 (edHashes as { sha512?: (m: Uint8Array) => Uint8Array }).sha512 ??= sha512;
 
@@ -93,7 +94,7 @@ function smallOrderVariants(): Uint8Array[] {
 }
 
 function realKey(): { priv: crypto.KeyObject; pub: crypto.KeyObject; raw: Uint8Array; seed: Uint8Array } {
-  const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
+  const { privateKey, publicKey } = newEd25519KeyPair();
   // The raw key and seed are the last 32 bytes of the DER forms. A JWK export
   // of an Ed25519 key now and then never returns (Node 18 and 20 with OpenSSL
   // 3.0 here, about once in tens of thousands), and this file makes hundreds.

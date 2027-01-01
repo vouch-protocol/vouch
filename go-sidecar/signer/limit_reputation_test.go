@@ -79,6 +79,9 @@ func TestSharedReputationVectors(t *testing.T) {
 		if err := decodeExact(c.Expect, &want); err != nil {
 			t.Fatal(err)
 		}
+		if fn, _ := request["fn"].(string); fn == "reputation.score" {
+			request["requirePostQuantum"] = false // the vectors hold receipts with one signature
+		}
 		var got map[string]any
 		if c.Store != "" {
 			if stores[c.Store] == nil {

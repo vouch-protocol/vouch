@@ -123,25 +123,55 @@ public enum GuardExtraError: Error {
 /// its trusted authorities publish. Give it to a guard with
 /// `Guard(policy, authorityEpochs: epochs)`: each grant of a chain must then hold
 /// its delegate's current epoch.
+///
+/// A state carries two signatures, Ed25519 and ML-DSA, and both are checked
+/// (new in 5.1.0): give each authority's ML-DSA key, a "u" Multikey, as
+/// `mldsaPublicKeys`. `requirePostQuantum: false` reads states of 5.0.0 or
+/// older, which have one signature.
 public final class AuthorityEpochs: @unchecked Sendable {
     private let lock = NSLock()
     private let trusted: Json
+    private let requirePostQuantum: Bool
     private let clock: () -> Date
     /// Subject DID, then authority DID: the highest epoch it said.
     private var highest: [[UInt8]: [String: Int]] = [:]
 
     /// Trust these authorities: each DID and its base64 Ed25519 key, or nil for a
     /// did:key.
-    public convenience init(trusted: [String: String?]) throws {
-        try self.init(.object(trusted.map { Json.Member($0.key, .text($0.value)) }), empty: trusted.isEmpty)
+    public convenience init(
+        trusted: [String: String?], mldsaPublicKeys: [String: String] = [:], requirePostQuantum: Bool = true
+    ) throws {
+        try Self.allTrusted(mldsaPublicKeys, Set(trusted.keys))
+        let pins = trusted.map { did, key in
+            Json.Member(
+                did,
+                mldsaPublicKeys[did].map { .object([Json.Member("ed25519", .text(key)), Json.Member("mldsa", .string($0))]) }
+                    ?? .text(key))
+        }
+        try self.init(.object(pins), empty: trusted.isEmpty, requirePostQuantum: requirePostQuantum)
     }
 
     /// Trust these authorities by their did:key DIDs.
-    public convenience init(trusted: [String]) throws {
-        try self.init(.array(trusted.map(Json.string)), empty: trusted.isEmpty)
+    public convenience init(
+        trusted: [String], mldsaPublicKeys: [String: String] = [:], requirePostQuantum: Bool = true
+    ) throws {
+        if mldsaPublicKeys.isEmpty {
+            try self.init(.array(trusted.map(Json.string)), empty: trusted.isEmpty, requirePostQuantum: requirePostQuantum)
+            return
+        }
+        try self.init(
+            trusted: Dictionary(trusted.map { ($0, String?.none) }, uniquingKeysWith: { first, _ in first }),
+            mldsaPublicKeys: mldsaPublicKeys, requirePostQuantum: requirePostQuantum)
     }
 
-    private init(_ trusted: Json, empty: Bool) throws {
+    private static func allTrusted(_ mldsaPublicKeys: [String: String], _ trusted: Set<String>) throws {
+        for did in mldsaPublicKeys.keys where !trusted.contains(did) {
+            throw GuardExtraError.unusable("mldsaPublicKeys names \(did), which is not trusted")
+        }
+    }
+
+    private init(_ trusted: Json, empty: Bool, requirePostQuantum: Bool) throws {
+        self.requirePostQuantum = requirePostQuantum
         guard !empty else { throw GuardExtraError.unusable("trustedAuthorities is empty") }
         self.trusted = trusted
         clock = { Date() }
@@ -153,6 +183,7 @@ public final class AuthorityEpochs: @unchecked Sendable {
             Json.Member("trustedAuthorities", trusted),
             Json.Member("nowIso", .string(Guard.protocolTime(clock()))),
             Json.Member("clockSkewSeconds", .number("30")),
+            Json.Member("requirePostQuantum", .bool(requirePostQuantum)),
         ])
         return try JsonReader.read(VouchCore.verifyAuthorityStateBound(credentialJson: state, requestJson: request.text))
     }

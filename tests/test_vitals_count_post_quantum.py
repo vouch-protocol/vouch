@@ -7,9 +7,9 @@ both proofs too, checked under the ML-DSA keys that the card and the grants
 below it name. A call that lacks a proof of a named key counts nothing. When
 nothing names a lead's ML-DSA key, as under a card for its DID alone, its
 Ed25519 proof is checked and the counter's log says so.
-A card from an owner with no ML-DSA pin counts nothing. That owner's reads
-are still checked under the ML-DSA key its card names, once the card's own
-proofs hold under it.
+A card from an owner with no ML-DSA pin counts nothing, and that owner's
+word is refused: an ML-DSA key the card names for itself never counts, since
+someone who can forge the Ed25519 proof could name a key of their own.
 
 Each test is adversarial: a proof taken off, a key swapped, a pin that does
 not fit, a read signed with Ed25519 alone where an ML-DSA key is known.
@@ -427,9 +427,8 @@ def test_the_owner_reads_approves_stops_and_opens_the_family_page():
         assert guard.check(late, call).code == "job_stopped"
 
 
-@pytest.mark.parametrize("pinned", [True, False], ids=["owner pinned", "key the card names"])
-def test_a_read_without_its_ml_dsa_proof_is_refused(pinned):
-    job = Job() if pinned else Job(owner_keys=None)
+def test_a_read_without_its_ml_dsa_proof_is_refused():
+    job = Job()
     with serving(job.app) as url:
         for read in (stripped(job.read()), job.read(post_quantum=False)):
             status, said = post(url, "/requests", {"card": job.card, "read": read})
@@ -450,24 +449,40 @@ def family_read(job: Job) -> Dict[str, Any]:
     )
 
 
-def test_a_card_whose_named_ml_dsa_key_was_swapped_gives_no_read():
-    """Unpinned, the key the card names is used only once the card's own
-    proofs hold under it: a key put in by hand breaks the owner's Ed25519
-    proof of the card."""
+def test_a_key_only_the_card_names_gives_no_read(caplog):
+    """An owner with no ML-DSA pin: the key its card names does not count,
+    even when every proof holds under it, so the owner's word is refused and
+    the log prints the pin that fixes it."""
     job = Job(owner_keys=None)
-    stranger = AgentIdentity(persist=False)
-    swapped = copy.deepcopy(job.card)
-    policy = swapped["credentialSubject"]["intent"]["policy"]["job"]
-    assert policy["mldsaPublicKey"] == pin_of(job.owner)["mldsa"]
-    policy["mldsaPublicKey"] = pin_of(stranger)["mldsa"]
+    assert job.owner.did.startswith("did:key:")
+    named = job.card["credentialSubject"]["intent"]["policy"]["job"]["mldsaPublicKey"]
+    assert named == pin_of(job.owner)["mldsa"]
     with serving(job.app) as url:
-        status, said = post(url, "/requests", {"card": swapped, "read": job.read(swapped)})
-        assert (status, said.get("reasons")) == (403, ["not_the_owners_read"])
-        # The family page takes the owner's word the same way.
-        status, said = post(url, "/family/code", {"card": swapped, "read": family_read(job)})
+        status, said = post(url, "/requests", {"card": job.card, "read": job.read()})
         assert (status, said.get("reasons")) == (403, ["not_the_owners_read"])
         status, said = post(url, "/family/code", {"card": job.card, "read": family_read(job)})
-        assert status == 200, said
+        assert (status, said.get("reasons")) == (403, ["not_the_owners_read"])
+    assert f"vouch vitals --mldsa-key {job.owner.did}=KEY" in caplog.text
+
+
+def test_a_card_naming_a_forgers_ml_dsa_key_gives_no_read():
+    """Someone who can make the owner's Ed25519 signature names an ML-DSA key
+    of their own in the card and signs the card and the read with both. Every
+    proof holds under the keys the card names, and the read is refused."""
+    job = Job(owner_keys=None)
+    forger = AgentIdentity(persist=False)
+    forged = copy.copy(job.owner._signer)
+    forged._set_mldsa_keypair((forger._signer._mldsa_public, forger._signer._mldsa_secret))
+    card = issue_card(forged, job.lead.did, BODY, store_id=job.store.store_id, target=TARGET)
+    named = card["credentialSubject"]["intent"]["policy"]["job"]["mldsaPublicKey"]
+    assert named == pin_of(forger)["mldsa"] != pin_of(job.owner)["mldsa"]
+    card_id = card["credentialSubject"]["intent"]["resource"].split(":", 1)[1]
+    read = forged.sign(
+        action=READ_ACTION, target=job.vitals.did, resource=f"requests/{card_id}", valid_seconds=60
+    )
+    with serving(job.app) as url:
+        status, said = post(url, "/requests", {"card": card, "read": read})
+        assert (status, said.get("reasons")) == (403, ["not_the_owners_read"])
 
 
 def test_a_read_by_someone_else_is_refused_before_any_check():

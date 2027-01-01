@@ -360,7 +360,12 @@ def tree(entries):
 def trusted_log(spec):
     if spec is None:
         return None
-    return o.TrustedLog(public_key=spec["publicKey"], log_id=spec["logId"], head=spec["head"])
+    return o.TrustedLog(
+        public_key=spec["publicKey"],
+        log_id=spec["logId"],
+        head=spec["head"],
+        require_post_quantum=False,
+    )
 
 
 def _ordering_cases() -> None:
@@ -480,6 +485,7 @@ def _ordering_cases() -> None:
     allow = {"allowAssertedOrdering": True}
     check("asserted", first, after, policyHistory=[first, "x"], **allow)
     check("asserted, superseded", first, after, policyHistory=[between], **allow)
+
     # A float RFC 8785 writes in full digits still gives each record its own key.
     def wide(number: int, index: int) -> dict:
         subject = {

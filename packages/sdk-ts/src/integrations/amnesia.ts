@@ -18,6 +18,7 @@
  *  // vc is a VC ready to POST, store, or pass to a verifier.
  */
 
+import { signRecord } from '../record-proofs.js';
 import type { Signer } from '../signer.js';
 
 /**
@@ -46,10 +47,14 @@ export interface AttestOptions {
   /** Override `vc.issuer`. Defaults to the signer's DID. */
   issuer?: string;
   /**
-   * 'eddsa-jcs-2022' (classical, the default) or 'mldsa44-jcs-2024'
-   * (post-quantum). The post-quantum choice attaches a proof SET: an
-   * `eddsa-jcs-2022` proof alongside an `mldsa44-jcs-2024` proof. Any other
-   * name, the earlier composite identifier included, is refused.
+   * Sign with both keys, Ed25519 and ML-DSA (default true, since 5.1.0 of
+   * Vouch Protocol). `false` signs with the Ed25519 key alone.
+   */
+  postQuantum?: boolean;
+  /**
+   * Names the proofs instead of `postQuantum`: 'mldsa44-jcs-2024' for both,
+   * or 'eddsa-jcs-2022' for the Ed25519 proof alone. Any other name, the
+   * earlier composite identifier included, is refused.
    */
   cryptosuite?: 'eddsa-jcs-2022' | 'mldsa44-jcs-2024';
   /** Extra `@context` entries appended to the VC. */
@@ -73,6 +78,15 @@ const DEFAULT_CONTEXTS = [
   'https://vouch-protocol.com/contexts/amnesia/v1',
 ];
 
+/** What `cryptosuite` or `postQuantum` ask for; undefined when neither is given. */
+function bothProofs({ cryptosuite, postQuantum }: AttestOptions): boolean | undefined {
+  if (cryptosuite === undefined) return postQuantum;
+  if (cryptosuite === 'eddsa-jcs-2022') return false;
+  if (cryptosuite !== 'mldsa44-jcs-2024') throw new Error(`unsupported cryptosuite: ${String(cryptosuite)}`);
+  if (postQuantum === false) throw new Error('mldsa44-jcs-2024 signs with both proofs: leave out postQuantum: false');
+  return true;
+}
+
 /**
  * Wrap an Amnesia EgressDecision in a signed VC 2.0.
  */
@@ -83,10 +97,7 @@ export async function attestDecision(
 ): Promise<AmnesiaEgressAttestation> {
   validateDecision(decision);
 
-  const cryptosuite = options.cryptosuite ?? 'eddsa-jcs-2022';
-  if (cryptosuite !== 'eddsa-jcs-2022' && cryptosuite !== 'mldsa44-jcs-2024') {
-    throw new Error(`unsupported cryptosuite: ${String(cryptosuite)}`);
-  }
+  const postQuantum = bothProofs(options);
   const validSeconds = options.validSeconds;
   if (
     validSeconds !== undefined &&
@@ -122,15 +133,7 @@ export async function attestDecision(
     vc.validUntil = isoSeconds(new Date(now.getTime() + validSeconds * 1000));
   }
 
-  let credential: Record<string, unknown>;
-  if (cryptosuite === 'eddsa-jcs-2022') {
-    credential = await signer.attachProof(vc);
-  } else if (cryptosuite === 'mldsa44-jcs-2024') {
-    // Post-quantum: attach the proof set.
-    credential = await signer.attachProofSet(vc);
-  } else {
-    throw new Error(`unsupported cryptosuite: ${String(cryptosuite)}`);
-  }
+  const credential = await signRecord(signer, vc, { postQuantum });
 
   return {
     credential,

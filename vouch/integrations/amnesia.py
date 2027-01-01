@@ -2,9 +2,8 @@
 Vouch <-> Amnesia bridge.
 
 Optional integration: when an Amnesia ``EgressDecision`` is available, wrap
-it in a Verifiable Credential 2.0 with a Data Integrity proof
-(``eddsa-jcs-2022``, or with ``mldsa44-jcs-2024`` a post-quantum proof set:
-an ``eddsa-jcs-2022`` proof and an ``mldsa44-jcs-2024`` proof) so that the
+it in a Verifiable Credential 2.0 with two Data Integrity proofs, Ed25519 and
+ML-DSA, so that the
 egress decision becomes a verifiable, replayable audit artifact in the
 broader Vouch ecosystem.
 
@@ -34,7 +33,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from vouch.crypto import data_integrity
+from vouch.crypto.record_proofs import sign_record
 from vouch.signer import Signer
 
 logger = logging.getLogger(__name__)
@@ -57,9 +56,10 @@ def attest_decision(
     signer: Signer,
     *,
     issuer_did: Optional[str] = None,
-    cryptosuite: str = "eddsa-jcs-2022",
+    cryptosuite: Optional[str] = None,
     contexts: Optional[List[str]] = None,
     valid_seconds: Optional[int] = None,
+    post_quantum: bool = True,
 ) -> AmnesiaEgressAttestation:
     """Wrap an Amnesia EgressDecision in a signed VC 2.0.
 
@@ -70,13 +70,15 @@ def attest_decision(
         private key.
       issuer_did: Optional override for ``vc.issuer``. Defaults to the
         signer's DID.
-      cryptosuite: ``eddsa-jcs-2022`` (classical, the default) or
-        ``mldsa44-jcs-2024`` (post-quantum: a proof set of an
-        ``eddsa-jcs-2022`` proof and an ``mldsa44-jcs-2024`` proof).
+      cryptosuite: names the proofs instead of ``post_quantum``:
+        ``mldsa44-jcs-2024`` for both, or ``eddsa-jcs-2022`` for the Ed25519
+        proof alone.
       contexts: Optional extra ``@context`` entries appended to the VC.
       valid_seconds: How long the attestation stays valid, in whole seconds
         (``validUntil``). None (the default) sets no end: an audit record
         stays checkable. The start (``validFrom``) is the signing time.
+      post_quantum: sign with two proofs, Ed25519 and ML-DSA. False signs with
+        the Ed25519 key alone.
 
     Returns:
       An ``AmnesiaEgressAttestation`` containing the signed credential and
@@ -87,6 +89,7 @@ def attest_decision(
         is not one of the above (the earlier composite identifier is not a
         choice), or ``valid_seconds`` is not a whole number above zero.
     """
+    both = _both_proofs(cryptosuite, post_quantum)
     _validate_decision(decision)
     if valid_seconds is not None and (
         isinstance(valid_seconds, bool) or not isinstance(valid_seconds, int) or valid_seconds <= 0
@@ -126,21 +129,25 @@ def attest_decision(
     if valid_seconds is not None:
         vc["validUntil"] = _iso(now + timedelta(seconds=valid_seconds))
 
-    if cryptosuite == "eddsa-jcs-2022":
-        signed = dict(vc)
-        signed["proof"] = data_integrity.build_proof(
-            vc, signer._credential_signer(), signer.verification_method_id()
-        )
-    elif cryptosuite == "mldsa44-jcs-2024":
-        signed = signer.attach_proof_set(vc)
-    else:
-        raise ValueError(f"unsupported cryptosuite: {cryptosuite}")
+    signed = sign_record(signer, vc, post_quantum=both)
 
     return AmnesiaEgressAttestation(
         credential=signed,
         decision_overall=decision.get("overall", "unknown"),
         rule_count=len(matched),
     )
+
+
+def _both_proofs(cryptosuite: Optional[str], post_quantum: bool) -> bool:
+    if cryptosuite is None:
+        return post_quantum
+    if cryptosuite == "eddsa-jcs-2022":
+        return False
+    if cryptosuite != "mldsa44-jcs-2024":
+        raise ValueError(f"unsupported cryptosuite: {cryptosuite}")
+    if not post_quantum:
+        raise ValueError("mldsa44-jcs-2024 signs with both proofs: leave out post_quantum=False")
+    return True
 
 
 def attest_decision_from_log(
@@ -155,7 +162,14 @@ def attest_decision_from_log(
 
     Returns one ``AmnesiaEgressAttestation`` per parseable line. Lines that
     cannot be parsed are skipped with a warning.
+
+    Raises:
+      ValueError: the signer cannot sign as asked, for example because it
+        holds no ML-DSA key and ``post_quantum=False`` was not given.
     """
+    # Said once here: it is no fault of a log line.
+    both = _both_proofs(kwargs.get("cryptosuite"), kwargs.get("post_quantum", True))
+    sign_record(signer, {}, post_quantum=both)
     out: List[AmnesiaEgressAttestation] = []
     try:
         with open(log_path, "r", encoding="utf-8") as fh:

@@ -1855,9 +1855,84 @@ To take one signature for every call, set \`"credential": {"requirePostQuantum":
 
 A call can also fail because the policy has no ML-DSA key for a \`did:key\` it trusts. The guard's log line then says so and shows the \`trust.keys\` entry to add. The caller is not told.
 
+### Records: two signatures, by default
+
+These records carry two separate signatures, Ed25519 and ML-DSA, and a check
+needs both: audit exports, heads and human oversight records, outcome records,
+log tree heads, budgets, reputation records, capability grants, announced
+intents, executions and vetoes, decision records, inference provenance, code
+attribution, authority states, tool descriptors, conformance receipts,
+integration answers, Amnesia attestations and the record beside a signed
+picture (its \`.vouch\` file). This is in every language.
+
+\`\`\`python
+from vouch import Signer, generate_identity
+from vouch.accountability.audit_trail import AuditTrail, signed_export, verify_export
+
+signer = Signer.from_keypair(generate_identity(domain="agent.example.com"))
+trail = AuditTrail()
+trail.append("read", actor=signer.get_did(), resource="customers/7", decision="allow")
+
+export = signed_export(trail, signer)
+ok, reasons = verify_export(export, signer)
+print(ok)  # True
+
+# Someone else has only the two public keys. "vouch whoami" prints both.
+ed_key, ml_key = signer.get_public_key_multikey(), signer.public_key_mldsa_multikey()
+print(verify_export(export, ed_key, mldsa_public_key=ml_key)[0])  # True
+\`\`\`
+
+In Python, a check takes the signer, its identity or its DID document in place
+of a key, and reads both keys from it. A \`did:key\` name and a bare Ed25519 key
+hold no ML-DSA key, so give that key too.
+
+- **Your signer has no ML-DSA key?** Signing stops and says so. Add one with
+  \`vouch init --add-post-quantum-key\`, or sign with \`post_quantum=False\`. A
+  signer whose key is held elsewhere, such as in a cloud key service, signs with
+  \`post_quantum=False\`.
+- **The record was made with an older version?** It has one signature, so the check says
+  \`post_quantum_required\`. Read it with \`require_post_quantum=False\`. That
+  checks the Ed25519 signature alone. On the command line it is
+  \`vouch history --no-require-post-quantum\`,
+  \`vouch attribute verify --no-require-post-quantum\`,
+  \`vouch media verify PICTURE --no-require-post-quantum\`, and for a vitals service
+  \`vouch vitals --no-require-post-quantum-states\`.
+- **The check says \`mldsa_key_missing\`?** The record has two signatures and you
+  gave one key. The signer prints the other with \`vouch whoami --mldsa-key\`.
+
+An ML-DSA key that only the record names never counts. If a key lookup fails,
+the record is refused.
+
+Every language signs and checks this way (new in 5.1.0, npm SDK 6.1.0). The
+setting has each language's own spelling:
+
+| Language | Give the second key | Read a record with one signature | Sign with one |
+|---|---|---|---|
+| Python | \`mldsa_public_key=\` | \`require_post_quantum=False\` | \`post_quantum=False\` |
+| TypeScript | \`mldsaPublicKey\` | \`requirePostQuantum: false\` | \`postQuantum: false\` |
+| Go | \`signer.RecordChecking{MLDSAPublicKey: key}\` | \`signer.RecordChecking{RequirePostQuantum: signer.Bool(false)}\` | \`signer.RecordSigning{PostQuantum: signer.Bool(false)}\` |
+| Rust | \`SecondSignature::with_key(key)\` | \`SecondSignature::ed25519_alone()\` | \`OneSignature(&signer)\` |
+| C++ | \`mldsa_public_key\` | \`require_post_quantum = false\` | \`post_quantum = false\` |
+| .NET | \`mldsaPublicKey\` | \`requirePostQuantum: false\` | \`postQuantum: false\` |
+| Java | \`new RecordChecking().mldsaPublicKey(key)\` | \`new RecordChecking().requirePostQuantum(false)\` | \`false\` for \`postQuantum\` |
+| Swift | \`mldsaPublicKey\` | \`requirePostQuantum: false\` | \`postQuantum: false\` |
+
+Functions that take JSON use \`mldsaSecretKey\` and \`mldsaPublicKey\` to sign,
+\`mldsaPublicKey\` to check, and \`"postQuantum": false\` or
+\`"requirePostQuantum": false\` to choose one.
+
 ### What stays Ed25519
 
 Count answers, freezes, live passes, vitals answers and sidecar heartbeats stay Ed25519. They last seconds and are checked within seconds. Post-quantum signatures protect records that must stay trustworthy for years.
+
+The entries of a did:webvh log carry one signature too. The did:webvh standard
+allows nothing else there, so other tools would refuse a log with a second one.
+The [v1.0 spec](https://identity.foundation/didwebvh/v1.0/) says the
+allowed cryptosuites for log entries are "exactly \`eddsa-jcs-2022\`", and
+that any other "MUST cause the entry to be rejected". The DID document inside the log can still list your ML-DSA
+key, and your credentials are then checked with both. To protect the log itself,
+announce your next keys ahead of time as hashes (\`nextKeyHashes\`): then a broken
+key alone can't add an entry. Vouch Protocol checks this.
 
 ### The vitals counter
 
@@ -2603,7 +2678,11 @@ A grant can carry a number, \`intent.delegateeEpoch\`. It is the number the agen
 from vouch.guard import Guard
 from vouch.status.authority import AuthorityEpochs, sign_authority_state
 
-epochs = AuthorityEpochs({authority.did: authority.get_public_key_multikey()})
+# Pin both keys of the authority: Ed25519 and ML-DSA.
+epochs = AuthorityEpochs({authority.did: {
+    "ed25519": authority.get_public_key_multikey(),
+    "mldsa": authority.public_key_mldsa_multikey(),
+}})
 epochs.publish(sign_authority_state(authority, 0, subject_did=worker.did))
 guard = Guard(policy, authority_source=epochs)
 
@@ -3237,7 +3316,8 @@ A grant can record a number for the agent it is given to, as \`intent.delegateeE
 from vouch.guard import Guard
 from vouch.status.authority import AuthorityEpochs
 
-epochs = AuthorityEpochs({authority_did: authority_key})
+# Pin both keys of the authority: Ed25519 and ML-DSA.
+epochs = AuthorityEpochs({authority_did: {"ed25519": authority_key, "mldsa": authority_mldsa_key}})
 guard = Guard(rules, epochs=epochs)
 epochs.publish(signed_state)   # the authority's newest state
 \`\`\`
@@ -3245,7 +3325,8 @@ epochs.publish(signed_state)   # the authority's newest state
 \`\`\`typescript
 import { AuthorityEpochs, Guard } from '@vouch-protocol-official/sdk';
 
-const epochs = new AuthorityEpochs({ [authorityDid]: authorityKey });
+// Both keys of the authority here too.
+const epochs = new AuthorityEpochs({ [authorityDid]: { ed25519: authorityKey, mldsa: authorityMldsaKey } });
 const guard = new Guard(rules, { epochs });
 \`\`\`
 
@@ -3899,12 +3980,13 @@ import {
 } from '@vouch-protocol-official/sdk';
 
 const owner = await generateDidKeyIdentity();
-const boss = new Signer({ privateKey: owner.privateKeyJwk, did: owner.did });
+const boss = Signer.fromKeypair(owner);
 const agentDid = (await generateDidKeyIdentity()).did;
 
 const credential = await buildBudgetCredential(boss, { subjectDid: agentDid, currency: 'USD', daily: '120' });
 const budget = new BudgetVerifier(credential, {
   publicKey: await boss.getPublicKeyMultikey(),
+  mldsaPublicKey: boss.publicKeyMLDSA(), // the second signature
   agentDid,
   store: new FileLimitStore('/var/lib/myapp/limits.json'),
 });
@@ -3971,8 +4053,8 @@ credential = build_budget_credential(
 
 budget = BudgetVerifier(
     credential,
-    public_key=principal.get_public_key_multikey(),   # the principal's key
-    agent_did=agent.did,                              # the agent that pays
+    public_key=principal,   # who set the limits
+    agent_did=agent.did,    # the agent that pays
 )
 
 budget.check_and_record("40", counterparty="vendor-a", currency="USD").to_dict()
@@ -4006,7 +4088,7 @@ from vouch.limit_store import FileLimitStore
 
 budget = BudgetVerifier(
     credential,
-    public_key=principal.get_public_key_multikey(),
+    public_key=principal,
     agent_did=agent.did,
     store=FileLimitStore("/var/lib/myapp/limits.json"),
 )
@@ -4142,7 +4224,7 @@ budget = build_budget_credential(
 def check(amount, payee):
     mandate = {"amount": amount, "currency": "USD", "payee": payee}
     verdict = verify_mandate_within_budget(
-        budget, mandate, budget_public_key=principal.get_public_key_multikey(), agent_did=agent.did
+        budget, mandate, budget_public_key=principal, agent_did=agent.did
     )
     print(amount, "->", "pay" if verdict.allowed else verdict.reasons)
 
@@ -5491,7 +5573,7 @@ Each of these checks something specific. Say whom you trust, and the verifier do
 |---|---|
 | Model files (\`vouch.integrations.safetensors\`, \`vouch.integrations.mlflow\`) | The credential is bound to a SHA-256 over the whole artifact: for safetensors, the whole file except the credential (header, tensor names, dtypes, shapes, offsets and the weights); for MLflow, the whole file tree. Verifying needs \`expected_issuer=\`, \`public_key=\` or \`trusted_root=\`. Files signed by the first versions are refused, with a reason that asks you to sign them again. |
 | C2PA media | C2PA is a standard for labelling where a picture or sound came from. A manifest counts as valid only when its own state is Valid or Trusted and it reports no failures. A name written into a manifest isn't an identity: identity comes from a Vouch Protocol credential tied to it. A version 2 identity covers the DID, name, email, dates, what the image shows, the signing certificate, the title and the claim generator. So an identity copied into another manifest reads as unverified. The result lists \`unverified_fields\` for anything no identity covers. Only manifests inside the file are read, and nothing is fetched. Audio signing needs a certificate chain and an Ed25519 key. With c2pa-python 0.29 and later, a manifest whose signing CA isn't in \`trust_anchors\` is reported invalid (\`signingCredential.untrusted\`), even when a real CA issued the certificate. To check files from real cameras and editing tools, pass the PEM file of the C2PA trust list as \`trust_anchors\` (plus the test CA when you check your own test files). |
-| Native media signatures | The signer's key is checked against the DID the record names, and every field the verifier shows is signed. Record version 3.2 is current: it covers the whole file. Versions 3.1 and 3.0 still verify, with a warning, and \`vouch media verify IMAGE --min-version 3.2\` accepts only records that cover the whole file. |
+| Native media signatures | The signer's key is checked against the DID the record names, and every field the verifier shows is signed. The record has two signatures, Ed25519 and ML-DSA, and a check needs both. Record version 3.2 is current: it covers the whole file. Versions 3.1 and 3.0 still verify, with a warning, and \`vouch media verify IMAGE --min-version 3.2\` accepts only records that cover the whole file. |
 | Media server | \`vouch media serve\` (\`vouch.servers.media\`) listens on \`127.0.0.1:21001\`. Change that with \`VOUCH_MEDIA_HOST\` and \`VOUCH_MEDIA_PORT\` (or \`--host\` and \`--port\`). Every request except the health checks sends \`Authorization: Bearer <token>\`. The token is \`VOUCH_MEDIA_TOKEN\`, or the one the server keeps in \`$VOUCH_DIR/media-token\`, which also limits it to this machine. Any other address needs a token. It signs with the key \`VOUCH_KEY\` names. The policy file's \`network.allowedOrigins\` and \`network.allowedHosts\` say which web origins and host names it serves. Pass \`--trust-anchors\` the PEM file of the C2PA trust list (and your own CA): with c2pa-python 0.29 and later, \`/verify\` reports every manifest whose CA is not in it as invalid, including images the server signed itself. A PEM file with text around the certificates is accepted. |
 | Signing sidecar | The SDK clients talk to the one Go sidecar (port 8877). A browser origin must be listed in the policy's \`network.allowedOrigins\`, and then every call carries a token (the sidecar makes one in \`~/.vouch/sidecar-token\` if you set none). With \`signing.consent\` set to \`first-use\` or \`always\`, the sidecar asks the person at the machine before it signs. \`POST /sign/content\` signs text for a web page or a browser extension. |
 | Browser extension | It signs with its own key, kept in your browser. A signer you haven't trusted shows as "Not verified", with a "Trust this key" button. Trusting a key takes a click and a confirmation. If a later block for the same email is signed by a different key, it shows "Identity Changed!". |
@@ -5517,14 +5599,20 @@ Signing gives you a signed record, a short text you keep beside the file. Anyone
 
 Pass \`publicKey\` when you check, to name the signer you expect.
 
+In every language, the record has two signatures, Ed25519 and ML-DSA, and a check needs both. A \`did:key\` names the Ed25519 key alone, so give the ML-DSA key too. A \`did:web\` document lists both, and the check reads them there. If the check says \`post_quantum_required\`, the record was made with an older version: read it with \`require_post_quantum=False\`, or \`vouch media verify photo.jpg --no-require-post-quantum\`. A signer with no ML-DSA key is refused: run \`vouch init --add-post-quantum-key\`, or sign with \`post_quantum=False\`.
+
 ### Python
 
 \`\`\`python
 # pip install "vouch-protocol[media]"
 from vouch.profiles.media.native import sign_image_native, verify_image_native
 
-signed = sign_image_native("photo.jpg", private_key, did, "Ana")   # private_key: Ed25519PrivateKey
-print(verify_image_native(signed.output_path).is_valid)
+signed = sign_image_native("photo.jpg", signer, signer.get_did(), "Ana")   # signer: a vouch.Signer
+print(verify_image_native(signed.output_path, public_key=signer).is_valid)
+
+# Someone else has your DID and your ML-DSA key ("vouch whoami --mldsa-key" prints it).
+ml_key = signer.public_key_mldsa_multikey()
+print(verify_image_native(signed.output_path, mldsa_public_key=ml_key).is_valid)
 \`\`\`
 
 ### TypeScript
@@ -5549,12 +5637,13 @@ answer, err := media.VerifyImageNative(data, signed["record"].(string), nil, med
 
 \`\`\`rust
 // vouch-core with features = ["sdk"]
-use vouch_core::sdk::{sign_image_native, verify_image_native, MediaHost};
+use vouch_core::sdk::{sign_image_native_with, verify_image_native, MediaHost};
 use vouch_core::serde_json::json;
 
-let signed = sign_image_native(&data, &seed, json!({"did": did, "displayName": "Ana"}))?;
+let signed = sign_image_native_with(&data, &agent, json!({"displayName": "Ana"}))?;   // agent: an AgentIdentity
 let record = signed["record"].as_str().unwrap_or_default();
-let answer = verify_image_native(&data, record, json!({}), &MediaHost::default())?;
+let keys = json!({"mldsaPublicKey": agent.public_key_mldsa_multikey()});
+let answer = verify_image_native(&data, record, keys, &MediaHost::default())?;
 // answer["valid"]
 \`\`\`
 
@@ -5660,7 +5749,7 @@ route = build_route_record(did=did, endpoint="https://a.example/inbox", private_
 print(route.verify())
 
 tool = sign_tool(signer, {"name": "read", "description": "Reads."})
-print(verify_tool(tool, did))
+print(verify_tool(tool, signer))
 \`\`\`
 
 ### TypeScript
@@ -7613,7 +7702,7 @@ An agent's authority is whoever stands behind it, say the company that runs it. 
 
 A live pass records authority state only from a signed AuthorityState the vitals service checked itself. The agent carries the state beside each heartbeat (\`HeartbeatSession(authority_state=...)\`). The heartbeat signs a fingerprint of it, so the state can't be swapped on the way.
 
-The vitals service trusts a list of authorities, each a DID tied to one key (\`trusted_authorities=\` in Python, \`--trusted-authority DID=KEY\` on \`vouch vitals\`). A state counts only when it verifies under the key of the DID it names as its issuer. Then the live pass carries all four of \`authorityStateDigest\`, \`authorityEpoch\`, \`authorityStatus\` and \`authorityIssuer\`, and it ends no later than the state does.
+The vitals service trusts a list of authorities, each a DID tied to its two keys (\`trusted_authorities=\` in Python, \`--trusted-authority DID=KEY\` on \`vouch vitals\`). A state counts only when it verifies under the key of the DID it names as its issuer. Then the live pass carries all four of \`authorityStateDigest\`, \`authorityEpoch\`, \`authorityStatus\` and \`authorityIssuer\`, and it ends no later than the state does.
 
 The vitals service remembers the highest epoch it verified for each issuer and agent, even while the agent is quiet.
 
@@ -8110,12 +8199,15 @@ The state is a plain VC Data Model 2.0 credential signed with \`eddsa-jcs-2022\`
 
 The live pass records the state the vitals service checked (see Authority state in a live pass). The verifier gets the authority's current counter and status from a signed state it has checked itself. It keeps the highest counter it has seen per authority.
 
-Name the authorities you trust, each a DID tied to one key. A state counts only when it verifies under the key of the DID it names as its issuer, for the assertion purpose:
+Name the authorities you trust, each a DID tied to its two keys. A state counts only when it verifies under the key of the DID it names as its issuer, for the assertion purpose:
 
 \`\`\`python
 from vouch.status.authority import verify_authority_state
 
-ok, passport = verify_authority_state(state, trusted_authorities={authority.did: authority.get_public_key_multikey()})
+ok, passport = verify_authority_state(state, trusted_authorities={authority.did: {
+    "ed25519": authority.get_public_key_multikey(),
+    "mldsa": authority.public_key_mldsa_multikey(),
+}})
 if ok:
     last_seen_epoch = passport.authority_epoch   # 6
     current_status = passport.status             # "suspended"
@@ -8155,8 +8247,12 @@ authority = Signer.from_keypair(generate_identity())
 # The authority issues the agent's state at epoch 5. The agent carries it in its
 # heartbeats; the vitals service trusts the authority and records it in the live pass.
 state5 = sign_authority_state(authority, authority_epoch=5, subject_did=agent.did)
-vitals = HeartbeatVitals(vitals_did=vitals_key.did,
-                               trusted_authorities=[authority.did])
+# Pin both keys of the authority you trust.
+authorities = {authority.did: {
+    "ed25519": authority.get_public_key_multikey(),
+    "mldsa": authority.public_key_mldsa_multikey(),
+}}
+vitals = HeartbeatVitals(vitals_did=vitals_key.did, trusted_authorities=authorities)
 session = HeartbeatSession(
     subject_did=agent.did, signer=agent.signer, audience=vitals_key.did, authority_state=state5
 )
@@ -8196,7 +8292,7 @@ When the checked status isn't \`active\`, the check fails with \`authority_statu
 
 Whenever you rely on authority freshness, give the guard \`current_status\` and \`last_seen_epoch\` from the checked state.
 
-To work from the state attached to the call instead, return \`AuthorityFacts(state=state, trusted_authorities=[authority.did])\`. The state must verify under a trusted authority, and its fingerprint must match the live pass's \`authorityStateDigest\`.
+To work from the state attached to the call instead, return \`AuthorityFacts(state=state, trusted_authorities=authorities)\`. The state must verify under a trusted authority, and its fingerprint must match the live pass's \`authorityStateDigest\`.
 
 The same credential passes a guard once. A second check of it is refused with \`credential already used\`. Sign a fresh credential for each call.
 
@@ -8405,7 +8501,13 @@ False cosign_nonce_mismatch
 import * as crypto from 'crypto';
 import { buildLiveAuthorityCosign, verifyLiveAuthorityCosign } from '@vouch-protocol-official/sdk';
 
-const group = crypto.generateKeyPairSync('ed25519'); // stands in for your group's key
+// Stands in for your group's key: made from 32 random bytes, safe to export on Node 20.
+const groupKey = crypto.createPrivateKey({
+  key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), crypto.randomBytes(32)]),
+  format: 'der',
+  type: 'pkcs8',
+});
+const group = { privateKey: groupKey, publicKey: crypto.createPublicKey(groupKey) };
 const nonce = crypto.randomUUID();
 
 const cosign = await buildLiveAuthorityCosign(
@@ -8553,7 +8655,6 @@ from vouch.accountability.audit_trail import (
 )
 
 signer = Signer.from_keypair(generate_did_key_identity())
-key = signer.get_public_key_multikey()
 path = os.path.join(tempfile.mkdtemp(), "audit.jsonl")
 
 trail = AuditTrail(path)
@@ -8566,14 +8667,14 @@ print(len(trail), trail.verify())         # 3 (True, None)
 
 head = signed_head(trail, signer)         # store this where the writer cannot edit it
 export = signed_export(trail, signer)
-print(verify_export(export, key))         # (True, [])
+print(verify_export(export, signer))      # (True, [])
 
 # Someone cuts the last entry off the file.
 lines = open(path).read().splitlines()
 open(path, "w").write("\\n".join(lines[:-1]) + "\\n")
 
 print(load_trail(path).verify())                                            # (True, None)
-print(verify_against_head(load_trail(path).entries, head, key))             # (False, ['truncated'])
+print(verify_against_head(load_trail(path).entries, head, signer))          # (False, ['truncated'])
 \`\`\`
 
 What to know:
@@ -8682,7 +8783,8 @@ Why? Anyone can make a did:key and sign with it, and anyone can write a fresh ha
 
 - **Signers you trust.** Pass the key of each grant issuer, vitals service or other signer you trust with \`--key DID=KEY\` (a Multikey or a JWK). A grant or live pass from a signer you didn't name is shown as unchecked.
 - **The agent itself.** The agent's own did:key is checked from the DID itself, because only the agent holds that key.
-- **Post-quantum signers.** For a signer that signs with a post-quantum proof set, also pass its ML-DSA-44 key with \`--key DID=mldsa:MULTIKEY\` (the \`publicKeyMultibase\` of that key in its DID document). Without it, history can't know a post-quantum proof was expected. A proof set is then shown as unchecked, and one cut down to its Ed25519 proof looks like an ordinary signed record. With the key, the whole proof set is checked. A grant, log entry or session opening from that signer with no ML-DSA-44 proof fails with \`post_quantum_proof_missing\`.
+- **Two signatures.** An audit head and a log's tree head need both. For ones made with an older version, add \`--no-require-post-quantum\`.
+- **Post-quantum signers.** For a signer of grants, log entries or sessions that signs with a post-quantum proof set, also pass its ML-DSA-44 key with \`--key DID=mldsa:MULTIKEY\` (the \`publicKeyMultibase\` of that key in its DID document). Without it, history can't know a post-quantum proof was expected. A proof set is then shown as unchecked, and one cut down to its Ed25519 proof looks like an ordinary signed record. With the key, the whole proof set is checked. A grant, log entry or session opening from that signer with no ML-DSA-44 proof fails with \`post_quantum_proof_missing\`.
 - **Audit trails.** Pass the signed head its keeper made with \`--audit-head\`, and the keeper's key with \`--audit-head-key\` (or the keeper's DID with \`--audit-head-signer\` and its key with \`--key\`). The n-th \`--audit-head\` goes with the n-th \`--audit-trail\`. A head the agent signed itself never counts.
 - **Transparency logs.** Pass the log's key with \`--log-key\`.
 
@@ -8719,6 +8821,7 @@ records = build_history(
     audit_head_key="z6Mk...",
     vitals_dirs=["/data/vitals"],  # from 5.0.0
     keys={"did:web:boss.example.com": "z6Mk..."},
+    mldsa_keys={"did:web:boss.example.com": "u..."},
 )
 print(render_table(did, records))
 \`\`\`
@@ -8774,7 +8877,7 @@ commitment, secret = commit_outcome(
     private=True,  # publish only the digest; keep \`secret\` to settle later
 )
 
-ok, subject, reasons = verify_commitment_reasons(commitment, agent.get_public_key_multikey())
+ok, subject, reasons = verify_commitment_reasons(commitment, agent)
 # ok is True and reasons is []
 \`\`\`
 
@@ -8799,9 +8902,9 @@ attestation = attest_outcome(
 
 ok, subject, reasons = verify_attestation_reasons(
     attestation,
-    settler.get_public_key_multikey(),
+    settler,
     commitment=commitment,                                    # always pass it as a third party
-    committer_public_key=agent.get_public_key_multikey(),
+    committer_public_key=agent,
 )
 # ok is True and reasons is []
 \`\`\`
@@ -8948,13 +9051,15 @@ Both checks take two new options:
 
 \`evaluate_reputation\` gives a snapshot the same 30 seconds, so the two checks agree.
 
+\`registry_signer\` stands for both keys of the registry. To check from outside, give its two public keys: \`registry_pub, mldsa_public_key=registry_mldsa\`.
+
 \`\`\`python
 from vouch.profiles.reputation.ledger import verify_reputation_credential
 from vouch.profiles.reputation.portability import verify_reputation_proof
 
-ok, assertions = verify_reputation_proof(proof, registry_pub, audience=verifier_did)
-ok, subject = verify_reputation_credential(snapshot, registry_pub)
-ok, subject = verify_reputation_credential(snapshot, registry_pub, at=received_at)  # at= from 5.0.0
+ok, assertions = verify_reputation_proof(proof, registry_signer, audience=verifier_did)
+ok, subject = verify_reputation_credential(snapshot, registry_signer)
+ok, subject = verify_reputation_credential(snapshot, registry_signer, at=received_at)  # at= from 5.0.0
 \`\`\`
 
 ### Demo
@@ -9008,7 +9113,7 @@ A signer can write any number into its own record, so a log position it writes i
 
 ### Naming the trusted log
 
-The verifier names the log by its public key and its log identifier, and holds a current Signed Tree Head of its own (\`TrustedLog(public_key=..., log_id=..., head=...)\`). A Signed Tree Head is the log's signed summary of everything in it so far.
+The verifier names the log by its two public keys and its log identifier, and holds a current Signed Tree Head of its own (\`TrustedLog(public_key=..., mldsa_public_key=..., log_id=..., head=...)\`). A Signed Tree Head is the log's signed summary of everything in it so far.
 
 - **The identifier is required.** One key can sign heads for several logs, and a position in one log says nothing about order in another. So \`sign_tree_head(log_signer, log, log_id=...)\` needs it too.
 - **The head is required.** Without it, a check refuses with \`trusted_head_missing\`. A head of size 0 pins nothing, so a check against it refuses with \`trusted_head_empty\`.
@@ -9084,7 +9189,12 @@ result = measurement_record(
 append(result)                                      # the evaluator logs the result later
 
 head = sign_tree_head(log_signer, log, log_id=LOG_ID)   # the log signs its current state
-trusted = TrustedLog(public_key=log_kp.public_key_jwk, log_id=LOG_ID, head=head)
+trusted = TrustedLog(
+    public_key=log_kp.public_key_jwk,
+    mldsa_public_key=log_signer.public_key_mldsa_multikey(),  # a tree head carries two signatures
+    log_id=LOG_ID,
+    head=head,
+)
 
 reveal = open_threshold(policy, "cyber")
 print(verify_open(reveal, published, operator_kp.public_key_jwk))   # [] means it verifies
@@ -9489,12 +9599,14 @@ Sign an image. By default it uses native Vouch Protocol signing (no certificates
 - \`-o, --output <path>\`, \`-n, --name <name>\`, \`-e, --email <email>\`, \`--did <DID>\`, \`--key <JWK>\`, \`--title <title>\`
 - \`--pro\` set the credential's type label to \`PRO\` (it is \`FREE\` otherwise); the label is a plain marker and changes nothing else
 - \`--c2pa\` use the C2PA industry standard instead of native signing
+- \`--no-post-quantum\` sign with the Ed25519 key alone; the default is both keys
 
 ### vouch media verify <image>
 
 Check an image's signature. \`--json\` for JSON, \`--c2pa\` to check a C2PA manifest instead.
 
 - A native signature is checked against the key of the DID it names.
+- A native record needs both signatures. A \`did:key\` names the Ed25519 key alone, so give the signer's other key with \`--mldsa-key DID=KEY\`. The signer prints it with \`vouch whoami --mldsa-key\`. For a record made with an older version, add \`--no-require-post-quantum\`.
 - A C2PA manifest counts as valid only when its own validation state is Valid or Trusted, with no failures.
 
 Native records signed in the older formats 3.1 and 3.0 still verify, with a warning. Their fingerprint covers the pixels (and, in 3.1, a listed set of display settings), not the whole file. So an old sidecar also verifies a copy whose other display settings were edited. In Python, \`verify_image_native(path, min_version="3.2")\` accepts only records that cover the whole file, and fails older ones with a reason.

@@ -263,6 +263,9 @@ mod python_word;
 mod random;
 pub mod reasoning;
 pub mod reasoning_json;
+// The small build has no accountability rules, which use the rest.
+#[cfg_attr(not(feature = "std"), allow(dead_code))]
+pub mod record_proof;
 #[cfg(feature = "std")]
 pub mod recovery;
 #[cfg(feature = "std")]

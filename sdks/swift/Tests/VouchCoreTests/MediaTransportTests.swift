@@ -29,7 +29,17 @@ final class MediaTransportTests: XCTestCase {
             count += 1
             let name = try XCTUnwrap(c["name"] as? String)
             let rules = try XCTUnwrap(c["rules"] as? String)
-            let request = try XCTUnwrap(c["request"] as? Members)
+            var request = try XCTUnwrap(c["request"] as? Members)
+            // The shared records have the Ed25519 signature alone, signed and checked.
+            let fn = request["fn"] as? String ?? ""
+            if ["recordSign", "provenanceSign", "attributionRecord", "attributionFinalize", "toolSign"].contains(fn) {
+                request["postQuantum"] = false
+            }
+            let checks = [
+                "recordStep", "provenanceVerify", "provenanceReplay", "replayCheck", "attributionVerify",
+                "attributionBlame", "toolCheck",
+            ]
+            if checks.contains(fn) { request["requirePostQuantum"] = false }
             var data: Data?
             func run() throws -> Members {
                 switch rules {
@@ -48,7 +58,9 @@ final class MediaTransportTests: XCTestCase {
                 XCTAssertThrowsError(try run(), name)
                 continue
             }
-            let answer = try run()
+            var answer = try run()
+            // Beyond the reference's answer: who was checked on one signature.
+            if request["requirePostQuantum"] as? Bool == false { answer["oneSignature"] = nil }
             let expected = try XCTUnwrap(c["expect"] as? Members)
             XCTAssertEqual(answer as NSDictionary, expected as NSDictionary, name)
             if c["markFound"] != nil {
@@ -74,14 +86,16 @@ final class MediaTransportTests: XCTestCase {
         let me = try agent()
         let other = try agent()
         let file = Data([1, 2, 3])
-        let signed = try VouchMedia.signImageNative(file, seed: me.seed, members: ["did": me.did, "displayName": "Ana"])
+        // The record is signed and read with the Ed25519 key alone.
+        let one: Members = ["requirePostQuantum": false]
+        let signed = try VouchMedia.signImageNative(file, seed: me.seed, members: ["did": me.did, "displayName": "Ana", "postQuantum": false])
         let record = try XCTUnwrap(signed["record"] as? String)
-        XCTAssertTrue(valid(try VouchMedia.verifyImageNative(file, record: record)))
-        XCTAssertFalse(valid(try VouchMedia.verifyImageNative(Data([1]), record: record)))
-        XCTAssertFalse(valid(try VouchMedia.verifyImageNative(file, record: record, members: ["publicKey": other.did])))
-        XCTAssertFalse(valid(try VouchMedia.verifyImageNative(file, record: record.replacingOccurrences(of: "Ana", with: "Eve"))))
-        XCTAssertFalse(valid(try VouchMedia.verifyImageNative(file, record: "not a record")))
-        XCTAssertThrowsError(try VouchMedia.signImageNative(file, seed: me.seed, members: ["did": other.did, "displayName": "Ana"]))
+        XCTAssertTrue(valid(try VouchMedia.verifyImageNative(file, record: record, members: one)))
+        XCTAssertFalse(valid(try VouchMedia.verifyImageNative(Data([1]), record: record, members: one)))
+        XCTAssertFalse(valid(try VouchMedia.verifyImageNative(file, record: record, members: ["publicKey": other.did, "requirePostQuantum": false])))
+        XCTAssertFalse(valid(try VouchMedia.verifyImageNative(file, record: record.replacingOccurrences(of: "Ana", with: "Eve"), members: one)))
+        XCTAssertFalse(valid(try VouchMedia.verifyImageNative(file, record: "not a record", members: one)))
+        XCTAssertThrowsError(try VouchMedia.signImageNative(file, seed: me.seed, members: ["did": other.did, "displayName": "Ana", "postQuantum": false]))
 
         let sound = testSound(220_500)
         let marked = try VouchMedia.embedWatermark(sound, members: ["sampleRate": 44100, "did": me.did]).sound
@@ -131,9 +145,9 @@ final class MediaTransportTests: XCTestCase {
         XCTAssertNotNil(try VouchTransport.acceptRouteRecord(["record": record, "did": me.did, "highestSeq": seq + 1])["refused"] as? String)
 
         let tool = #"{"name":"read","description":"Reads."}"#
-        let signed = try XCTUnwrap(try VouchTools.signTool(["seedB64": me.seedB64, "did": me.did, "tool": tool])["tool"] as? String)
+        let signed = try XCTUnwrap(try VouchTools.signTool(["seedB64": me.seedB64, "did": me.did, "tool": tool, "postQuantum": false])["tool"] as? String)
         func allowed(_ text: String) throws -> Bool? {
-            try VouchTools.checkTool(["tool": text, "publishers": [me.did: me.did]])["allowed"] as? Bool
+            try VouchTools.checkTool(["tool": text, "publishers": [me.did: me.did], "requirePostQuantum": false])["allowed"] as? Bool
         }
         XCTAssertEqual(try allowed(signed), true)
         XCTAssertEqual(try allowed(signed.replacingOccurrences(of: "Reads.", with: "Sends.")), false)

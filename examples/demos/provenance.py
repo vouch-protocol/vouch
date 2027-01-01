@@ -12,7 +12,7 @@ from vouch.profiles.media.provenance import (
 )
 
 agent_kp = generate_identity(domain="agent.example.com")
-agent = Signer(private_key=agent_kp.private_key_jwk, did=agent_kp.did)
+agent = Signer.from_keypair(agent_kp)
 
 # Stand-ins for the model's weights and the sources the agent read.
 model = weights_hash(b"llama-3-8b weights")
@@ -28,8 +28,11 @@ credential = sign_inference_provenance(
     sampler={"seed": 42, "temperature": 0.0},
 )
 
-# 2. The auditor checks the signature.
-ok, subject = verify_inference_provenance(credential, agent_kp.public_key_jwk)
+# 2. The auditor checks both signatures, with both of the agent's public keys.
+ml_key = agent.public_key_mldsa_multikey()
+ok, subject = verify_inference_provenance(
+    credential, agent_kp.public_key_jwk, mldsa_public_key=ml_key
+)
 assert ok
 
 # Same sources, same model, same output on re-run: everything matches.

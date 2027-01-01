@@ -2071,13 +2071,15 @@ static void test_extras() {
     return Json::parse(made);
   };
   const Json authority = key(), other = key();
-  vouch::AuthorityEpochs epochs("[\"" + authority.at("did_key").as_text() + "\"]");
+  // These states are about epochs: they carry one signature.
+  vouch::AuthorityEpochs epochs("[\"" + authority.at("did_key").as_text() + "\"]", false);
   const auto state = [&](const Json& by, int epoch) {
     const std::string did = by.at("did_key").as_text();
     const std::string now = vouch::detail::iso_now();
     Json request = Json::object();
     request.set("issuerDid", Json::text(did));
     request.set("seed", by.at("seed_b64"));
+    request.set("postQuantum", Json::boolean(false));
     request.set("verificationMethod", Json::text(vouch::detail::signer_method(did)));
     request.set("created", Json::text(now));
     request.set("credentialId", Json::text("urn:uuid:state-" + std::to_string(epoch)));

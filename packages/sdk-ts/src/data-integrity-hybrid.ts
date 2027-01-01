@@ -464,7 +464,13 @@ export interface BuildDualProofOptions extends BuildProofSetOptions {
  * import * as crypto from 'node:crypto';
  * import { buildVouchCredential, generateSLHDSA128KeyPair, buildProofSet } from '@vouch-protocol-official/sdk';
  *
- * const ed = crypto.generateKeyPairSync('ed25519');
+ * // A new key made from 32 random bytes, safe to export on Node 20.
+ * const edKey = crypto.createPrivateKey({
+ *   key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), crypto.randomBytes(32)]),
+ *   format: 'der',
+ *   type: 'pkcs8',
+ * });
+ * const ed = { privateKey: edKey, publicKey: crypto.createPublicKey(edKey) };
  * const slh = generateSLHDSA128KeyPair();
  * const credential = buildVouchCredential({
  *   issuerDid: 'did:web:agent.example.com',
@@ -537,7 +543,13 @@ export function buildProofSet(
  * import * as crypto from 'node:crypto';
  * import { buildVouchCredential, generateSLHDSA128KeyPair, signProofSet } from '@vouch-protocol-official/sdk';
  *
- * const ed = crypto.generateKeyPairSync('ed25519');
+ * // A new key made from 32 random bytes, safe to export on Node 20.
+ * const edKey = crypto.createPrivateKey({
+ *   key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), crypto.randomBytes(32)]),
+ *   format: 'der',
+ *   type: 'pkcs8',
+ * });
+ * const ed = { privateKey: edKey, publicKey: crypto.createPublicKey(edKey) };
  * const slh = generateSLHDSA128KeyPair();
  * const credential = buildVouchCredential({
  *   issuerDid: 'did:web:agent.example.com',
@@ -650,7 +662,13 @@ export interface ProofSetKeys {
  * import * as crypto from 'node:crypto';
  * import { buildVouchCredential, generateSLHDSA128KeyPair, signProofSet, verifyProofSet } from '@vouch-protocol-official/sdk';
  *
- * const ed = crypto.generateKeyPairSync('ed25519');
+ * // A new key made from 32 random bytes, safe to export on Node 20.
+ * const edKey = crypto.createPrivateKey({
+ *   key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), crypto.randomBytes(32)]),
+ *   format: 'der',
+ *   type: 'pkcs8',
+ * });
+ * const ed = { privateKey: edKey, publicKey: crypto.createPublicKey(edKey) };
  * const slh = generateSLHDSA128KeyPair();
  * const credential = buildVouchCredential({
  *   issuerDid: 'did:web:agent.example.com',
@@ -715,7 +733,13 @@ export function verifyDualProof(
  * import * as crypto from 'node:crypto';
  * import { buildVouchCredential, generateSLHDSA128KeyPair, proofSuites, signProofSet } from '@vouch-protocol-official/sdk';
  *
- * const ed = crypto.generateKeyPairSync('ed25519');
+ * // A new key made from 32 random bytes, safe to export on Node 20.
+ * const edKey = crypto.createPrivateKey({
+ *   key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), crypto.randomBytes(32)]),
+ *   format: 'der',
+ *   type: 'pkcs8',
+ * });
+ * const ed = { privateKey: edKey, publicKey: crypto.createPublicKey(edKey) };
  * const slh = generateSLHDSA128KeyPair();
  * const credential = buildVouchCredential({
  *   issuerDid: 'did:web:agent.example.com',

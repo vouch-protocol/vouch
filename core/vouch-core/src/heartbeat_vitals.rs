@@ -36,6 +36,7 @@ use crate::live_pass_build::{
     build_live_pass, quorum_live_pass_id, LivePassAuthority, LivePassParts,
 };
 use crate::py_json_line::dumps_with;
+use crate::record_proof::SecondProof;
 use crate::rule_request::object;
 
 const NS: i128 = 1_000_000_000;
@@ -477,6 +478,10 @@ pub struct VitalsSettings {
     pub given: Map<String, Value>,
 }
 
+/// The setting for what is asked of an authority state's ML-DSA proof
+/// ([`SecondProof`]).
+const AUTHORITY_STATE_PROOFS: &str = "requirePostQuantumAuthorityStates";
+
 const SETTINGS: &[&str] = &[
     "did",
     "interval",
@@ -493,6 +498,7 @@ const SETTINGS: &[&str] = &[
     "clockSkewSeconds",
     "sessionLineage",
     "trustedAuthorities",
+    AUTHORITY_STATE_PROOFS,
     "maxAuthorityStateSeconds",
     "lapseRequiresReset",
     "maxSessions",
@@ -610,10 +616,15 @@ impl VitalsSettings {
             Some(Value::Object(map)) if map.is_empty() => BTreeMap::new(),
             Some(Value::Object(map)) => {
                 let mut entries = Vec::new();
-                for (authority, key) in map {
+                for (authority, given) in map {
+                    let (key, _) = crate::record_proof::pin_keys(given).ok_or_else(|| {
+                        json_err(format!(
+                            "trusted authority {authority}: no usable ML-DSA key"
+                        ))
+                    })?;
                     let key = match key {
                         Value::Null => None,
-                        Value::String(text) => Some(raw_key(text).ok_or_else(|| {
+                        Value::String(text) => Some(raw_key(&text).ok_or_else(|| {
                             json_err(format!(
                                 "trusted authority {authority}: no usable Ed25519 key"
                             ))
@@ -627,6 +638,7 @@ impl VitalsSettings {
             Some(Value::Array(list)) if list.is_empty() => BTreeMap::new(),
             Some(other) => authority_state::trusted_authorities_from_json(other)?,
         };
+        SecondProof::from_json(members.get(AUTHORITY_STATE_PROOFS))?;
         let scope = match members.get("scope") {
             None => vec!["agent_actions".to_string()],
             Some(Value::Array(items)) => items
@@ -690,6 +702,24 @@ impl VitalsSettings {
             own_key,
             given: members.clone(),
         })
+    }
+
+    /// The trusted authorities, each with the ML-DSA key the settings give it.
+    fn authority_pins(&self) -> BTreeMap<String, authority_state::AuthorityKeys> {
+        let given = self.given.get("trustedAuthorities");
+        self.trusted
+            .iter()
+            .map(|(did, ed25519)| {
+                let keys = authority_state::AuthorityKeys {
+                    ed25519: ed25519.clone(),
+                    mldsa: given
+                        .and_then(|all| all.get(did))
+                        .and_then(crate::record_proof::pin_keys)
+                        .and_then(|(_, mldsa)| mldsa),
+                };
+                (did.clone(), keys)
+            })
+            .collect()
     }
 
     fn keeps_lapses(&self) -> bool {
@@ -1562,11 +1592,14 @@ impl VitalsService {
             return Err("authority_revoked");
         }
         let text = serde_json::to_string(state).unwrap_or_default();
-        let passport = authority_state::verify_authority_state_bound_text(
+        let second = SecondProof::from_json(self.settings.given.get(AUTHORITY_STATE_PROOFS))
+            .map_err(|_| "authority_state_invalid")?;
+        let passport = authority_state::verify_authority_state_bound_text_with(
             &text,
             None,
-            Some(&self.settings.trusted),
+            Some(&self.settings.authority_pins()),
             None,
+            second.with_key(None),
             &iso(now),
             self.settings.clock_skew.min(120) as i64,
         )

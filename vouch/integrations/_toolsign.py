@@ -602,14 +602,24 @@ def wrap_callable(
         @functools.wraps(fn)
         async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
             await offer_identity_soon(tool_name, signing.signer, signing.parent, wrapper)
-            return await arun_signed(lambda: sign_call(args, kwargs), signing.refused, wrapper)
+            return await arun_signed(
+                lambda: sign_call(args, kwargs),
+                signing.refused,
+                wrapper,
+                lambda: named(args, kwargs),
+            )
 
         wrapper: Callable[..., Any] = async_wrapper
     else:
 
         @functools.wraps(fn)
         def sync_wrapper(*args: Any, **kwargs: Any) -> Any:
-            return run_signed(lambda: sign_call(args, kwargs), signing.refused, wrapper)
+            return run_signed(
+                lambda: sign_call(args, kwargs),
+                signing.refused,
+                wrapper,
+                lambda: named(args, kwargs),
+            )
 
         wrapper = sync_wrapper
 

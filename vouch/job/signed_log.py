@@ -5,7 +5,9 @@ the line before, "" for the first) and ``sig``: the vitals service's Ed25519
 signature over the line without ``sig``. The head, ``{n, last}`` (the count
 and the digest of the last line), is signed and kept twice: in a file next
 to the log, and in the job counter's store folder
-(``<store folder>/anchors/<name>.json``).
+(``<store folder>/anchors/<name>.json``). The head carries two signatures,
+Ed25519 (``sig``) and ML-DSA (``mldsaSig``). Each line holds the digest of the
+line before and the head holds the last one, so both cover every line.
 
 At start the log is read again, and each of these stops the start: a line
 changed, added or taken out, a log or head that is gone or emptied, a head
@@ -30,10 +32,15 @@ import hashlib
 import json
 import os
 import threading
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from vouch.crypto.record_proofs import check_rule
 
 #: The members the log adds to each entry.
 LOG_MEMBERS = ("n", "prev", "sig")
+#: How to read a log with one signature, and how to go on with one key.
+READ_ONE = "require_post_quantum=False (vouch vitals --no-require-post-quantum-logs)"
+SIGN_WITH_ONE = "For a vitals service: vouch vitals --no-post-quantum-logs"
 
 
 def _canon(value: Any) -> bytes:
@@ -49,6 +56,10 @@ def digest(value: Any) -> str:
 
 def _b64(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+#: A head with no ML-DSA signature (``mldsaSig`` absent, not null).
+_NONE = object()
 
 
 def _unb64(text: Any) -> bytes:
@@ -69,12 +80,16 @@ def _write_whole(path: str, text: str, durable: bool = True) -> None:
     os.replace(temp, path)
 
 
+class OneSignatureError(ValueError):
+    """The log's head has one signature, and the reader asks for two."""
+
+
 class SignedLog:
     """One signed, chained log (see the module).
 
     Args:
       path: the log file. Its head is ``path + ".head"``.
-      signer: the vitals service's Signer with an Ed25519 key.
+      signer: the vitals service's Signer, with its Ed25519 and ML-DSA keys.
       anchor_folder: the job counter's store folder, for the second copy of
         the head. Required: a head kept only next to the log can be put back
         with it.
@@ -84,8 +99,14 @@ class SignedLog:
       durable: write each part to disk (fsync) before the next. False is
         for a record only people read: after a power cut it may not start,
         so its reader must set it aside and start again.
+      post_quantum: sign the head with both keys. False signs, and reads, with
+        the Ed25519 key alone.
+      require_post_quantum: the head must carry both signatures. False takes a
+        head with one, for a log made with an older version, and signs it again with
+        both, so it is needed once.
 
     Raises:
+      OneSignatureError: the head has one signature. It says how to read it.
       ValueError: the log, its head or its anchor is not as this vitals
         service wrote it.
     """
@@ -98,7 +119,12 @@ class SignedLog:
         name: str = "log",
         each: Optional[Callable[[Dict[str, Any]], None]] = None,
         durable: bool = True,
+        *,
+        post_quantum: bool = True,
+        require_post_quantum: bool = True,
     ) -> None:
+        both = check_rule(post_quantum, "post_quantum")
+        self._require_both = check_rule(require_post_quantum) and both
         key = getattr(signer, "_raw_priv", None)
         if key is None:
             raise ValueError("a signed log needs the vitals service's Ed25519 key")
@@ -106,6 +132,17 @@ class SignedLog:
             raise ValueError("a signed log needs the job counter's folder for its anchor")
         if not name or not all(c.isalnum() or c in "-_" for c in name):
             raise ValueError("a signed log's name is letters, digits, - and _")
+        self._mldsa: Optional[Tuple[bytes, bytes]] = None
+        if both:
+            try:
+                signer._ensure_mldsa_keypair()
+            except ValueError as e:
+                raise ValueError(f"{e} {SIGN_WITH_ONE}") from None
+            self._mldsa = (signer._mldsa_public, signer._mldsa_secret)
+        # The service's own ML-DSA key, when it holds one: a second signature
+        # that is there is checked with it, even when one is enough.
+        own = self._mldsa[0] if self._mldsa is not None else getattr(signer, "_mldsa_public", None)
+        self._mldsa_public: Optional[bytes] = own
         self._key = key
         self._path = path
         self._head_path = path + ".head"
@@ -116,7 +153,10 @@ class SignedLog:
         self._keep = each is None
         self._durable = durable
         self.entries: List[Dict[str, Any]] = []
+        self._sign_again = False
         self._load(each)
+        if self._sign_again:
+            self._write_head()
 
     # -- signing -----------------------------------------------------------
 
@@ -132,6 +172,45 @@ class SignedLog:
             return False
         return True
 
+    def _check_second(self, path: str, body: Dict[str, Any], sig: Any) -> bool:
+        """Whether the head's ML-DSA signature is this service's own. With one
+        signature enough, a head may have none, but one that is there must
+        hold under the service's ML-DSA key when it has one.
+
+        Raises:
+          OneSignatureError: there is none, and both are asked for.
+        """
+        from vouch import _core
+
+        if not self._require_both:
+            self._sign_again = True
+            if sig is _NONE or self._mldsa_public is None:
+                return True
+        elif sig is _NONE:
+            raise OneSignatureError(
+                f"{path} has one signature and needs two. Logs made with an older version have one. "
+                f"To read it, use: {READ_ONE}"
+            )
+        assert self._mldsa_public is not None
+        try:
+            raw = _unb64(sig)
+        except (ValueError, TypeError):
+            return False
+        return _core.mldsa_verify_proof(self._mldsa_public, _canon(body), raw)
+
+    def _write_head(self) -> None:
+        """The head and its copy, signed for the last line."""
+        from vouch import _core
+
+        head = {"n": self._n, "last": self._last}
+        signed = dict(head, sig=self._sign(head))
+        if self._mldsa is not None:
+            signed["mldsaSig"] = _b64(_core.mldsa_sign_proof(self._mldsa[1], _canon(head)))
+        text = json.dumps(signed)
+        _write_whole(self._head_path, text, self._durable)
+        os.makedirs(os.path.dirname(self._anchor_path), mode=0o700, exist_ok=True)
+        _write_whole(self._anchor_path, text, self._durable)
+
     # -- reading -----------------------------------------------------------
 
     def _read_head(self, path: str, what: str) -> Optional[Dict[str, Any]]:
@@ -142,10 +221,12 @@ class SignedLog:
             return None
         except ValueError:
             raise ValueError(f"{path} is not a {what} this vitals service wrote") from None
-        if not isinstance(held, dict) or set(held) != {"n", "last", "sig"}:
+        if not isinstance(held, dict) or set(held) - {"mldsaSig"} != {"n", "last", "sig"}:
             raise ValueError(f"{path} is not a {what} this vitals service wrote")
         body = {"n": held["n"], "last": held["last"]}
-        if not self._ours(body, held["sig"]):
+        if not self._ours(body, held["sig"]) or not self._check_second(
+            path, body, held.get("mldsaSig", _NONE)
+        ):
             raise ValueError(f"{path} is not a {what} this vitals service wrote")
         return body
 
@@ -230,11 +311,7 @@ class SignedLog:
             finally:
                 os.close(fd)
             self._n, self._last = body["n"], digest(line)
-            head = {"n": self._n, "last": self._last}
-            head_text = json.dumps(dict(head, sig=self._sign(head)))
-            _write_whole(self._head_path, head_text, self._durable)
-            os.makedirs(os.path.dirname(self._anchor_path), mode=0o700, exist_ok=True)
-            _write_whole(self._anchor_path, head_text, self._durable)
+            self._write_head()
             if self._keep:
                 self.entries.append(dict(entry))
 
@@ -248,4 +325,4 @@ class SignedLog:
         return [self._path, self._head_path, self._anchor_path]
 
 
-__all__ = ["SignedLog", "digest"]
+__all__ = ["OneSignatureError", "SignedLog", "digest"]

@@ -461,8 +461,9 @@ recent entry and is what a signed export commits to.</p>
 <p>Opening a path that already holds a trail loads it, verifies the chain
 (raising ValueError if it does not verify) and continues from its head. Pass
 <code><a href="#AuditTrail.head">head</a></code> (a document from <code><a href="#signed_head">signed_head</a></code>) and <code>head_public_key</code> to also
-refuse a file that was truncated. New files are created owner-only (0600),
-appends take an exclusive file lock, on Windows too, and each entry is
+refuse a file that was truncated. <code>head_mldsa_public_key</code> and
+<code>require_post_quantum</code> are those of <code><a href="#verify_against_head">verify_against_head()</a></code>. New
+files are created owner-only (0600), appends take an exclusive file lock, on Windows too, and each entry is
 flushed and fsynced. Readers wait for a write to finish.</p>
 
 <p>The path must name a regular file. It is opened without following a
@@ -521,7 +522,7 @@ automatically.</p>
                             <div id="AuditTrail.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">AuditTrail</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">path</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">head</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">head_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">AuditTrail</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">path</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">head</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">head_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">head_mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span>)</span>
 
         
     </div>
@@ -664,7 +665,7 @@ objects (or their dicts). This formalizes the plain JSONL output.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">load_trail</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">path</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">head</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">head_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#AuditTrail">AuditTrail</a></span>:</span></span>
+        <span class="name">load_trail</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">path</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">head</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">head_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">head_mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n"><a href="#AuditTrail">AuditTrail</a></span>:</span></span>
 
         
     </div>
@@ -675,7 +676,8 @@ objects (or their dicts). This formalizes the plain JSONL output.</p>
 <p>Raises ValueError("entry_malformed: ...") on a line that is not a valid
 entry. With <code>head</code> (from <code><a href="#signed_head">signed_head</a></code>) and <code>head_public_key</code>, also
 raises ValueError when the file is shorter than, or disagrees with, the
-signed head.</p>
+signed head. <code>head_mldsa_public_key</code> and <code>require_post_quantum</code> are
+those of <code><a href="#verify_against_head">verify_against_head()</a></code>.</p>
 </div>
 
 
@@ -707,7 +709,7 @@ symbolic link or a file that is not a regular file (ValueError).</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">signed_export</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">trail</span><span class="p">:</span> <span class="n"><a href="#AuditTrail">AuditTrail</a></span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">signed_export</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">trail</span><span class="p">:</span> <span class="n"><a href="#AuditTrail">AuditTrail</a></span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -717,6 +719,8 @@ symbolic link or a file that is not a regular file (ValueError).</p>
 the entry count, the genesis prev_hash, and the chain head; signing it makes
 the entire chain non-repudiable. Verifiers recompute the chain and check the
 head matches before trusting the proof.</p>
+
+<p><code>post_quantum=False</code> signs with the Ed25519 key alone.</p>
 </div>
 
 
@@ -725,7 +729,7 @@ head matches before trusting the proof.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_export</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">manifest</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>, </span><span class="param"><span class="n">public_key</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>:</span></span>
+        <span class="name">verify_export</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">manifest</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">public_key</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>:</span></span>
 
         
     </div>
@@ -734,8 +738,12 @@ head matches before trusting the proof.</p>
             <div class="docstring"><p>Verify a signed audit-trail export: that it is one, the Data Integrity proof,
 the chain integrity, and that the declared head matches the recomputed head.
 The proof must name a key of the party in <code>exportedBy</code>, and <code>public_key</code>
-is that party's key: an Ed25519 key object, a Multikey string or a JWK. A
-malformed manifest or entry gives a reason (<code>manifest_malformed</code>,
+is that party's key: an Ed25519 key object, a Multikey string or a JWK.
+With <code>mldsa_public_key</code>, the party's ML-DSA key (raw bytes or a "u"
+Multikey), the export must carry both proofs, and one with the Ed25519
+proof alone is <code>post_quantum_required</code>. <code>public_key</code> may also be the
+party's own identity, which holds both keys. <code>require_post_quantum=False</code>
+checks the Ed25519 proof alone, for a record made with an older version. A malformed manifest or entry gives a reason (<code>manifest_malformed</code>,
 <code>entry_malformed:&lt;i&gt;</code>), never an exception.</p>
 </div>
 
@@ -745,7 +753,7 @@ malformed manifest or entry gives a reason (<code>manifest_malformed</code>,
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">signed_head</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">trail</span><span class="p">:</span> <span class="n"><a href="#AuditTrail">AuditTrail</a></span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">signed_head</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">trail</span><span class="p">:</span> <span class="n"><a href="#AuditTrail">AuditTrail</a></span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -755,6 +763,8 @@ malformed manifest or entry gives a reason (<code>manifest_malformed</code>,
 the trail's writer cannot rewrite (another system, a transparency log, a
 printed page). A trail that later loses entries from its end no longer
 matches it, which is the only way tail truncation shows up.</p>
+
+<p><code>post_quantum=False</code> signs with the Ed25519 key alone.</p>
 </div>
 
 
@@ -763,7 +773,7 @@ matches it, which is the only way tail truncation shows up.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_against_head</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">entries</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n"><a href="#AuditEntry">AuditEntry</a></span><span class="p">]</span>,</span><span class="param">	<span class="n">head_doc</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>:</span></span>
+        <span class="name">verify_against_head</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">entries</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n"><a href="#AuditEntry">AuditEntry</a></span><span class="p">]</span>,</span><span class="param">	<span class="n">head_doc</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>:</span></span>
 
         
     </div>
@@ -774,7 +784,10 @@ the trail is not shorter than the head's count (<code>truncated</code>), and tha
 entry at that count still hashes to the head (<code>head_mismatch</code>). Entries
 appended after the head was signed are fine. The proof must name a key of
 the party in <code>signedBy</code> (<code>head_proof_not_by_signer</code>), and <code>public_key</code>
-is that party's key.</p>
+is that party's key. With <code>mldsa_public_key</code>, its ML-DSA key, the head
+must carry both proofs, and one with the Ed25519 proof alone is
+<code>head_post_quantum_required</code>. <code>require_post_quantum</code> is that of
+<code><a href="#verify_export">verify_export()</a></code>.</p>
 
 <p>An older head also passes with an older copy of the trail, so keep the
 newest head you have.</p>
@@ -786,7 +799,7 @@ newest head you have.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">build_human_oversight_attestation</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">reviewer</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">action_ref</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">decision</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">note</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">reviewed_at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">build_human_oversight_attestation</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">reviewer</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">action_ref</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">decision</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">note</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">reviewed_at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -809,6 +822,7 @@ authority it trusts to speak for them).</p>
 URL identifying the action.</li>
 <li><strong>decision:</strong>  the reviewer's decision, e.g. "approved" or "rejected".</li>
 <li><strong>note:</strong>  optional free-text rationale.</li>
+<li><strong>post_quantum:</strong>  False signs with the Ed25519 key alone.</li>
 </ul>
 </div>
 
@@ -818,7 +832,7 @@ URL identifying the action.</li>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_human_oversight_attestation</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>, </span><span class="param"><span class="n">public_key</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+        <span class="name">verify_human_oversight_attestation</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">public_key</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
 
         
     </div>
@@ -829,7 +843,10 @@ Integrity proof, which must name a key of its <code>issuer</code>.</p>
 
 <p>A True result means the issuer signed it. It does not mean the named
 reviewer reviewed anything. <code>public_key</code> is the issuer's key: a key
-object, Multikey or JWK. Any other kind of record is False.</p>
+object, Multikey or JWK. <code>mldsa_public_key</code> is its ML-DSA key (raw bytes
+or a "u" Multikey), and the attestation must then carry both proofs. Any
+other kind of record is False. <code>require_post_quantum</code> is that of
+<code><a href="#verify_export">verify_export()</a></code>.</p>
 </div>
 
 

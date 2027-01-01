@@ -27,12 +27,12 @@ import {
   statusFor,
 } from '../src';
 
-import { generateKeyPairSync } from 'crypto';
 import { mkdtempSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
 import { vi } from 'vitest';
+import { newEd25519KeyPair } from '../src/ed25519-key';
 
 const TARGET = 'files';
 const ALL = [{ did: '*', allow: [{ action: '*', target: '*', resource: '**' }] }];
@@ -642,7 +642,7 @@ describe('network.fetchHosts on every fetch', () => {
 });
 
 test('the log says why a status list was not used', async () => {
-  const jwk = generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' }) as { x: string };
+  const jwk = newEd25519KeyPair().privateKey.export({ format: 'jwk' }) as { x: string };
   const did = `did:key:${encodeEd25519Public(new Uint8Array(Buffer.from(jwk.x, 'base64url')))}`;
   const signer = new Signer({ privateKey: jwk as never, did });
   const policy = policyFromObject(
@@ -660,7 +660,7 @@ test('the log says why a status list was not used', async () => {
 });
 
 test('the log blames a status list only for a refusal over a list', async () => {
-  const jwk = generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' }) as { x: string };
+  const jwk = newEd25519KeyPair().privateKey.export({ format: 'jwk' }) as { x: string };
   const did = `did:key:${encodeEd25519Public(new Uint8Array(Buffer.from(jwk.x, 'base64url')))}`;
   const signer = new Signer({ privateKey: jwk as never, did });
   const policy = policyFromObject(

@@ -284,7 +284,7 @@ every field yourself. `AgentIdentity` uses them.
 
 ## Check a credential from the command line (`verify_credential`)
 
-Reads a signed Vouch Protocol credential JSON file, verifies it against a required trusted issuer DID, and prints the verification result and any refusal reason:
+Reads a signed Vouch Protocol credential JSON file, verifies it against a required trusted issuer DID, and prints the issuer the credential names, the DID you trusted, the verification result and any refusal reason:
 
 ```sh
 cargo run --example verify_credential -- credential.json <issuer DID>
@@ -299,24 +299,27 @@ cargo run --example verify_credential -- credential.json did:key:z6MkgAnvkP45uNx
 ### Example output (valid)
 
 ```text
-issuer: did:key:z6MkgAnvkP45uNxwCKeNdt6wrYkEjpYX4f7Nrd8MQqFL8Fbn
-valid:  true
+issuer:  did:key:z6MkgAnvkP45uNxwCKeNdt6wrYkEjpYX4f7Nrd8MQqFL8Fbn
+trusted: did:key:z6MkgAnvkP45uNxwCKeNdt6wrYkEjpYX4f7Nrd8MQqFL8Fbn
+valid:   true
 ```
 
 ### Example output (refused after tampering one character)
 
 ```text
-issuer: did:key:z6MkgAnvkP45uNxwCKeNdt6wrYkEjpYX4f7Nrd8MQqFL8Fbn
-valid:  false
-reason: the signature does not verify
+issuer:  did:key:z6MkgAnvkP45uNxwCKeNdt6wrYkEjpYX4f7Nrd8MQqFL8Fbn
+trusted: did:key:z6MkgAnvkP45uNxwCKeNdt6wrYkEjpYX4f7Nrd8MQqFL8Fbn
+valid:   false
+reason:  the signature does not verify
 ```
 
 ### Example output (refused for untrusted issuer)
 
 ```text
-issuer: did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH
-valid:  false
-reason: the issuer is not one of the trusted keys
+issuer:  did:key:z6MkgAnvkP45uNxwCKeNdt6wrYkEjpYX4f7Nrd8MQqFL8Fbn
+trusted: did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH
+valid:   false
+reason:  the issuer is not one of the trusted keys
 ```
 
 ## Guard tool calls
@@ -868,7 +871,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ## Records you can check later
 
 ```rust
+use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::json;
+use vouch_core::multikey::encode_mldsa_public;
+use vouch_core::pq::{MlDsaKeyPair, MlDsaLevel};
 use vouch_core::sdk::{
     build_capability, commit_intent, commit_outcome, verify_capability, verify_commitment,
     verify_intent, AuditEntry, AuditTrail,
@@ -882,17 +888,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ..Default::default() })?;
     assert_eq!(trail.verify(None)?["ok"], true);
 
-    // Each of these takes one JSON object. The signer holds a key.
+    // Each of these takes one JSON object. The signer holds its two keys.
     let did = "did:web:agent.example";
+    let ml = MlDsaKeyPair::generate(MlDsaLevel::L44)?;
     let signer = json!({"did": did, "verificationMethod": format!("{did}#key-1"),
-        "created": "2026-07-01T00:00:00Z", "seed": "FRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRU="});
+        "created": "2026-07-01T00:00:00Z", "seed": "FRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRU=",
+        "mldsaSecretKey": STANDARD.encode(ml.secret_key().as_slice()),
+        "mldsaPublicKey": STANDARD.encode(ml.public_key())});
+    let mldsa = encode_mldsa_public(&ml.public_key())?;
     let key = "1UIH2hlJd9z0atv+wrwudbUtWopCGE/t/cAAJPDj6No=";
 
     // Say what you expect before an action.
     let committed = commit_outcome(&json!({"signer": signer, "claim": {"price": 10},
         "settlement": {"method": "oracle", "resolutionCriteria": "close"}}))?;
     let checked = verify_commitment(
-        &json!({"commitment": committed["document"], "publicKey": key}))?;
+        &json!({"commitment": committed["document"], "publicKey": key, "mldsaPublicKey": mldsa}))?;
     assert_eq!(checked["ok"], true);
 
     // A permission with limits, and a check against them.
@@ -904,8 +914,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ask = json!({"chain": [link["document"]], "rootIssuer": did,
         "context": json!({"action": "pay", "amount": 50}).to_string(),
         "now": "2026-07-01T00:10:00Z"});
-    let public_key = "z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs";
-    let verdict = verify_capability(&ask, |_| Ok(Some(public_key.into())), |_| Ok(false))?;
+    let public_key = json!({"ed25519": "z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs",
+        "mldsa": mldsa}).to_string();
+    let verdict = verify_capability(&ask, |_| Ok(Some(public_key.clone().into())), |_| Ok(false))?;
     assert_eq!(verdict["ok"], true);
 
     // Announce a big action and make it wait, so a person can stop it.
@@ -913,7 +924,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "intent": {"action": "wire", "target": "bank", "resource": "accounts/7"},
         "reversibilityClass": "irreversible-financial", "minSeconds": 3600,
         "opensAt": "2026-07-01T00:00:00Z"}))?;
-    let state = verify_intent(&json!({"credential": waiting["document"], "publicKey": key}))?;
+    let state = verify_intent(
+        &json!({"credential": waiting["document"], "publicKey": key, "mldsaPublicKey": mldsa}))?;
     assert_eq!(state["ok"], true, "{state}");
     Ok(())
 }
@@ -924,8 +936,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```rust
 use serde_json::{json, Value};
 use vouch_core::authority_state::{self, BuildAuthorityStateOptions};
-use vouch_core::data_integrity::BuildProofOptions;
 use vouch_core::keys::Ed25519KeyPair;
+use vouch_core::record_proof::ProofRule;
 use vouch_core::{lineage, live_pass, reasoning, time};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -950,17 +962,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(problem, None);
 
     // An authority says whether it still stands.
-    let state = authority_state::sign_authority_state(
+    let state = authority_state::sign_authority_state_with(
         &BuildAuthorityStateOptions {
             issuer_did: did.clone(), credential_id: "urn:uuid:4".into(), authority_epoch: 1,
             status: "active".into(), valid_from: now.into(),
             valid_until: "2026-07-02T00:00:00Z".into(), subject_did: None,
         },
-        &key.seed(),
-        &BuildProofOptions { verification_method: method, proof_purpose: "assertionMethod".into(),
-            created: now.into() },
+        &key.seed(), &method, Some(&ml), now,
     )?;
-    let checked = authority_state::verify(&state, &key.public_key(), now, 30)?;
+    let checked = authority_state::verify_with(
+        &state, &key.public_key(), ProofRule::both(&ml_public), now, 30)?;
     assert!(checked.proof_valid);
 
     // The next two read the shared test vectors in this repository.
@@ -989,8 +1000,8 @@ use serde_json::json;
 use vouch_core::keys::Ed25519KeyPair;
 use vouch_core::robotics::{self, MintRobotIdentity};
 use vouch_core::sdk::{
-    build_envelope, sign_image_native, verify_image_native, BoxError, MediaHost, Transport,
-    TransportManager,
+    build_envelope, sign_image_native_with, verify_image_native, AgentIdentity, BoxError,
+    MediaHost, Transport, TransportManager,
 };
 
 struct Http;
@@ -1019,12 +1030,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(identity["proof"].is_object());
 
     // Sign a picture, and check who made it.
-    let agent = Ed25519KeyPair::generate()?;
+    let agent = AgentIdentity::create()?;
     let picture = b"picture bytes";
-    let signed = sign_image_native(picture, &agent.seed(),
-        json!({"did": agent.did_key(), "displayName": "Ana"}))?;
+    let signed = sign_image_native_with(picture, &agent, json!({"displayName": "Ana"}))?;
     let record = signed["record"].as_str().unwrap_or_default();
-    let checked = verify_image_native(picture, record, json!({}), &MediaHost::default())?;
+    let keys = json!({"mldsaPublicKey": agent.public_key_mldsa_multikey()});
+    let checked = verify_image_native(picture, record, keys, &MediaHost::default())?;
     assert_eq!(checked["valid"], true);
 
     // Send a message to an agent by its DID, whatever the route.

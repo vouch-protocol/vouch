@@ -63,43 +63,49 @@ public func inputResource(_ text: String, isJson: Bool = false) throws -> String
 }
 
 private func signedInput(
-    _ kind: String, _ signer: RecordSigner, _ members: [(String, Json?)], now: Date?
+    _ kind: String, _ signer: RecordSigner, _ members: [(String, Json?)], now: Date?, postQuantum: Bool
 ) throws -> String {
     let step = try governorInput(kind, members + [("did", .string(signer.did)), ("now", try Limits.time(now))])
-    return try Limits.attach(signer, step, withMldsa: true).text
+    return try Limits.attach(signer, step, postQuantum: postQuantum).text
 }
 
 /// The owner's credential for a request.
+/// Both signatures, Ed25519 and ML-DSA (new in 5.1.0). `postQuantum: false`
+/// signs with the Ed25519 key alone.
 public func signOwnerRequest(
     _ owner: RecordSigner, content text: String, isJson: Bool = false, governorDid: String,
-    validSeconds: Int = 300, now: Date? = nil
+    validSeconds: Int = 300, now: Date? = nil, postQuantum: Bool = true
 ) throws -> String {
     try signedInput(
         "ownerRequest", owner,
         [
             ("content", try content(text, isJson: isJson)), ("governor", .string(governorDid)),
             ("validSeconds", Limits.number(validSeconds)),
-        ], now: now)
+        ], now: now, postQuantum: postQuantum)
 }
 
 /// The owner's grant that lets a peer speak to the governor in these scopes.
+/// Both signatures, Ed25519 and ML-DSA (new in 5.1.0). `postQuantum: false`
+/// signs with the Ed25519 key alone.
 public func peerGrant(
     _ owner: RecordSigner, peerDid: String, scopes: [String], governorDid: String, validSeconds: Int,
-    now: Date? = nil
+    now: Date? = nil, postQuantum: Bool = true
 ) throws -> String {
     try signedInput(
         "peerGrant", owner,
         [
             ("peer", .string(peerDid)), ("scopes", Limits.list(scopes)), ("governor", .string(governorDid)),
             ("validSeconds", Limits.number(validSeconds)),
-        ], now: now)
+        ], now: now, postQuantum: postQuantum)
 }
 
 /// A peer's credential for one message, under its grant, saying what it read.
 /// `anchors` is a JSON list.
+/// Both signatures, Ed25519 and ML-DSA (new in 5.1.0). `postQuantum: false`
+/// signs with the Ed25519 key alone.
 public func signPeerMessage(
     _ peer: RecordSigner, content text: String, isJson: Bool = false, scope: String, governorDid: String,
-    anchors: String, grant: String? = nil, validSeconds: Int = 300, now: Date? = nil
+    anchors: String, grant: String? = nil, validSeconds: Int = 300, now: Date? = nil, postQuantum: Bool = true
 ) throws -> String {
     try signedInput(
         "peerMessage", peer,
@@ -107,7 +113,7 @@ public func signPeerMessage(
             ("content", try content(text, isJson: isJson)), ("scope", .string(scope)),
             ("governor", .string(governorDid)), ("anchors", try JsonReader.read(anchors)),
             ("grant", Limits.string(grant)), ("validSeconds", Limits.number(validSeconds)),
-        ], now: now)
+        ], now: now, postQuantum: postQuantum)
 }
 
 // MARK: - Input levels
@@ -255,10 +261,22 @@ public typealias PolicyCompiler = (_ owner: [Span], _ vouched: [Span]) throws ->
 
 /// Run `compiler` on a request's levels, check where its pinned values came
 /// from, and sign a grant for each tool. `standing` is the JSON of the grant or
-/// chain the governor holds.
+/// chain the governor holds. Each grant carries both signatures.
 public func compileTask(
     _ governor: RecordSigner, assignment: LevelAssignment, standing: String, workerDid: String, target: String,
     validSeconds: Int? = nil, workerEpoch: Int? = nil, now: Date? = nil, compiler: PolicyCompiler
+) throws -> TaskPlan {
+    try compileTask(
+        governor, assignment: assignment, standing: standing, workerDid: workerDid, target: target,
+        validSeconds: validSeconds, workerEpoch: workerEpoch, now: now, postQuantum: true, compiler: compiler)
+}
+
+/// The same, choosing the signatures of the grants (new in 5.1.0).
+/// `postQuantum: false` signs with the Ed25519 key alone.
+public func compileTask(
+    _ governor: RecordSigner, assignment: LevelAssignment, standing: String, workerDid: String, target: String,
+    validSeconds: Int? = nil, workerEpoch: Int? = nil, now: Date? = nil, postQuantum: Bool,
+    compiler: PolicyCompiler
 ) throws -> TaskPlan {
     guard assignment.denied.isEmpty else { throw LimitRefused(reasons: assignment.denied) }
     let tools = try JsonReader.read(try compiler(assignment.atLevel(2), assignment.atLevel(1)))
@@ -274,7 +292,7 @@ public func compileTask(
     var grants: [String: String] = [:]
     guard let unsigned = out["grants"]?.members else { throw Limits.noStep }
     for member in unsigned {
-        let grant = try Limits.attach(governor, member.value, withMldsa: true)
+        let grant = try Limits.attach(governor, member.value, postQuantum: postQuantum)
         let request = Json.object([
             Json.Member("fn", .string("grantChain")), Json.Member("parent", parent), Json.Member("grant", grant),
         ])
@@ -301,10 +319,11 @@ public typealias Escrow = (_ agentDid: String, _ committedDigest: String) throws
 
 /// The worker signs one call under `grant`, the chain issued for `tool`
 /// (``TaskPlan/grants``). `arguments` is the JSON of an object, and `anchors`
-/// (a JSON list) say why. A critical tool needs `escrow`.
+/// (a JSON list) say why. A critical tool needs `escrow`. Both records carry
+/// both signatures; `postQuantum: false` signs with the Ed25519 key alone.
 public func signGovernedCall(
     _ worker: RecordSigner, grant: String, tool: String, arguments: String, target: String, anchors: String,
-    escrow: Escrow? = nil, validSeconds: Int? = nil, now: Date? = nil
+    escrow: Escrow? = nil, validSeconds: Int? = nil, now: Date? = nil, postQuantum: Bool = true
 ) throws -> GovernedCall {
     var request: [(String, Json?)] = [
         ("grant", .string(grant)), ("tool", .string(tool)), ("arguments", .string(arguments)),
@@ -312,6 +331,7 @@ public func signGovernedCall(
         ("now", try Limits.time(now)), ("validSeconds", Limits.number(validSeconds)),
         ("sealed", escrow == nil ? nil : .bool(true)),
     ]
+    _ = try Limits.secondKey(worker, postQuantum: postQuantum)  // refused before anything is deposited
     var step = try Limits.rule("governor.prepareCall", request)
     if step["next"]?.string == "seal" {
         guard let escrow = escrow else { throw Limits.noStep }
@@ -320,8 +340,9 @@ public func signGovernedCall(
         step = try Limits.rule("governor.prepareCall", request)
     }
     return GovernedCall(
-        credential: try Limits.attach(worker, step, withMldsa: true).text,
-        reasonedAction: try Limits.attach(worker, try Limits.need(step["reasonedAction"]), withMldsa: true).text)
+        credential: try Limits.attach(worker, step, postQuantum: postQuantum).text,
+        reasonedAction: try Limits.attach(worker, try Limits.need(step["reasonedAction"]), postQuantum: postQuantum)
+            .text)
 }
 
 // MARK: - The check at the tool
@@ -494,6 +515,7 @@ public final class IssuingEpochs: @unchecked Sendable {
     private let publish: PublishEpoch
     private let store: LimitStore
     private let validSeconds: Int?
+    private let postQuantum: Bool
     private let lock = NSLock()
     private var started = Set<[UInt8]>()
     /// For each worker, the highest epoch the tools answered this object.
@@ -502,9 +524,13 @@ public final class IssuingEpochs: @unchecked Sendable {
     /// - Parameters:
     ///   - publish: see ``publishTo(_:vitals:)``.
     ///   - validSeconds: how long each published state lasts, 300 when nil.
+    ///   - postQuantum: each state carries both signatures, Ed25519 and ML-DSA
+    ///     (new in 5.1.0). False signs with the Ed25519 key alone.
     public init(
-        _ governor: RecordSigner, publish: @escaping PublishEpoch, validSeconds: Int? = nil, store: LimitStore? = nil
+        _ governor: RecordSigner, publish: @escaping PublishEpoch, validSeconds: Int? = nil, store: LimitStore? = nil,
+        postQuantum: Bool = true
     ) {
+        self.postQuantum = postQuantum
         self.governor = governor
         self.publish = publish
         self.validSeconds = validSeconds
@@ -632,7 +658,7 @@ public final class IssuingEpochs: @unchecked Sendable {
                 guard let found = Limits.read(store, step["key"]) else { return try Limits.need(step["ifFailed"]) }
                 stored = found
             case "publish":
-                published = told(try Limits.attach(governor, step).text)
+                published = told(try Limits.attach(governor, step, postQuantum: postQuantum).text)
                 state = try Limits.need(step["state"])
                 stored = nil
             case "swap":
@@ -694,23 +720,33 @@ public func buildDecisionRecord(
     return try Limits.need(answer["record"]).text
 }
 
-/// The record with the governor's proof.
-public func signDecisionRecord(_ record: String, governor: RecordSigner) throws -> String {
+/// The record with the governor's proofs.
+/// Both signatures, Ed25519 and ML-DSA (new in 5.1.0). `postQuantum: false`
+/// signs with the Ed25519 key alone.
+public func signDecisionRecord(
+    _ record: String, governor: RecordSigner, postQuantum: Bool = true
+) throws -> String {
     let document = try JsonReader.read(record)
     guard document["proof"] == nil else { throw VouchError.Core(message: "the record is signed already") }
     guard document["governor"]?.string == governor.did else {
         throw VouchError.Core(message: "the signer is not the record's governor")
     }
-    return try Limits.signed(governor, document, now: nil).text
+    return try Limits.signed(governor, document, now: nil, postQuantum: postQuantum).text
 }
 
 /// Whether a record is well formed and holds the governor's own proof, and why
 /// not. The key is `publicKey`, or the one a did:key governor names.
+/// Both signatures are checked (new in 5.1.0): give `mldsaPublicKey`, the
+/// signer's ML-DSA key as a "u" Multikey. `requirePostQuantum: false` reads a
+/// record of 5.0.0 or older, which has one signature.
 public func verifyDecisionRecord(
-    _ record: String, governorDid: String, publicKey: String? = nil
+    _ record: String, governorDid: String, publicKey: String? = nil, mldsaPublicKey: String? = nil, requirePostQuantum: Bool = true
 ) throws -> (ok: Bool, reason: String?) {
     let answer = try Limits.rule(
         "governor.verifyRecord",
-        [("record", .string(record)), ("governor", .string(governorDid)), ("publicKey", Limits.string(publicKey))])
+        [
+            ("record", .string(record)), ("governor", .string(governorDid)), ("publicKey", Limits.string(publicKey)),
+            ("mldsaPublicKey", Limits.string(mldsaPublicKey)), ("requirePostQuantum", .bool(requirePostQuantum)),
+        ])
     return (try Limits.flag(answer["ok"]), answer["reason"]?.string)
 }

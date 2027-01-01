@@ -55,7 +55,7 @@ use std::cell::Cell;
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{json, Value};
 
@@ -924,9 +924,15 @@ pub(crate) fn clear_if_left_behind(lock: &Path, flock: bool) -> bool {
         Ok(info) => info,
         Err(e) => return e.kind() == ErrorKind::NotFound, // gone already
     };
-    // None when the clock was set back since it was made.
-    let age = info.modified().ok().and_then(|at| at.elapsed().ok());
-    if age.is_some_and(|age| age < LOCK_MIN_AGE) {
+    let modified = info.modified().ok();
+    // None when the lock is dated after this clock's now.
+    let age = modified.and_then(|at| at.elapsed().ok());
+    // A lock dated a little ahead, such as by a clock that counts time more
+    // coarsely, is as young as one made just now. One dated more than
+    // LOCK_MIN_AGE ahead means the clock was set back since it was made.
+    let ahead = modified.and_then(|at| at.duration_since(SystemTime::now()).ok());
+    if age.is_some_and(|age| age < LOCK_MIN_AGE) || ahead.is_some_and(|ahead| ahead < LOCK_MIN_AGE)
+    {
         return false;
     }
     let found = read_lock(lock);
@@ -1385,6 +1391,30 @@ mod tests {
         assert!(!clear_if_left_behind(&lock, false));
         drop(made);
         assert!(clear_if_left_behind(&lock, false));
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// A lock dated a moment after now is as young as one made now, so it
+    /// stays even when its program has ended.
+    #[cfg(unix)]
+    #[test]
+    fn a_lock_dated_a_moment_ahead_stays() {
+        let folder = folder("ahead");
+        let lock = folder.join(LOCK_NAME);
+        // A program on this computer that has ended.
+        let mut child = std::process::Command::new("true").spawn().unwrap();
+        child.wait().unwrap();
+        let ours = lock_owner::lock_text(false);
+        let text = format!("{}@{}", child.id(), ours.split_once('@').unwrap().1);
+        assert_eq!(lock_owner::owner_of(&lock, &text, false), Owner::Gone);
+        for ahead in [Duration::from_millis(1), Duration::from_millis(1_500)] {
+            fs::write(&lock, &text).unwrap();
+            let made = File::options().write(true).open(&lock).unwrap();
+            made.set_modified(SystemTime::now() + ahead).unwrap();
+            drop(made);
+            assert!(!clear_if_left_behind(&lock, false), "{ahead:?}");
+            assert!(lock.exists(), "{ahead:?}");
+        }
         fs::remove_dir_all(&folder).unwrap();
     }
 

@@ -2,7 +2,6 @@
  * Checks tightened in this release, through the public TypeScript API.
  */
 
-import * as crypto from 'crypto';
 
 import {
   Signer,
@@ -19,13 +18,14 @@ import {
   generateMLDSAKeyPair,
 } from '../src';
 import { checkCredentialStatus, defaultStatusKeyResolver } from '../src/status-list';
+import { newEd25519KeyPair } from '../src/ed25519-key';
 
 type Obj = Record<string, unknown>;
 
 const INTENT = { action: 'read', target: 't', resource: 'https://api.example/x' };
 
 function signer(): Signer {
-  const jwk = crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' }) as { x: string };
+  const jwk = newEd25519KeyPair().privateKey.export({ format: 'jwk' }) as { x: string };
   const did = `did:key:${encodeEd25519Public(new Uint8Array(Buffer.from(jwk.x, 'base64url')))}`;
   return new Signer({ privateKey: jwk as never, did });
 }
@@ -49,7 +49,7 @@ const LIST_URL = 'https://root.example/status/1';
 const ROOT = 'did:web:root.example';
 
 async function publishingRoot() {
-  const rootKey = crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' }) as { x: string };
+  const rootKey = newEd25519KeyPair().privateKey.export({ format: 'jwk' }) as { x: string };
   const ml = generateMLDSAKeyPair();
   const root = new Signer({ privateKey: rootKey as never, did: ROOT, mldsaKey: ml });
   const document = {

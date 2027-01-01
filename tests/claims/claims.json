@@ -235,6 +235,20 @@
       ]
     },
     {
+      "id": "changelog-records-two-signatures-need-mldsa-key",
+      "source": "CHANGELOG.md",
+      "text": "**A record with two signatures needs the ML-DSA key.** Without it the check refuses with `mldsa_key_missing`, and the log says which key to give.",
+      "tests": [
+        "tests/test_record_proofs.py::test_the_check_of_each_record",
+        "tests/test_record_proofs.py::test_the_core_rule_of_each_record",
+        "tests/test_record_proofs.py::test_a_refusal_for_the_second_signature_says_what_to_do"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "cl-refusals-same-in-every-binding",
       "source": "CHANGELOG.md",
       "text": "**A refusal now reads the same in Python, TypeScript and the native SDKs.** The core takes `json error: ` off before any language sees the text.",
@@ -258,6 +272,17 @@
       ]
     },
     {
+      "id": "cl-mcp-own-credential-refused-before-spending",
+      "source": "CHANGELOG.md",
+      "text": "**A refused MCP call to a tool with its own `credential` argument spends nothing.** When the caller cannot see the tool in its list, the refusal now comes before a credential is marked used or a budget is counted.",
+      "tests": [
+        "tests/test_refusal_help_cases.py::test_a_refused_hidden_tool_spends_nothing"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-live-pass-detail",
       "source": "CHANGELOG.md",
       "text": "**A refused call says what was wrong with its live pass.** \"no live session\" now comes with one of five details: no live pass came, it has expired, it starts later, it is for another agent, or it did not verify.",
@@ -271,6 +296,17 @@
         "rust",
         "python",
         "go"
+      ]
+    },
+    {
+      "id": "cl-reputation-receipt-reason-python",
+      "source": "CHANGELOG.md",
+      "text": "**A refused reputation receipt says why in Python too.** `verify_state_receipt` and `verify_penalty_receipt` still unpack as `(ok, subject)`, and now also carry `.reason`, such as `reputation_post_quantum_required` or `reputation_mldsa_key_missing`, the same words Go and TypeScript use.",
+      "tests": [
+        "tests/test_receipts.py::test_a_refused_receipt_says_why_in_the_words_of_the_other_languages"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -656,6 +692,19 @@
       ]
     },
     {
+      "id": "changelog-records-both-keys-both-signatures",
+      "source": "CHANGELOG.md",
+      "text": "**If you stored records made with an older version,** they have one signature, and a check now refuses them with `post_quantum_required`.",
+      "tests": [
+        "tests/test_record_proofs.py::test_the_check_of_each_record",
+        "tests/test_record_proofs.py::test_the_core_rule_of_each_record"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "cl-robot-7-in-typescript-a-limit-set-to-undefined-i",
       "source": "CHANGELOG.md",
       "text": "**In TypeScript, a limit set to `undefined` is refused the same way as Python's `None`.** A member set to `undefined` inside a scope, a domain, an envelope or any other limit goes to the shared core as `null`, for a plain object or a class instance alike.",
@@ -691,6 +740,21 @@
         "packages/sdk-ts/tests/vitals-session-default.test.ts::a policy built in code with no tiers still asks for a live pass",
         "go-sidecar/signer::TestGuardVitalsServiceAsksForALivePass",
         "go-sidecar/signer::TestATierLeftOutAsksForALivePassWhenVitalsAreNamed"
+      ]
+    },
+    {
+      "id": "cl-one-signature-enough-checks-second-present",
+      "source": "CHANGELOG.md",
+      "text": "**One signature enough still checks a second one that is there.** With `require_post_quantum=False` and the signer's ML-DSA key given, a record whose ML-DSA signature is broken, or made by another key, is refused.",
+      "tests": [
+        "tests/test_receipts.py::test_one_signature_enough_still_checks_an_ml_dsa_proof_that_is_there",
+        "tests/test_signed_log.py::test_one_signature_enough_still_checks_a_second_one_that_is_there",
+        "tests/test_record_proofs.py::test_the_check_of_each_record",
+        "core/vouch-core/src/record_proof.rs::an_ml_dsa_proof_that_is_there_must_hold_under_a_known_key"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -871,6 +935,17 @@
       "languages": [
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-refusals-page-counts-every-code",
+      "source": "CHANGELOG.md",
+      "text": "**The Refusals page counts every fixed code.** It now says there are 29, the job card codes included, and a test keeps that number in step with the list.",
+      "tests": [
+        "tests/test_refusal_code_tables.py::test_every_page_that_counts_the_codes_counts_them_all"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -2409,6 +2484,19 @@
       ]
     },
     {
+      "id": "cl-record-own-key-never-counts",
+      "source": "CHANGELOG.md",
+      "text": "A key that only the record names never counts.",
+      "tests": [
+        "tests/test_record_proofs.py::test_the_check_of_each_record",
+        "tests/test_record_proofs_more.py::test_a_vitals_service_takes_a_state_with_both_proofs",
+        "tests/test_vitals_count_post_quantum.py::test_a_card_naming_a_forgers_ml_dsa_key_gives_no_read"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-82-a-key-typed-on-the-command-line-a-jwk-a-private",
       "source": "CHANGELOG.md",
       "text": "A key typed on the command line (a JWK, a private Multikey or raw key material) is refused, since it would be kept in shell history and shown in the process list; the refusal never repeats it.",
@@ -3682,6 +3770,17 @@
       ]
     },
     {
+      "id": "cl-ros2-same-id-stop-keeps-longer",
+      "source": "CHANGELOG.md",
+      "text": "A stop sent again under the same id never ends the earlier one sooner: the one that lasts longer is kept.",
+      "tests": [
+        "tests/test_ros2_examples.py::TestTwistGateStops::test_a_stop_under_the_same_id_never_ends_an_earlier_one_sooner"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-44-a-store-that-answers-with-anything-but-true",
       "source": "CHANGELOG.md",
       "text": "A store that answers with anything but `True` or `False` is a refusal.",
@@ -4046,6 +4145,17 @@
         "go",
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "changelog-quorum-refuses-infinite-and-nan-weights",
+      "source": "CHANGELOG.md",
+      "text": "A weight that is infinite, or not a number at all (NaN), is refused.",
+      "tests": [
+        "tests/test_quorum.py::TestQuorumConstruction::test_weights_and_thresholds_are_positive_finite_numbers"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -5207,6 +5317,17 @@
       ]
     },
     {
+      "id": "cl-mcp-own-credential-single-use-unspent",
+      "source": "CHANGELOG.md",
+      "text": "For example, a credential meant for one use is still unused after that refusal.",
+      "tests": [
+        "tests/test_refusal_help_cases.py::test_a_refused_hidden_tool_spends_nothing"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-a-robot-speed-gets-one-answer-on-every-python",
       "source": "CHANGELOG.md",
       "text": "For example, a robot moving at 1.36, 1.83 and 0.48 m/s in three directions, with a limit of 2.33 m/s, was allowed on Python 3.12 and refused on 3.11.",
@@ -5507,10 +5628,11 @@
     {
       "id": "changelog-own-invoke-without-a-signed-call",
       "source": "CHANGELOG.md",
-      "text": "If a class has an `invoke` or `run` of its own that answers without a signed call, or after its call was refused, the log says so.",
+      "text": "If a class has an `invoke` or `run` of its own that answers without a signed call, or keeps a refused call to itself, the log says so.",
       "tests": [
         "tests/test_job_card_tool_shapes.py::test_an_entry_of_your_own_may_come_to_the_signed_run_in_any_way",
-        "tests/test_job_card_tool_shapes.py::test_work_done_after_the_guard_refused_is_held_back"
+        "tests/test_job_card_tool_shapes.py::test_work_done_after_the_guard_refused_is_held_back",
+        "tests/test_job_card_tool_shapes.py::test_a_smaller_payment_after_a_refused_one_is_the_answer"
       ],
       "languages": [
         "python"
@@ -5648,6 +5770,17 @@
         "python",
         "rust",
         "typescript"
+      ]
+    },
+    {
+      "id": "changelog-records-failed-mldsa-lookup-refused",
+      "source": "CHANGELOG.md",
+      "text": "If the lookup fails, the record is refused.",
+      "tests": [
+        "tests/test_record_proofs_more.py::test_a_policy_reads_a_snapshot_with_both_keys"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -6311,6 +6444,18 @@
         "tests/test_simple_heartbeat.py::test_vitals_refuses_a_heartbeat_from_its_own_did",
         "tests/test_simple_heartbeat.py::test_vitals_refuses_its_own_key_under_another_did",
         "tests/test_simple_heartbeat.py::test_agent_side_refuses_itself_as_vitals"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-ros2-twist-gate-refuses-without-fresh-pose",
+      "source": "CHANGELOG.md",
+      "text": "It refuses every drive command until a pose arrives, and again when the last pose is older than half a second (`maxPoseAgeSeconds`).",
+      "tests": [
+        "tests/test_ros2_examples.py::TestTwistGatePose::test_no_pose_fresh_pose_and_stale_pose",
+        "tests/test_ros2_examples.py::TestTwistGatePose::test_bad_poses_are_not_kept_and_clock_going_back_is_stale"
       ],
       "languages": [
         "python"
@@ -7630,6 +7775,20 @@
       ]
     },
     {
+      "id": "changelog-each-run-of-a-tool-keeps-its-own-answer",
+      "source": "CHANGELOG.md",
+      "text": "So when two calls of one tool run at the same time, in AutoGen too, an allowed one never lets out the answer of a refused one.",
+      "tests": [
+        "tests/test_job_card_concurrent_calls.py::test_a_refused_call_stays_held_back_beside_an_allowed_one_in_gather",
+        "tests/test_job_card_concurrent_calls.py::test_a_refused_call_stays_held_back_beside_an_allowed_one_in_threads",
+        "tests/test_job_card_concurrent_calls.py::test_calls_noted_while_a_tool_call_reads_them_are_no_error_of_ours",
+        "tests/test_job_card_tool_shapes.py::test_an_autogen_run_that_goes_on_to_another_tool_gives_its_answer"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-job-pass-2",
       "source": "CHANGELOG.md",
       "text": "Someone who copies the agent's key file has neither, so the guard refuses their calls.",
@@ -8321,6 +8480,17 @@
       ]
     },
     {
+      "id": "cl-mcp-own-credential-reads-tool-arguments",
+      "source": "CHANGELOG.md",
+      "text": "The check reads the tool's own arguments, never the copy in the tool list.",
+      "tests": [
+        "tests/test_refusal_help_cases.py::test_the_tools_own_arguments_count_not_the_list"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-17-the-written-checks-take-the-credential-header-once",
       "source": "CHANGELOG.md",
       "text": "The checks `vouch onboard` writes for FastAPI, Express and Go refuse a request that sends the `Vouch-Credential` header twice.",
@@ -8676,6 +8846,17 @@
       "text": "The log line shows a digest of the call's arguments, never the arguments.",
       "tests": [
         "tests/test_guard_mcp.py::test_the_log_line_carries_a_digest_never_argument_values"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-vitals-owner-word-pin-line",
+      "source": "CHANGELOG.md",
+      "text": "The log prints the exact line when a word is refused.",
+      "tests": [
+        "tests/test_vitals_count_post_quantum.py::test_a_key_only_the_card_names_gives_no_read"
       ],
       "languages": [
         "python"
@@ -9654,6 +9835,19 @@
       "text": "Under such a policy, a credential that does not say its action, target and resource is refused too.",
       "tests": [
         "tests/test_verify_applies_rules.py::test_a_credential_with_no_intent_is_refused_under_rules"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-er2-bridge-refuses-without-fresh-pose",
+      "source": "CHANGELOG.md",
+      "text": "Until a fresh pose arrives, and whenever the last one is stale, every call that moves the robot is refused.",
+      "tests": [
+        "tests/test_ros2_er2_bridge.py::TestEr2BridgePose::test_no_motion_until_a_fresh_pose_arrives",
+        "tests/test_ros2_er2_bridge.py::TestEr2BridgePose::test_a_stale_pose_stops_motion",
+        "tests/test_ros2_er2_bridge.py::TestEr2BridgePose::test_a_late_or_other_frame_pose_never_counts"
       ],
       "languages": [
         "python"

@@ -97,6 +97,7 @@ def heads(signer):
                 log_id="https://log.example.com/actions",
                 timestamp=AT,
                 credential_id="urn:uuid:00000000-0000-4000-8000-000000000001",
+                post_quantum=False,
             )
     new = tl.sign_tree_head(
         signer,
@@ -104,6 +105,7 @@ def heads(signer):
         log_id="https://log.example.com/actions",
         timestamp=LATER,
         credential_id="urn:uuid:00000000-0000-4000-8000-000000000002",
+        post_quantum=False,
     )
     return resign(old, signer, AT), resign(new, signer, LATER), log
 
@@ -177,6 +179,7 @@ def attestation_cases():
             salt=bytes([0x77]) * 16,
             valid_from=AT,
             credential_id=f"urn:uuid:00000000-0000-4000-8000-0000000001{len(cases):02d}",
+            post_quantum=False,
         )
         commitment = resign(commitment, committer, AT)
         attestation = oc.attest_outcome(
@@ -187,6 +190,7 @@ def attestation_cases():
             matches=True,
             valid_from=LATER,
             credential_id=f"urn:uuid:00000000-0000-4000-8000-0000000002{len(cases):02d}",
+            post_quantum=False,
         )
         attestation = resign(attestation, settler, LATER)
         changed = edited(commitment, ["credentialSubject", "settlement", "method"], "coin toss")
@@ -226,6 +230,7 @@ def build():
             case["treeHead"],
             case["proof"],
             log_public_key=key_text(case["key"]),
+            require_post_quantum=False,
         )
     for case in consistency:
         case["expected"] = tl.check_consistency(
@@ -233,6 +238,7 @@ def build():
             case["newTreeHead"],
             case["proof"],
             log_public_key=key_text(case["key"]),
+            require_post_quantum=False,
         )
     for case in attestation:
         case["expected"] = oc.verify_attestation_reasons(
@@ -240,6 +246,7 @@ def build():
             key_text(case["settlerKey"]),
             commitment=case["commitment"],
             committer_public_key=key_text(case["key"]),
+            require_post_quantum=False,
         )[2]
     return {
         "description": __doc__.strip().split("\n\n")[0].replace("\n", " "),

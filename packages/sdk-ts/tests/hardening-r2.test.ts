@@ -4,7 +4,6 @@
  * with no validFrom cannot meet a tier's statusMaxAge.
  */
 
-import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -23,11 +22,12 @@ import {
   verify,
 } from '../src';
 import { rawEd25519 } from '../src/intent-freshness';
+import { newEd25519KeyPair } from '../src/ed25519-key';
 
 type Obj = Record<string, unknown>;
 
 function party(): { did: string; signer: Signer } {
-  const { privateKey } = crypto.generateKeyPairSync('ed25519');
+  const { privateKey } = newEd25519KeyPair();
   const jwk = privateKey.export({ format: 'jwk' }) as { x: string };
   const did = `did:key:${encodeEd25519Public(new Uint8Array(Buffer.from(jwk.x, 'base64url')))}`;
   return { did, signer: new Signer({ privateKey: jwk as never, did }) };

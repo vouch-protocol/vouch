@@ -36,11 +36,16 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple, Union
 
-from vouch.crypto import data_integrity
+from vouch.crypto.record_proofs import (
+    check_rule,
+    issuer_problem,
+    mldsa_multikey,
+    need_keypair,
+    sign_record,
+)
 from vouch.status import list as status_list
 from vouch import _steady_math, timefmt
 from vouch.signer import Signer
-from vouch.verifier import _coerce_ed25519_public_key
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
 VOUCH_CONTEXT_V1 = "https://vouch-protocol.com/contexts/v1"
@@ -104,6 +109,8 @@ def build_conformance_receipt(
     private_key: str,
     did: str,
     observed_at: Optional[datetime] = None,
+    mldsa_keypair: Optional[Tuple[bytes, bytes]] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Issue a signed ``ConformanceReceipt`` for one liveness-conformance observation.
@@ -123,13 +130,17 @@ def build_conformance_receipt(
         private_key: The prober's Ed25519 key as a JWK JSON string.
         did: The prober authority's DID (the receipt issuer).
         observed_at: Observation time (defaults to now, UTC).
+        mldsa_keypair: The prober's ML-DSA key as raw (public, secret) bytes,
+            as ``KeyPair.mldsa_keypair()`` gives it.
+        post_quantum: False signs with the Ed25519 key alone.
 
     Returns:
         The signed ConformanceReceipt as a credential dict.
 
     Raises:
         LivenessError: if a required field is missing or ``result`` is not
-            ``"pass"`` or ``"fail"``.
+            ``"pass"`` or ``"fail"``, or no ML-DSA key is given and
+            ``post_quantum`` is True.
     """
     if not subject:
         raise LivenessError("subject (holder DID) is required")
@@ -141,7 +152,8 @@ def build_conformance_receipt(
         raise LivenessError(f"result must be one of {_VALID_RESULTS}, got {result!r}")
 
     observed = _at_utc(observed_at) if observed_at is not None else timefmt.utc_now()
-    signer = Signer(private_key=private_key, did=did)
+    need_keypair(did, post_quantum, mldsa_keypair, LivenessError)
+    signer = Signer(private_key=private_key, did=did, mldsa_keypair=mldsa_keypair)
 
     credential: Dict[str, Any] = {
         "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
@@ -157,18 +169,15 @@ def build_conformance_receipt(
             "observedAt": _iso(observed),
         },
     }
-    credential["proof"] = data_integrity.build_proof(
-        credential,
-        private_key=signer._raw_priv,
-        verification_method=signer.verification_method_id(),
-    )
-    return credential
+    return sign_record(signer, credential, post_quantum=post_quantum, error=LivenessError)
 
 
 def verify_conformance_receipt(
     receipt: Dict[str, Any],
     *,
     public_key: str,
+    mldsa_public_key: Any = None,
+    require_post_quantum: bool = True,
 ) -> Tuple[bool, Dict[str, Any]]:
     """
     Verify a ConformanceReceipt's Data Integrity proof and structure.
@@ -184,10 +193,17 @@ def verify_conformance_receipt(
         receipt: A ConformanceReceipt credential dict.
         public_key: The prober's public key as a Multikey, JWK string, JWK dict,
             or ``Ed25519PublicKey``.
+        mldsa_public_key: The prober's ML-DSA key (raw bytes or a "u" Multikey),
+            pinned or from its DID document. The receipt must carry both
+            proofs.
+        require_post_quantum: Both proofs are needed. False checks the
+            Ed25519 one alone, for a record made with an older version.
 
     Returns:
         ``(ok, credentialSubject)``.
     """
+    mldsa = mldsa_multikey(mldsa_public_key)
+    check_rule(require_post_quantum)
     if not isinstance(receipt, dict):
         return False, {}
     if CONFORMANCE_RECEIPT_TYPE not in _type_list(receipt):
@@ -197,19 +213,15 @@ def verify_conformance_receipt(
 
     if too_deep(receipt):
         return False, {}
-    resolved = _coerce_ed25519_public_key(public_key) if public_key is not None else None
-    if resolved is None:
+    if not isinstance(receipt.get("issuer"), str):
         return False, {}
-    proof = receipt.get("proof")
-    issuer = receipt.get("issuer")
-    if not isinstance(proof, dict) or not isinstance(issuer, str) or not issuer:
-        return False, {}
-    if not data_integrity._proof_bound_to_issuer(proof, issuer):
-        return False, {}
-    try:
-        if not data_integrity.verify_proof(receipt, resolved):
-            return False, {}
-    except (ValueError, TypeError, RecursionError):
+    problem = issuer_problem(
+        receipt,
+        public_key,
+        mldsa_public_key=mldsa,
+        require_post_quantum=require_post_quantum,
+    )
+    if problem is not None:
         return False, {}
 
     subject = receipt.get("credentialSubject")
@@ -258,6 +270,8 @@ def _accepted(
     holder: str,
     at_time: Optional[datetime],
     clock_skew_seconds: Union[int, float],
+    prober_mldsa_public_key: Any,
+    require_post_quantum: bool,
 ) -> List[Tuple[int, str]]:
     """The (observedAt in nanoseconds, result) pairs that count: receipts that
     verify with the prober's key, name ``holder``, and were observed no later
@@ -269,9 +283,16 @@ def _accepted(
         raise LivenessError("prober_public_key is required to count receipts")
     moment = timefmt.resolve_now(at_time, "at_time")
     cutoff = timefmt.datetime_to_ns(moment) + timefmt.check_clock_skew(clock_skew_seconds) * _NS
+    mldsa = mldsa_multikey(prober_mldsa_public_key, "prober_mldsa_public_key")
+    check_rule(require_post_quantum)
     out: List[Tuple[int, str]] = []
     for receipt in receipts or []:
-        ok, subject = verify_conformance_receipt(receipt, public_key=prober_public_key)
+        ok, subject = verify_conformance_receipt(
+            receipt,
+            public_key=prober_public_key,
+            mldsa_public_key=mldsa,
+            require_post_quantum=require_post_quantum,
+        )
         if not ok or subject.get("id") != holder:
             continue
         observed = _observed_ns(receipt)
@@ -287,11 +308,19 @@ def _last_pass_ns(
     holder: str,
     at_time: Optional[datetime],
     clock_skew_seconds: Union[int, float],
+    prober_mldsa_public_key: Any,
+    require_post_quantum: bool,
 ) -> Optional[int]:
     passes = [
         observed
         for observed, result in _accepted(
-            receipts, prober_public_key, holder, at_time, clock_skew_seconds
+            receipts,
+            prober_public_key,
+            holder,
+            at_time,
+            clock_skew_seconds,
+            prober_mldsa_public_key,
+            require_post_quantum,
         )
         if result == RESULT_PASS
     ]
@@ -312,20 +341,31 @@ def last_conformant(
     holder: str,
     at_time: Optional[datetime] = None,
     clock_skew_seconds: Union[int, float] = 30,
+    prober_mldsa_public_key: Any = None,
+    require_post_quantum: bool = True,
 ) -> Optional[datetime]:
     """
     Return the latest ``observedAt`` among the holder's passing receipts.
 
     Only receipts that verify with ``prober_public_key``, name ``holder`` as
     their subject, and were observed no later than ``at_time`` (default now)
-    plus ``clock_skew_seconds`` count. Returns None when no such passing
-    receipt is present. (A datetime holds microseconds; the comparisons
-    behind it use the full fraction.)
+    plus ``clock_skew_seconds`` count. ``prober_mldsa_public_key`` and
+    ``require_post_quantum`` are those of :func:`verify_conformance_receipt`.
+    Returns None when no such passing receipt is present. (A datetime holds
+    microseconds; the comparisons behind it use the full fraction.)
 
     Raises:
         LivenessError: ``holder`` or ``prober_public_key`` is missing.
     """
-    last = _last_pass_ns(receipts, prober_public_key, holder, at_time, clock_skew_seconds)
+    last = _last_pass_ns(
+        receipts,
+        prober_public_key,
+        holder,
+        at_time,
+        clock_skew_seconds,
+        prober_mldsa_public_key,
+        require_post_quantum,
+    )
     return None if last is None else _ns_to_datetime(last)
 
 
@@ -338,6 +378,8 @@ def consumable_trust(
     half_life_days: float = 30.0,
     baseline: float = 100.0,
     clock_skew_seconds: Union[int, float] = 30,
+    prober_mldsa_public_key: Any = None,
+    require_post_quantum: bool = True,
 ) -> float:
     """
     Compute the consumable trust of a recognition credential at ``at_time``.
@@ -364,6 +406,9 @@ def consumable_trust(
         half_life_days: The decay half-life in days (default 30).
         baseline: The trust value at zero elapsed time (default 100).
         clock_skew_seconds: Tolerance for receipts dated just after ``at_time``.
+        prober_mldsa_public_key: The prober's ML-DSA key. A receipt then
+            counts only with both proofs.
+        require_post_quantum: As in :func:`verify_conformance_receipt`.
 
     Returns:
         A float in ``[0.0, baseline]``. Returns ``0.0`` when no passing receipt
@@ -380,7 +425,15 @@ def consumable_trust(
         raise LivenessError(f"baseline must be non-negative, got {baseline}")
 
     now = _at_utc(at_time)
-    last = _last_pass_ns(receipts, prober_public_key, holder, now, clock_skew_seconds)
+    last = _last_pass_ns(
+        receipts,
+        prober_public_key,
+        holder,
+        now,
+        clock_skew_seconds,
+        prober_mldsa_public_key,
+        require_post_quantum,
+    )
     if last is None:
         return 0.0
 
@@ -404,6 +457,8 @@ def should_revoke(
     prober_public_key: Any,
     holder: str,
     clock_skew_seconds: Union[int, float] = 30,
+    prober_mldsa_public_key: Any = None,
+    require_post_quantum: bool = True,
 ) -> bool:
     """
     Decide whether a lapsed recognition credential should be auto-revoked.
@@ -423,6 +478,9 @@ def should_revoke(
         prober_public_key: The prober's public key.
         holder: The holder DID whose receipts count.
         clock_skew_seconds: Tolerance for receipts dated just after ``at_time``.
+        prober_mldsa_public_key: The prober's ML-DSA key. A receipt then
+            counts only with both proofs.
+        require_post_quantum: As in :func:`verify_conformance_receipt`.
 
     Returns:
         True if the credential should be revoked, else False.
@@ -437,7 +495,15 @@ def should_revoke(
         )
 
     now = _at_utc(at_time)
-    counted = _accepted(receipts, prober_public_key, holder, now, clock_skew_seconds)
+    counted = _accepted(
+        receipts,
+        prober_public_key,
+        holder,
+        now,
+        clock_skew_seconds,
+        prober_mldsa_public_key,
+        require_post_quantum,
+    )
     if not counted:
         return True
     newest = max(observed for observed, _ in counted)

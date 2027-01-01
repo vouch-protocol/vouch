@@ -12,7 +12,9 @@ folder, so it outlives a restart, and a log that was changed, cut, deleted
 or put back from before stops the vitals service from starting: a freeze
 that cannot be read is never taken as no freeze. Only the owner's signed
 word lifts a freeze, and the line that lifts it keeps that word, checked
-again at each start.
+again at each start with the owner's pinned keys, else with the ones its DID
+says it has. A word that no longer checks out, such as after the owner
+changed its key, lifts nothing: the freeze stays, and the log says so.
 """
 
 from __future__ import annotations
@@ -21,9 +23,10 @@ import json
 import logging
 import threading
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, Optional, Set
+from typing import Any, Callable, Dict, Mapping, Optional, Set
 
 from vouch.exceptions import VouchError
+from vouch.job._owner_proofs import issuer_of, proofs_hold
 from vouch.job.signed_log import SignedLog, digest
 
 logger = logging.getLogger("vouch.vitals")
@@ -68,16 +71,23 @@ class JobFreezes:
     Args:
       path: the log each freeze and unfreeze is written to
         (``vouch.job.signed_log``), or None to keep them in memory only.
-      signer: the vitals service's Signer (Ed25519), which signs the log.
+      signer: the vitals service's Signer, which signs the log with both keys.
         Needed with a file.
       owner_key: ``did -> Ed25519PublicKey`` for owners that are not
-        did:key, to check each unfreeze word again at start.
+        did:key and not pinned, to check each unfreeze word again at start.
       anchor_folder: the job counter's store folder, which keeps a second
         signed copy of the log's head. Needed with a file.
+      owner_keys: the owners' pinned keys, as the job counter takes them:
+        ``{did: {"ed25519": "z...", "mldsa": "u..."}}``. A pinned ML-DSA key
+        always needs its proof.
+      post_quantum: sign the log with both keys, Ed25519 and ML-DSA. False uses
+        the Ed25519 key alone.
+      require_post_quantum: False reads a log made with an older version, which has one
+        signature, and signs it again with both.
 
     Raises:
       ValueError: the log, its head or its anchor is not as this vitals
-        service wrote it, or an unfreeze in it does not check out.
+        service wrote it.
     """
 
     def __init__(
@@ -86,18 +96,32 @@ class JobFreezes:
         signer: Any = None,
         owner_key: Optional[Callable[[str], Any]] = None,
         anchor_folder: Optional[str] = None,
+        owner_keys: Optional[Mapping[str, Mapping[str, str]]] = None,
+        *,
+        post_quantum: bool = True,
+        require_post_quantum: bool = True,
     ) -> None:
         self._lock = threading.Lock()
         self._frozen: Dict[str, Any] = {}
         self._used_words: Set[str] = set()
         self._owner_key = owner_key
+        self._owner_keys = dict(owner_keys or {})
+        # The last freeze of each agent, lifted or not: what a word may name.
+        self._last: Dict[str, Any] = {}
         self._log: Optional[SignedLog] = None
         if path is not None:
             if getattr(signer, "_raw_priv", None) is None:
                 raise ValueError("a job pass freeze file needs the vitals service's Ed25519 key")
             if not anchor_folder:
                 raise ValueError("a job pass freeze file needs the job counter's folder")
-            self._log = SignedLog(path, signer, anchor_folder, name="job-freezes")
+            self._log = SignedLog(
+                path,
+                signer,
+                anchor_folder,
+                name="job-freezes",
+                post_quantum=post_quantum,
+                require_post_quantum=require_post_quantum,
+            )
             for n, entry in enumerate(self._log.entries, 1):
                 self._apply(path, n, entry)
 
@@ -107,39 +131,40 @@ class JobFreezes:
         if not isinstance(did, str):
             raise bad
         if set(held) == {"did", "at", "proof"} and isinstance(held["proof"], dict):
-            self._frozen[did] = held["proof"]
+            self._frozen[did] = self._last[did] = held["proof"]
         elif set(held) == {"did", "at", "word", "card"}:
-            proof = self._frozen.get(did)
-            if proof is None or not self._word_lifts(held["word"], did, proof):
+            word = held["word"]
+            if did not in self._last or not _word_names(word, did, self._last[did]):
                 raise bad
-            self._used_words.add(str(held["word"].get("id")))
-            del self._frozen[did]
+            self._used_words.add(str(word.get("id")))
+            if self._word_holds(word):
+                self._frozen.pop(did, None)
+            elif did in self._frozen:
+                logger.warning(
+                    "vouch vitals: %s stays frozen. The word of %s that lifted the freeze does "
+                    "not check out with the keys known now (%s line %d). If the owner has a new "
+                    "key, pin it (--mldsa-key DID=KEY) and have the owner lift the freeze "
+                    "again: %s",
+                    did,
+                    issuer_of(word),
+                    path,
+                    n,
+                    UNFREEZE_COMMAND.format(did=did),
+                )
         else:
             raise bad
 
-    def _word_lifts(self, word: Any, did: str, proof: Any) -> bool:
-        """Whether ``word`` is a credential signed by its issuer for lifting
-        this very freeze (the time is not checked again: it was checked when
-        it came)."""
-        from vouch.crypto.data_integrity import verify_proof
-
-        if not isinstance(word, dict):
+    def _word_holds(self, word: Dict[str, Any]) -> bool:
+        """Whether the owner's word still checks out, with the owner's pinned
+        keys, else with the ones its DID says it has. A word with two proofs,
+        or from an owner pinned with an ML-DSA key, needs both. The time is not
+        checked again: it was checked when the word came."""
+        owner = issuer_of(word)
+        if owner is None:
             return False
-        subject = word.get("credentialSubject") or {}
-        intent = subject.get("intent") if isinstance(subject, dict) else None
-        if not isinstance(intent, dict):
-            return False
-        if intent.get("action") != UNFREEZE_ACTION or intent.get("resource") != (
-            f"agents/{did}/{proof_digest(proof)}"
-        ):
-            return False
-        issuer = word.get("issuer")
-        issuer = issuer.get("id") if isinstance(issuer, dict) else issuer
-        key = _public_key_of(issuer, self._owner_key)
-        try:
-            return key is not None and verify_proof(word, key)
-        except ValueError:
-            return False
+        pin = self._owner_keys.get(owner)
+        both = isinstance(word.get("proof"), list) or bool((pin or {}).get("mldsa"))
+        return proofs_hold(word, owner, pin, both, self._owner_key)
 
     def _write(self, body: Dict[str, Any]) -> None:
         if self._log is not None:
@@ -169,7 +194,7 @@ class JobFreezes:
         with self._lock:
             if did in self._frozen:
                 return
-            self._frozen[did] = proof
+            self._frozen[did] = self._last[did] = proof
             if len(self._frozen) > MAX_FROZEN:
                 logger.warning("vouch vitals: more than %d agents are frozen", MAX_FROZEN)
             try:
@@ -212,23 +237,15 @@ class JobFreezes:
         return True
 
 
-def _public_key_of(did: Any, resolver: Optional[Callable[[str], Any]]) -> Any:
-    if not isinstance(did, str):
-        return None
-    if did.startswith("did:key:"):
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-
-        from vouch.crypto.multikey import decode
-
-        try:
-            algorithm, raw = decode(did[len("did:key:") :].split("#")[0])
-        except (ValueError, TypeError):
-            return None
-        return Ed25519PublicKey.from_public_bytes(raw) if algorithm.lower() == "ed25519" else None
-    try:
-        return resolver(did) if resolver is not None else None
-    except Exception:  # noqa: BLE001 - a key that cannot be found checks nothing
-        return None
+def _word_names(word: Any, did: str, proof: Any) -> bool:
+    """Whether ``word`` is for lifting this very freeze."""
+    subject = word.get("credentialSubject") if isinstance(word, dict) else None
+    intent = subject.get("intent") if isinstance(subject, dict) else None
+    return (
+        isinstance(intent, dict)
+        and intent.get("action") == UNFREEZE_ACTION
+        and intent.get("resource") == f"agents/{did}/{proof_digest(proof)}"
+    )
 
 
 __all__ = ["FreezeChanged", "JobFreezes", "UNFREEZE_ACTION", "proof_digest"]

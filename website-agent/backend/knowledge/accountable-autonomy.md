@@ -115,9 +115,9 @@ intent = commit_intent(agent, intent={"action": "transfer_funds", "target": "acc
                        reversibility_class=CLASS_IRREVERSIBLE_FINANCIAL, min_seconds=900,
                        veto_authorities=["did:web:controller"])
 ex = execute(agent, intent_credential=intent)  # only accepted once the window has elapsed
-reason = check_execution(ex, intent, k.public_key_jwk,
+reason = check_execution(ex, intent, agent,
                          seen_at=first_seen,        # your own record of the announcement
-                         vetoes=vetoes, veto_public_keys={"did:web:controller": controller_key},
+                         vetoes=vetoes, veto_public_keys={"did:web:controller": controller},  # its signer, identity or DID document
                          min_class=CLASS_IRREVERSIBLE_FINANCIAL)  # your rule for transfers
 # None, or challenge_window_not_elapsed / vetoed
 ```
@@ -161,7 +161,7 @@ from vouch.identity.root_of_trust import generate_did_key_identity
 from vouch.profiles.reasoning.caveats import build_capability, verify_capability, flag_true, value_ceiling
 
 ceo, mgr, worker = (Signer.from_keypair(generate_did_key_identity()) for _ in range(3))
-keys = {}   # a did:key issuer needs no lookup: its key is in the DID
+keys = {s.get_did(): s for s in (ceo, mgr, worker)}   # each signer holds both of its keys
 
 link1 = build_capability(ceo, to=mgr.get_did(), attenuation={"action": "refund"},
                          caveats=[flag_true("shipped-only", field="shipped")])
@@ -227,7 +227,7 @@ cred = sign_inference_provenance(agent, output={"action": "approve_refund"},
                                  model_weights_hash=weights_hash(b"...weights..."),
                                  context_chunks=[{"source": "policy://refunds", "text": "..."}],
                                  sampler={"seed": 42, "temperature": 0.0})
-ok, subject = verify_inference_provenance(cred, k.public_key_jwk)
+ok, subject = verify_inference_provenance(cred, agent)
 good, reason = verify_context([{"source": "policy://refunds", "text": "..."}], subject)  # context_root_mismatch on tamper
 ```
 
@@ -253,16 +253,17 @@ versions.
 from vouch.accountability.transparency import TransparencyLog, sign_tree_head, check_inclusion, check_consistency
 
 log_operator = Signer.from_keypair(generate_did_key_identity())
-log_keys = log_operator   # its public key is what a verifier pins for this log
 log = TransparencyLog()
 i = log.append({"agent": "did:web:a", "action": "transfer_funds", "amount": "usd:5000"})
 sth = sign_tree_head(log_operator, log, log_id="https://log.example.com/actions")   # each log has its own name
 reason = check_inclusion({"agent": "did:web:a", "action": "transfer_funds", "amount": "usd:5000"},
-                         i, sth, log.inclusion_proof(i), log_public_key=log_keys.get_public_key_multikey())
+                         i, sth, log.inclusion_proof(i), log_public_key=log_operator)
 ```
 
 Structured reasons: `inclusion_failed`, `consistency_failed`, `tree_shrank`,
-`invalid_signed_tree_head`, `sth_mismatch`, `log_public_key_required`.
+`invalid_signed_tree_head`, `sth_mismatch`, `log_public_key_required`,
+`post_quantum_required` (the head has one signature), `mldsa_key_missing` (give
+the log's ML-DSA key too).
 
 Always pass `log_public_key`, the log's key as you know it. It is what says that
 this log signed the tree head. For a `did:key` log, the key in its DID is used

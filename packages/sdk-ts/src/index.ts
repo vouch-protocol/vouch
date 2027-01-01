@@ -786,6 +786,9 @@ export {
 export type {
   AuthorityStatePassport,
   AuthorityBinding,
+  AuthorityKeys,
+  AuthorityStateSigning,
+  TrustedAuthorities,
   LivePassAuthority,
   AttachedAuthorityVerdict,
   AuthorityStateCredential,
@@ -795,6 +798,9 @@ export type {
   FreshnessRule,
   AuthorityFreshnessVerdict,
 } from './authority-state';
+
+// How a signed record is signed and checked with two keys
+export type { RecordChecking, RecordKeys, RecordSigning } from './record-proofs';
 
 // Heartbeats: the agent's session, the vitals service and the canary chain.
 export {

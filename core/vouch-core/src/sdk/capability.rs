@@ -6,6 +6,7 @@
 use serde_json::{json, Map, Value};
 
 use super::outcomes::{reasoning, request};
+use super::second_signature::note_checked;
 use crate::error::{CoreError, Result};
 
 /// A permission with limits, passed on to another agent.
@@ -27,7 +28,9 @@ pub fn chain_caveats(params: &Value) -> Result<Value> {
 /// "context", "now"?, "rootIssuer"? or "trustedRoot"?, ...}` to `{"ok",
 /// "reason"}`. `key_of` gives an issuer's key (a Multikey, or `None`: a
 /// did:key then uses the key it holds). `revoked` says whether a link id or a
-/// DID is revoked. A lookup that fails refuses.
+/// DID is revoked. A lookup that fails refuses. For an issuer that signs with
+/// two keys, `key_of` gives both as JSON text: `{"ed25519": key, "mldsa": "u"
+/// Multikey}`.
 pub fn verify_capability(
     params: &Value,
     key_of: impl Fn(&str) -> core::result::Result<Option<String>, super::BoxError>,
@@ -48,6 +51,7 @@ pub fn verify_capability(
         let answer =
             crate::reasoning_json::rules_json_text(Value::Object(request.clone()).to_string())?;
         let Some(ask) = answer.get("ask") else {
+            note_links(params, &keys, answer["ok"] == true);
             return Ok(answer);
         };
         let listed = |name: &str| {
@@ -71,6 +75,23 @@ pub fn verify_capability(
     ))
 }
 
+/// Say in the log what the check of each link's signatures left open.
+fn note_links(params: &Value, keys: &Map<String, Value>, ok: bool) {
+    let links = params.get("chain").and_then(Value::as_array);
+    for link in links.into_iter().flatten() {
+        let link = match link {
+            Value::String(text) => crate::authority_state::parse_json_no_duplicates(text).ok(),
+            other => Some(other.clone()),
+        };
+        let Some(link) = link else { continue };
+        let key = link["issuer"].as_str().and_then(|did| keys.get(did));
+        let pinned = key.and_then(crate::record_proof::pin_keys);
+        let key_given = pinned.is_some_and(|(_, mldsa)| mldsa.is_some());
+        let asked = params["requirePostQuantum"].as_bool();
+        note_checked(&link, ok, key_given, asked);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -81,7 +102,8 @@ mod tests {
         json!({"did": "did:web:agent.example",
                "verificationMethod": "did:web:agent.example#key-1",
                "created": "2026-01-01T00:00:00Z",
-               "seed": "FRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRU="})
+               "seed": "FRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRU=",
+               "postQuantum": false})
     }
 
     fn text(answer: &Value) -> String {
@@ -103,7 +125,8 @@ mod tests {
         );
         let ask = |link: &str, amount: u32| {
             json!({"chain": [link], "context": {"action": "pay", "amount": amount},
-                   "rootIssuer": "did:web:agent.example", "now": "2026-01-01T00:10:00Z"})
+                   "rootIssuer": "did:web:agent.example", "now": "2026-01-01T00:10:00Z",
+                   "requirePostQuantum": false})
         };
         let key = |_: &str| Ok(Some(MULTIKEY.to_string()));
         let live = |_: &str| Ok(false);

@@ -585,8 +585,6 @@ def _problem(
         moment = parse_protocol_time(grant.get("validFrom"))  # type: ignore[arg-type]
     except (TypeError, ValueError):
         return "it has no start date"
-    from vouch.job._rules import job_of
-
     pins = {} if policy is None else policy.trust.keys
     # The grant is checked as the policy's guard checks it: a policy that
     # takes a classical proof alone takes it here too. With no policy, the
@@ -597,13 +595,9 @@ def _problem(
     elif policy is not None:
         options["require_post_quantum"] = policy.credential.require_post_quantum
     saved = {} if saved_keys is None else saved_keys(grant)
-    # A job card names its owner's ML-DSA key under the Ed25519 proof, and
-    # that key checks the card's second proof when nothing else gives one,
-    # as at every guard.
-    subject = grant.get("credentialSubject") or {}
-    root = not subject.get("parentGrantDigest") and not subject.get("delegationChain")
-    card_key = (job_of(grant) or {}).get("mldsaPublicKey") if root and not names_keys else None
-    owner = issuer_name(grant)
+    # An ML-DSA key a job card names for its own owner never counts: the card
+    # is signed with it. The key comes from a pin, a saved identity or the
+    # owner's DID document.
 
     def finder(suite: str) -> Callable[[str], Any]:
         def find(did: str) -> Any:
@@ -611,11 +605,7 @@ def _problem(
             found = saved.get(suite)
             if key is None and found is not None:
                 key = found(did)
-            if key is None:
-                key = named.get(did, {}).get(suite)
-            if key is None and suite == "mldsa" and did == owner:
-                return card_key
-            return key
+            return key if key is not None else named.get(did, {}).get(suite)
 
         return find
 

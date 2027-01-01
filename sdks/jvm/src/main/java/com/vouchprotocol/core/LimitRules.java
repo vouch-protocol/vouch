@@ -274,25 +274,59 @@ final class LimitRules {
         return signed;
     }
 
-    /** The credential of a rule that answered {@code prepared} and {@code signingInput}. */
-    static Map<String, Object> attach(AgentIdentity signer, Map<String, Object> step) {
-        return attach(signer, step, false);
+    /**
+     * The signer's ML-DSA key pair (secret, public, base64) for a record's second signature, or null
+     * with {@code postQuantum} false. A record is never signed with one key unless the caller says so.
+     *
+     * @throws Vouch.VouchException both signatures are asked for, and the signer's key is held
+     *     elsewhere or it holds no ML-DSA key; the message says what to do
+     */
+    static String[] secondKey(AgentIdentity signer, boolean postQuantum) {
+        if (!postQuantum) return null;
+        String did = signer.did();
+        if (signer.heldElsewhere()) {
+            throw new Vouch.VouchException("the key of " + did + " is held elsewhere, and a record is signed "
+                    + "with both keys, Ed25519 and ML-DSA. Pass postQuantum false to sign with the Ed25519 key "
+                    + "alone");
+        }
+        String secret = signer.mldsaSecretKeyB64();
+        String mldsaPublic = signer.mldsaPublicKeyB64();
+        if (secret == null || mldsaPublic == null) {
+            throw new Vouch.VouchException(did + " holds no ML-DSA key, and a record is signed with both keys. "
+                    + "Add one with `vouch init --did " + did + " --add-post-quantum-key`, then open it again "
+                    + "with AgentIdentity.load, or pass postQuantum false to sign with the Ed25519 key alone");
+        }
+        return new String[] {secret, mldsaPublic};
     }
 
     /**
-     * {@link #attach(AgentIdentity, Map)}, and with {@code withMldsa} the signer's ML-DSA proof beside the
-     * Ed25519 one when it holds an ML-DSA key: the governor's records, checked under the default rule that
-     * both proofs are there.
+     * {@code document} signed by {@code signer}: with the Ed25519 proof and the ML-DSA proof over the same
+     * content, or with the Ed25519 proof alone when {@code postQuantum} is false.
      */
-    static Map<String, Object> attach(AgentIdentity signer, Map<String, Object> step, boolean withMldsa) {
+    static Map<String, Object> withProofs(
+            AgentIdentity signer, Map<String, Object> document, Instant now, boolean postQuantum) {
+        String[] key = secondKey(signer, postQuantum);
+        if (key == null) return withProof(signer, document, now);
+        // The same pair of key names the core gives an identity's two proofs.
+        String method = AgentIdentity.signerMethod(signer.did());
+        int fragment = method.indexOf('#');
+        String base = fragment < 0 ? method : method.substring(0, fragment);
+        return JsonReader.objectStrict(Vouch.signDual(GuardNative.write(document), signer.seedB64(), key[0], key[1],
+                method, base + "#key-2", ProtocolTime.formatProtocolTime(now)));
+    }
+
+    /**
+     * The credential of a rule that answered {@code prepared} and {@code signingInput}, with both proofs,
+     * or with the Ed25519 one alone when {@code postQuantum} is false.
+     */
+    static Map<String, Object> attach(AgentIdentity signer, Map<String, Object> step, boolean postQuantum) {
+        String[] key = secondKey(signer, postQuantum);
         Map<String, Object> request = map("fn", "attach",
                 "prepared", step.get("prepared"), "publicKey", signer.publicKeyB64(),
                 "signature", signature(signer, step.get("signingInput")));
-        String secret = signer.mldsaSecretKeyB64();
-        String mldsaPublic = signer.mldsaPublicKeyB64();
-        if (withMldsa && secret != null && mldsaPublic != null) {
-            request.put("mldsaSecretKey", secret);
-            request.put("mldsaPublicKey", mldsaPublic);
+        if (key != null) {
+            request.put("mldsaSecretKey", key[0]);
+            request.put("mldsaPublicKey", key[1]);
         }
         Map<String, Object> answer = AgentIdentity.coreRule(GuardNative.write(request));
         if (!(answer.get("credential") instanceof Map)) {

@@ -329,7 +329,7 @@ answers = []
 
 def spend():
     for _ in range(count):
-        budget = BudgetVerifier(credential, public_key=key,
+        budget = BudgetVerifier(credential, public_key=key, require_post_quantum=False,
                                 agent_did=credential["credentialSubject"]["id"],
                                 store=FileLimitStore(path, wait_seconds=60, create=False))
         answers.append(budget.check_and_record(1, currency="USD").reasons)
@@ -495,7 +495,7 @@ def test_budgets_with_no_end_cannot_lock_others_out_of_their_own_store(monkeypat
         credential["validUntil"] = "9999-12-31T23:59:59Z"
         del credential["proof"]
         credential["proof"] = data_integrity.build_proof(
-            credential, bud._raw_priv(stranger), stranger.verification_method_id()
+            credential, stranger._raw_priv, stranger.verification_method_id()
         )
         return credential
 
@@ -846,7 +846,12 @@ def _budget(**limits):
 
 def _verifier(credential, store):
     return bud.BudgetVerifier(
-        credential, public_key=OWNER.public_key_jwk, agent_did=AGENT, store=store
+        credential,
+        public_key=OWNER.public_key_jwk,
+        agent_did=AGENT,
+        store=store,
+        # Said here too: a test may undo the monkeypatch that sets it.
+        require_post_quantum=False,
     )
 
 
@@ -872,7 +877,7 @@ import json, sys
 from vouch.limit_store import FileLimitStore
 from vouch.profiles.budgets import BudgetVerifier
 path, count, credential, key = sys.argv[1], int(sys.argv[2]), *map(json.loads, sys.argv[3:])
-budget = BudgetVerifier(credential, public_key=key, agent_did=credential["credentialSubject"]["id"],
+budget = BudgetVerifier(credential, public_key=key, require_post_quantum=False, agent_did=credential["credentialSubject"]["id"],
                         store=FileLimitStore(path, wait_seconds=60))
 print("ready", flush=True)
 sys.stdin.readline()
@@ -1096,7 +1101,7 @@ def _window(credential, start, end):
     credential = {**credential, "validFrom": start, "validUntil": end}
     del credential["proof"]
     credential["proof"] = data_integrity.build_proof(
-        credential, bud._raw_priv(OWNER_SIGNER), OWNER_SIGNER.verification_method_id()
+        credential, OWNER_SIGNER._raw_priv, OWNER_SIGNER.verification_method_id()
     )
     return credential
 

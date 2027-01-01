@@ -25,7 +25,7 @@ def _signed(credential, signer=OWNER_SIGNER):
     credential = json.loads(json.dumps(credential))
     credential.pop("proof", None)
     credential["proof"] = data_integrity.build_proof(
-        credential, bud._raw_priv(signer), signer.verification_method_id()
+        credential, signer._raw_priv, signer.verification_method_id()
     )
     return credential
 
@@ -290,7 +290,7 @@ def test_a_did_key_issuer_is_the_key_that_checked_the_proof():
     forged = json.loads(json.dumps(credential))
     del forged["proof"]
     forged["proof"] = data_integrity.build_proof(
-        forged, bud._raw_priv(other), owner.verification_method_id()
+        forged, other._raw_priv, owner.verification_method_id()
     )
     assert verdict(forged, other.get_public_key_multikey()).reasons == ["budget_issuer_mismatch"]
     assert verdict(forged, owner.get_public_key_multikey()).reasons == [

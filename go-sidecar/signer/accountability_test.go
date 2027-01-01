@@ -24,6 +24,8 @@ func auditSigner() map[string]any {
 	return map[string]any{
 		"did": auditDID, "verificationMethod": auditDID + "#key-1",
 		"created": "2026-01-01T00:00:00Z", "seed": "FRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRU=",
+		// These tests are about other rules: record_proofs_test.go has the two signatures.
+		"postQuantum": false,
 	}
 }
 
@@ -74,7 +76,7 @@ func TestHistoryMatchesTheSharedVector(t *testing.T) {
 	}
 	for _, item := range vector["cases"].([]any) {
 		c := item.(map[string]any)
-		params := map[string]any{"did": vector["did"]}
+		params := map[string]any{"did": vector["did"], "requirePostQuantum": false}
 		for arg, value := range c["args"].(map[string]any) {
 			name := arg
 			if renamed, ok := names[arg]; ok {
@@ -166,7 +168,7 @@ func TestTheAuditTrailShowsEveryChange(t *testing.T) {
 	}
 	exported := documentText(t, must(t)(trail.SignedExport(auditSigner())))
 	export := func(text, key string) any {
-		return must(t)(VerifyExport(map[string]any{"document": text, "publicKey": key}))["ok"]
+		return must(t)(VerifyExport(map[string]any{"document": text, "publicKey": key, "requirePostQuantum": false}))["ok"]
 	}
 	if export(exported, auditKey) != true || export(exported, auditOtherKey) != false ||
 		export(strings.Replace(exported, "read_file", "rm_file", 1), auditKey) != false {
@@ -193,7 +195,7 @@ func TestOutcomesAreCommittedAndAttested(t *testing.T) {
 	}))
 	commitment := documentText(t, commit)
 	holds := func(text, key string) any {
-		return must(t)(VerifyCommitment(map[string]any{"commitment": text, "publicKey": key}))["ok"]
+		return must(t)(VerifyCommitment(map[string]any{"commitment": text, "publicKey": key, "requirePostQuantum": false}))["ok"]
 	}
 	if holds(commitment, auditKey) != true || holds(commitment, auditOtherKey) != false ||
 		holds(strings.Replace(commitment, "oracle", "friend", 1), auditKey) != false {
@@ -206,6 +208,7 @@ func TestOutcomesAreCommittedAndAttested(t *testing.T) {
 	check := func(text string) any {
 		return must(t)(VerifyAttestation(map[string]any{
 			"attestation": text, "publicKey": auditKey, "commitment": commitment, "committerPublicKey": auditKey,
+			"requirePostQuantum": false,
 		}))["ok"]
 	}
 	if check(attested) != true || check(strings.Replace(attested, "11", "12", 1)) != false {
@@ -230,7 +233,7 @@ func TestALimitedPermissionHoldsItsLimits(t *testing.T) {
 	ask := func(text string, amount int) map[string]any {
 		return map[string]any{
 			"chain": []any{text}, "context": map[string]any{"action": "pay", "amount": amount},
-			"rootIssuer": auditDID, "now": "2026-01-01T00:10:00Z",
+			"rootIssuer": auditDID, "now": "2026-01-01T00:10:00Z", "requirePostQuantum": false,
 		}
 	}
 	key := func(string) (string, error) { return auditMultikey, nil }

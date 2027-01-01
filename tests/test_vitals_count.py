@@ -500,6 +500,7 @@ def parse(*argv: str) -> Any:
     return parse_vitals_args(vitals_server.add_arguments, list(argv))
 
 
+@pytest.mark.post_quantum_default
 def test_vouch_vitals_counter_counts_under_its_own_did(keystore, tmp_path):
     """The card names the service's DID (countedAt.vitals), and the counter
     counts under it; a card counted at a store of its own is refused. A
@@ -524,6 +525,7 @@ def test_vouch_vitals_counter_counts_under_its_own_did(keystore, tmp_path):
     assert same == did and again.state.counter.store_id == did
 
 
+@pytest.mark.post_quantum_default
 def test_vouch_vitals_counter_needs_a_token_beyond_this_machine(keystore, tmp_path, monkeypatch):
     from vouch.servers.vitals import server as vitals_server
 

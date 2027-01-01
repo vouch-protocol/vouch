@@ -11,6 +11,7 @@ import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { ed25519KeyFromDidKey } from '../src/did-resolve';
 import { SpiffeBindings, SpiffeError, issueBinding, parseSpiffeId, verifyBinding } from '../src/spiffe';
+import { newEd25519KeyPair } from '../src/ed25519-key';
 
 type Obj = Record<string, any>;
 
@@ -60,7 +61,7 @@ describe('SPIFFE IDs', () => {
 });
 
 describe('a binding before it is signed', () => {
-  const { privateKey } = crypto.generateKeyPairSync('ed25519');
+  const { privateKey } = newEd25519KeyPair();
   for (const given of vector.drafts as Obj[]) {
     run(given, () => {
       const { did, spiffeId, validSeconds, credentialId } = given;

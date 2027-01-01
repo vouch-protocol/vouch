@@ -31,7 +31,8 @@ def _current_record(tmp_path):
 
 
 def _verify(capsys, *argv):
-    code = cli.main(["media", "verify", *argv])
+    # These records have one signature, as the ones made with older versions do.
+    code = cli.main(["media", "verify", "--no-require-post-quantum", *argv])
     return code, capsys.readouterr()
 
 

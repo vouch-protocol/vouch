@@ -336,6 +336,23 @@ server.trust(did: partnerDid, publicKey: partnerPublicKey, mldsaPublicKey: partn
 - Reasoned actions and escrow receipts carry the same two proofs. To sign one, give `mldsaSecretKey` and `mldsaPublicKey` beside the seed, or `"postQuantum": false`. To check one, give the signer's ML-DSA Multikey as `mldsaPublicKey` (the escrow's as `escrowMldsaPublicKey`), or `"requirePostQuantum": false` to accept the Ed25519 proof alone.
 - An ML-DSA key is written as a Multikey that starts with "u". The older "z" form is refused.
 
+## Signed records carry both signatures (new in 5.1.0)
+
+Budgets, reputation receipts, governor records, authority states, audit heads and the other signed records carry two signatures, Ed25519 and ML-DSA, and a check asks for both. A signer with no ML-DSA key is refused: `vouch init --add-post-quantum-key` adds one. A check takes the signer's ML-DSA key from you.
+
+```swift
+let bank = try AgentIdentity.create()  // holds both keys
+let receipt = try buildStateReceipt(
+    bank, agent: "did:web:agent.example", interactionId: "order-1", action: "pay", result: "success")
+
+// the bank's two public keys, which you got from the bank
+let ed25519 = try Multikey.encodeEd25519Public(bank.publicKey)
+let mldsa = try Multikey.encodeMldsaPublic(bank.mldsaPublicKey!)
+print(try verifyStateReceipt(receipt, publicKey: ed25519, mldsaPublicKey: mldsa).ok)  // true
+```
+
+To read a record made with 5.0.0 or older, which has one signature, pass `requirePostQuantum: false` (in JSON requests, `"requirePostQuantum": false`).
+
 ## Audit trail, history and actions that wait
 
 Keep a log where a changed or missing line shows, look back at what an agent
@@ -540,6 +557,7 @@ try registry.revoke("did:web:rogue.example")
 
 // Cancel every grant given before an authority's latest epoch.
 let authority = "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+// Its states carry two signatures: pass mldsaPublicKeys: [authority: its ML-DSA Multikey].
 let epochs = try AuthorityEpochs(trusted: [authority])
 
 // One span for each sign, verify and live pass check, such as for OpenTelemetry.
@@ -764,12 +782,17 @@ let restored = try Vouch.recoveryRecoverIdentity(parts, did: key.didKey)
 
 ### Records you can check later (new in 5.0.0)
 
-These take and give JSON text. The signer holds a key.
+These take and give JSON text. The signer holds both keys, so each record
+carries two signatures.
 
 ```swift
 let key = try Vouch.generateEd25519()
+let pq = try Vouch.generateMldsa()  // the signer's ML-DSA key pair
 let signer = #"{"did":"\#(key.didKey)","verificationMethod":"\#(key.didKey)#key-1","#
+    + #""mldsaSecretKey":"\#(pq.secretKey.base64EncodedString())","#
+    + #""mldsaPublicKey":"\#(pq.publicKey.base64EncodedString())","#
     + #""created":"2026-07-01T00:00:00Z","seed":"\#(key.seed.base64EncodedString())"}"#
+let mldsa = try Multikey.encodeMldsaPublic(pq.publicKey)  // what a checker pins
 
 // Say what you expect before an action.
 let committed = try Accountability.commitOutcome(
@@ -792,7 +815,8 @@ let ask: [String: Any] = [
 ]
 let verdict = try Reasoning.verifyCapability(
     String(decoding: JSONSerialization.data(withJSONObject: ask), as: UTF8.self),
-    keyOf: { _ in nil })  // a did:key carries its own key
+    // both of the issuer's keys; a did:key carries its Ed25519 key itself
+    keyOf: { _ in #"{"ed25519":null,"mldsa":"\#(mldsa)"}"# })
 print(verdict)
 
 // Announce a big action and make it wait, so a person can stop it.
@@ -823,6 +847,8 @@ let reasoned = try Reasoning.signReasonedAction(
 let state = try Vouch.signAuthorityState(
     #"{"issuerDid":"\#(key.didKey)","credentialId":"urn:uuid:4","authorityEpoch":1,"status":"active","#
         + #""validFrom":"2026-07-01T00:00:00Z","validUntil":"2026-07-02T00:00:00Z","#
+        + #""mldsaSecretKey":"\#(pq.secretKey.base64EncodedString())","#
+        + #""mldsaPublicKey":"\#(pq.publicKey.base64EncodedString())","#
         + #""seed":"\#(key.seed.base64EncodedString())","verificationMethod":"\#(key.didKey)#key-1","#
         + #""created":"2026-07-01T00:00:00Z"}"#)
 
@@ -874,9 +900,17 @@ let robot = try VouchRobotics.mintRobotIdentity(
 
 // Sign a picture, and check who made it.
 let picture = Data("picture bytes".utf8)
+// The record carries two signatures, so give both keys to sign and to check.
 let signed = try VouchMedia.signImageNative(
-    picture, seed: key.seed, members: ["did": key.didKey, "displayName": "Ana"])
-let checked = try VouchMedia.verifyImageNative(picture, record: signed["record"] as! String)
+    picture, seed: key.seed,
+    members: [
+        "did": key.didKey, "displayName": "Ana",
+        "mldsaSecretKey": mldsa.secretKey.base64EncodedString(),
+        "mldsaPublicKey": mldsa.publicKey.base64EncodedString(),
+    ])
+let checked = try VouchMedia.verifyImageNative(
+    picture, record: signed["record"] as! String,
+    members: ["mldsaPublicKey": try Multikey.encodeMldsaPublic(mldsa.publicKey)])
 print(checked["valid"] as! Bool)
 
 // Send a message to an agent by its DID, whatever the route.

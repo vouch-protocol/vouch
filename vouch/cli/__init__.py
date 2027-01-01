@@ -5154,6 +5154,7 @@ def cmd_history(args: argparse.Namespace) -> int:
             keys=keys,
             log_public_key=args.log_key,
             mldsa_keys=mldsa_keys,
+            require_post_quantum=args.require_post_quantum,
         )
     except ValueError as e:
         print(f"Error: {e}", file=sys.stderr)
@@ -5225,6 +5226,18 @@ def _own_keys(did: str) -> Optional[Dict[str, str]]:
         )
         return None
     return keys
+
+
+def _saved_mldsa_key(did: str) -> Optional[str]:
+    """The ML-DSA public Multikey of ``did`` when it is an identity saved here,
+    else None. For one's own records, which need no key given."""
+    try:
+        km = KeyManager()
+        if km.get_public_key(did) is None:
+            return None
+        return km.post_quantum_public_key(did, passphrase_from_env() if km.is_locked(did) else None)
+    except (OSError, ValueError):
+        return None
 
 
 def _key_pins(
@@ -6512,10 +6525,7 @@ def _cmd_media_sign_native(args: argparse.Namespace) -> int:
         if identity is None:
             return 1
         private_key_json, did = identity
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
-        key = jwk.JWK.from_json(private_key_json)
-        private_key = Ed25519PrivateKey.from_private_bytes(base64.urlsafe_b64decode(key.d + "=="))
+        signer = _cli_signer(private_key_json, did)
 
         # Sign the image
         output_path = (
@@ -6524,12 +6534,13 @@ def _cmd_media_sign_native(args: argparse.Namespace) -> int:
 
         result = sign_image_native(
             source_path=source_path,
-            private_key=private_key,
+            private_key=signer,
             did=did,
             display_name=display_name,
             email=email,
             credential_type="PRO" if args.pro else "FREE",
             output_path=output_path,
+            **_post_quantum_choice(args),
         )
 
         if result.success:
@@ -6553,6 +6564,19 @@ def _cmd_media_sign_native(args: argparse.Namespace) -> int:
             print(f"   Depth:  {result.signature.chain_depth}")
             print(f"   Trust:  {result.signature.chain_strength:.0%}")
             print(f"\n🔗 Verify: {generate_verify_shortlink(result.signature)}")
+            if result.signature.mldsa_signature and did.startswith("did:key:"):
+                # A did:key names the Ed25519 key alone. A throwaway key is
+                # printed whole here, or nobody could check the record later.
+                key = "KEY"
+                print("\n🔑 To check it, others need your second key too.")
+                if _saved_mldsa_key(did) is None:
+                    key = signer.public_key_mldsa_multikey()
+                else:
+                    print("   Send them KEY, which this prints: vouch whoami --mldsa-key")
+                print(
+                    f"   They run: vouch media verify {shlex.quote(Path(result.output_path).name)} "
+                    f"--mldsa-key {did}={key}"
+                )
             return 0
         else:
             print(f"❌ Error signing image: {result.error}", file=sys.stderr)
@@ -6638,6 +6662,7 @@ def _cmd_media_sign_c2pa(args: argparse.Namespace) -> int:
             identity,
             vouch_signer=_cli_signer(private_key_json, did),
             tsa_url=None,
+            **_post_quantum_choice(args),
         )
         result = signer.sign_image(source_path, output_path, title=args.title)
         if not result.success:
@@ -6703,16 +6728,33 @@ def cmd_media_verify(args: argparse.Namespace) -> int:
 def _cmd_media_verify_native(args: argparse.Namespace) -> int:
     """Verify an image's native Vouch signature."""
     try:
-        from vouch.profiles.media.native import verify_image_native, truncate_did
+        from vouch.profiles.media.native import _verify_image, truncate_did
+        from vouch.crypto.record_proofs import mldsa_raw
 
         image_path = Path(args.image)
         if not image_path.exists():
             print(f"❌ Error: File not found: {image_path}", file=sys.stderr)
             return 1
 
+        try:
+            pins = _mldsa_pins(args.mldsa_key)
+        except ValueError as e:
+            print(f"Error: {e}", file=sys.stderr)
+            return 1
+
         # --min-version refuses records in an older format (for example 3.2:
         # only records that cover the whole file).
-        result = verify_image_native(image_path, min_version=getattr(args, "min_version", None))
+        result = _verify_image(
+            image_path,
+            None,
+            public_key=None,
+            allow_did_resolution=True,
+            timeout=10.0,
+            min_version=getattr(args, "min_version", None),
+            mldsa_key_of=lambda did: mldsa_raw(pins.get(did) or _saved_mldsa_key(did)),
+            require_post_quantum=args.require_post_quantum,
+            option=f"vouch media verify {shlex.quote(str(args.image))} --no-require-post-quantum",
+        )
 
         # Only a valid record is shown: the DID's key signed every field of
         # it. Everything but the DID is the signer's own claim.
@@ -7871,7 +7913,16 @@ def _run_command(argv: "list[str] | None") -> int:
     p_history.add_argument(
         "--audit-head-key",
         metavar="KEY",
-        help="The public key (Multikey or JWK) the audit heads are checked with",
+        help="The public key (Multikey or JWK) the audit heads are checked with. A "
+        "head has two signatures, so give the signer's ML-DSA key too: "
+        "--key DID=mldsa:MULTIKEY",
+    )
+    p_history.add_argument(
+        "--require-post-quantum",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Count an audit head or a log head only when it carries both signatures (on by "
+        "default); use --no-require-post-quantum for heads made with an older version, which have one",
     )
     p_history.add_argument(
         "--audit-head-signer",
@@ -8122,6 +8173,7 @@ def _run_command(argv: "list[str] | None") -> int:
         action="store_true",
         help="Set the credential's type label to PRO (FREE otherwise); a plain marker",
     )
+    _add_post_quantum_option(p_media_sign, "record")
     p_media_sign.add_argument(
         "--c2pa", action="store_true", help="Use C2PA industry standard (requires certificates)"
     )
@@ -8162,10 +8214,17 @@ def _run_command(argv: "list[str] | None") -> int:
         action="append",
         metavar="DID=KEY",
         help=(
-            "With --c2pa: the signer's ML-DSA public key, to check the post-quantum proof of its "
-            "identity with (repeatable). A did:key names its Ed25519 key alone: the signer "
-            "prints the other one with vouch whoami --mldsa-key"
+            "The signer's ML-DSA public key, to check the second signature with (repeatable). A "
+            "did:key names its Ed25519 key alone: the signer prints the other one with vouch "
+            "whoami --mldsa-key. An identity saved here needs no key given"
         ),
+    )
+    p_media_verify.add_argument(
+        "--require-post-quantum",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Native records only: ask for both signatures (on by default). Use "
+        "--no-require-post-quantum for a record made with an older version, which has one",
     )
     p_media_verify.add_argument(
         "--min-version",

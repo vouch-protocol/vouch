@@ -7,7 +7,9 @@
 
 #![cfg(feature = "std")]
 
+mod common;
 use base64::{engine::general_purpose::STANDARD, Engine};
+use common::{ed25519_only, ed25519_only_text};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -117,6 +119,11 @@ fn records_as_text(request: &Value) -> Value {
 /// One request through the entry, as text, as a binding sends it. A builder's
 /// answer is its record, read back.
 fn call(request: &Value) -> Result<Value, String> {
+    call_as_given(&ed25519_only(request))
+}
+
+/// [`call`] with the real defaults: both signatures.
+fn call_as_given(request: &Value) -> Result<Value, String> {
     let answer = vouch_core::reasoning_json::rules_json_text(records_as_text(request).to_string())
         .map_err(|e| e.to_string())?;
     Ok(match answer.get("document").and_then(Value::as_str) {
@@ -173,7 +180,9 @@ fn check_with(execution: &Value, intent: &Value, extra: Value) -> Value {
                 json!(answer["reason"].is_null()),
                 "ok and reason disagree: {answer}"
             );
-            assert_eq!(answer.as_object().unwrap().len(), 2, "{answer}");
+            // An accepted one names who signed once; a refused one does not.
+            let members = if answer["ok"] == true { 3 } else { 2 };
+            assert_eq!(answer.as_object().unwrap().len(), members, "{answer}");
             answer["reason"].clone()
         }
         Err(e) => json!(format!("error: {e}")),
@@ -279,10 +288,10 @@ fn the_records_are_written_as_the_reference_writes_them() {
     .is_err());
     // The builder's own answer: the record as text, and whether it is signed.
     let answer = vouch_core::reasoning_json::rules_json_text(
-        records_as_text(&json!({
+        ed25519_only(&records_as_text(&json!({
             "fn": "vetoIntent", "signer": BOSS.signer(), "intentCredential": intent,
             "validFrom": NOW,
-        }))
+        })))
         .to_string(),
     )
     .unwrap();
@@ -800,13 +809,14 @@ fn an_escrow_receipt_is_a_witness_when_it_holds_up() {
     };
     let good = escrow_receipt(&ESCROW, AGENT.did, &digest, "2026-12-23T11:59:00Z");
     assert_eq!(ask(good.clone(), json!(ESCROW.key())), Value::Null);
-    // By default a receipt with the Ed25519 proof alone is refused.
+    // By default an action signed once is refused.
     let by_default = check_with(
         &execution,
         &intent,
-        json!({"seenAt": null, "escrowReceipt": good, "escrowPublicKey": ESCROW.key()}),
+        json!({"seenAt": null, "escrowReceipt": good, "escrowPublicKey": ESCROW.key(),
+               "requirePostQuantum": true}),
     );
-    assert_eq!(by_default, json!("escrow_receipt_invalid"));
+    assert_eq!(by_default, json!("post_quantum_required"));
     assert_eq!(
         ask(good.clone(), Value::Null),
         json!("escrow_receipt_invalid")
@@ -1230,7 +1240,8 @@ fn a_number_no_reader_can_hold_is_refused() {
             r#"{{"fn":"commitIntent","signer":{},"intent":{{"action":"a","target":"b","amount":{number}}},"reversibilityClass":"reversible","minSeconds":0,"vetoAuthorities":[],"opensAt":"{NOW}"}}"#,
             AGENT.signer()
         );
-        let error = vouch_core::reasoning_json::rules_json_text(request).unwrap_err();
+        let error =
+            vouch_core::reasoning_json::rules_json_text(ed25519_only_text(request)).unwrap_err();
         assert!(error.to_string().contains("number"), "{number}: {error}");
     }
     // The largest whole numbers still sign.
@@ -1238,7 +1249,7 @@ fn a_number_no_reader_can_hold_is_refused() {
         r#"{{"fn":"commitIntent","signer":{},"intent":{{"action":"a","target":"b","amount":18446744073709551615}},"reversibilityClass":"reversible","minSeconds":0,"vetoAuthorities":[],"opensAt":"{NOW}"}}"#,
         AGENT.signer()
     );
-    let answer = vouch_core::reasoning_json::rules_json_text(request).unwrap();
+    let answer = vouch_core::reasoning_json::rules_json_text(ed25519_only_text(request)).unwrap();
     assert_eq!(answer["signed"], json!(true));
 }
 
@@ -1258,7 +1269,8 @@ fn a_record_read_two_ways_is_refused() {
         );
     }
     let request = json!({"fn": "verifyIntent", "credential": text, "publicKey": AGENT.key()});
-    let answer = vouch_core::reasoning_json::rules_json_text(request.to_string()).unwrap();
+    let answer =
+        vouch_core::reasoning_json::rules_json_text(ed25519_only(&request).to_string()).unwrap();
     assert_eq!(answer["ok"], json!(true), "{answer}");
 }
 
@@ -1285,7 +1297,7 @@ fn the_shared_vector_gives_the_same_reasons() {
     let mut differences = Vec::new();
     for case in cases {
         let name = case["name"].as_str().unwrap();
-        let answer = call(&case["request"]);
+        let answer = call_as_given(&case["request"]);
         match answer {
             Ok(answer) if answer["reason"] == case["expected"] => {
                 assert_eq!(answer["ok"], json!(answer["reason"].is_null()), "{name}");

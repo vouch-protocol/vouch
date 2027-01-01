@@ -71,7 +71,7 @@ const RULES: &[&str] = &[
 /// Every rule as one JSON request, with the rule's name in `fn`. The names of
 /// `pacing` have three parts, such as `pacing.pace.accept`.
 pub fn rules_json(request: &Value) -> Result<Value> {
-    match rule_name(request)? {
+    let answer = match rule_name(request)? {
         "limits.reasons" => reasons_json(request),
         "budget.build" => budget::build_json(request),
         "budget.mandate" => budget::mandate_json(request),
@@ -110,7 +110,8 @@ pub fn rules_json(request: &Value) -> Result<Value> {
         "grade.step" => grade::step_json(request),
         "grade.badge" => grade::badge_json(request),
         name => pacing_rule(name, request).unwrap_or_else(|| unknown_rule(RULES)),
-    }
+    }?;
+    Ok(crate::record_proof::say_one_signature(request, answer))
 }
 
 /// [`rules_json`] on a request text that may hold a secret. The text and the

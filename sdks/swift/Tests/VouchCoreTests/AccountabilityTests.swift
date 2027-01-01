@@ -13,7 +13,7 @@ final class AccountabilityTests: XCTestCase {
     private let otherKey = "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w="
     private let signer =
         "{\"did\":\"did:web:agent.example\",\"verificationMethod\":\"did:web:agent.example#key-1\","
-        + "\"created\":\"2026-01-01T00:00:00Z\",\"seed\":\"FRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRU=\"}"
+        + "\"created\":\"2026-01-01T00:00:00Z\",\"seed\":\"FRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRU=\",\"postQuantum\":false}"
 
     private func vectorsFolder() throws -> URL {
         if let given = ProcessInfo.processInfo.environment["VOUCH_TEST_VECTORS"] {
@@ -57,7 +57,8 @@ final class AccountabilityTests: XCTestCase {
             "flight_recorders": "flightRecorders", "vitals_dirs": "vitalsDirs", "live_passes": "livePasses", "log_public_key": "logPublicKey",
         ]
         for item in vector["cases"] as! [[String: Any]] {
-            var request: [String: Any] = ["did": vector["did"]!]
+            // The shared records have the Ed25519 signature alone.
+            var request: [String: Any] = ["did": vector["did"]!, "requirePostQuantum": false]
             for (arg, value) in item["args"] as! [String: Any] {
                 let paths = !["keys", "audit_head_key", "log_public_key"].contains(arg)
                 request[names[arg] ?? arg] = paths ? (value as! [String]).map { folder + $0 } : value
@@ -228,13 +229,13 @@ final class AccountabilityTests: XCTestCase {
         XCTAssertEqual(try String(contentsOfFile: path, encoding: .utf8), before)
 
         let head = try document(trail.signedHead(signer))
-        XCTAssertTrue(ok(try trail.verify(signedHead: head, publicKey: key)))
-        XCTAssertFalse(ok(try trail.verify(signedHead: head, publicKey: otherKey)))
-        XCTAssertEqual(try AuditTrail(path: path, signedHead: head, publicKey: key).provenCount, 2)
+        XCTAssertTrue(ok(try trail.verify(signedHead: head, publicKey: key, requirePostQuantum: false)))
+        XCTAssertFalse(ok(try trail.verify(signedHead: head, publicKey: otherKey, requirePostQuantum: false)))
+        XCTAssertEqual(try AuditTrail(path: path, signedHead: head, publicKey: key, requirePostQuantum: false).provenCount, 2)
 
         let exported = try document(trail.signedExport(signer))
         func holds(_ text: String, _ publicKey: String) throws -> Bool {
-            ok(try Accountability.verifyExport(write(["document": text, "publicKey": publicKey])))
+            ok(try Accountability.verifyExport(write(["document": text, "publicKey": publicKey, "requirePostQuantum": false])))
         }
         XCTAssertTrue(try holds(exported, key))
         XCTAssertFalse(try holds(exported, otherKey))
@@ -246,7 +247,7 @@ final class AccountabilityTests: XCTestCase {
         XCTAssertThrowsError(try AuditTrail(path: path))
         try (before.components(separatedBy: "\n")[0] + "\n")
             .write(toFile: path, atomically: false, encoding: .utf8)
-        XCTAssertFalse(ok(try AuditTrail.read(path, signedHead: head, publicKey: key)))
+        XCTAssertFalse(ok(try AuditTrail.read(path, signedHead: head, publicKey: key, requirePostQuantum: false)))
     }
 
     func testOutcomesAreCommittedAndAttested() throws {
@@ -255,7 +256,7 @@ final class AccountabilityTests: XCTestCase {
                 + "\"settlement\":{\"method\":\"oracle\",\"resolutionCriteria\":\"close\"}}")
         let commitment = try document(commit)
         func holds(_ text: String, _ publicKey: String) throws -> Bool {
-            ok(try Accountability.verifyCommitment(write(["commitment": text, "publicKey": publicKey])))
+            ok(try Accountability.verifyCommitment(write(["commitment": text, "publicKey": publicKey, "requirePostQuantum": false])))
         }
         XCTAssertTrue(try holds(commitment, key))
         XCTAssertFalse(try holds(commitment, otherKey))
@@ -275,7 +276,7 @@ final class AccountabilityTests: XCTestCase {
         func ask(_ text: String, _ amount: Int) throws -> String {
             try write([
                 "chain": [text], "context": "{\"action\":\"pay\",\"amount\":\(amount)}",
-                "rootIssuer": did, "now": "2026-01-01T00:10:00Z",
+                "rootIssuer": did, "now": "2026-01-01T00:10:00Z", "requirePostQuantum": false,
             ])
         }
         let keyOf: (String) throws -> String? = { _ in self.multikey }

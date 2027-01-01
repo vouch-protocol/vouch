@@ -359,7 +359,6 @@ mod credentials_with_a_log {
         build_vouch_credential, verify_with_did_webvh_log, BuildCredentialOptions,
     };
     use vouch_core::data_integrity::{sign, BuildProofOptions};
-    use vouch_core::delegation::ChainOptions;
     use vouch_core::hybrid::sign_dual;
     use vouch_core::pq::MlDsaKeyPair;
 

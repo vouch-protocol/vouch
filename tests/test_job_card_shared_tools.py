@@ -27,7 +27,9 @@ from test_job_card_wrappers import (  # noqa: F401
     _used,
 )
 from vouch import AgentIdentity, Guard, delegate, sign_intent
-from vouch.autosign import SigningRefusedError, _current_credential
+from vouch._operator_grant import held_grant
+from vouch._wrapped import Original, guards_in
+from vouch.autosign import SigningRefusedError, _current_credential, with_earlier
 from vouch.delegation.replica import issue_replica_identity
 from vouch.guard import Decision
 from vouch.integrations._toolsign import CallSigner, wrap_callable
@@ -525,6 +527,49 @@ def test_your_own_tool_signed_again_for_the_same_agent_keeps_its_guard(job, in_p
     (made,) = in_place.sign([tool], guard=guards.popitem()[1], **options)
     for one in (made, tool):
         assert "the guard refused it" in _said(in_place, one) and ran == []
+
+
+@pytest.mark.parametrize("did", [None, ""])
+@pytest.mark.parametrize("nameless", ["first", "second"])
+def test_a_signer_that_gives_no_did_never_drops_a_guard(job, in_place, did, nameless):
+    class Nameless:
+        """A signer of your own that signs as the helper, and gives no DID."""
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(job.first.signer, name)
+
+        def get_did(self) -> Any:
+            return did
+
+    signers = {"first": job.first, "second": job.first, nameless: Nameless()}
+    ran: List[Any] = []
+    tool = in_place.make(_send_email(ran))
+    in_place.sign([tool], signer=signers["first"], guard=_strict_guard(job))
+    (made,) = in_place.sign(
+        [tool], signer=signers["second"], parent_credential=held_grant(job.first), guard=job.guard
+    )
+    said = _said(in_place, made)
+    assert "the guard refused it" in said and "still counts" not in said  # the first one
+    assert "was not run" in _said(in_place, tool) and ran == []
+
+
+def test_only_two_known_dids_are_two_agents(job):
+    class Gives:
+        def __init__(self, did: Any) -> None:
+            self.get_did = lambda: did
+            self.sign = lambda **_: None
+
+    strict, loose = _strict_guard(job), job.guard
+    for was, now, kept in (
+        ("did:a", "did:b", [loose]),
+        ("did:a", "did:a", [strict, loose]),
+        *((was, now, [strict, loose]) for was, now in (("did:a", None), ("did:a", ""))),
+        *((was, now, [strict, loose]) for was, now in ((None, "did:b"), ("", "did:b"))),
+        *((was, now, [strict, loose]) for was, now in ((None, None), ("", None), (None, ""))),
+    ):
+        earlier = {"signer": Gives(was), "guard": strict, "original": Original()}
+        found = with_earlier({"signer": Gives(now), "guard": loose}, earlier)["guard"]
+        assert list(guards_in(found)) == kept, (was, now)
 
 
 def test_a_tool_of_your_own_signed_for_each_agent_has_that_agents_guard_alone(job, kind):

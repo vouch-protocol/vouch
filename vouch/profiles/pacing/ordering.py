@@ -131,22 +131,37 @@ class TrustedLog:
             than it, every proven index must sit below its size, and checks
             that need the log's current size, such as whether a disclosure
             round has closed, read it from here.
+        mldsa_public_key: The log's ML-DSA key (raw bytes or a "u" Multikey).
+            A tree head carries two signatures, so give both keys of the log.
+        require_post_quantum: False reads tree heads with one signature, made
+            with 5.0.0 or older.
     """
 
     public_key: Any
     log_id: str
     head: Optional[Dict[str, Any]] = None
+    mldsa_public_key: Any = None
+    require_post_quantum: bool = True
 
     def __post_init__(self) -> None:
         if not isinstance(self.log_id, str) or not self.log_id:
             raise PacingError("a trusted log needs its log_id")
+
+    def second_signature(self) -> Dict[str, Any]:
+        """How the second signature of this log's tree heads is checked."""
+        return {
+            "log_mldsa_public_key": self.mldsa_public_key,
+            "require_post_quantum": self.require_post_quantum,
+        }
 
     def verified_head(self, tree_head: Any) -> Optional[Dict[str, Any]]:
         """Return a tree head's subject if this log signed it for this log_id, else None."""
         if not isinstance(tree_head, dict) or too_deep(tree_head):
             return None
         try:
-            ok, subject = transparency.verify_tree_head(tree_head, self.public_key)
+            ok, subject = transparency.verify_tree_head(
+                tree_head, self.public_key, **self.second_signature()
+            )
         except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
             return None
         if not ok or subject is None:
@@ -205,7 +220,11 @@ class TrustedLog:
             return False
         try:
             failure = transparency.check_consistency(
-                tree_head, self.head, proof, log_public_key=self.public_key
+                tree_head,
+                self.head,
+                proof,
+                log_public_key=self.public_key,
+                **self.second_signature(),
             )
         except (transparency.TransparencyError, ValueError, TypeError, KeyError):
             return False
@@ -470,7 +489,12 @@ def _prove_one(entry: Any, evidence: Dict[str, Any], log: TrustedLog) -> Optiona
         return None
     try:
         failure = transparency.check_inclusion(
-            leaf, index, tree_head, path, log_public_key=log.public_key
+            leaf,
+            index,
+            tree_head,
+            path,
+            log_public_key=log.public_key,
+            **log.second_signature(),
         )
         logged_by = parse_iso(str(tree_head.get("validFrom")))
     except (

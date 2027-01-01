@@ -755,6 +755,15 @@
                                 <a class="variable" href="#TrustedLog.head">head</a>
                         </li>
                         <li>
+                                <a class="variable" href="#TrustedLog.mldsa_public_key">mldsa_public_key</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#TrustedLog.require_post_quantum">require_post_quantum</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#TrustedLog.second_signature">second_signature</a>
+                        </li>
+                        <li>
                                 <a class="function" href="#TrustedLog.verified_head">verified_head</a>
                         </li>
                         <li>
@@ -4851,6 +4860,10 @@ log. Every evidence head must be consistent with it and no larger
 than it, every proven index must sit below its size, and checks
 that need the log's current size, such as whether a disclosure
 round has closed, read it from here.</li>
+<li><strong>mldsa_public_key:</strong>  The log's ML-DSA key (raw bytes or a "u" Multikey).
+A tree head carries two signatures, so give both keys of the log.</li>
+<li><strong>require_post_quantum:</strong>  False reads tree heads with one signature, made
+with 5.0.0 or older.</li>
 </ul>
 </div>
 
@@ -4858,7 +4871,7 @@ round has closed, read it from here.</li>
                             <div id="TrustedLog.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">TrustedLog</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">log_id</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">head</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">TrustedLog</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">log_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">head</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span>)</span>
 
         
     </div>
@@ -4899,6 +4912,45 @@ round has closed, read it from here.</li>
     <a class="headerlink" href="#TrustedLog.head"></a>
     
     
+
+                            </div>
+                            <div id="TrustedLog.mldsa_public_key" class="classattr">
+                                <div class="attr variable">
+            <span class="name">mldsa_public_key</span><span class="annotation">: Any</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#TrustedLog.mldsa_public_key"></a>
+    
+    
+
+                            </div>
+                            <div id="TrustedLog.require_post_quantum" class="classattr">
+                                <div class="attr variable">
+            <span class="name">require_post_quantum</span><span class="annotation">: bool</span>        =
+<span class="default_value">True</span>
+
+        
+    </div>
+    <a class="headerlink" href="#TrustedLog.require_post_quantum"></a>
+    
+    
+
+                            </div>
+                            <div id="TrustedLog.second_signature" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">second_signature</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#TrustedLog.second_signature"></a>
+    
+            <div class="docstring"><p>How the second signature of this log's tree heads is checked.</p>
+</div>
+
 
                             </div>
                             <div id="TrustedLog.verified_head" class="classattr">

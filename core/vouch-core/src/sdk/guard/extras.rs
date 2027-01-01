@@ -9,8 +9,11 @@ use serde_json::{json, Map, Value};
 
 use super::{Answer, Decision, Guard};
 use crate::authority_state::{
-    parse_json_no_duplicates, trusted_authorities_from_json, verify_authority_state_bound,
+    parse_json_no_duplicates, trusted_authority_pins_from_json, verify_authority_state_bound_with,
+    AuthorityKeys,
 };
+use crate::record_proof::SecondProof;
+use crate::sdk::second_signature::note_checked;
 use crate::sdk::{protocol_time, BoxError};
 
 impl Guard {
@@ -307,23 +310,35 @@ fn base64(bytes: &[u8]) -> String {
 /// each grant of a chain must then hold its delegate's current epoch.
 #[derive(Debug)]
 pub struct AuthorityEpochs {
-    trusted: BTreeMap<String, Vec<u8>>,
+    trusted: BTreeMap<String, AuthorityKeys>,
+    require_post_quantum: Option<bool>,
     /// Subject DID, then authority DID: the highest epoch it said.
     highest: Mutex<HashMap<String, BTreeMap<String, i64>>>,
 }
 
 impl AuthorityEpochs {
     /// `trusted` is `{authority DID: base64 Ed25519 key, or null for a
-    /// did:key}`, or a list of did:key DIDs.
+    /// did:key}`, or a list of did:key DIDs. An authority signs with two
+    /// keys, so give both: `{"ed25519": base64 key or null, "mldsa": "u"
+    /// Multikey}`. Each is then checked.
     pub fn new(trusted: &Value) -> Result<Self, BoxError> {
-        let trusted = trusted_authorities_from_json(trusted)?;
+        let trusted = trusted_authority_pins_from_json(trusted)?;
         if trusted.is_empty() {
             return Err("trustedAuthorities is empty".into());
         }
         Ok(AuthorityEpochs {
             trusted,
+            require_post_quantum: None,
             highest: Mutex::default(),
         })
+    }
+
+    /// What to ask of a state's second signature. `None`, the default, and
+    /// `Some(true)` refuse a state with one. `Some(false)` checks the Ed25519 one
+    /// alone, for an authority on an older version.
+    pub fn require_post_quantum(mut self, both: Option<bool>) -> Self {
+        self.require_post_quantum = both;
+        self
     }
 
     /// Verify a state (JSON text) under a trusted authority and keep its
@@ -333,9 +348,33 @@ impl AuthorityEpochs {
         const REFUSED: &str = "the authority state does not verify under a trusted authority";
         let state = parse_json_no_duplicates(state).map_err(|_| REFUSED)?;
         let now = protocol_time(std::time::SystemTime::now());
-        let passport =
-            verify_authority_state_bound(&state, None, Some(&self.trusted), None, &now, 30)?
-                .ok_or(REFUSED)?;
+        let second = match self.require_post_quantum {
+            None | Some(true) => SecondProof::Required,
+            Some(false) => SecondProof::Skipped,
+        };
+        let rule = second.with_key(None);
+        let passport = verify_authority_state_bound_with(
+            &state,
+            None,
+            Some(&self.trusted),
+            None,
+            rule,
+            &now,
+            30,
+        )?;
+        let issuer = crate::authority_state::authority_issuer(&state);
+        let keys = issuer.and_then(|did| self.trusted.get(did));
+        // A state of an authority nobody trusts here is no one to ask about.
+        if let Some(keys) = keys {
+            let key_given = keys.mldsa.is_some();
+            note_checked(
+                &state,
+                passport.is_some(),
+                key_given,
+                self.require_post_quantum,
+            );
+        }
+        let passport = passport.ok_or(REFUSED)?;
         let mut highest = self
             .highest
             .lock()

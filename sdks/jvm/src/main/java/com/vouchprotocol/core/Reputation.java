@@ -10,19 +10,25 @@ import java.util.Map;
  * Signed reputation records (new in 5.0.0): receipts, disputes,
  * signed scores and proofs of a score, and the decision whether a score is good
  * enough. Records are JSON text.
+ *
+ * <p>Each record is signed with both keys, Ed25519 and ML-DSA, and each check
+ * asks for both (new in 5.1.0). A builder's last {@code postQuantum} false signs
+ * with the Ed25519 key alone. A check takes the signer's ML-DSA key in a
+ * {@link RecordChecking}.
  */
 public final class Reputation {
     private Reputation() {}
 
     // The record a rule makes, signed by the issuer.
-    private static String signed(String fn, AgentIdentity issuer, Map<String, Object> members,
+    private static String signed(String fn, AgentIdentity issuer, boolean postQuantum, Map<String, Object> members,
             String... nameAndJson) {
         Instant now = Instant.now();
         Map<String, Object> request = LimitRules.request("fn", fn, "issuer", issuer.did(),
                 "now", LimitRules.time(now));
         request.putAll(members);
         Map<String, Object> answer = LimitRules.askText(LimitRules.with(request, nameAndJson));
-        return Pacing.sign(issuer, answer.get("credential"), now);
+        return GuardNative.write(LimitRules.withProofs(
+                issuer, GuardNative.object(answer.get("credential")), now, postQuantum));
     }
 
     /**
@@ -38,7 +44,13 @@ public final class Reputation {
      */
     public static String buildStateReceipt(AgentIdentity issuer, String agent, String interactionId, String action,
             String result, Boolean slaMet) {
-        return signed("reputation.receipt", issuer, LimitRules.request("kind", "state", "agent", agent,
+        return buildStateReceipt(issuer, agent, interactionId, action, result, slaMet, true);
+    }
+
+    /** {@link #buildStateReceipt(AgentIdentity, String, String, String, String, Boolean)}, with {@code postQuantum} false to sign with the Ed25519 key alone. */
+    public static String buildStateReceipt(AgentIdentity issuer, String agent, String interactionId, String action,
+            String result, Boolean slaMet, boolean postQuantum) {
+        return signed("reputation.receipt", issuer, postQuantum, LimitRules.request("kind", "state", "agent", agent,
                 "interactionId", interactionId, "action", action, "result", result, "slaMet", slaMet));
     }
 
@@ -55,19 +67,45 @@ public final class Reputation {
      */
     public static String buildPenaltyReceipt(AgentIdentity issuer, String agent, String interactionId,
             String penaltyKind, Double severity, String dimension) {
-        return signed("reputation.receipt", issuer, LimitRules.request("kind", "penalty", "agent", agent,
+        return buildPenaltyReceipt(issuer, agent, interactionId, penaltyKind, severity, dimension, true);
+    }
+
+    /** {@link #buildPenaltyReceipt(AgentIdentity, String, String, String, Double, String)}, with {@code postQuantum} false to sign with the Ed25519 key alone. */
+    public static String buildPenaltyReceipt(AgentIdentity issuer, String agent, String interactionId,
+            String penaltyKind, Double severity, String dimension, boolean postQuantum) {
+        return signed("reputation.receipt", issuer, postQuantum, LimitRules.request("kind", "penalty", "agent", agent,
                 "interactionId", interactionId, "penaltyKind", penaltyKind, "severity", severity,
                 "dimension", dimension));
     }
 
     /** What checking a state receipt finds. */
     public static RecordCheck verifyStateReceipt(String receipt, String publicKey) {
-        return verify("state", receipt, publicKey, LimitRules.request());
+        return verifyStateReceipt(receipt, publicKey, null);
+    }
+
+    /**
+     * {@link #verifyStateReceipt(String, String)}, checking both signatures.
+     *
+     * @param checking the signer's ML-DSA key, or the opt-out for a record of 5.0.0
+     */
+    public static RecordCheck verifyStateReceipt(String receipt, String publicKey,
+            RecordChecking checking) {
+        return verify("state", receipt, publicKey, LimitRules.request(), checking);
     }
 
     /** What checking a penalty receipt finds. */
     public static RecordCheck verifyPenaltyReceipt(String receipt, String publicKey) {
-        return verify("penalty", receipt, publicKey, LimitRules.request());
+        return verifyPenaltyReceipt(receipt, publicKey, null);
+    }
+
+    /**
+     * {@link #verifyPenaltyReceipt(String, String)}, checking both signatures.
+     *
+     * @param checking the signer's ML-DSA key, or the opt-out for a record of 5.0.0
+     */
+    public static RecordCheck verifyPenaltyReceipt(String receipt, String publicKey,
+            RecordChecking checking) {
+        return verify("penalty", receipt, publicKey, LimitRules.request(), checking);
     }
 
     /** The content digest of a receipt: its canonical form without the proof. */
@@ -80,25 +118,56 @@ public final class Reputation {
 
     /** A signed dispute of a receipt. */
     public static String buildDispute(AgentIdentity challenger, String receipt, String reason) {
-        return signed("reputation.dispute", challenger,
+        return buildDispute(challenger, receipt, reason, true);
+    }
+
+    /** {@link #buildDispute(AgentIdentity, String, String)}, with {@code postQuantum} false to sign with the Ed25519 key alone. */
+    public static String buildDispute(AgentIdentity challenger, String receipt, String reason, boolean postQuantum) {
+        return signed("reputation.dispute", challenger, postQuantum,
                 LimitRules.request("receipt", receipt, "reason", reason));
     }
 
     /** An arbiter's signed answer to a dispute. */
     public static String buildDisputeResolution(AgentIdentity arbiter, String dispute, boolean upheld,
             String rationale) {
-        return signed("reputation.resolution", arbiter,
+        return buildDisputeResolution(arbiter, dispute, upheld, rationale, true);
+    }
+
+    /** {@link #buildDisputeResolution(AgentIdentity, String, boolean, String)}, with {@code postQuantum} false to sign with the Ed25519 key alone. */
+    public static String buildDisputeResolution(AgentIdentity arbiter, String dispute, boolean upheld,
+            String rationale, boolean postQuantum) {
+        return signed("reputation.resolution", arbiter, postQuantum,
                 LimitRules.request("dispute", dispute, "upheld", upheld, "rationale", rationale));
     }
 
     /** What checking a dispute finds. */
     public static RecordCheck verifyDispute(String dispute, String publicKey) {
-        return verify("dispute", dispute, publicKey, LimitRules.request());
+        return verifyDispute(dispute, publicKey, null);
+    }
+
+    /**
+     * {@link #verifyDispute(String, String)}, checking both signatures.
+     *
+     * @param checking the signer's ML-DSA key, or the opt-out for a record of 5.0.0
+     */
+    public static RecordCheck verifyDispute(String dispute, String publicKey,
+            RecordChecking checking) {
+        return verify("dispute", dispute, publicKey, LimitRules.request(), checking);
     }
 
     /** What checking a resolution finds. */
     public static RecordCheck verifyDisputeResolution(String resolution, String publicKey) {
-        return verify("resolution", resolution, publicKey, LimitRules.request());
+        return verifyDisputeResolution(resolution, publicKey, null);
+    }
+
+    /**
+     * {@link #verifyDisputeResolution(String, String)}, checking both signatures.
+     *
+     * @param checking the signer's ML-DSA key, or the opt-out for a record of 5.0.0
+     */
+    public static RecordCheck verifyDisputeResolution(String resolution, String publicKey,
+            RecordChecking checking) {
+        return verify("resolution", resolution, publicKey, LimitRules.request(), checking);
     }
 
     /**
@@ -114,7 +183,13 @@ public final class Reputation {
      */
     public static String buildReputationCredential(AgentIdentity issuer, String agent, String score,
             String evidenceRoot, Long receiptCount, Long validSeconds) {
-        return signed("reputation.snapshot", issuer, LimitRules.request("agent", agent,
+        return buildReputationCredential(issuer, agent, score, evidenceRoot, receiptCount, validSeconds, true);
+    }
+
+    /** {@link #buildReputationCredential(AgentIdentity, String, String, String, Long, Long)}, with {@code postQuantum} false to sign with the Ed25519 key alone. */
+    public static String buildReputationCredential(AgentIdentity issuer, String agent, String score,
+            String evidenceRoot, Long receiptCount, Long validSeconds, boolean postQuantum) {
+        return signed("reputation.snapshot", issuer, postQuantum, LimitRules.request("agent", agent,
                 "evidenceRoot", evidenceRoot, "receiptCount", receiptCount, "validSeconds", validSeconds),
                 "score", LimitRules.object(score, "score"));
     }
@@ -129,8 +204,19 @@ public final class Reputation {
      */
     public static RecordCheck verifyReputationCredential(String credential, String publicKey, String subject,
             Instant at) {
+        return verifyReputationCredential(credential, publicKey, subject, at, null);
+    }
+
+    /**
+     * {@link #verifyReputationCredential(String, String, String, Instant)}, checking both signatures.
+     *
+     * @param checking the signer's ML-DSA key, or the opt-out for a record of 5.0.0
+     */
+    public static RecordCheck verifyReputationCredential(String credential, String publicKey, String subject,
+            Instant at,
+            RecordChecking checking) {
         return verify("snapshot", credential, publicKey, LimitRules.request("subject", subject,
-                "at", LimitRules.time(at == null ? Instant.now() : at)));
+                "at", LimitRules.time(at == null ? Instant.now() : at)), checking);
     }
 
     /**
@@ -147,7 +233,13 @@ public final class Reputation {
      */
     public static String buildReputationProof(AgentIdentity issuer, String agent, String score, String predicates,
             String audience, String evidenceRoot, Long validSeconds) {
-        return signed("reputation.proof", issuer, LimitRules.request("agent", agent, "audience", audience,
+        return buildReputationProof(issuer, agent, score, predicates, audience, evidenceRoot, validSeconds, true);
+    }
+
+    /** {@link #buildReputationProof(AgentIdentity, String, String, String, String, String, Long)}, with {@code postQuantum} false to sign with the Ed25519 key alone. */
+    public static String buildReputationProof(AgentIdentity issuer, String agent, String score, String predicates,
+            String audience, String evidenceRoot, Long validSeconds, boolean postQuantum) {
+        return signed("reputation.proof", issuer, postQuantum, LimitRules.request("agent", agent, "audience", audience,
                 "evidenceRoot", evidenceRoot, "validSeconds", validSeconds),
                 "score", LimitRules.object(score, "score"), "predicates", array(predicates));
     }
@@ -164,9 +256,20 @@ public final class Reputation {
      */
     public static RecordCheck verifyReputationProof(String proof, String publicKey, String subject,
             String require, String audience, Instant at) {
+        return verifyReputationProof(proof, publicKey, subject, require, audience, at, null);
+    }
+
+    /**
+     * {@link #verifyReputationProof(String, String, String, String, String, Instant)}, checking both signatures.
+     *
+     * @param checking the signer's ML-DSA key, or the opt-out for a record of 5.0.0
+     */
+    public static RecordCheck verifyReputationProof(String proof, String publicKey, String subject,
+            String require, String audience, Instant at,
+            RecordChecking checking) {
         Map<String, Object> more = LimitRules.request("subject", subject, "audience", audience,
                 "at", LimitRules.time(at == null ? Instant.now() : at));
-        return verify("proof", proof, publicKey, more, "require", require == null ? null : array(require));
+        return verify("proof", proof, publicKey, more, checking, "require", require == null ? null : array(require));
     }
 
     private static String array(String text) {
@@ -177,10 +280,11 @@ public final class Reputation {
     }
 
     private static RecordCheck verify(String type, String record, String publicKey, Map<String, Object> more,
-            String... nameAndJson) {
+            RecordChecking checking, String... nameAndJson) {
         Map<String, Object> request = LimitRules.request("fn", "reputation.verify", "type", type,
                 "record", record, "publicKey", publicKey);
         request.putAll(more);
+        RecordChecking.addTo(checking, request);
         return new RecordCheck(LimitRules.askText(LimitRules.with(request, nameAndJson)));
     }
 
@@ -200,9 +304,21 @@ public final class Reputation {
      */
     public static ReputationDecision evaluateReputation(String snapshot, String publicKey,
             ReputationPolicy policy, String subject, Instant at) {
+        return evaluateReputation(snapshot, publicKey, policy, subject, at, null);
+    }
+
+    /**
+     * {@link #evaluateReputation(String, String, ReputationPolicy, String, Instant)}, checking both signatures
+     * of the score.
+     *
+     * @param checking the issuer's ML-DSA key, or the opt-out for a score of 5.0.0
+     */
+    public static ReputationDecision evaluateReputation(String snapshot, String publicKey,
+            ReputationPolicy policy, String subject, Instant at, RecordChecking checking) {
         Map<String, Object> request = evaluation(policy, subject, at);
         request.put("snapshot", snapshot);
         request.put("publicKey", publicKey);
+        RecordChecking.addTo(checking, request);
         return new ReputationDecision(LimitRules.ask(request));
     }
 
@@ -236,14 +352,35 @@ public final class Reputation {
      */
     public static String aggregateReceipts(String agent, List<String> receipts, Map<String, String> publicKeys,
             Instant at) {
-        return GuardNative.write(score(agent, receipts, publicKeys, at, null, null, null));
+        return aggregateReceipts(agent, receipts, publicKeys, at, null, true);
+    }
+
+    /**
+     * {@link #aggregateReceipts(String, List, Map, Instant)}, checking both signatures of each receipt.
+     *
+     * @param mldsaPublicKeys each issuer's DID and ML-DSA key, a "u" Multikey
+     */
+    public static String aggregateReceipts(String agent, List<String> receipts, Map<String, String> publicKeys,
+            Instant at, Map<String, String> mldsaPublicKeys) {
+        return aggregateReceipts(agent, receipts, publicKeys, at, mldsaPublicKeys, true);
+    }
+
+    /**
+     * {@link #aggregateReceipts(String, List, Map, Instant, Map)}, with {@code requirePostQuantum} false to
+     * count receipts of 5.0.0, which have one signature.
+     */
+    public static String aggregateReceipts(String agent, List<String> receipts, Map<String, String> publicKeys,
+            Instant at, Map<String, String> mldsaPublicKeys, boolean requirePostQuantum) {
+        return GuardNative.write(score(agent, receipts, publicKeys, mldsaPublicKeys, requirePostQuantum, at,
+                null, null, null));
     }
 
     static Map<String, Object> score(String agent, List<String> receipts, Map<String, String> publicKeys,
-            Instant at, Collection<String> excludedIds, Collection<String> excludedDigests,
+            Map<String, String> mldsaPublicKeys, boolean requirePostQuantum, Instant at, Collection<String> excludedIds, Collection<String> excludedDigests,
             Collection<String> excludedClaims) {
         return LimitRules.ask(LimitRules.request("fn", "reputation.score", "agent", agent, "receipts", receipts,
-                "publicKeys", publicKeys, "at", LimitRules.time(at == null ? Instant.now() : at),
+                "publicKeys", publicKeys, "mldsaPublicKeys", mldsaPublicKeys, "requirePostQuantum", requirePostQuantum,
+                "at", LimitRules.time(at == null ? Instant.now() : at),
                 "excludedIds", excludedIds == null ? null : new ArrayList<>(excludedIds),
                 "excludedDigests", excludedDigests == null ? null : new ArrayList<>(excludedDigests),
                 "excludedClaims", excludedClaims == null ? null : new ArrayList<>(excludedClaims)));

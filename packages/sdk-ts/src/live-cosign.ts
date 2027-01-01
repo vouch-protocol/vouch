@@ -94,7 +94,12 @@ function timeText(value: Date | string, name: string): string {
  * import * as crypto from 'crypto';
  * import { buildLiveAuthorityCosign } from '@vouch-protocol-official/sdk';
  *
- * const group = crypto.generateKeyPairSync('ed25519').privateKey;
+ * // A new key made from 32 random bytes, safe to export on Node 20.
+ * const group = crypto.createPrivateKey({
+ *   key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), crypto.randomBytes(32)]),
+ *   format: 'der',
+ *   type: 'pkcs8',
+ * });
  * const cosign = await buildLiveAuthorityCosign(
  *   { authorityDid: 'did:web:treasury.example.com', authorityEpoch: 7, nonce: 'the-verifier-nonce' },
  *   (bytes) => new Uint8Array(crypto.sign(null, bytes, group)),
@@ -152,7 +157,13 @@ function rawKey(key: Uint8Array | crypto.KeyObject): Uint8Array | null {
  * import * as crypto from 'crypto';
  * import { buildLiveAuthorityCosign, verifyLiveAuthorityCosign } from '@vouch-protocol-official/sdk';
  *
- * const group = crypto.generateKeyPairSync('ed25519');
+ * // A new key made from 32 random bytes, safe to export on Node 20.
+ * const privateKey = crypto.createPrivateKey({
+ *   key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), crypto.randomBytes(32)]),
+ *   format: 'der',
+ *   type: 'pkcs8',
+ * });
+ * const group = { privateKey, publicKey: crypto.createPublicKey(privateKey) };
  * const cosign = await buildLiveAuthorityCosign(
  *   { authorityDid: 'did:web:treasury.example.com', authorityEpoch: 7, nonce: 'the-verifier-nonce' },
  *   (bytes) => new Uint8Array(crypto.sign(null, bytes, group.privateKey)),

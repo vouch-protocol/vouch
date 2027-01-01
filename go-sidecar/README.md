@@ -683,9 +683,11 @@ http.Handle("/hasura-auth", hook)
 A revocation registry, grant epochs, a SPIFFE workload check and a live session.
 
 ```go
-// import: context, crypto/ed25519, fmt, time, signer, policy, spiffe
+// import: context, crypto/ed25519, fmt, time, signer, policy, spiffe,
+// github.com/cloudflare/circl/sign
 agent := must(signer.NewAgentIdentity(""))
 ownerKey, ownerPriv, _ := ed25519.GenerateKey(nil)
+ownerMLDSA, ownerMLDSAPriv, _ := signer.GenerateMLDSAKey("") // the second key
 owner := must(signer.DIDKeyFromEd25519(ownerKey))
 
 // Refuse a DID that a revocation registry lists
@@ -693,12 +695,15 @@ registry := signer.NewRevocationRegistry(signer.NewMemoryRevocationStore(), nil)
 must(registry.Revoke(context.Background(), agent.DID(), "key lost", owner, time.Time{}))
 
 // Cancel every permission given before a moment: the authority publishes
-// a signed AuthorityState with a higher epoch
-epochs := must(signer.NewAuthorityEpochs(map[string]ed25519.PublicKey{owner: ownerKey}))
+// a signed AuthorityState with a higher epoch. It carries two signatures
+epochs := must(signer.NewAuthorityEpochs(map[string]ed25519.PublicKey{owner: ownerKey},
+    signer.AuthorityChecking{MLDSAKeys: map[string]sign.PublicKey{owner: ownerMLDSA}}))
 state := must(signer.BuildAuthorityState(signer.BuildAuthorityStateOptions{
     IssuerDID: owner, AuthorityEpoch: 2, ValidSeconds: 300}))
-state["proof"] = must(signer.BuildDataIntegrityProof(state, signer.BuildProofOptions{
-    PrivateKey: ownerPriv, VerificationMethod: signer.SignerVerificationMethod(owner)}))
+state["proof"] = must(signer.BuildDualProof(state, signer.BuildProofSetOptions{
+    Ed25519PrivateKey: ownerPriv, MLDSAPrivateKey: ownerMLDSAPriv,
+    Ed25519VerificationMethod: signer.SignerVerificationMethod(owner),
+    MLDSAVerificationMethod:   owner + "#key-mldsa44-1"}))
 must(epochs.Publish(state))
 
 // Tie a caller's workload (SPIFFE ID) to its credential
@@ -852,6 +857,8 @@ fmt.Println(result.IsValid(), must(signer.ReadAuthorityStatus(state)))
 
 The first part opens `audit.jsonl`. The package `rand` here is `crypto/rand`.
 
+Every signed record carries two signatures (new in 5.1.0), Ed25519 and ML-DSA, and a check needs both of the signer's public keys. To sign with one, say `"postQuantum": false`. To read a record made with 5.0.0 or older, say `"requirePostQuantum": false`. Functions that take options instead of a map have the same two settings: `signer.RecordSigning{PostQuantum: signer.Bool(false)}` and `signer.RecordChecking{RequirePostQuantum: signer.Bool(false)}`.
+
 ```go
 // import: crypto/ed25519, crypto/rand, encoding/base64, encoding/json, fmt, time, signer
 // A log where a changed or missing line shows
@@ -860,13 +867,18 @@ must(trail.Append(signer.AuditEntry{Action: "pay", Actor: "did:web:agent.example
 fmt.Println(must(trail.Verify("", ""))["ok"])
 
 // These calls take and give maps, with the same names in every language.
-// A signer is a DID, a key id, a 32 byte seed and a time.
+// A signer is a DID, a key id, a 32 byte seed, an ML-DSA key pair and a time.
 seed := make([]byte, ed25519.SeedSize)
 rand.Read(seed)
 pub := base64.StdEncoding.EncodeToString(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey))
 did := "did:web:agent.example"
+mlPub, mlKey, _ := signer.GenerateMLDSAKey("") // the second key
+mlRaw, mlSecret := must(mlPub.MarshalBinary()), must(mlKey.MarshalBinary())
+mldsa := must(signer.EncodeMLDSAPublic(mlRaw)) // what a checker is given
 me := map[string]any{"did": did, "verificationMethod": did + "#key-1",
-    "seed": base64.StdEncoding.EncodeToString(seed), "created": time.Now().UTC().Format(time.RFC3339)}
+    "seed": base64.StdEncoding.EncodeToString(seed),
+    "mldsaSecretKey": base64.StdEncoding.EncodeToString(mlSecret),
+    "mldsaPublicKey": base64.StdEncoding.EncodeToString(mlRaw), "created": time.Now().UTC().Format(time.RFC3339)}
 now := me["created"].(string)
 text := func(r map[string]any) string { // the signed document as JSON text
     if s, ok := r["document"].(string); ok {
@@ -881,7 +893,8 @@ commit := must(signer.CommitOutcome(map[string]any{"signer": me, "claim": map[st
 attested := must(signer.AttestOutcome(map[string]any{"signer": me, "commitment": text(commit),
     "outcome": map[string]any{"price": 11}, "secret": commit["secret"]}))
 fmt.Println(must(signer.VerifyAttestation(map[string]any{"attestation": text(attested),
-    "publicKey": pub, "commitment": text(commit), "committerPublicKey": pub}))["ok"])
+    "publicKey": pub, "mldsaPublicKey": mldsa, "commitment": text(commit),
+    "committerPublicKey": pub, "committerMldsaPublicKey": mldsa}))["ok"])
 
 // A permission with limits, checked against what is asked
 link := must(signer.BuildCapability(map[string]any{"signer": me, "to": "did:web:helper.example",
@@ -891,11 +904,12 @@ link := must(signer.BuildCapability(map[string]any{"signer": me, "to": "did:web:
     "validFrom": now, "now": now}))
 multikey := must(signer.EncodeEd25519Public(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)))
 keyOf := func(string) (string, error) { return multikey, nil }
+mldsaKeyOf := func(string) (string, error) { return mldsa, nil }
 revoked := func(string) (bool, error) { return false, nil }
 for _, amount := range []int{50, 500} {
     got := must(signer.VerifyCapability(map[string]any{"chain": []any{text(link)},
         "context":    map[string]any{"action": "pay", "amount": amount},
-        "rootIssuer": did, "now": now}, keyOf, revoked))
+        "rootIssuer": did, "now": now}, keyOf, revoked, mldsaKeyOf))
     fmt.Println(amount, got["ok"])
 }
 
@@ -907,14 +921,16 @@ intent := must(signer.CommitIntent(map[string]any{"signer": me,
 time.Sleep(2 * time.Second)
 later := time.Now().UTC().Format(time.RFC3339)
 done := must(signer.Execute(map[string]any{"signer": me, "intentCredential": text(intent),
-    "intentPublicKey": pub, "closedAt": later}))
+    "intentPublicKey": pub, "intentMldsaPublicKey": mldsa, "closedAt": later}))
 ask := map[string]any{"executeCredential": text(done), "intentCredential": text(intent),
-    "executorPublicKey": pub, "intentPublicKey": pub, "now": later,
+    "executorPublicKey": pub, "executorMldsaPublicKey": mldsa,
+    "intentPublicKey": pub, "intentMldsaPublicKey": mldsa, "now": later,
     "seenAt": now} // when you first saw the announcement, by your own clock
 fmt.Println(must(signer.CheckExecution(ask))["ok"])
 veto := must(signer.VetoIntent(map[string]any{"signer": me, "intentCredential": text(intent),
-    "intentPublicKey": pub, "validFrom": now}))
+    "intentPublicKey": pub, "intentMldsaPublicKey": mldsa, "validFrom": now}))
 ask["vetoes"], ask["vetoPublicKeys"] = []any{text(veto)}, map[string]any{did: pub}
+ask["vetoMldsaPublicKeys"] = map[string]any{did: mldsa}
 fmt.Println(must(signer.CheckExecution(ask)))
 ```
 
@@ -1188,7 +1204,7 @@ The full guide, with approvals, stops, image points and hand-off tools, is [Gemi
 The type goes outside the function.
 
 ```go
-// import: context, fmt, signer, media, transport
+// import: context, encoding/base64, fmt, signer, media, transport
 // demoRoute is one way to reach a peer. Yours would send over the network.
 type demoRoute struct{}
 
@@ -1200,8 +1216,13 @@ func (demoRoute) Send(context.Context, string, string) (any, error) { return nil
 // Sign a picture or a sound file, and check who made it
 key := must(signer.GenerateIdentity("")) // a new did:key and its seed
 file := []byte("picture bytes")
-signed := must(media.SignImageNative(file, key.Seed, media.Members{"did": key.DID, "displayName": "Ana"}))
-got := must(media.VerifyImageNative(file, signed["record"].(string), nil, media.Host{}))
+mlPub, mlKey, _ := signer.GenerateMLDSAKey("") // the record carries two signatures
+mlRaw, mlSecret := must(mlPub.MarshalBinary()), must(mlKey.MarshalBinary())
+signed := must(media.SignImageNative(file, key.Seed, media.Members{"did": key.DID, "displayName": "Ana",
+    "mldsaSecretKey": base64.StdEncoding.EncodeToString(mlSecret),
+    "mldsaPublicKey": base64.StdEncoding.EncodeToString(mlRaw)}))
+got := must(media.VerifyImageNative(file, signed["record"].(string),
+    media.Members{"mldsaPublicKey": must(signer.EncodeMLDSAPublic(mlRaw))}, media.Host{}))
 fmt.Println(got["valid"])
 
 // Send a message to an agent by its DID, whatever the route

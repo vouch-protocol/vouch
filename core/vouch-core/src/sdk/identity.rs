@@ -457,6 +457,12 @@ impl AgentIdentity {
             .map(|k| k.to_vec())
     }
 
+    /// [`AgentIdentity::mldsa_public_key`] as a "u" Multikey, the form
+    /// [`crate::sdk::SecondSignature::with_key`] takes.
+    pub fn public_key_mldsa_multikey(&self) -> Option<String> {
+        crate::multikey::encode_mldsa_public(&self.mldsa_public_key()?).ok()
+    }
+
     /// The Ed25519 public key.
     pub fn public_key(&self) -> [u8; 32] {
         match &self.key {

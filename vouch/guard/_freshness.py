@@ -52,8 +52,9 @@ class AuthorityFacts:
       current_status: the authority's current status, when known.
       live_cosign_ok: whether a live co-sign came with the call and verified.
       state: the AuthorityState attached to the call (dict or JSON text).
-      trusted_authorities: ``{authority DID: key}``; with it, ``state`` must
-        verify under a trusted authority and match the live pass's
+      trusted_authorities: ``{authority DID: key}`` (what
+        ``vouch.status.authority.trusted_authority_pins`` reads); with it,
+        ``state`` must verify under a trusted authority and match the live pass's
         ``authorityStateDigest``.
       live_pass_epoch: the epoch the live pass was minted under, when the host
         knows it from elsewhere (otherwise it is read from a live pass that
@@ -63,6 +64,8 @@ class AuthorityFacts:
         in its delegation chain, refuses the call on every tier.
       equivocation_keys: ``{DID: key}`` for chain members whose key is not in
         their DID.
+      require_post_quantum: A ``state`` needs both proofs. False checks the
+        Ed25519 proof alone, for an authority on an older version.
     """
 
     last_seen_epoch: Optional[int] = None
@@ -73,6 +76,7 @@ class AuthorityFacts:
     live_pass_epoch: Optional[Any] = None
     equivocations: Optional[Any] = None
     equivocation_keys: Optional[Dict[str, Any]] = None
+    require_post_quantum: bool = True
 
 
 #: ``(verified issuer, live pass or None) -> AuthorityFacts``.
@@ -357,6 +361,7 @@ def _authority_refusal(
                 "liveCosignOk": facts.live_cosign_ok,
                 "state": _state_value(facts.state),
                 "trustedAuthorities": _authorities(facts.trusted_authorities),
+                "requirePostQuantum": facts.require_post_quantum,
                 "livePassEpoch": facts.live_pass_epoch,
                 "equivocations": facts.equivocations,
                 "equivocationKeys": {
@@ -391,18 +396,13 @@ def _state_value(state: Any) -> Any:
 
 
 def _authorities(trusted: Any) -> Any:
-    """The trusted authorities as ``{DID: base64 Ed25519 key}``, read with
-    `trusted_authority_keys` (the host's configuration parsing)."""
+    """The trusted authorities as ``{DID: keys}``, read with
+    `trusted_authority_pins` (the host's configuration parsing)."""
     if trusted is None:
         return None
-    import base64
+    from vouch.status.authority import trusted_authority_pins
 
-    from vouch.status.authority import _raw, trusted_authority_keys
-
-    return {
-        did: base64.b64encode(_raw(key)).decode("ascii")
-        for did, key in trusted_authority_keys(trusted).items()
-    }
+    return {did: keys.to_pin() for did, keys in trusted_authority_pins(trusted).items()}
 
 
 def _note(text: Any) -> str:

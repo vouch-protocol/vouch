@@ -25,10 +25,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-use crate::error::{CoreError, Result};
+use crate::error::Result;
 use crate::py_json_line::dumps;
+use crate::record_proof::{ProofRule, SecondProof};
 use crate::rule_request::{object, optional_text, protocol_time_ns, refused, text_member};
-use crate::signed_record::{signer_member, Created};
+use crate::signed_record::{signer_member, Created, ProofProblem, SignerKeys};
 
 /// The `prev_hash` of the first entry.
 pub const GENESIS_HASH: &str = "0000000000000000000000000000000000000000000000000000000000000000";
@@ -381,49 +382,37 @@ pub(crate) fn parse_entry(line: &str) -> Option<(Map<String, Value>, String, Str
     }
 }
 
-/// True when `document` is one `party` signed with `key`.
-pub(crate) fn proof_holds_for(document: &Value, party: Option<&Value>, key: &[u8; 32]) -> bool {
-    proof_reasons(document, party, Some(key), "").is_empty()
-}
-
 /// An Ed25519 public key in any form a request may give it: Multikey text, a
 /// JWK (object or text), or the 32 raw bytes in standard base64.
 pub use crate::signed_record::public_key;
 
-/// Why `document` is not one `party` signed with `key`, as the reference
+/// Why `document` is not one `party` signed with its keys, as the reference
 /// says it: `<prefix>proof_invalid` when there is no usable key or proof or
-/// the signature fails, `<prefix>proof_not_by_signer` when the proof does
-/// not name a key of `party`, and `<prefix>proof_error:<kind>` when the
-/// proof cannot be checked. Empty when it verifies.
+/// a signature fails, `<prefix>proof_not_by_signer` when a proof does not
+/// name a key of `party`, `<prefix>post_quantum_required` when it carries the
+/// Ed25519 proof alone and both are asked for, `<prefix>mldsa_key_missing`
+/// when it carries both and the ML-DSA key is not given, and
+/// `<prefix>proof_error:<kind>` when a proof cannot be checked. Empty when it
+/// verifies.
 fn proof_reasons(
     document: &Value,
     party: Option<&Value>,
     key: Option<&[u8; 32]>,
+    rule: ProofRule<'_>,
     prefix: &str,
 ) -> Vec<String> {
-    let proof = document.get("proof").and_then(Value::as_object);
-    let (Some(key), Some(proof)) = (key, proof) else {
-        return vec![format!("{prefix}proof_invalid")];
+    let party = party.and_then(Value::as_str);
+    let Some(problem) = crate::signed_record::record_problem(document, party, key, rule) else {
+        return Vec::new();
     };
-    let party = party.and_then(Value::as_str).filter(|p| !p.is_empty());
-    let names = party.is_some_and(|party| {
-        proof.get("proofPurpose").and_then(Value::as_str) == Some("assertionMethod")
-            && crate::verification_method::proof_method_names(proof, party)
-    });
-    let Some(party) = party.filter(|_| names) else {
-        return vec![format!("{prefix}proof_not_by_signer")];
+    let word = match problem {
+        ProofProblem::Missing | ProofProblem::Invalid => "proof_invalid",
+        ProofProblem::NotByParty => "proof_not_by_signer",
+        ProofProblem::Malformed => "proof_error:ValueError",
+        ProofProblem::WeakKey => "proof_error:WeakKeyError",
+        ProofProblem::PostQuantumRequired | ProofProblem::MldsaKeyMissing => problem.word(),
     };
-    // A did:key holds its one key, so no other key signs for it. The key of
-    // any other DID is the caller's to know.
-    if !crate::signed_record::did_key_allows(party, key) {
-        return vec![format!("{prefix}proof_invalid")];
-    }
-    match crate::proof_json::verify_eddsa(document, key) {
-        Ok(true) => Vec::new(),
-        Ok(false) => vec![format!("{prefix}proof_invalid")],
-        Err(CoreError::Crypto(_)) => vec![format!("{prefix}proof_error:WeakKeyError")],
-        Err(_) => vec![format!("{prefix}proof_error:ValueError")],
-    }
+    vec![format!("{prefix}{word}")]
 }
 
 // ---------------------------------------------------------------------------
@@ -439,7 +428,7 @@ struct HeadCheck {
     signed_by: Option<String>,
 }
 
-fn read_head(document: &str, key: Option<&[u8; 32]>) -> HeadCheck {
+fn read_head(document: &str, key: Option<&[u8; 32]>, rule: ProofRule<'_>) -> HeadCheck {
     let malformed = || HeadCheck {
         declared: None,
         reasons: vec!["head_malformed".into()],
@@ -455,7 +444,7 @@ fn read_head(document: &str, key: Option<&[u8; 32]>) -> HeadCheck {
     else {
         return malformed();
     };
-    let reasons = proof_reasons(&head, head.get("signedBy"), key, "head_");
+    let reasons = proof_reasons(&head, head.get("signedBy"), key, rule, "head_");
     let signed_by = match reasons.is_empty() {
         true => head
             .get("signedBy")
@@ -474,13 +463,22 @@ fn read_head(document: &str, key: Option<&[u8; 32]>) -> HeadCheck {
 }
 
 /// Where a signed head says the chain stood, once its signature verifies
-/// under `key` and its proof names a key of its `signedBy`. Else the
+/// under `key`, and its proof names a key of its `signedBy`. Else the
 /// reasons.
 pub fn check_head(document: &str, key: &[u8]) -> core::result::Result<ChainState, Vec<String>> {
+    check_head_with(document, key, ProofRule::default())
+}
+
+/// [`check_head`] with what is asked of the head's ML-DSA proof.
+pub fn check_head_with(
+    document: &str,
+    key: &[u8],
+    rule: ProofRule<'_>,
+) -> core::result::Result<ChainState, Vec<String>> {
     let key = <[u8; 32]>::try_from(key)
         .ok()
         .filter(|k| crate::keys::strict_verifying_key(k).is_ok());
-    let head = read_head(document, key.as_ref());
+    let head = read_head(document, key.as_ref(), rule);
     match head.declared {
         Some(state) if head.reasons.is_empty() => Ok(state),
         _ => Err(head.reasons),
@@ -493,6 +491,19 @@ pub fn check_head(document: &str, key: &[u8]) -> core::result::Result<ChainState
 pub struct HeadToCheck<'a> {
     pub document: &'a str,
     pub key: Option<[u8; 32]>,
+}
+
+/// A signed head from a request, with what is asked of its ML-DSA proof.
+pub(crate) struct HeadMember<'a> {
+    pub(crate) head: HeadToCheck<'a>,
+    mldsa: Option<Vec<u8>>,
+    second: SecondProof,
+}
+
+impl HeadMember<'_> {
+    pub(crate) fn rule(&self) -> ProofRule<'_> {
+        self.second.with_key(self.mldsa.as_deref())
+    }
 }
 
 /// Check the text of a trail.
@@ -510,6 +521,7 @@ pub struct HeadToCheck<'a> {
 /// the line number is also in `malformed_line`. Else, with a head:
 /// `head_malformed` alone, or the head's proof reasons
 /// (`head_proof_invalid`, `head_proof_not_by_signer`,
+/// `head_post_quantum_required`, `head_mldsa_key_missing`,
 /// `head_proof_error:<kind>`), `chain_broken_at_seq:<seq>`, and `truncated`
 /// or `head_mismatch`. Without a head: `chain_broken_at_seq:<seq>`. Last,
 /// the reasons of `must_hold`.
@@ -522,7 +534,18 @@ pub fn check_text(
     must_hold: &[ChainState],
     head: Option<&HeadToCheck<'_>>,
 ) -> Result<TrailCheck> {
-    let mut checker = TextCheck::new(after, must_hold, head)?;
+    check_text_with(text, after, must_hold, head, ProofRule::default())
+}
+
+/// [`check_text`] with what is asked of the head's ML-DSA proof.
+pub fn check_text_with(
+    text: &str,
+    after: Option<&ChainState>,
+    must_hold: &[ChainState],
+    head: Option<&HeadToCheck<'_>>,
+    rule: ProofRule<'_>,
+) -> Result<TrailCheck> {
+    let mut checker = TextCheck::new(after, must_hold, head, rule)?;
     for raw in text.split('\n') {
         if !checker.line(raw)? {
             break;
@@ -557,13 +580,14 @@ impl<'a> TextCheck<'a> {
         after: Option<&ChainState>,
         must_hold: &'a [ChainState],
         head: Option<&HeadToCheck<'_>>,
+        rule: ProofRule<'_>,
     ) -> Result<Self> {
         let start = after.cloned().unwrap_or_else(ChainState::genesis);
         check_state(&start)?;
         for state in must_hold {
             check_state(state)?;
         }
-        let head = head.map(|h| read_head(h.document, h.key.as_ref()));
+        let head = head.map(|h| read_head(h.document, h.key.as_ref(), rule));
         let mut wanted: BTreeSet<u64> = must_hold.iter().map(|s| s.count).collect();
         wanted.extend(
             head.iter()
@@ -785,6 +809,15 @@ fn export_entry(given: &Value) -> Option<Line> {
 /// nothing more), the chain (`chain_broken_at_seq:<seq>`), the head it
 /// declares (`head_mismatch`) and its count (`count_mismatch`).
 pub fn verify_export(document: &str, key: Option<&[u8; 32]>) -> ExportCheck {
+    verify_export_with(document, key, ProofRule::default())
+}
+
+/// [`verify_export`] with what is asked of the export's ML-DSA proof.
+pub fn verify_export_with(
+    document: &str,
+    key: Option<&[u8; 32]>,
+    rule: ProofRule<'_>,
+) -> ExportCheck {
     let no = |word: &str| ExportCheck {
         reasons: vec![word.to_string()],
         state: None,
@@ -804,7 +837,7 @@ pub fn verify_export(document: &str, key: Option<&[u8; 32]>) -> ExportCheck {
     let Some(entries) = export.get("entries").and_then(Value::as_array) else {
         return no("manifest_malformed");
     };
-    let mut reasons = proof_reasons(&export, export.get("exportedBy"), key, "");
+    let mut reasons = proof_reasons(&export, export.get("exportedBy"), key, rule, "");
     let mut chain = ChainState::genesis();
     let mut broken = false;
     for (index, given) in entries.iter().enumerate() {
@@ -871,6 +904,15 @@ pub struct ExportCheck {
 /// reviewed anything: the issuer can name anyone. Ask that the issuer is
 /// the reviewer, or a party you trust to speak for them.
 pub fn verify_oversight(document: &str, key: Option<&[u8; 32]>) -> OversightCheck {
+    verify_oversight_with(document, key, ProofRule::default())
+}
+
+/// [`verify_oversight`] with what is asked of the attestation's ML-DSA proof.
+pub fn verify_oversight_with(
+    document: &str,
+    key: Option<&[u8; 32]>,
+    rule: ProofRule<'_>,
+) -> OversightCheck {
     let no = |word: &str| OversightCheck {
         reasons: vec![word.into()],
         issuer_is_reviewer: false,
@@ -899,7 +941,7 @@ pub fn verify_oversight(document: &str, key: Option<&[u8; 32]>) -> OversightChec
         Some(Value::Object(o)) => o.get("id"),
         other => other,
     };
-    let reasons = proof_reasons(&record, issuer, key, "");
+    let reasons = proof_reasons(&record, issuer, key, rule, "");
     let ok = reasons.is_empty();
     OversightCheck {
         issuer_is_reviewer: ok && issuer.and_then(Value::as_str) == named("reviewer"),
@@ -1019,14 +1061,23 @@ pub(crate) fn trail_append_json(request: &Value) -> Result<Value> {
     Ok(json!({"line": line, "entryHash": after.head, "state": state_json(&after)}))
 }
 
-/// `{"text", "after", "mustHold", "signedHead", "publicKey"}` to `{"ok",
-/// "reasons", "brokenAt", "malformedLine", "state", "provenCount",
+/// `{"text", "after", "mustHold", "signedHead", "publicKey",
+/// "mldsaPublicKey", "requirePostQuantum"}` to `{"ok", "reasons", "brokenAt", "malformedLine", "state", "provenCount",
 /// "signedBy"}`.
 pub(crate) fn trail_read_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let request = object(
         request,
-        &["fn", "text", "after", "mustHold", "signedHead", "publicKey"],
+        &[
+            "fn",
+            "text",
+            "after",
+            "mustHold",
+            "signedHead",
+            "publicKey",
+            "mldsaPublicKey",
+            "requirePostQuantum",
+        ],
     )?;
     let text = request
         .get("text")
@@ -1043,26 +1094,42 @@ pub(crate) fn trail_read_json(request: &Value) -> Result<Value> {
         Some(_) => return Err(refused("mustHold must be a list of chain states")),
     };
     let head = head_member(request)?;
-    let check = check_text(text, after.as_ref(), &must_hold, head.as_ref())?;
+    let check = check_text_with(
+        text,
+        after.as_ref(),
+        &must_hold,
+        head.as_ref().map(|h| &h.head),
+        head.as_ref().map(HeadMember::rule).unwrap_or_default(),
+    )?;
     Ok(check_answer(&check))
 }
 
-/// The `signedHead` and `publicKey` members of a request. A head needs its
-/// key, and a key needs a head: neither is ever skipped without a word.
-pub(crate) fn head_member(request: &Map<String, Value>) -> Result<Option<HeadToCheck<'_>>> {
+/// The `signedHead`, `publicKey`, `mldsaPublicKey` and `requirePostQuantum`
+/// members of a request. A head needs its key, and a key needs a head:
+/// neither is ever skipped without a word.
+pub(crate) fn head_member(request: &Map<String, Value>) -> Result<Option<HeadMember<'_>>> {
     match request.get("signedHead") {
         None | Some(Value::Null) => {
-            if !matches!(request.get("publicKey"), None | Some(Value::Null)) {
-                return Err(refused(
-                    "publicKey checks signedHead, and no signedHead is given",
-                ));
+            for name in ["publicKey", "mldsaPublicKey"] {
+                if !matches!(request.get(name), None | Some(Value::Null)) {
+                    return Err(refused(format!(
+                        "{name} checks signedHead, and no signedHead is given"
+                    )));
+                }
             }
             Ok(None)
         }
-        Some(Value::String(document)) => Ok(Some(HeadToCheck {
-            document,
-            key: crate::signed_record::required_raw_key(request, "publicKey")?,
-        })),
+        Some(Value::String(document)) => {
+            let keys = SignerKeys::required(request, "publicKey", "mldsaPublicKey")?;
+            Ok(Some(HeadMember {
+                head: HeadToCheck {
+                    document,
+                    key: keys.ed25519,
+                },
+                mldsa: keys.mldsa,
+                second: keys.second,
+            }))
+        }
         Some(_) => Err(refused("signedHead must be the head's text")),
     }
 }
@@ -1129,18 +1196,27 @@ pub(crate) fn signed_export_json(request: &Value) -> Result<Value> {
     Ok(answer)
 }
 
-/// Whether a signed export is whole and signed by this key: `{"document",
-/// "publicKey"}` to `{"ok", "reasons", "state", "exportedBy"}`. `state` and
+/// Whether a signed export is whole and signed by these keys: `{"document",
+/// "publicKey", "mldsaPublicKey"?, "requirePostQuantum"?}` to `{"ok", "reasons", "state", "exportedBy"}`. `state` and
 /// `exportedBy`, who signed the export, are null unless `ok`.
 pub(crate) fn verify_export_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
-    let request = object(request, &["fn", "document", "publicKey"])?;
+    let request = object(
+        request,
+        &[
+            "fn",
+            "document",
+            "publicKey",
+            "mldsaPublicKey",
+            "requirePostQuantum",
+        ],
+    )?;
     let document = request
         .get("document")
         .and_then(Value::as_str)
         .ok_or_else(|| refused("document must be the export's text"))?;
-    let key = crate::signed_record::required_raw_key(request, "publicKey")?;
-    let check = verify_export(document, key.as_ref());
+    let keys = SignerKeys::required(request, "publicKey", "mldsaPublicKey")?;
+    let check = verify_export_with(document, keys.ed25519.as_ref(), keys.rule());
     let ok = check.reasons.is_empty() && check.state.is_some();
     Ok(json!({
         "ok": ok,
@@ -1199,20 +1275,29 @@ pub(crate) fn build_oversight_json(request: &Value) -> Result<Value> {
     signer.answer(Value::Object(record))
 }
 
-/// Whether a human-oversight attestation is signed by this key:
-/// `{"document", "publicKey"}` to `{"ok", "reasons", "issuerIsReviewer",
+/// Whether a human-oversight attestation is signed by these keys:
+/// `{"document", "publicKey", "mldsaPublicKey"?, "requirePostQuantum"?}` to `{"ok", "reasons", "issuerIsReviewer",
 /// "subject"}`. `subject` is the JSON text of what was signed (reviewer,
 /// actionRef, decision, note), null unless `ok`. A signed "rejected" is ok
 /// too, so read the decision from it.
 pub(crate) fn verify_oversight_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
-    let request = object(request, &["fn", "document", "publicKey"])?;
+    let request = object(
+        request,
+        &[
+            "fn",
+            "document",
+            "publicKey",
+            "mldsaPublicKey",
+            "requirePostQuantum",
+        ],
+    )?;
     let document = request
         .get("document")
         .and_then(Value::as_str)
         .ok_or_else(|| refused("document must be the attestation's text"))?;
-    let key = crate::signed_record::required_raw_key(request, "publicKey")?;
-    let check = verify_oversight(document, key.as_ref());
+    let keys = SignerKeys::required(request, "publicKey", "mldsaPublicKey")?;
+    let check = verify_oversight_with(document, keys.ed25519.as_ref(), keys.rule());
     Ok(json!({
         "ok": check.reasons.is_empty(),
         "reasons": check.reasons,

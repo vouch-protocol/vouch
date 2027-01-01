@@ -351,7 +351,7 @@ public partial class GuardVectorTests
     {
         JsonNode authority = JsonNode.Parse(Vouch.GenerateEd25519())!, other = JsonNode.Parse(Vouch.GenerateEd25519())!;
         const string subject = "did:web:agent.example";
-        var epochs = new AuthorityEpochs($"[\"{authority["did_key"]}\"]");
+        var epochs = new AuthorityEpochs($"[\"{authority["did_key"]}\"]", requirePostQuantum: false);
         string State(JsonNode by, int epoch)
         {
             string did = by["did_key"]!.GetValue<string>();
@@ -359,6 +359,8 @@ public partial class GuardVectorTests
             return Vouch.SignAuthorityState(new JsonObject
             {
                 ["issuerDid"] = did,
+                // The test is about epochs: the state has one signature.
+                ["postQuantum"] = false,
                 ["seed"] = by["seed_b64"]!.GetValue<string>(),
                 ["verificationMethod"] = AgentIdentity.SignerMethod(did),
                 ["created"] = Time(DateTime.UtcNow),

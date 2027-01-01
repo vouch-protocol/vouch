@@ -3,7 +3,7 @@
 01_sign_image.py - Sign an Image with Vouch Protocol
 
 Learn how to:
-- Sign images with Ed25519 (no certificates needed!)
+- Sign images with your agent's two keys, Ed25519 and ML-DSA (no certificates needed!)
 - Create .vouch sidecar files
 - Understand the signature structure
 
@@ -12,13 +12,16 @@ Run: python 01_sign_image.py my_photo.jpg
 
 import sys
 from pathlib import Path
-from vouch.profiles.media.native import sign_image_native, generate_keypair
+
+from vouch import Signer, generate_identity
+from vouch.profiles.media.native import sign_image_native
 
 # =============================================================================
 # Generate or load your identity
 # =============================================================================
 
-private_key, did = generate_keypair()
+signer = Signer.from_keypair(generate_identity())
+did = signer.get_did()
 print(f"🔑 Generated DID: {did[:40]}...")
 
 # =============================================================================
@@ -38,7 +41,7 @@ if not Path(image_path).exists():
 # Sign it!
 result = sign_image_native(
     source_path=image_path,
-    private_key=private_key,
+    private_key=signer,  # holds both keys
     did=did,
     display_name="Alice Photographer",
     email="alice@example.com",
@@ -57,6 +60,11 @@ if result.success:
     print(f"   DID:       {result.signature.did[:30]}...")
     print(f"   Timestamp: {result.signature.timestamp}")
     print(f"   Hash:      {result.signature.image_hash[:20]}...")
+
+    # The DID names the Ed25519 key alone, so the reader needs the other one too.
+    key_file = Path(f"{result.output_path}.mldsa-key")
+    key_file.write_text(signer.public_key_mldsa_multikey())
+    print(f"\n🔑 Your second public key, for whoever checks the image: {key_file}")
 else:
     print(f"❌ Error: {result.error}")
 
@@ -68,11 +76,12 @@ print("""
 📁 FILES CREATED:
    photo.jpg          <- Original (unchanged)
    photo_signed.jpg   <- Copy of original
-   photo_signed.jpg.vouch <- Sidecar with signature (JSON)
+   photo_signed.jpg.vouch <- Sidecar with the two signatures (JSON)
+   photo_signed.jpg.mldsa-key <- Your second public key
 
 🔒 SIDECAR CONTAINS:
    - Signer's DID (decentralized identifier)
-   - Ed25519 signature
+   - Ed25519 signature and ML-DSA signature
    - SHA-256 hash of image
    - Timestamp
    - Claim type (captured/signed/shared)

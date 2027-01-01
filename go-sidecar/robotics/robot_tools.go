@@ -455,20 +455,16 @@ func (rt *RobotTools) Close() error {
 
 var errClosed = errors.New("vouch: this guard is closed")
 
-// signing runs a rule that signs as the robot: check and readPeer with its
-// seed and ML-DSA key, signedRecord with its seed alone (withMLDSA false).
-func (rt *RobotTools) signing(req map[string]any, withMLDSA bool) (map[string]any, error) {
+// signing runs a rule that signs as the robot, with its seed and ML-DSA key.
+func (rt *RobotTools) signing(req map[string]any) (map[string]any, error) {
 	rt.mu.Lock()
 	if rt.closed {
 		rt.mu.Unlock()
 		return nil, errClosed
 	}
 	seed := append([]byte(nil), rt.seed...)
-	var secret, public []byte
-	if withMLDSA {
-		secret = append(secret, rt.mldsaSecret...)
-		public = rt.mldsaPublic
-	}
+	secret := append([]byte(nil), rt.mldsaSecret...)
+	public := rt.mldsaPublic
 	rt.mu.Unlock()
 	defer clear(seed)
 	defer clear(secret)
@@ -697,7 +693,7 @@ func (rt *RobotTools) check(name string, args any, cid string, earlier map[strin
 			req["world"] = earlier["world"]
 		}
 	}
-	answer, err := rt.signing(req, true)
+	answer, err := rt.signing(req)
 	if err != nil {
 		return nil, err
 	}
@@ -711,7 +707,7 @@ func (rt *RobotTools) check(name string, args any, cid string, earlier map[strin
 		}
 		req["signed"] = answer["signed"]
 		req["callId"] = answer["callId"]
-		return rt.signing(req, true)
+		return rt.signing(req)
 	}
 	return answer, nil
 }
@@ -1101,7 +1097,7 @@ func (rt *RobotTools) ReadPeerMessage(message map[string]any) (string, bool, err
 	req := rt.request("readPeer")
 	req["peers"] = rt.opts.Peers
 	req["message"] = plainJSON(message)
-	answer, err := rt.signing(req, true)
+	answer, err := rt.signing(req)
 	if err != nil {
 		return "", false, err
 	}
@@ -1149,7 +1145,7 @@ func (rt *RobotTools) TrailText() string {
 func (rt *RobotTools) SignedRecord() (map[string]any, error) {
 	req := rt.request("signedRecord")
 	req["text"] = rt.TrailText()
-	answer, err := rt.signing(req, false)
+	answer, err := rt.signing(req)
 	if err != nil {
 		return nil, err
 	}

@@ -23,7 +23,7 @@ from vouch.profiles.reputation.portability import build_reputation_proof, verify
 
 def ident(domain):
     kp = generate_identity(domain=domain)
-    return kp, Signer(private_key=kp.private_key_jwk, did=kp.did)
+    return kp, Signer.from_keypair(kp)
 
 
 def main() -> None:
@@ -38,7 +38,9 @@ def main() -> None:
         market.get_did(): market_kp.public_key_jwk,
         validator.get_did(): validator_kp.public_key_jwk,
     }
-    ledger = ReputationLedger(resolver=lambda did: keys.get(did))
+    # Everyone signs with two keys, so there are two public keys for each issuer.
+    ml_keys = {who.get_did(): who.public_key_mldsa_multikey() for who in (market, validator)}
+    ledger = ReputationLedger(resolver=keys.get, mldsa_key_resolver=ml_keys.get)
 
     # 2) Objective evidence: the market signs receipts for the agent's actions.
     ledger.append(
@@ -81,7 +83,10 @@ def main() -> None:
 
     # 3) The registry signs a snapshot of the agent's standing.
     snap = ledger.snapshot(registry, agent_did)
-    ok, subject = verify_reputation_credential(snap, registry_kp.public_key_jwk)
+    registry_ml_key = registry.public_key_mldsa_multikey()
+    ok, subject = verify_reputation_credential(
+        snap, registry_kp.public_key_jwk, mldsa_public_key=registry_ml_key
+    )
     print(
         "snapshot verifies:",
         ok,
@@ -94,7 +99,11 @@ def main() -> None:
     # 4) A skeptical consumer ignores the number and applies a policy after
     #    verifying the snapshot signature.
     decision = evaluate_reputation(
-        snap, policy_for_stakes("high"), subject=agent_did, public_key=registry_kp.public_key_jwk
+        snap,
+        policy_for_stakes("high"),
+        subject=agent_did,
+        public_key=registry_kp.public_key_jwk,
+        mldsa_public_key=registry_ml_key,
     )
     print("high-stakes gate allows:", decision.allowed, decision.failures)
 
@@ -109,6 +118,7 @@ def main() -> None:
     ok, assertions = verify_reputation_proof(
         proof,
         registry_kp.public_key_jwk,
+        mldsa_public_key=registry_ml_key,
         require=[{"path": "composite", "op": ">=", "value": 70}],
         audience="did:web:counterparty.example.com",
     )
@@ -124,7 +134,11 @@ def main() -> None:
     arbiter_kp, arbiter = ident("arbiter.example.com")
     dispute = build_dispute(challenger, receipt=penalty, reason="penalty was issued in error")
     resolution = build_dispute_resolution(arbiter, dispute=dispute, upheld=True)
-    ledger.apply_resolution(resolution, arbiter_kp.public_key_jwk)
+    ledger.apply_resolution(
+        resolution,
+        arbiter_kp.public_key_jwk,
+        arbiter_mldsa_public_key=arbiter.public_key_mldsa_multikey(),
+    )
     print(
         "after upheld dispute -> composite:",
         ledger.score(agent_did).composite,

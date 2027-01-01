@@ -765,8 +765,10 @@ def record_case() -> Dict[str, Any]:
         checks={"score": 0.5},
         timestamp=NOW,
     )
-    signed = g.sign_decision_record(record, GOVERNOR)
-    assert g.verify_decision_record(signed, governor_did=GOVERNOR.did) == (True, None)
+    signed = g.sign_decision_record(record, GOVERNOR, post_quantum=False)
+    assert g.verify_decision_record(
+        signed, governor_did=GOVERNOR.did, require_post_quantum=False
+    ) == (True, None)
     rows = []
     for span in assignment.spans:
         rows.append(
@@ -789,7 +791,7 @@ def record_case() -> Dict[str, Any]:
     altered["verdict"] = "deny"
     wrong_key = copy.deepcopy(record)
     wrong_key["governor"] = MALLORY.did
-    wrong_key = g.sign_decision_record(wrong_key, MALLORY)
+    wrong_key = g.sign_decision_record(wrong_key, MALLORY, post_quantum=False)
     wrong_key["governor"] = GOVERNOR.did
     cases = [
         ("signed", signed),
@@ -816,8 +818,12 @@ def record_case() -> Dict[str, Any]:
             {
                 "name": name,
                 "record": json.dumps(value),
-                "ok": g.verify_decision_record(value, governor_did=GOVERNOR.did)[0],
-                "reason": g.verify_decision_record(value, governor_did=GOVERNOR.did)[1],
+                "ok": g.verify_decision_record(
+                    value, governor_did=GOVERNOR.did, require_post_quantum=False
+                )[0],
+                "reason": g.verify_decision_record(
+                    value, governor_did=GOVERNOR.did, require_post_quantum=False
+                )[1],
             }
             for name, value in cases
         ],

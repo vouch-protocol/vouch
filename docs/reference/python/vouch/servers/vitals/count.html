@@ -47,6 +47,9 @@
                                 <a class="variable" href="#VitalsCounter.job_frozen">job_frozen</a>
                         </li>
                         <li>
+                                <a class="variable" href="#VitalsCounter.log_rule">log_rule</a>
+                        </li>
+                        <li>
                                 <a class="variable" href="#VitalsCounter.pauses">pauses</a>
                         </li>
                         <li>
@@ -188,13 +191,18 @@ card of an owner with no ML-DSA pin is refused: pin it with
 <code>vouch vitals --mldsa-key DID=KEY</code>. When an agent signs with both
 keys and its ML-DSA key is not known, its Ed25519 proof is checked, and
 the log names it.</p>
+
+<p>The logs in <code>families_file</code> and <code>pauses_file</code> are signed with both of
+<code>signer</code>'s keys. <code>post_quantum_logs=False</code> uses the Ed25519 key alone.
+<code>require_post_quantum_logs=False</code> reads logs made with an older version, which have
+one signature, and signs them again with both.</p>
 </div>
 
 
                             <div id="VitalsCounter.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">VitalsCounter</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">store</span><span class="p">:</span> <span class="n"><a href="../../job.html#JobStore">vouch.job.JobStore</a></span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">owners</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">clock</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[],</span> <span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">held</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[],</span> <span class="nb">bool</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">revocation</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">families_file</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">pauses_file</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">pause_after</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="mi">3</span>,</span><span class="param">	<span class="n">owner_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">VitalsCounter</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">store</span><span class="p">:</span> <span class="n"><a href="../../job.html#JobStore">vouch.job.JobStore</a></span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">owners</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">clock</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[],</span> <span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">held</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[],</span> <span class="nb">bool</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">revocation</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">families_file</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">pauses_file</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">pause_after</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="mi">3</span>,</span><span class="param">	<span class="n">owner_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum_logs</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">require_post_quantum_logs</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span>)</span>
 
         
     </div>
@@ -221,6 +229,17 @@ the log names it.</p>
         
     </div>
     <a class="headerlink" href="#VitalsCounter.job_frozen"></a>
+    
+    
+
+                            </div>
+                            <div id="VitalsCounter.log_rule" class="classattr">
+                                <div class="attr variable">
+            <span class="name">log_rule</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VitalsCounter.log_rule"></a>
     
     
 
@@ -296,11 +315,10 @@ owner with no ML-DSA pin counts nothing.</p>
 or None when the card is not one whose owner can be checked here.</p>
 
 <p>The owner's ML-DSA proof is checked under the owner's pinned keys,
-else under the ML-DSA key the card names, once the card's own proofs
-hold under that key. The post-quantum default stays on, so the word
-of an owner with no ML-DSA key known either way, which carries the
-Ed25519 proof alone, is refused. A known ML-DSA key always needs its
-proof.</p>
+else under the ones its DID document lists. An ML-DSA key the card
+names for itself never counts. The post-quantum default stays on, so
+the word of an owner with no ML-DSA key known is refused, and the log
+says how to pin it. A known ML-DSA key always needs its proof.</p>
 </div>
 
 

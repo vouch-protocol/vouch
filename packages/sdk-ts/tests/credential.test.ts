@@ -27,6 +27,7 @@ import {
 } from '../src';
 import type { VouchCredential, Intent } from '../src';
 import { generateMLDSAKeyPair } from '../src/data-integrity-hybrid';
+import { newEd25519KeyPair } from '../src/ed25519-key';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -94,7 +95,7 @@ describe('Multikey encoding', () => {
   // A real key, not random bytes: decode refuses an encoding that is not a
   // valid, full-order curve point.
   function realEd25519Raw(): Uint8Array {
-    const jwk = crypto.generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }) as { x: string };
+    const jwk = newEd25519KeyPair().publicKey.export({ format: 'jwk' }) as { x: string };
     return new Uint8Array(Buffer.from(jwk.x, 'base64url'));
   }
 

@@ -468,7 +468,13 @@ import * as crypto from 'node:crypto';
 import { Signer, encodeEd25519Public, ed25519KeyFromDidKey, signTools, verify } from '@vouch-protocol-official/sdk';
 
 // Stands in for your key service.
-const pair = crypto.generateKeyPairSync('ed25519');
+// A new key made from 32 random bytes, safe to export on Node 20.
+const privateKey = crypto.createPrivateKey({
+  key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), crypto.randomBytes(32)]),
+  format: 'der',
+  type: 'pkcs8',
+});
+const pair = { privateKey, publicKey: crypto.createPublicKey(privateKey) };
 const raw = Buffer.from((pair.publicKey.export({ format: 'jwk' }) as { x: string }).x, 'base64url');
 const did = `did:key:${encodeEd25519Public(raw)}`;
 
@@ -544,11 +550,14 @@ const authority = await generateDidKeyIdentity();
 const privateKey = crypto.createPrivateKey({ key: JSON.parse(authority.privateKeyJwk), format: 'jwk' });
 const state = signAuthorityState(
   { issuerDid: authority.did!, authorityEpoch: 2, credentialId: 'urn:uuid:state-1', validFrom: new Date(), subjectDid: 'did:web:agent.example' },
-  { privateKey, verificationMethod: `${authority.did}#${authority.did!.slice('did:key:'.length)}` },
+  { privateKey, verificationMethod: `${authority.did}#${authority.did!.slice('did:key:'.length)}`,
+    mldsaSecretKey: authority.additionalKeys[0].privateKey }, // the state carries two signatures
 );
-console.log(verifyAuthorityState(state, authority.publicKeyJwk, new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')).proofValid); // true
+const mldsa = authority.additionalKeys[0].publicKey; // the authority's second public key
+const now = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+console.log(verifyAuthorityState(state, authority.publicKeyJwk, now, 30, { mldsaPublicKey: mldsa }).proofValid); // true
 
-const epochs = new AuthorityEpochs([authority.did!]);
+const epochs = new AuthorityEpochs({ [authority.did!]: { ed25519: null, mldsa } }); // a did:key holds its Ed25519 key
 console.log(epochs.publish(state)); // 2
 ```
 
@@ -570,23 +579,25 @@ Say what you expect before an action, and sign what came of it after. A reasoned
 
 (`commitOutcome`, `signReasonedAction` and `commitIntent` are new in 6.0.0)
 
+Every signed record carries two signatures, Ed25519 and ML-DSA (new in 6.1.0): budgets, reputation receipts, decision records, outcomes, audit heads and the rest. So a signer gives its ML-DSA key pair, and a check needs both public keys (`mldsaPublicKey`). To sign with one, say `postQuantum: false`. To read a record made with 6.0.0 or older, say `requirePostQuantum: false`.
+
 ```typescript
 import { generateDidKeyIdentity, decodeMultikey, commitOutcome, signReasonedAction, commitIntent } from '@vouch-protocol-official/sdk';
 
 const keys = await generateDidKeyIdentity();
 const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
 const verificationMethod = `${keys.did}#${keys.did!.slice('did:key:'.length)}`;
-const signer = { did: keys.did!, verificationMethod, seed, created: '2026-01-01T00:00:00Z' };
+const mldsa = keys.additionalKeys[0];
+const second = { mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: decodeMultikey(mldsa.publicKey).rawKey };
+const signer = { did: keys.did!, verificationMethod, seed, created: '2026-01-01T00:00:00Z', ...second };
 
 const commit = commitOutcome({ signer, claim: { price: 10 }, settlement: { method: 'oracle', resolutionCriteria: 'close' } });
 console.log(Object.keys(commit));
 
 const intent = { action: 'pay', target: 'account:9911' };
-// A reasoned action carries two proofs, Ed25519 and ML-DSA, so it takes the identity's ML-DSA key too.
-const mldsa = keys.additionalKeys[0];
 const reasoned = signReasonedAction({
   seed, issuerDid: keys.did!, verificationMethod, intent,
-  mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: decodeMultikey(mldsa.publicKey).rawKey,
+  ...second,
   justification: { intent, evidenceAnchors: [], commitmentLevel: 1 },
   validFrom: '2026-01-01T00:00:00Z', credentialId: 'urn:uuid:1',
 });
@@ -626,7 +637,13 @@ const parts = {
 };
 console.log((await thresholdAggregate(message, commitments, parts, group.groupPublicKey)).length); // 64
 
-const pair = crypto.generateKeyPairSync('ed25519');
+// A new key made from 32 random bytes, safe to export on Node 20.
+const privateKey = crypto.createPrivateKey({
+  key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), crypto.randomBytes(32)]),
+  format: 'der',
+  type: 'pkcs8',
+});
+const pair = { privateKey, publicKey: crypto.createPublicKey(privateKey) };
 const pq = generateMLDSAKeyPair();
 const signed = signDual(
   { '@context': ['https://www.w3.org/ns/credentials/v2'], id: 'urn:uuid:2', type: ['VerifiableCredential'], issuer: keys.did },

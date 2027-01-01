@@ -20,6 +20,7 @@ pytestmark = pytest.mark.post_quantum_default
 
 # camelCase member of the core's call -> keyword of check_execution.
 ARGS = {
+    "executorMldsaPublicKey": "executor_mldsa_public_key",
     "intentPublicKey": "intent_public_key",
     "vetoes": "vetoes",
     "vetoPublicKeys": "veto_public_keys",

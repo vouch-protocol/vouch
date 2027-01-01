@@ -117,11 +117,11 @@ deterministic path, then show lower-level APIs only if they ask:
   header, or in a JSON body as `vouchProtocol.credential` (new in 5.1.0), which
   no header limit stops.
 - A refusal has a fixed `reason`, and often a `help` sentence that says what to
-  do next. When a chain of grants is the problem, or a credential was already
-  used, it also has a fixed `code`, such as `scope_exceeds_parent` or
-  `nonce_replay`. The code is spelled the same in every language. In a program,
+  do next. When a chain of grants is the problem, a credential was already
+  used, or a job card refuses it, it also has a fixed `code`, such as
+  `scope_exceeds_parent`, `nonce_replay` or `job_full`. The code is spelled the same in every language. In a program,
   match on the `code` when there is one, else on the `reason` (`code` and `help` are new in 5.0.0; not in 4.4.1), and show the
-  `help` to the user. The 12 codes are in `reference/troubleshooting.md`.
+  `help` to the user. The 29 codes are in `reference/troubleshooting.md`.
 - A server can cap how long a grant may last with `credential.maxGrantLifetime`
   (such as `30d`), and keep part of a rule closed with `except` (both are new in 5.0.0; not in 4.4.1). A credential that
   ends while it is being checked is refused. `vouch scan` never prints a key.
@@ -449,12 +449,17 @@ fails. It needs the media extra, `pip install "vouch-protocol[media]"`:
 ```python
 from vouch.profiles.media.native import sign_image_native, verify_image_native
 
-signed = sign_image_native("photo.jpg", private_key, did, "Ana")   # private_key: Ed25519PrivateKey
-print(verify_image_native(signed.output_path).is_valid)
+signed = sign_image_native("photo.jpg", signer, signer.get_did(), "Ana")   # signer: a vouch.Signer
+print(verify_image_native(signed.output_path, public_key=signer).is_valid)
+
+# Someone else has your DID and your ML-DSA key ("vouch whoami --mldsa-key" prints it).
+ml_key = signer.public_key_mldsa_multikey()
+print(verify_image_native(signed.output_path, mldsa_public_key=ml_key).is_valid)
 ```
 
-This record carries one signature (Ed25519). Every SDK has it, and C2PA Content
-Credentials and audio watermarks too. See `reference/media.md`.
+This record carries two signatures (Ed25519 and ML-DSA). Read one made with an
+older version with `require_post_quantum=False`. Every SDK signs pictures, and C2PA
+Content Credentials and audio watermarks too. See `reference/media.md`.
 
 ### "How do I revoke a specific credential?"
 
@@ -515,7 +520,12 @@ authority = Signer.from_keypair(generate_identity())
 
 # The agent's heartbeat carries the authority's state at epoch 5; the live pass records it.
 state5 = sign_authority_state(authority, authority_epoch=5, subject_did=agent.did)
-vitals = HeartbeatVitals(vitals_did=vitals_key.did, trusted_authorities=[authority.did])
+# Pin both keys of the authority you trust.
+authorities = {authority.did: {
+    "ed25519": authority.get_public_key_multikey(),
+    "mldsa": authority.public_key_mldsa_multikey(),
+}}
+vitals = HeartbeatVitals(vitals_did=vitals_key.did, trusted_authorities=authorities)
 session = HeartbeatSession(
     subject_did=agent.did, signer=agent.signer, audience=vitals_key.did, authority_state=state5
 )
@@ -524,7 +534,7 @@ live_pass = sign_live_pass(result.live_pass, vitals_key)
 
 # The authority has since moved to epoch 6, and the verifier has checked that state.
 state6 = sign_authority_state(authority, authority_epoch=6, subject_did=agent.did)
-ok, passport = verify_authority_state(state6, trusted_authorities=[authority.did])
+ok, passport = verify_authority_state(state6, trusted_authorities=authorities)
 
 RESOURCE = "https://pay.example.com/transfer"
 policy = {

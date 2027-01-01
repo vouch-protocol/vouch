@@ -5,7 +5,9 @@
 
 #![cfg(feature = "std")]
 
+mod common;
 use base64::{engine::general_purpose::STANDARD, Engine};
+use common::ed25519_only_text;
 use serde_json::{json, Value};
 
 use vouch_core::keys::Ed25519KeyPair;
@@ -28,11 +30,13 @@ fn nested(levels: usize) -> String {
 }
 
 fn reasoning(request: String) -> Result<Value, String> {
-    vouch_core::reasoning_json::rules_json_text(request).map_err(|e| e.to_string())
+    vouch_core::reasoning_json::rules_json_text(ed25519_only_text(request))
+        .map_err(|e| e.to_string())
 }
 
 fn accountability(request: String) -> Result<Value, String> {
-    vouch_core::accountability_json::rules_json_text(request).map_err(|e| e.to_string())
+    vouch_core::accountability_json::rules_json_text(ed25519_only_text(request))
+        .map_err(|e| e.to_string())
 }
 
 fn document(answer: &Value) -> String {

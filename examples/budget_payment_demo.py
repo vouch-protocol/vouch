@@ -39,7 +39,7 @@ def main() -> None:
     print(DIM + "=" * 60 + END)
 
     principal = generate_identity(domain="principal.example.com")
-    signer = Signer(private_key=principal.private_key_jwk, did=principal.did)
+    signer = Signer.from_keypair(principal)
 
     credential = bud.build_budget_credential(
         signer,
@@ -56,6 +56,7 @@ def main() -> None:
     verifier = bud.BudgetVerifier(
         credential,
         public_key=principal.public_key_jwk,
+        mldsa_public_key=signer.public_key_mldsa_multikey(),
         agent_did="did:web:shopper-agent.example.com",
     )
     vendor = "did:web:vendor.example.com"

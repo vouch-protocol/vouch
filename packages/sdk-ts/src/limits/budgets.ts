@@ -9,6 +9,7 @@
  * const budget = await buildBudgetCredential(principal, { subjectDid: agentDid, currency: 'USD', daily: '100' });
  * const verifier = new BudgetVerifier(budget, {
  *   publicKey: await principal.getPublicKeyMultikey(),
+ *   mldsaPublicKey: principal.publicKeyMLDSA(),
  *   agentDid,
  *   store: new FileLimitStore('/var/lib/myapp/limits.json'),
  * });
@@ -23,6 +24,7 @@ import { KeyObject } from 'node:crypto';
 
 import { toJsonText, wideWholeNumber } from '../core';
 import { encodeEd25519Public } from '../multikey';
+import { checkMembers, signRecord, type RecordChecking, type RecordSigning } from '../record-proofs';
 import type { Signer } from '../signer';
 import {
   LimitAnswer,
@@ -86,8 +88,8 @@ function credentialText(credential: unknown): string | null {
   }
 }
 
-export interface BudgetVerifierOptions {
-  /** The key of the credential's issuer. */
+export interface BudgetVerifierOptions extends RecordChecking {
+  /** The Ed25519 key of the credential's issuer. `mldsaPublicKey` is its ML-DSA key. */
   publicKey: BudgetPublicKey;
   /** The DID of the agent making the payments. */
   agentDid: string;
@@ -108,10 +110,11 @@ export interface BudgetVerifierOptions {
  * import { BudgetVerifier, MemoryLimitStore, buildBudgetCredential, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const bossId = await generateDidKeyIdentity();
- * const boss = new Signer({ privateKey: bossId.privateKeyJwk, did: bossId.did! });
+ * const boss = Signer.fromKeypair(bossId);
  * const budget = await buildBudgetCredential(boss, { subjectDid: 'did:example:agent', currency: 'USD', daily: '100' });
  * const publicKey = await boss.getPublicKeyMultikey();
- * const verifier = new BudgetVerifier(budget, { publicKey, agentDid: 'did:example:agent', store: new MemoryLimitStore() });
+ * const mldsaPublicKey = boss.publicKeyMLDSA();
+ * const verifier = new BudgetVerifier(budget, { publicKey, mldsaPublicKey, agentDid: 'did:example:agent', store: new MemoryLimitStore() });
  * console.log((await verifier.checkAndRecord('60', { currency: 'USD' })).allowed); // true
  * console.log((await verifier.checkAndRecord('60', { currency: 'USD' })).reasons); // ['over_daily']
  * ```
@@ -129,6 +132,7 @@ export class BudgetVerifier {
     this.request = {
       credential: credentialText(credential),
       publicKey: publicKeyMember(publicKey),
+      ...checkMembers(options),
       agentDid: agentDid ?? null,
       ...(issuerDid === undefined ? {} : { issuerDid }),
     };
@@ -194,7 +198,7 @@ export class BudgetVerifier {
   }
 }
 
-export interface BudgetCredentialOptions {
+export interface BudgetCredentialOptions extends RecordSigning {
   /** The agent the budget is for. */
   subjectDid: string;
   currency: string;
@@ -218,7 +222,7 @@ export interface BudgetCredentialOptions {
  * import { buildBudgetCredential, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const bossId = await generateDidKeyIdentity();
- * const boss = new Signer({ privateKey: bossId.privateKeyJwk, did: bossId.did! });
+ * const boss = Signer.fromKeypair(bossId);
  * const budget = await buildBudgetCredential(boss, {
  *   subjectDid: 'did:example:agent',
  *   currency: 'USD',
@@ -232,7 +236,7 @@ export async function buildBudgetCredential(
   signer: Signer,
   options: BudgetCredentialOptions
 ): Promise<Record<string, unknown>> {
-  const { now = new Date(), perCounterparty, perTransaction, daily, monthly, ...rest } = options;
+  const { now = new Date(), perCounterparty, perTransaction, daily, monthly, postQuantum, ...rest } = options;
   const limit = (amount: BudgetAmount | undefined): unknown => (amount === undefined ? undefined : amountMember(amount));
   const caps =
     perCounterparty === undefined
@@ -248,7 +252,7 @@ export async function buildBudgetCredential(
     perCounterparty: caps,
     now: protocolNow(now),
   });
-  return signer.attachProof(credential, { created: now });
+  return signRecord(signer, credential, { postQuantum, created: now });
 }
 
 /**
@@ -261,13 +265,13 @@ export async function buildBudgetCredential(
  * import { buildBudgetCredential, verifyMandateWithinBudget, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const bossId = await generateDidKeyIdentity();
- * const boss = new Signer({ privateKey: bossId.privateKeyJwk, did: bossId.did! });
+ * const boss = Signer.fromKeypair(bossId);
  * const budget = await buildBudgetCredential(boss, { subjectDid: 'did:example:agent', currency: 'USD', daily: '100' });
  * const publicKey = await boss.getPublicKeyMultikey();
  * const verdict = verifyMandateWithinBudget(
  *   budget,
  *   { amount: '40', currency: 'USD' },
- *   { budgetPublicKey: publicKey, agentDid: 'did:example:agent' },
+ *   { budgetPublicKey: publicKey, budgetMldsaPublicKey: boss.publicKeyMLDSA(), agentDid: 'did:example:agent' },
  * );
  * console.log(verdict.allowed); // true
  * ```
@@ -275,12 +279,23 @@ export async function buildBudgetCredential(
 export function verifyMandateWithinBudget(
   credential: Record<string, unknown> | string,
   mandate: Record<string, unknown>,
-  options: { budgetPublicKey: BudgetPublicKey; agentDid: string; now?: Date | string; scope?: string }
+  options: {
+    /** The Ed25519 key of the budget's issuer. */
+    budgetPublicKey: BudgetPublicKey;
+    /** Its ML-DSA key (raw bytes or a "u" Multikey), to check the budget's second signature (new in 5.1.0 of Vouch Protocol). */
+    budgetMldsaPublicKey?: Uint8Array | string;
+    /** `false` takes a budget with one signature, made with 5.0.0 or older (new in 5.1.0 of Vouch Protocol). */
+    requirePostQuantum?: boolean;
+    agentDid: string;
+    now?: Date | string;
+    scope?: string;
+  }
 ): BudgetVerdict {
   const answer = limitsCall<LimitAnswer>({
     fn: 'budget.mandate',
     credential: credentialText(credential),
     publicKey: publicKeyMember(options.budgetPublicKey),
+    ...checkMembers({ mldsaPublicKey: options.budgetMldsaPublicKey, requirePostQuantum: options.requirePostQuantum }),
     agentDid: options.agentDid ?? null,
     now: protocolNow(options.now),
     mandate: mandate ?? null,

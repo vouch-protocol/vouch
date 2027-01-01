@@ -1105,10 +1105,13 @@ class RevocationRegistry {
 // grant of a chain must then hold its delegate's current epoch.
 class AuthorityEpochs {
  public:
-  // `trusted_json` is {authority DID: base64 Ed25519 key, or null for a
-  // did:key}, or a list of did:key DIDs.
-  explicit AuthorityEpochs(const std::string& trusted_json) try
-      : trusted_(guard_detail::Json::parse(trusted_json)) {
+  // `trusted_json` is {authority DID: {"ed25519": base64 key, or null for a
+  // did:key, "mldsa": "u" Multikey}}. A state carries two signatures and both
+  // are checked. require_post_quantum = false (new in 5.1.0) reads a state with
+  // one signature, made with 5.0.0 or older; a pin may then be the Ed25519 key
+  // alone, and `trusted_json` a list of did:key DIDs.
+  explicit AuthorityEpochs(const std::string& trusted_json, bool require_post_quantum = true) try
+      : trusted_(guard_detail::Json::parse(trusted_json)), require_post_quantum_(require_post_quantum) {
     bool empty;
     try {
       empty = trusted_.names().empty();
@@ -1132,6 +1135,7 @@ class AuthorityEpochs {
       request.set("trustedAuthorities", trusted_);
       request.set("nowIso", Json::text(guard_detail::protocol_time(std::chrono::system_clock::now())));
       request.set("clockSkewSeconds", Json::integer(30));
+      request.set("requirePostQuantum", Json::boolean(require_post_quantum_));
       const Json answer = Json::parse(verify_authority_state_bound(state_json, request.dump()));
       if (!answer.at("valid").as_boolean()) throw VouchError(refused);
       const Json& passport = answer.at("passport");
@@ -1180,6 +1184,7 @@ class AuthorityEpochs {
   }
 
   guard_detail::Json trusted_;
+  bool require_post_quantum_ = true;
   mutable std::mutex mutex_;
   std::map<std::string, std::map<std::string, int64_t>> highest_;  // subject, then authority
 };

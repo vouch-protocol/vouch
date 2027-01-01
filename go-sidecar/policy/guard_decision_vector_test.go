@@ -200,7 +200,7 @@ func publishedEpochs(t *testing.T, states []map[string]any) *signer.AuthorityEpo
 	for _, state := range states {
 		trusted[state["issuer"].(string)] = nil // a did:key holds its own key
 	}
-	epochs, err := signer.NewAuthorityEpochs(trusted)
+	epochs, err := signer.NewAuthorityEpochs(trusted, signer.AuthorityChecking{RequirePostQuantum: signer.Bool(false)})
 	if err != nil {
 		t.Fatal(err)
 	}

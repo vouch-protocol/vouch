@@ -1176,7 +1176,6 @@ def create_vitals_app(
                 return _refused("not_frozen", 409), "", ""
             named = proof_digest(proof)
             resource = f"agents/{did}/{named}"
-            # The owner's keys: pinned, or the ML-DSA key its card names.
             owner_rules = counter.owner_rules(card, signer.did)
             if owner_rules is None:
                 return _refused("not_the_owners_word", 403), "", ""
@@ -2404,8 +2403,8 @@ _NO_KEY_MESSAGE = (
 )
 
 
-def _vitals_identity(args: Any) -> Tuple[str, str, Optional[str]]:
-    """The vitals service's own DID, its private JWK, and the DID of an identity made
+def _vitals_identity(args: Any) -> Tuple[Any, Optional[str]]:
+    """The vitals service's own identity, and the DID of an identity made
     just now (None when none was made)."""
     from vouch.keys import KeyManager, passphrase_from_env
     from vouch.servers.common import (
@@ -2451,7 +2450,7 @@ def _vitals_identity(args: Any) -> Tuple[str, str, Optional[str]]:
                 f"vouch vitals with --did <its DID> and {PASSPHRASE_ENV} set"
             )
         raise VitalsSetupError(message) from None
-    return resolved.did, resolved.private_jwk, created
+    return resolved, created
 
 
 def _accepts_text(agents: Any, any_did_key: bool) -> str:
@@ -2604,8 +2603,9 @@ def build_vitals(args: Any) -> Tuple[FastAPI, str]:
         data_dir, [policy.file, None if revoked_list is None else revoked_list.path]
     )
     revocation, revocation_file = _revocation_registry(data_dir)
-    did, private_jwk, created = _vitals_identity(args)
-    signer = Signer(private_key=private_jwk, did=did)
+    identity, created = _vitals_identity(args)
+    did, private_jwk = identity.did, identity.private_jwk
+    signer = Signer(private_key=private_jwk, did=did, mldsa_keypair=identity.mldsa)
     quorum_members: Optional[List[str]] = None
     if quorum_listed:
         if did not in quorum_listed:
@@ -2616,6 +2616,7 @@ def build_vitals(args: Any) -> Tuple[FastAPI, str]:
         quorum_members = sorted(set(quorum_listed))
     agent_keys = _AgentKeys(agents)
     trusted = _trusted_authorities(getattr(args, "trusted_authorities", None) or [])
+    pinned = _owner_keys(getattr(args, "mldsa_keys", None) or [], trusted)
     try:
         lineage = LineageRegistry(
             path=os.path.join(data_dir, LINEAGE_FILE_NAME), exempt=list(agents)
@@ -2638,7 +2639,10 @@ def build_vitals(args: Any) -> Tuple[FastAPI, str]:
             max_request_age_seconds=int(settings.max_request_age),
             max_clock_skew_seconds=int(policy.credential.clock_skew),
             require_action_leaf_hashes=settings.require_action_leaf_hashes,
-            trusted_authorities=trusted or None,
+            trusted_authorities={**trusted, **pinned} or None,
+            require_post_quantum_authority_states=getattr(
+                args, "require_post_quantum_states", True
+            ),
             max_authority_state_seconds=int(getattr(args, "max_authority_state_seconds", 3600)),
             session_lineage=getattr(args, "session_lineage", None) or "report",
             lapse_requires_reset=bool(getattr(args, "lapse_requires_reset", False)),
@@ -2722,10 +2726,6 @@ def _counter(
         )
     pinned = list(getattr(args, "mldsa_keys", None) or [])
     if not getattr(args, "counter", False):
-        if pinned:
-            raise VitalsSetupError(
-                "--mldsa-key pins the ML-DSA key of a job card owner counted here: give --counter"
-            )
         return None, count_token
     if not trusted:
         raise VitalsSetupError(
@@ -2795,6 +2795,8 @@ def _counter(
             # The paused agents, kept the same way: a restart never lifts a
             # pause.
             pauses_file=folder + ".job-pauses.jsonl",
+            post_quantum_logs=getattr(args, "post_quantum_logs", True),
+            require_post_quantum_logs=getattr(args, "require_post_quantum_logs", True),
         )
         # The agents that get no job pass, kept next to the counter so a
         # restart never lifts a freeze.
@@ -2807,6 +2809,8 @@ def _counter(
             signer=signer,
             owner_key=getattr(members[0], "key_resolver", None) if members else None,
             anchor_folder=folder,
+            owner_keys=owner_keys,
+            **counter.log_rule,
         )
         for one in members:
             one.job_freezes = freezes

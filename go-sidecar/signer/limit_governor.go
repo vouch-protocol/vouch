@@ -50,58 +50,6 @@ func taskAsk(request map[string]any) (map[string]any, error) {
 	return out, nil
 }
 
-// attachUnsigned signs what a rule left to sign, with the identity rule
-// "attach". The Ed25519 key stays in the signer. A signer that holds an
-// ML-DSA key hands it to the core, which adds the ML-DSA proof beside the
-// Ed25519 one, so the record carries both.
-func attachUnsigned(s *Signer, unsigned map[string]any) (map[string]any, error) {
-	return attachWith(s, unsigned, true)
-}
-
-// attachWith is attachUnsigned; withMLDSA false gives the record the Ed25519
-// proof alone (an authority state, which the tools check with the governor key
-// they were given).
-func attachWith(s *Signer, unsigned map[string]any, withMLDSA bool) (map[string]any, error) {
-	input, _ := unsigned["signingInput"].(string)
-	signature, err := s.signInput(input)
-	if err != nil {
-		return nil, err
-	}
-	request := map[string]any{
-		"fn":        "attach",
-		"prepared":  unsigned["prepared"],
-		"publicKey": base64.StdEncoding.EncodeToString(s.PublicKeyEd25519()),
-		"signature": signature,
-	}
-	secrets := map[string][]byte{}
-	if withMLDSA && !isNilValue(s.mldsaPrivate) {
-		secret, err := s.mldsaPrivate.MarshalBinary()
-		if err != nil {
-			return nil, fmt.Errorf("marshal ML-DSA private: %w", err)
-		}
-		defer clear(secret)
-		public, err := s.mldsaPublic.MarshalBinary()
-		if err != nil {
-			return nil, fmt.Errorf("marshal ML-DSA public: %w", err)
-		}
-		request["mldsaPublicKey"] = b64std(public)
-		secrets["mldsaSecretKey"] = secret
-	}
-	raw, err := core.IdentityRulesSecret(request, secrets)
-	if err != nil {
-		return nil, coreError(err)
-	}
-	var out map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, err
-	}
-	var credential map[string]any
-	if err := decodeExact(out["credential"], &credential); err != nil {
-		return nil, err
-	}
-	return credential, nil
-}
-
 // ---------------------------------------------------------------------------
 // The owner's and a peer's side
 // ---------------------------------------------------------------------------
@@ -171,28 +119,28 @@ func ContentHash(content any) (string, error) { return hashedContent(content, "s
 // InputResource is the resource a credential for this content names.
 func InputResource(content any) (string, error) { return hashedContent(content, "resource") }
 
-func signedInput(kind string, s *Signer, params map[string]any, now time.Time) (map[string]any, error) {
+func signedInput(kind string, s *Signer, params map[string]any, now time.Time, postQuantum *bool) (map[string]any, error) {
 	unsigned, err := inputRule(kind, taskRecord(params, map[string]any{
 		"did": s.DID(), "now": nowOr(now),
 	}))
 	if err != nil {
 		return nil, err
 	}
-	return attachUnsigned(s, unsigned)
+	return attachUnsigned(s, unsigned, postQuantum)
 }
 
 // SignOwnerRequest is the owner's credential for a request. A zero now is now.
-func SignOwnerRequest(owner *Signer, content any, governorDID string, validSeconds int64, now time.Time) (map[string]any, error) {
+func SignOwnerRequest(owner *Signer, content any, governorDID string, validSeconds int64, now time.Time, options ...RecordSigning) (map[string]any, error) {
 	return signedInput("ownerRequest", owner,
-		taskContent(content, map[string]any{"governor": governorDID, "validSeconds": validSeconds}), now)
+		taskContent(content, map[string]any{"governor": governorDID, "validSeconds": validSeconds}), now, given(options).PostQuantum)
 }
 
 // PeerGrant is the owner's grant that lets a peer speak to the governor in
 // these scopes.
-func PeerGrant(owner *Signer, peerDID string, scopes []string, governorDID string, validSeconds int64, now time.Time) (map[string]any, error) {
+func PeerGrant(owner *Signer, peerDID string, scopes []string, governorDID string, validSeconds int64, now time.Time, options ...RecordSigning) (map[string]any, error) {
 	return signedInput("peerGrant", owner, map[string]any{
 		"peer": peerDID, "scopes": scopes, "governor": governorDID, "validSeconds": validSeconds,
-	}, now)
+	}, now, given(options).PostQuantum)
 }
 
 // PeerMessageOptions is what SignPeerMessage says about a message. Anchors say
@@ -203,6 +151,9 @@ type PeerMessageOptions struct {
 	Grant              any // the grant as a value or JSON text; nil for none
 	ValidSeconds       int64
 	Now                time.Time
+	// PostQuantum is as in RecordSigning: nil, the default, signs with both
+	// keys (new in 5.1.0).
+	PostQuantum *bool
 }
 
 // SignPeerMessage is a peer's credential for one message, under its grant.
@@ -210,7 +161,7 @@ func SignPeerMessage(peer *Signer, content any, opts PeerMessageOptions) (map[st
 	return signedInput("peerMessage", peer, taskContent(content, map[string]any{
 		"scope": opts.Scope, "governor": opts.GovernorDID, "anchors": opts.Anchors,
 		"grant": limitText(opts.Grant), "validSeconds": opts.ValidSeconds,
-	}), opts.Now)
+	}), opts.Now, opts.PostQuantum)
 }
 
 // ---------------------------------------------------------------------------
@@ -351,6 +302,9 @@ type CompileTaskOptions struct {
 	WorkerEpoch  *int64 // nil for none
 	Documents    any
 	Now          time.Time
+	// PostQuantum is as in RecordSigning: nil, the default, signs with both
+	// keys (new in 5.1.0).
+	PostQuantum *bool
 }
 
 // CompileTask checks a task policy against the levels of its request, and signs
@@ -402,7 +356,7 @@ func CompileTask(governor *Signer, opts CompileTaskOptions) (*TaskPlan, error) {
 		if !ok {
 			return nil, errNoCoreAnswer
 		}
-		grant, err := attachUnsigned(governor, one)
+		grant, err := attachUnsigned(governor, one, opts.PostQuantum)
 		if err != nil {
 			return nil, err
 		}
@@ -442,6 +396,9 @@ type GovernedCallOptions struct {
 	ValidSeconds int64 // 0 is 60 seconds
 	Documents    any
 	Now          time.Time
+	// PostQuantum is as in RecordSigning: nil, the default, signs with both
+	// keys (new in 5.1.0).
+	PostQuantum *bool
 }
 
 // SignGovernedCall signs one call under grant, the chain issued for tool.
@@ -483,10 +440,10 @@ func SignGovernedCall(worker *Signer, grant any, tool string, arguments any, opt
 		return nil, errNoCoreAnswer
 	}
 	call := &GovernedCall{}
-	if call.Credential, err = attachUnsigned(worker, step); err != nil {
+	if call.Credential, err = attachUnsigned(worker, step, opts.PostQuantum); err != nil {
 		return nil, err
 	}
-	if call.ReasonedAction, err = attachUnsigned(worker, reasoned); err != nil {
+	if call.ReasonedAction, err = attachUnsigned(worker, reasoned, opts.PostQuantum); err != nil {
 		return nil, err
 	}
 	return call, nil
@@ -754,7 +711,7 @@ func PublishTo(tools ...*AuthorityEpochs) PublishEpoch {
 
 // EndWorkerAuthority is the worker's next authority state, at afterEpoch + 1,
 // signed by the governor. validSeconds 0 is 300 seconds.
-func EndWorkerAuthority(governor *Signer, workerDID string, afterEpoch int64, validSeconds int, now time.Time) (map[string]any, error) {
+func EndWorkerAuthority(governor *Signer, workerDID string, afterEpoch int64, validSeconds int, now time.Time, options ...RecordSigning) (map[string]any, error) {
 	if afterEpoch < 0 {
 		return nil, errors.New("vouch: afterEpoch must be a whole number of zero or more")
 	}
@@ -768,7 +725,7 @@ func EndWorkerAuthority(governor *Signer, workerDID string, afterEpoch int64, va
 	if err != nil {
 		return nil, err
 	}
-	if err := governor.signRecord(state, "", now); err != nil {
+	if err := governor.signRecordWith(state, given(options).PostQuantum, now); err != nil {
 		return nil, err
 	}
 	return state, nil
@@ -798,6 +755,7 @@ type IssuingEpochs struct {
 	publish      PublishEpoch
 	store        LimitStore
 	validSeconds int64
+	postQuantum  *bool
 
 	mu      sync.Mutex
 	started map[string]bool
@@ -810,6 +768,9 @@ type IssuingEpochs struct {
 type IssuingEpochsOptions struct {
 	Store        LimitStore
 	ValidSeconds int64 // how long each published state lasts; 0 is 300 seconds
+	// PostQuantum is as in RecordSigning: nil, the default, signs with both
+	// keys (new in 5.1.0).
+	PostQuantum *bool
 }
 
 // NewIssuingEpochs takes the governor and the function that delivers each
@@ -817,7 +778,7 @@ type IssuingEpochsOptions struct {
 func NewIssuingEpochs(governor *Signer, publish PublishEpoch, opts IssuingEpochsOptions) *IssuingEpochs {
 	return &IssuingEpochs{
 		governor: governor, publish: publish, store: limitStoreOrDefault(opts.Store),
-		validSeconds: opts.ValidSeconds, started: map[string]bool{}, seen: map[string]int64{},
+		validSeconds: opts.ValidSeconds, postQuantum: opts.PostQuantum, started: map[string]bool{}, seen: map[string]int64{},
 	}
 }
 
@@ -983,9 +944,9 @@ func (e *IssuingEpochs) drive(op, worker string, unsure bool) (limitAnswer, erro
 			}
 			stored = map[string]any{step.Key: text}
 		case step.Next == "publish":
-			signed, err := attachWith(e.governor, map[string]any{
+			signed, err := attachUnsigned(e.governor, map[string]any{
 				"prepared": step.Prepared, "signingInput": step.SigningInput,
-			}, false)
+			}, e.postQuantum)
 			if err != nil {
 				return nil, err
 			}
@@ -1070,8 +1031,8 @@ func BuildDecisionRecord(params map[string]any) (map[string]any, error) {
 	return record, nil
 }
 
-// SignDecisionRecord is the record with the governor's proof.
-func SignDecisionRecord(record map[string]any, governor *Signer) (map[string]any, error) {
+// SignDecisionRecord is the record with the governor's two signatures.
+func SignDecisionRecord(record map[string]any, governor *Signer, options ...RecordSigning) (map[string]any, error) {
 	if _, signed := record["proof"]; signed {
 		return nil, errors.New("vouch: the record is signed already")
 	}
@@ -1079,7 +1040,7 @@ func SignDecisionRecord(record map[string]any, governor *Signer) (map[string]any
 		return nil, errors.New("vouch: the signer is not the record's governor")
 	}
 	out := taskRecord(record, nil)
-	if err := governor.signRecord(out, "", time.Time{}); err != nil {
+	if err := governor.signRecordWith(out, given(options).PostQuantum, time.Time{}); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -1088,11 +1049,12 @@ func SignDecisionRecord(record map[string]any, governor *Signer) (map[string]any
 // VerifyDecisionRecord is true for a well-formed record with the governor's
 // own proof, else false and why. The key is publicKey, or nil for the one a
 // did:key governor names.
-func VerifyDecisionRecord(record any, governorDID string, publicKey any) (bool, string, error) {
+func VerifyDecisionRecord(record any, governorDID string, publicKey any, options ...RecordChecking) (bool, string, error) {
 	request := map[string]any{"fn": "governor.verifyRecord", "record": limitText(record), "governor": governorDID}
 	if publicKey != nil {
 		request["publicKey"] = budgetKey(publicKey)
 	}
+	given(options).members(request)
 	answer, err := taskAsk(request)
 	if err != nil {
 		return false, "", err

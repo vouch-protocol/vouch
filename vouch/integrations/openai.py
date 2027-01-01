@@ -247,7 +247,12 @@ def signed_tool(
             async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
                 check_call(args, kwargs)
                 await _ask_first(settings, wrapper)
-                return await arun_signed(lambda: sign_call(args, kwargs), by=wrapper)
+                return await arun_signed(
+                    lambda: sign_call(args, kwargs),
+                    None,
+                    wrapper,
+                    lambda: this_call(args, kwargs).arguments,
+                )
 
             wrapper: Callable[..., Any] = async_wrapper
         else:
@@ -255,7 +260,12 @@ def signed_tool(
             @functools.wraps(func)
             def sync_wrapper(*args: Any, **kwargs: Any) -> Any:
                 check_call(args, kwargs)
-                return run_signed(lambda: sign_call(args, kwargs), by=wrapper)
+                return run_signed(
+                    lambda: sign_call(args, kwargs),
+                    None,
+                    wrapper,
+                    lambda: this_call(args, kwargs).arguments,
+                )
 
             wrapper = sync_wrapper
 

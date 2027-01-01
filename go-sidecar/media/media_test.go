@@ -29,6 +29,20 @@ func testSound(samples int) []byte {
 	return out
 }
 
+// oneSignature is request with the opt-out: the vectors hold records with one
+// signature.
+func oneSignature(request any) any {
+	members, _ := request.(map[string]any)
+	fn, _ := members["fn"].(string)
+	switch fn {
+	case "recordSign", "recordFinish", "provenanceSign", "attributionRecord", "attributionFinalize", "toolSign":
+		members["postQuantum"] = false
+	case "recordStep", "provenanceVerify", "replayCheck", "attributionVerify", "attributionBlame", "toolCheck":
+		members["requirePostQuantum"] = false
+	}
+	return request
+}
+
 func TestSharedVectors(t *testing.T) {
 	entries := map[string]func(any) ([]byte, error){
 		"media": core.MediaRules, "transport": core.TransportRules, "tool": core.ToolRules,
@@ -55,7 +69,7 @@ func TestSharedVectors(t *testing.T) {
 				}
 				answer, err = core.MediaBytes(c["request"], data)
 			} else {
-				answer, err = entries[c["rules"].(string)](c["request"])
+				answer, err = entries[c["rules"].(string)](oneSignature(c["request"]))
 			}
 			if c["error"] == true {
 				if err == nil {
@@ -71,6 +85,9 @@ func TestSharedVectors(t *testing.T) {
 			if err := json.Unmarshal(answer, &got); err != nil {
 				t.Fatal(err)
 			}
+			// The vectors are older than the member that names who was checked on
+			// one signature.
+			delete(got.(map[string]any), "oneSignature")
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("%s: %s", c["name"], answer)
 			}
@@ -109,12 +126,16 @@ func TestRecordRefusesTamperAndAnotherKey(t *testing.T) {
 	key, did := agent(t)
 	_, other := agent(t)
 	file := []byte("picture")
-	signed, err := media.SignImageNative(file, key.Seed(), media.Members{"did": did, "displayName": "Ana"})
+	signed, err := media.SignImageNative(file, key.Seed(), media.Members{"did": did, "displayName": "Ana", "postQuantum": false})
 	if err != nil {
 		t.Fatal(err)
 	}
 	record := signed["record"].(string)
 	valid := func(data []byte, record string, members media.Members) any {
+		if members == nil {
+			members = media.Members{}
+		}
+		members["requirePostQuantum"] = false
 		answer, err := media.VerifyImageNative(data, record, members, media.Host{})
 		if err != nil {
 			t.Fatal(err)
@@ -128,7 +149,7 @@ func TestRecordRefusesTamperAndAnotherKey(t *testing.T) {
 		valid(file, "not a record", nil) != false {
 		t.Error("record checks")
 	}
-	if _, err := media.SignImageNative(file, key.Seed(), media.Members{"did": other, "displayName": "Ana"}); err == nil {
+	if _, err := media.SignImageNative(file, key.Seed(), media.Members{"did": other, "displayName": "Ana", "postQuantum": false}); err == nil {
 		t.Error("signed for another key's DID")
 	}
 	sound := testSound(220_500)
@@ -196,12 +217,12 @@ func TestTransportAndTools(t *testing.T) {
 		t.Error("route", good, moved, replay)
 	}
 	tool := `{"name":"read","description":"Reads."}`
-	signed, err := tools.SignTool(tools.Members{"seedB64": seed, "did": did, "tool": tool})
+	signed, err := tools.SignTool(tools.Members{"seedB64": seed, "did": did, "tool": tool, "postQuantum": false})
 	if err != nil {
 		t.Fatal(err)
 	}
 	allowed := func(text string) any {
-		answer, err := tools.CheckTool(tools.Members{"tool": text, "publishers": map[string]any{did: did}})
+		answer, err := tools.CheckTool(tools.Members{"tool": text, "publishers": map[string]any{did: did}, "requirePostQuantum": false})
 		if err != nil {
 			t.Fatal(err)
 		}

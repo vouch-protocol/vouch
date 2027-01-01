@@ -231,7 +231,8 @@ def publisher():
     pair = generate_identity("tools.example.com")
     signer = Signer(private_key=pair.private_key_jwk, did=pair.did)
     tool = {"name": "pay", "description": "Pay a bill", "inputSchema": {"type": "object"}}
-    return pair, sign_tool(signer, tool)
+    # A module fixture is made before each test's Ed25519-only defaults are set.
+    return pair, sign_tool(signer, tool, post_quantum=False)
 
 
 def _forms(pair):

@@ -43,6 +43,13 @@ public sealed class TaskRequest
 
     /// <summary>When. Left out: now.</summary>
     public DateTimeOffset? Now { get; init; }
+
+    /// <summary>
+    /// Sign with both keys, Ed25519 and ML-DSA (true by default, new in 5.1.0). A signer with
+    /// no ML-DSA key is refused: <c>vouch init --add-post-quantum-key</c> adds one. False signs
+    /// with the Ed25519 key alone.
+    /// </summary>
+    public bool PostQuantum { get; init; } = true;
 }
 
 /// <summary>A compiled task: the signed grant chain for each tool, where each argument came from, and the hash of the policy.</summary>
@@ -81,6 +88,13 @@ public sealed class GovernedCallOptions
 
     /// <summary>When. Left out: now.</summary>
     public DateTimeOffset? Now { get; init; }
+
+    /// <summary>
+    /// Sign with both keys, Ed25519 and ML-DSA (true by default, new in 5.1.0). A signer with
+    /// no ML-DSA key is refused: <c>vouch init --add-post-quantum-key</c> adds one. False signs
+    /// with the Ed25519 key alone.
+    /// </summary>
+    public bool PostQuantum { get; init; } = true;
 }
 
 /// <summary>A signed call and its Reasoned Action Proof.</summary>
@@ -189,7 +203,7 @@ public static class Governor
     /// <summary>The resource that a credential for this content names.</summary>
     public static string InputResource(JsonNode content) => Hashed(content, "resource");
 
-    private static string SignedRequest(string kind, AgentIdentity signer, DateTimeOffset? now,
+    private static string SignedRequest(string kind, AgentIdentity signer, DateTimeOffset? now, bool postQuantum,
         params (string Name, JsonNode? Value)[] members)
     {
         JsonObject request = LimitRules.Request(members);
@@ -197,27 +211,27 @@ public static class Governor
         request["kind"] = kind;
         request["did"] = signer.Did;
         request["now"] = LimitRules.Now(now);
-        return LimitRules.Json(LimitRules.Attach(signer, LimitRules.Ask(request), true))!;
+        return LimitRules.Json(LimitRules.Attach(signer, LimitRules.Ask(request), postQuantum))!;
     }
 
     /// <summary>The owner's credential for a request.</summary>
     public static string SignOwnerRequest(AgentIdentity owner, JsonNode content, string governorDid, long validSeconds,
-        DateTimeOffset? now = null)
-        => SignedRequest("ownerRequest", owner, now, ("content", content.DeepClone()), ("governor", governorDid),
+        DateTimeOffset? now = null, bool postQuantum = true)
+        => SignedRequest("ownerRequest", owner, now, postQuantum, ("content", content.DeepClone()), ("governor", governorDid),
             ("validSeconds", validSeconds));
 
     /// <summary>The owner's grant that lets a peer speak to the governor in these scopes.</summary>
     public static string PeerGrant(AgentIdentity owner, string peerDid, IReadOnlyList<string> scopes, string governorDid,
-        long validSeconds, DateTimeOffset? now = null)
-        => SignedRequest("peerGrant", owner, now, ("peer", peerDid), ("scopes", LimitRules.Texts(scopes)),
+        long validSeconds, DateTimeOffset? now = null, bool postQuantum = true)
+        => SignedRequest("peerGrant", owner, now, postQuantum, ("peer", peerDid), ("scopes", LimitRules.Texts(scopes)),
             ("governor", governorDid), ("validSeconds", validSeconds));
 
     /// <summary>A peer's credential for one message, under its grant, saying what it read.</summary>
     /// <param name="anchors">A JSON array of what the message rests on.</param>
     /// <param name="grant">The grant from <see cref="PeerGrant"/>.</param>
     public static string SignPeerMessage(AgentIdentity peer, JsonNode content, string scope, string governorDid,
-        string anchors, string? grant, long validSeconds, DateTimeOffset? now = null)
-        => SignedRequest("peerMessage", peer, now, ("content", content.DeepClone()), ("scope", scope),
+        string anchors, string? grant, long validSeconds, DateTimeOffset? now = null, bool postQuantum = true)
+        => SignedRequest("peerMessage", peer, now, postQuantum, ("content", content.DeepClone()), ("scope", scope),
             ("governor", governorDid), ("validSeconds", validSeconds), ("grant", grant),
             ("anchors", LimitRules.Array(anchors, "anchors")));
 
@@ -239,7 +253,7 @@ public static class Governor
             var chain = new JsonArray();
             foreach (JsonNode? link in standing is JsonArray links ? links.ToArray() : new[] { standing })
                 chain.Add(link?.DeepClone());
-            chain.Add(LimitRules.Attach(governor, LimitRules.Obj(grant.Value), true));
+            chain.Add(LimitRules.Attach(governor, LimitRules.Obj(grant.Value), task.PostQuantum));
             grants[grant.Key] = LimitRules.Json(chain)!;
         }
         return new TaskPlan(grants, LimitRules.Json(answer["sources"])!, LimitRules.Text(answer["policyHash"]),
@@ -253,6 +267,8 @@ public static class Governor
         string target, string anchors, GovernedCallOptions? options = null)
     {
         options ??= new GovernedCallOptions();
+        // Refused before anything is sealed with the escrow.
+        if (options.PostQuantum) LimitRules.SecondKey(worker);
         JsonObject request = LimitRules.Request(
             ("fn", "governor.prepareCall"), ("grant", grant), ("tool", tool), ("arguments", arguments),
             ("target", target), ("did", worker.Did), ("now", LimitRules.Now(options.Now)),
@@ -268,8 +284,8 @@ public static class Governor
             request["signNow"] = LimitRules.Now(options.Now);
             step = LimitRules.Ask(request);
         }
-        return new GovernedCall(LimitRules.Json(LimitRules.Attach(worker, step, true))!,
-            LimitRules.Json(LimitRules.Attach(worker, LimitRules.Obj(step["reasonedAction"]), true))!);
+        return new GovernedCall(LimitRules.Json(LimitRules.Attach(worker, step, options.PostQuantum))!,
+            LimitRules.Json(LimitRules.Attach(worker, LimitRules.Obj(step["reasonedAction"]), options.PostQuantum))!);
     }
 
     /// <summary>A publish function for tools this program can call: every tool gets the state, and the answer is the epoch each one holds.</summary>
@@ -317,22 +333,27 @@ public static class Governor
             ("grants", grants)))["record"])!;
     }
 
-    /// <summary>The record with the governor's proof.</summary>
-    public static string SignDecisionRecord(string record, AgentIdentity governor)
+    /// <summary>The record signed by the governor, with both its keys unless <paramref name="postQuantum"/> is false.</summary>
+    /// <exception cref="VouchException">The governor cannot make both signatures.</exception>
+    public static string SignDecisionRecord(string record, AgentIdentity governor, bool postQuantum = true)
     {
         JsonObject read = LimitRules.Object(record, "record");
         if (read.ContainsKey("proof")) throw new ArgumentException("the record is signed already");
         if (LimitRules.MaybeText(read["governor"]) != governor.Did)
             throw new ArgumentException("the signer is not the record's governor");
-        return LimitRules.Json(LimitRules.WithProof(governor, read, DateTimeOffset.UtcNow))!;
+        return LimitRules.Json(LimitRules.SignRecord(governor, read, DateTimeOffset.UtcNow, postQuantum))!;
     }
 
     /// <summary>Check a signed record.</summary>
-    /// <param name="publicKey">The governor's key. Left out: the one a did:key names.</param>
-    public static DecisionCheck VerifyDecisionRecord(string record, string governorDid, string? publicKey = null)
+    /// <param name="publicKey">The governor's Ed25519 key. Left out: the one a did:key names.</param>
+    /// <param name="mldsaPublicKey">The governor's ML-DSA key, a "u" Multikey, from a place you trust (new in 5.1.0).</param>
+    /// <param name="requirePostQuantum">False reads a record with one signature, made with 5.0.0 or older (new in 5.1.0).</param>
+    public static DecisionCheck VerifyDecisionRecord(string record, string governorDid, string? publicKey = null,
+        string? mldsaPublicKey = null, bool requirePostQuantum = true)
     {
         JsonObject answer = LimitRules.Ask(LimitRules.Request(
-            ("fn", "governor.verifyRecord"), ("record", record), ("governor", governorDid), ("publicKey", publicKey)));
+            ("fn", "governor.verifyRecord"), ("record", record), ("governor", governorDid), ("publicKey", publicKey),
+            ("mldsaPublicKey", mldsaPublicKey), ("requirePostQuantum", JsonValue.Create(requirePostQuantum))));
         return new DecisionCheck(LimitRules.Bool(answer["ok"]), LimitRules.MaybeText(answer["reason"]));
     }
 }
@@ -629,6 +650,7 @@ public sealed class IssuingEpochs
     private readonly Func<string, IReadOnlyList<long>?> _publish;
     private readonly ILimitStore _store;
     private readonly long? _validSeconds;
+    private readonly bool _postQuantum;
     private readonly HashSet<string> _started = new(StringComparer.Ordinal);
     // For each worker, the highest epoch the tools answered this object.
     private readonly Dictionary<string, long> _seen = new(StringComparer.Ordinal);
@@ -637,13 +659,15 @@ public sealed class IssuingEpochs
     /// <param name="publish">Delivers a signed state (JSON text) to every tool and answers with the epoch each one holds, see <see cref="Governor.PublishTo"/>.</param>
     /// <param name="store">Where the epochs are kept. Left out: the process's memory store.</param>
     /// <param name="validSeconds">How long each published state lasts. Left out: 300 seconds.</param>
+    /// <param name="postQuantum">Sign each state with both keys (true by default, new in 5.1.0). A governor with no ML-DSA key is then refused.</param>
     public IssuingEpochs(AgentIdentity governor, Func<string, IReadOnlyList<long>?> publish, ILimitStore? store = null,
-        long? validSeconds = null)
+        long? validSeconds = null, bool postQuantum = true)
     {
         _governor = governor ?? throw new ArgumentNullException(nameof(governor));
         _publish = publish ?? throw new ArgumentNullException(nameof(publish));
         _store = LimitRules.StoreOrShared(store);
         _validSeconds = validSeconds;
+        _postQuantum = postQuantum;
     }
 
     private bool Unsure(string worker) => Unstored.ContainsKey((_governor.Did, worker));
@@ -755,7 +779,7 @@ public sealed class IssuingEpochs
             }
             else if (next == "publish")
             {
-                published = Told(LimitRules.Json(LimitRules.Attach(_governor, step))!);
+                published = Told(LimitRules.Json(LimitRules.Attach(_governor, step, _postQuantum))!);
                 state = step["state"];
                 stored = null;
             }

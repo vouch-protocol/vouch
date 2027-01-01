@@ -17,6 +17,10 @@
 // text. A thrown VouchError is a refusal.
 //
 // New in 5.0.0.
+//
+// New in 5.1.0: what is signed here carries two signatures, Ed25519 and ML-DSA.
+// A signer that cannot make both is refused; post_quantum = false signs with
+// the Ed25519 key alone.
 
 #ifndef VOUCH_GOVERNOR_HPP
 #define VOUCH_GOVERNOR_HPP
@@ -86,10 +90,10 @@ inline Json input(const char* kind, Json request) {
 }
 
 inline std::string signed_input(const char* kind, const RecordSigner& signer, Json request,
-                                const std::optional<Time>& now) {
+                                const std::optional<Time>& now, bool post_quantum) {
   request.set("did", text_of(signer.did()));
   request.set("now", time_of(now));
-  return limits_detail::attach_both(signer, input(kind, std::move(request))).dump();
+  return limits_detail::attach(signer, input(kind, std::move(request)), post_quantum).dump();
 }
 
 inline Policy policy_from(const Json& answer) {
@@ -145,27 +149,27 @@ inline std::string input_resource(const std::string& content_json) {
 // The owner's credential for a request.
 inline std::string sign_owner_request(const RecordSigner& owner, const std::string& content_json,
                                       const std::string& governor_did, int64_t valid_seconds = 300,
-                                      const std::optional<std::chrono::system_clock::time_point>& now = std::nullopt) {
+                                      const std::optional<std::chrono::system_clock::time_point>& now = std::nullopt, bool post_quantum = true) {
   using namespace governor_detail;
   Json request = object();
   request.set("content", limits_detail::parsed(content_json));
   request.set("governor", text_of(governor_did));
   request.set("validSeconds", Json::integer(valid_seconds));
-  return signed_input("ownerRequest", owner, std::move(request), now);
+  return signed_input("ownerRequest", owner, std::move(request), now, post_quantum);
 }
 
 // The owner's grant that lets a peer speak to the governor in these scopes.
 inline std::string peer_grant(const RecordSigner& owner, const std::string& peer_did,
                               const std::vector<std::string>& scopes, const std::string& governor_did,
                               int64_t valid_seconds,
-                              const std::optional<std::chrono::system_clock::time_point>& now = std::nullopt) {
+                              const std::optional<std::chrono::system_clock::time_point>& now = std::nullopt, bool post_quantum = true) {
   using namespace governor_detail;
   Json request = object();
   request.set("peer", text_of(peer_did));
   request.set("scopes", limits_detail::strings(scopes));
   request.set("governor", text_of(governor_did));
   request.set("validSeconds", Json::integer(valid_seconds));
-  return signed_input("peerGrant", owner, std::move(request), now);
+  return signed_input("peerGrant", owner, std::move(request), now, post_quantum);
 }
 
 // A peer's credential for one message, under its grant, saying what it read.
@@ -174,7 +178,7 @@ inline std::string sign_peer_message(const RecordSigner& peer, const std::string
                                      const std::string& anchors_json,
                                      const std::optional<std::string>& grant_json = std::nullopt,
                                      int64_t valid_seconds = 300,
-                                     const std::optional<std::chrono::system_clock::time_point>& now = std::nullopt) {
+                                     const std::optional<std::chrono::system_clock::time_point>& now = std::nullopt, bool post_quantum = true) {
   using namespace governor_detail;
   Json request = object();
   request.set("content", limits_detail::parsed(content_json));
@@ -183,7 +187,7 @@ inline std::string sign_peer_message(const RecordSigner& peer, const std::string
   request.set("anchors", limits_detail::parsed(anchors_json));
   if (grant_json) request.set("grant", text_of(*grant_json));
   request.set("validSeconds", Json::integer(valid_seconds));
-  return signed_input("peerMessage", peer, std::move(request), now);
+  return signed_input("peerMessage", peer, std::move(request), now, post_quantum);
 }
 
 // -- input levels ------------------------------------------------------------------
@@ -295,7 +299,7 @@ struct TaskPlan {
 // policy compiler returned, `assignment` what InputLevels::assign said, and
 // `standing` the grant (or chain) the governor holds.
 inline TaskPlan compile_task(const RecordSigner& governor, const std::string& params_json,
-                             const std::optional<std::chrono::system_clock::time_point>& now = std::nullopt) {
+                             const std::optional<std::chrono::system_clock::time_point>& now = std::nullopt, bool post_quantum = true) {
   using namespace governor_detail;
   Json request = limits_detail::request_of(params_json);
   const Json* held = request.find("standing");
@@ -314,7 +318,7 @@ inline TaskPlan compile_task(const RecordSigner& governor, const std::string& pa
       Json chain = object();
       chain.set("fn", text_of("grantChain"));
       chain.set("parent", standing);
-      chain.set("grant", limits_detail::attach_both(governor, grants.at(tool)));
+      chain.set("grant", limits_detail::attach(governor, grants.at(tool), post_quantum));
       char* err = nullptr;
       const std::string answer = detail::take(vouch_grant_chain_rules(detail::cstr(chain.dump()), &err), err);
       const Json made = Json::parse(answer);
@@ -344,6 +348,9 @@ struct CallSigning {
   std::function<std::string(const std::string& agent_did, const std::string& digest)> escrow;
   std::optional<int64_t> valid_seconds;  // 60 seconds when left out
   std::optional<std::chrono::system_clock::time_point> now;
+  // Two signatures, Ed25519 and ML-DSA. false signs with the Ed25519 key alone.
+  // New in 5.1.0.
+  bool post_quantum = true;
 };
 
 // The worker signs one call under `grant_json`, the chain issued for `tool`.
@@ -353,6 +360,8 @@ inline GovernedCall sign_governed_call(const RecordSigner& worker, const std::st
                                        const std::string& target, const std::string& anchors_json,
                                        const CallSigning& options = CallSigning()) {
   using namespace governor_detail;
+  // A worker that cannot sign is refused before the reason is sealed.
+  if (options.post_quantum) limits_detail::second_key(worker);
   Json request = object();
   request.set("grant", text_of(grant_json));
   request.set("tool", text_of(tool));
@@ -379,8 +388,9 @@ inline GovernedCall sign_governed_call(const RecordSigner& worker, const std::st
     step = limits_detail::rule("governor.prepareCall", std::move(request));
   }
   GovernedCall out;
-  out.credential = limits_detail::attach_both(worker, step).dump();
-  out.reasoned_action = limits_detail::attach_both(worker, limits_detail::at(step, "reasonedAction")).dump();
+  out.credential = limits_detail::attach(worker, step, options.post_quantum).dump();
+  out.reasoned_action =
+      limits_detail::attach(worker, limits_detail::at(step, "reasonedAction"), options.post_quantum).dump();
   return out;
 }
 
@@ -593,7 +603,7 @@ inline Publish publish_to(std::vector<std::shared_ptr<AuthorityEpochs>> tools) {
 // governor.
 inline std::string end_worker_authority(
     const RecordSigner& governor, const std::string& worker_did, uint64_t after_epoch,
-    uint32_t valid_seconds = 300, const std::optional<std::chrono::system_clock::time_point>& now = std::nullopt) {
+    uint32_t valid_seconds = 300, const std::optional<std::chrono::system_clock::time_point>& now = std::nullopt, bool post_quantum = true) {
   using namespace governor_detail;
   if (worker_did.empty()) throw VouchError("worker_did is required");
   if (after_epoch >= (uint64_t{1} << 53) - 1) throw VouchError("after_epoch is too large");
@@ -610,7 +620,7 @@ inline std::string end_worker_authority(
   request.set("subjectDid", text_of(worker_did));
   const Json state = limits_detail::checked(
       [&] { return Json::parse(authority_state_rules(request.dump())); });
-  return limits_detail::with_proof(governor, state, now).dump();
+  return limits_detail::sign_record(governor, state, now, post_quantum).dump();
 }
 
 // The governor's side of each worker's epoch: stored, published to every tool,
@@ -624,6 +634,12 @@ class IssuingEpochs {
   IssuingEpochs& store(std::shared_ptr<LimitStore> own) {
     if (!own) throw VouchError("the epochs need a store");
     store_ = std::move(own);
+    return *this;
+  }
+  // Each state carries two signatures. false signs with the Ed25519 key alone.
+  // New in 5.1.0.
+  IssuingEpochs& post_quantum(bool both) {
+    post_quantum_ = both;
     return *this;
   }
   // How long each published state lasts. 300 seconds when left out.
@@ -765,7 +781,7 @@ class IssuingEpochs {
         stored = limits_detail::read_stored(*store_, limits_detail::at(step, "key"));
         if (!stored) return limits_detail::at(step, "ifFailed");
       } else if (next == "publish") {
-        const Json signed_state = limits_detail::attach(governor_, step);
+        const Json signed_state = limits_detail::attach(governor_, step, post_quantum_);
         published = told(signed_state.dump());
         state = limits_detail::at(step, "state");
         stored.reset();
@@ -810,6 +826,7 @@ class IssuingEpochs {
   Publish publish_;
   std::shared_ptr<LimitStore> store_;
   std::optional<int64_t> valid_seconds_;
+  bool post_quantum_ = true;
   std::mutex mutex_;
   std::set<std::string> started_;
   std::map<std::string, uint64_t> seen_;  // the highest epoch the tools answered this object
@@ -827,8 +844,10 @@ inline std::string build_decision_record(const std::string& params_json) {
   return limits_detail::at(limits_detail::rule("governor.record", std::move(request)), "record").dump();
 }
 
-// The record with the governor's proof.
-inline std::string sign_decision_record(const std::string& record_json, const RecordSigner& governor) {
+// The record signed by the governor: two signatures, or with post_quantum false
+// the Ed25519 one alone.
+inline std::string sign_decision_record(const std::string& record_json, const RecordSigner& governor,
+                                        bool post_quantum = true) {
   using namespace governor_detail;
   const Json record = limits_detail::parsed(record_json);
   limits_detail::checked([&] {
@@ -838,7 +857,7 @@ inline std::string sign_decision_record(const std::string& record_json, const Re
     }
     return 0;
   });
-  return limits_detail::with_proof(governor, record, std::nullopt).dump();
+  return limits_detail::sign_record(governor, record, std::nullopt, post_quantum).dump();
 }
 
 struct RecordVerdict {
@@ -848,15 +867,21 @@ struct RecordVerdict {
   explicit operator bool() const noexcept { return ok; }
 };
 
-// Whether a record is well formed and has the governor's own proof. The key is
-// `public_key`, or the one a did:key governor names.
+// Whether a record is well formed and has the governor's own signatures. The
+// Ed25519 key is `public_key`, or the one a did:key governor names, and the
+// ML-DSA key is `mldsa_public_key`. require_post_quantum = false reads a record
+// with one signature, made with 5.0.0 or older.
 inline RecordVerdict verify_decision_record(const std::string& record_json, const std::string& governor_did,
-                                            const std::optional<std::string>& public_key = std::nullopt) {
+                                            const std::optional<std::string>& public_key = std::nullopt,
+                                            const std::optional<std::string>& mldsa_public_key = std::nullopt,
+                                            bool require_post_quantum = true) {
   using namespace governor_detail;
   Json request = object();
   request.set("record", text_of(record_json));
   request.set("governor", text_of(governor_did));
   if (public_key) request.set("publicKey", text_of(*public_key));
+  if (mldsa_public_key) request.set("mldsaPublicKey", text_of(*mldsa_public_key));
+  request.set("requirePostQuantum", Json::boolean(require_post_quantum));
   const Json answer = limits_detail::rule("governor.verifyRecord", std::move(request));
   return limits_detail::checked([&] {
     const Json* reason = answer.find("reason");

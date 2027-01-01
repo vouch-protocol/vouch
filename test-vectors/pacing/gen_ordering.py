@@ -95,7 +95,12 @@ def trusted(log_head, *, key=LOG.jwk, log_id=LOG_ID) -> dict:
 
 
 def log_of(spec: dict) -> o.TrustedLog:
-    return o.TrustedLog(public_key=spec["publicKey"], log_id=spec["logId"], head=spec.get("head"))
+    return o.TrustedLog(
+        public_key=spec["publicKey"],
+        log_id=spec["logId"],
+        head=spec.get("head"),
+        require_post_quantum=False,
+    )
 
 
 def positions_json(positions, evidence) -> list:
