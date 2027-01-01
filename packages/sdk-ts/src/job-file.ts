@@ -12,11 +12,14 @@
  * A take holds the lock file `.vouch-job.lock` in the folder of every line it
  * touches, in the order of their key hex, so two takes never wait on each
  * other. The core takes the same lock file (and the system's `flock`, which
- * Node does not have), so they take turns. Writes go in the order that errs
- * toward counting more: the count first, then the value, then the
- * credential. What an earlier take was writing for a line is deleted before the
- * line is read, so a take that lost its lock can no longer put it in place
- * (`inTurns` in ./guard/revoking says why the order matters).
+ * Node does not have), so they take turns. Writes go in this order: the
+ * credential, then the count, then the value. A take that ends between two of
+ * them never lets more through: with the credential kept and nothing counted,
+ * the same call sent again is refused as used, and a new one takes the slot;
+ * with the count kept and not the value, the line counts one more. What an
+ * earlier take was writing for a line is deleted before the line is read, so
+ * a take that lost its lock can no longer put it in place (`inTurns` in
+ * ./guard/revoking says why the order matters).
  *
  * Node only. On Windows a file's mode does nothing, and the access list
  * decides who may change the folder. Node cannot read or set one itself, so
@@ -588,6 +591,9 @@ export class FileJobStore implements JobStore {
         makeFolder(fs, pathOf().join(folder, 'v'));
         held.push(lockLine(fs, folder, LOCK_WAIT_MS));
       }
+      // Before anything is counted, so a member that cannot be kept refuses
+      // the call with nothing used.
+      this.recordMembers(fs, check);
       // Everything below is decided on what the store holds now.
       const stored: Record<string, Obj> = {};
       for (const take of takes) {
@@ -639,14 +645,35 @@ export class FileJobStore implements JobStore {
           }
           out.usedApproval = step.useApproval;
         }
-        for (const write of step.writes ?? []) {
-          const folder = this.at('lines', write.keyHex);
-          const count = pathOf().join(folder, 'count');
-          replaceUnder(fs, turn, count, count, JSON.stringify({ n: write.n, total: write.total }), held);
-          if (typeof write.value === 'string') makeNew(fs, pathOf().join(folder, 'v', write.value), '');
-        }
-        // Cannot happen under the locks; counted already, so refuse.
+        // The credential before the count: a take that ends between the two
+        // has counted nothing, and the same call sent again is refused as
+        // used, so it is never counted twice.
+        // Cannot happen under the locks; nothing is counted, so refuse.
         if (!makeNew(fs, credPath, '')) return { answer: 'already_used' };
+        try {
+          for (const write of step.writes ?? []) {
+            const folder = this.at('lines', write.keyHex);
+            const count = pathOf().join(folder, 'count');
+            replaceUnder(fs, turn, count, count, JSON.stringify({ n: write.n, total: write.total }), held);
+            if (typeof write.value === 'string') makeNew(fs, pathOf().join(folder, 'v', write.value), '');
+          }
+        } catch (error) {
+          // Another take has the lock and nothing was counted: the credential
+          // goes, so this take can start again. Should it stay, the take
+          // that starts again refuses the call as used.
+          // A credential that cannot be deleted stays: the error is the
+          // take's own, with that said after it.
+          if (turn.lost && !turn.wrote) {
+            try {
+              fs.rmSync(credPath, { force: true });
+            } catch (cleanup) {
+              if (error instanceof Error) {
+                error.message += `. ${credPath} could not be deleted, so this call is refused as used: ${messageOf(cleanup)}`;
+              }
+            }
+          }
+          throw error;
+        }
       } else if (step.newRequest !== undefined && step.newRequest !== null) {
         out.request = this.fileRequest(fs, turn, held, requestKey, step.newRequest);
       } else if (step.request !== undefined && step.request !== null) {
@@ -655,7 +682,6 @@ export class FileJobStore implements JobStore {
     } finally {
       for (const lock of held.reverse()) lock.release();
     }
-    this.recordMembers(fs, check);
     return out;
   }
 

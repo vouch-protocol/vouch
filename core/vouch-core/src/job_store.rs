@@ -37,9 +37,11 @@
 //! only the computer's owner can do that, since nobody else may write in it
 //! or in the folders above it.
 //!
-//! Writes go in the order that errs toward counting more: the count first,
-//! then the value, then the credential. A crash between two of them leaves a
-//! line that counts one more than was used, never one less.
+//! Writes go in this order: the credential, then the count, then the value.
+//! A crash between two of them never lets more through: with the credential
+//! kept and nothing counted, the same call sent again is refused as used, and
+//! a new one takes the slot; with the count kept and not the value, the line
+//! counts one more than was used, never one less.
 //!
 //! A lock can be taken away from a take that stood still for a long time. The
 //! steps of a take therefore go in the order [`crate::revoked_file`] gives:
@@ -670,6 +672,9 @@ impl Store {
             make_folder(&folder.join("v"))?;
             held.push(lock_line(&folder, self.lock_wait)?);
         }
+        // Before anything is counted, so a member that cannot be kept refuses
+        // the call with nothing used.
+        self.record_members(check)?;
         // Everything below is decided on what the store holds now.
         let mut stored = Map::new();
         for (take, key) in takes
@@ -730,29 +735,49 @@ impl Store {
                 let _ = fs::remove_file(self.root.join("calls").join(&request_key));
                 out["usedApproval"] = json!(id);
             }
-            for write in step["writes"].as_array().into_iter().flatten() {
-                let key = write["keyHex"].as_str().unwrap_or_default();
-                let folder = self.root.join("lines").join(key);
-                let count = json!({"n": write["n"], "total": write["total"]});
-                let count = count.to_string();
-                let path = folder.join(COUNT);
-                replace_under(turn, &path, &path, count.as_bytes(), &held)?;
-                if let Some(value) = write.get("value").and_then(Value::as_str) {
-                    make_new(&folder.join("v").join(value), b"")?;
-                }
-            }
+            // The credential before the count: a take that ends between the
+            // two has counted nothing, and the same call sent again is refused
+            // as used, so it is never counted twice.
             if !make_new(&cred_path, b"")? {
-                // Cannot happen under the locks; counted already, so refuse.
+                // Cannot happen under the locks; nothing is counted, so refuse.
                 return Ok(json!({"answer": "already_used"}));
             }
+            let counted = self.write_counts(turn, &step, &held);
+            if counted.is_err() && turn.starts_again() {
+                // Another take has the lock and nothing was counted: the
+                // credential goes, so this take can start again. Should it
+                // stay, the take that starts again refuses the call as used.
+                let _ = fs::remove_file(&cred_path);
+            }
+            counted?;
         } else if let Some(made) = step.get("newRequest") {
             out["request"] = json!(self.file_request(turn, &held, &request_key, made)?);
         } else if let Some(n) = step.get("request") {
             out["request"] = n.clone();
         }
         drop(held);
-        self.record_members(check)?;
         Ok(out)
+    }
+
+    /// The counts and values a take that is allowed writes, under `held`.
+    fn write_counts(
+        &self,
+        turn: &Turn,
+        step: &Value,
+        held: &[LineLock],
+    ) -> core::result::Result<(), String> {
+        for write in step["writes"].as_array().into_iter().flatten() {
+            let key = write["keyHex"].as_str().unwrap_or_default();
+            let folder = self.root.join("lines").join(key);
+            let count = json!({"n": write["n"], "total": write["total"]});
+            let count = count.to_string();
+            let path = folder.join(COUNT);
+            replace_under(turn, &path, &path, count.as_bytes(), held)?;
+            if let Some(value) = write.get("value").and_then(Value::as_str) {
+                make_new(&folder.join("v").join(value), b"")?;
+            }
+        }
+        Ok(())
     }
 }
 

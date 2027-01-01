@@ -3159,7 +3159,7 @@ from vouch.policy import Rules
 rules = Rules(target="acme-dev", roots=[owner.did])  # owner.did is your DID
 for action in ("crm_lookup", "send_email", "deploy"):
     rules = rules.allow(action, resource="job:*/*")
-guard = Guard(rules)
+guard = Guard(rules.trust_key(owner))  # a did:key owner: pin both its keys
 
 
 @require(guard, action="crm_lookup")
