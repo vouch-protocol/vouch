@@ -62,7 +62,7 @@ from typing import (
     Union,
 )
 
-from vouch import _person, _wrapped
+from vouch import _autogen_save, _person, _wrapped
 from vouch._operator_grant import (
     OperatorGrantError,
     Under,
@@ -739,6 +739,7 @@ def run_signed(
     Raises:
       SigningRefusedError: the call must not run.
     """
+    _autogen_save.guard()  # see vouch._autogen_save
     try:
         check, tool = prepare()
         if check is not None:
@@ -760,6 +761,7 @@ async def arun_signed(
     named: Optional[Callable[[], Mapping[str, Any]]] = None,
 ) -> Any:
     """:func:`run_signed` for a tool that is awaited."""
+    _autogen_save.guard()  # see vouch._autogen_save
     try:
         check, tool = prepare()
         if check is not None:
@@ -2531,6 +2533,9 @@ def mark_signed(
     wrapper.__vouch_signed__ = True
     if original is not None:
         wrapper.__wrapped__ = original
+    # AutoGen would save a tool made from it as source code, and load it back
+    # unsigned: it refuses to save one.
+    _autogen_save.guard()
 
 
 def has_options(*values: Any, **named: Any) -> bool:

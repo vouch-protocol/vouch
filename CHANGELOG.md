@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A signed OpenAI Agents tool keeps the SDK's approval and argument handling.** `sign_tools()` now signs inside the runner the SDK made for the tool, and keeps that runner. For a tool the SDK runs in a way Vouch Protocol does not know, `sign_tools()` signs nothing and the error says what to do: sign the function first, as in `function_tool(signed_tool(fn))`.
+- **A signed CrewAI tool is not restored from a checkpoint.** CrewAI would bring it back without its signer, or with the wrong one. Restoring it is now refused, with an error that says so. Make the tool again after you load the checkpoint, and sign it again. A tool you didn't sign restores as before.
+- **A signed AutoGen `FunctionTool` is not saved.** AutoGen saves a tool as its source code, and would load it back unsigned. So `dump_component()` now refuses and says why. This covers a tool made from a function you signed with `@signed`, and an agent that holds one. Save the tool before you sign it, and sign it again after you load it.
+
 ## [5.1.0] - 2027-01-01
 
 Every signed record now carries two signatures by default: budgets and reputation records, audit exports, authority states, job logs and the calls helpers make under a job card. A server also learns each agent's second key from its grant, so you no longer copy keys around by hand.
