@@ -869,6 +869,10 @@ struct Call {
   // each DER bytes or PEM. When it is set, or the guard reads certificates,
   // the workload comes from it alone and peer_spiffe_id is ignored.
   std::optional<std::vector<std::string>> peer_certificate;
+  // The DIDs your own code gives something to, outside the policy (a role for
+  // one DID, say). The guard checks a call by one of them as it does one by a
+  // DID its policy names.
+  std::vector<std::string> callers_by_name;
 };
 
 // What else came with a call signed with AgentIdentity::sign_call, for
@@ -884,6 +888,7 @@ struct CheckCallOptions {
   std::optional<std::string> spiffe_binding;  // a VouchSpiffeBinding that came with the call, as JSON
   bool peer_read = false;                     // your server looked which workload calls, whatever it found
   std::optional<std::vector<std::string>> peer_certificate;  // the caller's client certificate, as in Call
+  std::vector<std::string> callers_by_name;   // the DIDs your own code gives something to, as in Call
 };
 
 namespace guard_detail {
@@ -1539,8 +1544,9 @@ struct GuardOptions {
   std::shared_ptr<ReplayStore> replay_store;
 
   // These fetch over the network, and give back the text they got. Use https
-  // only, do not follow redirects, and limit the time and the size. Without
-  // one, a credential that needs it is refused.
+  // only, do not follow redirects, and limit the time and the size. Throw when
+  // the fetch fails: an empty text is an answer that came, and is refused.
+  // Without one, a credential that needs it is refused.
   std::function<std::string(const std::string& did)> fetch_document;     // a DID document
   std::function<std::string(const std::string& did)> fetch_did_log;      // a did:webvh log
   std::function<std::string(const std::string& url)> fetch_status_list;  // a status list
@@ -2283,6 +2289,7 @@ class Guard {
     call.spiffe_binding = with.spiffe_binding;
     call.peer_read = with.peer_read;
     call.peer_certificate = with.peer_certificate;
+    call.callers_by_name = with.callers_by_name;
     return call;
   }
 
@@ -2577,6 +2584,11 @@ class Guard {
     if (call.spiffe_binding) out.set("spiffeBinding", parsed(*call.spiffe_binding));
     if (call.peer_read) out.set("peerRead", Json::boolean(true));
     optional("logResource", call.log_resource);
+    if (!call.callers_by_name.empty()) {
+      Json named = Json::array();
+      for (const std::string& did : call.callers_by_name) named.push(Json::text(did));
+      out.set("callersByName", std::move(named));
+    }
     return out;
   }
 
@@ -2932,6 +2944,9 @@ class Guard {
         Json got;
         try {
           if (Clock::now() < deadline) got = answer_for(kind, name);
+        } catch (const UnusableAnswer&) {
+          // The server answered with no document or log: the core refuses an empty one.
+          if (kind == "documents" || kind == "logs") got = fetched(kind, name, "");
         } catch (...) {
           // No answer: it stays null.
         }
@@ -2945,7 +2960,7 @@ class Guard {
   // Ask one of the host's functions. A text that was fetched goes to the core
   // as text, and the core reads it.
   Json answer_for(const std::string& kind, const std::string& name) const {
-    if (kind == "documents") return Json::text_or_null(options_.fetch_document(name));
+    if (kind == "documents") return fetched(kind, name, options_.fetch_document(name));
     if (kind == "statusLists" || kind == "freshStatusLists") {
       const bool may_be_kept = kind == "statusLists" && options_.kept_status_list;
       const std::string kept = may_be_kept ? options_.kept_status_list(name) : std::string();
@@ -2965,9 +2980,20 @@ class Guard {
     if (kind == "lastPulse") {
       out.set("at", Json::text_or_null(options_.last_pulse(name)));
     } else {
-      out.set("text", Json::text(options_.fetch_did_log(name)));
-      out.set("seen", Json::text_or_null(guard_detail::DidVersions::shared().newest(name)));
+      return fetched(kind, name, options_.fetch_did_log(name));
     }
+    return out;
+  }
+
+  // What a server sent for a DID. Empty text came too, and the core refuses
+  // it: only a fetch that throws is a document or a log that is missing. Text
+  // that is not UTF-8 is handed on as empty, so it is refused as well.
+  static Json fetched(const std::string& kind, const std::string& did, const std::string& sent) {
+    const std::string text = guard_detail::is_utf8(sent) ? sent : std::string();
+    if (kind != "logs") return Json::text(text);
+    Json out = Json::object();
+    out.set("text", Json::text(text));
+    out.set("seen", Json::text_or_null(guard_detail::DidVersions::shared().newest(did)));
     return out;
   }
 
@@ -3058,6 +3084,9 @@ class HasuraWebhook {
     Json request = Json::object();
     request.set("headers", std::move(lines));
     request.set("resource", Json::text(resource_));
+    // The DIDs that have a role here: the guard then takes no key for one of
+    // them that only a grant further down names.
+    request.set("roles", roles_);
     if (!header_.empty()) request.set("header", Json::text(header_));
     const Json read = guard_detail::ask_core(vouch_guard_rules, "hasuraCall", std::move(request));
     const Json& call = read.at("call");

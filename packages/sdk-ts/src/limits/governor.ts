@@ -421,6 +421,7 @@ export interface CompileTaskOptions extends RecordSigning {
   assignment: Json;
   /** The grant (or chain) the governor holds. */
   standing: Json | Json[] | string;
+  /** The worker's DID, or its line (`agentLine`), which also names its post-quantum key, so the tools need no pin for it. */
   worker: string;
   target: string;
   validSeconds?: number;
@@ -708,7 +709,14 @@ export class TaskGrantGuard {
     if (first.next !== 'call' || typeof first.resource !== 'string') {
       return recordRefusal(this.guard, answered(first.answer), { action: tool, resource: '' });
     }
-    const call: Call = { action: tool, resource: first.resource, logArgs: first.logArgs as string | undefined };
+    const call: Call = {
+      action: tool,
+      resource: first.resource,
+      logArgs: first.logArgs as string | undefined,
+      // A task grant counts for who signed it, so the guard checks the governor
+      // with a key it knows, wherever in the chain it stands.
+      callersByName: [this.options.governorDid],
+    };
     // The grant's rule is asked in the guard's last check, and one of its
     // calls is taken in the guard's take, after the credential is marked used
     // and checked again: a call refused at any step takes no call.

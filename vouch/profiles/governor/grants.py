@@ -55,7 +55,7 @@ from typing import Any, Dict, List, Mapping, Optional, Protocol, Tuple
 
 from vouch._corecall import WholeNumberError, exact_canonical_text
 from vouch.delegation.attenuation import _is_number, parse_duration_seconds
-from vouch.delegation.grants import grant_chain
+from vouch.delegation.grants import delegatee_members, grant_chain
 from vouch.guard import CREDENTIAL_ARG, GRANT_EPOCH_KEY
 from vouch.guard._resource import json_ready
 from vouch.profiles.reasoning.caveats import allowlist, caveat, evaluate_caveat, value_ceiling
@@ -256,6 +256,8 @@ def issue_task_grant(
     ``tools`` is the task policy (see the module docs). Each grant carries
     the standing grant's policy forward unchanged and adds the task's keys,
     and allows the tool's count of calls as its ``rate``.
+    ``worker_did`` is the worker's DID or its line (``AgentIdentity.agent_line``),
+    which also names its post-quantum keys, so the tools need no pin for it.
     With ``worker_epoch`` (the worker's current authority epoch, as the
     governor last published it), each grant records it as
     ``intent.delegateeEpoch``, so a tool that checks grant epochs (a guard
@@ -297,7 +299,7 @@ def issue_task_grant(
             "action": tool,
             "target": target,
             "resource": CALL_RESOURCE,
-            "delegatee": worker_did,
+            **delegatee_members(worker_did),
             "rate": _task_rate(calls, valid_seconds, standing),
             "policy": policy,
         }

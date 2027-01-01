@@ -89,7 +89,10 @@ deterministic path, then show lower-level APIs only if they ask:
   grants from your company (an agent holding one may call, within its grant), and
   `vouch policy check` validates it. A did:web agent needs nothing more. A did:key
   agent signs with two keys, and its name holds only one, so also add both under
-  `trust.keys` (`vouch whoami --mldsa-key` prints the second). Every guard reads that file: `Guard()`
+  `trust.keys` (`vouch whoami --mldsa-key` prints the second). From 5.1.0 on, pin the
+  owner alone when its grants name the agents' keys: the agent sends the owner
+  the output of `vouch whoami --keys`, and the owner runs
+  `vouch delegate --to agent.txt ...`. Every guard reads that file: `Guard()`
   and `guard.check(credential, Call(action=..., resource=...))` in plain code,
   `vouch.guard.require(guard, action=..., resource=..., amount=...)` as a decorator,
   `RouteGuard` for FastAPI (`Depends(route_guard(action="charge"))`, needs the
@@ -111,7 +114,8 @@ deterministic path, then show lower-level APIs only if they ask:
   body (`POST <url>#sha256:<hex>`). A refusal maps to HTTP 401 (caller not
   established), 403 (not allowed), 503 (the guard could not answer) or 413
   (too large). Over HTTP the credential travels in the `Vouch-Credential`
-  header.
+  header, or in a JSON body as `vouchProtocol.credential` (new in 5.1.0), which
+  no header limit stops.
 - A refusal has a fixed `reason`, and often a `help` sentence that says what to
   do next. When a chain of grants is the problem, a credential was already
   used, or a job card refuses it, it also has a fixed `code`, such as

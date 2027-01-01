@@ -560,11 +560,73 @@ fn a_malformed_answer_is_refused_in_pythons_words() {
     for (raw, text) in cases {
         assert_eq!(
             answer("document", raw, true),
-            json!({"refusal": text}),
+            // What came and is no document says so: see the next test.
+            match text.contains("the DID document") {
+                true => json!({"refusal": text, "unusable": true}),
+                false => json!({"refusal": text}),
+            },
             "{}",
             String::from_utf8_lossy(raw)
         );
     }
+}
+
+/// A guard takes a fetch that failed for a missing document, and an answer
+/// that is no document or log for a wrong one. So the core says which it was.
+#[test]
+fn an_answer_that_is_no_document_or_log_is_marked_unusable() {
+    let http = |body: &[u8]| {
+        let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len());
+        [head.as_bytes(), body].concat()
+    };
+    let big = vec![b' '; 1_048_577];
+    let chunked = |body: &[u8]| {
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n",
+            body.len()
+        );
+        [head.as_bytes(), body, b"\r\n0\r\n\r\n"].concat()
+    };
+    for (kind, raw, marked) in [
+        ("document", http(b""), true),
+        ("document", http(b"<html></html>"), true),
+        ("document", http(b"[]"), true),
+        ("log", http(b"\xff"), true),
+        ("log", http(&big), true),
+        ("log", chunked(&big), true),
+        ("log", chunked(&[big.clone(), big.clone()].concat()), true),
+        // A document that is too large is a failed fetch, as in Python.
+        ("document", http(&big), false),
+        ("statusList", http(b""), false),
+        (
+            "document",
+            b"HTTP/1.1 404 No\r\nContent-Length: 0\r\n\r\n".to_vec(),
+            false,
+        ),
+        (
+            "log",
+            b"HTTP/1.1 500 No\r\nContent-Length: 0\r\n\r\n".to_vec(),
+            false,
+        ),
+        (
+            "log",
+            b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n{}".to_vec(),
+            false,
+        ),
+    ] {
+        let got = answer(kind, &raw, true);
+        assert!(got["refusal"].is_string(), "{kind}: {got}");
+        assert_eq!(
+            got.get("unusable"),
+            marked.then_some(&json!(true)),
+            "{kind}: {got}"
+        );
+    }
+    // An empty log is text, which the log's own checks refuse.
+    assert_eq!(
+        answer("log", &http(b""), true),
+        json!({"status": 200, "text": ""})
+    );
 }
 
 #[test]

@@ -256,7 +256,7 @@ for amount in (80, 120):
 
 This checks one payment against the per-payment and per-payee limits. To also
 hold a daily or monthly total, spend through `BudgetVerifier.check_and_record`
-(above). A budget credential carries one signature (Ed25519). The other SDKs
+(above). A budget credential carries two signatures by default. The other SDKs
 have `verifyMandateWithinBudget` too, in each language's own style. A runnable
 demo is `examples/budget_payment_demo.py`.
 

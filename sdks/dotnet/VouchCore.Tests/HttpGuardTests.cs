@@ -126,7 +126,7 @@ public class HttpGuardTests
             bool fails = request["bodyFails"]?.GetValue<bool>() ?? false;
             byte[] body = request["bodyB64"] is JsonNode bytes
                 ? Convert.FromBase64String(bytes.GetValue<string>())
-                : Encoding.UTF8.GetBytes(request["body"]?.GetValue<string>() ?? "");
+                : Encoding.UTF8.GetBytes((request["body"]?.GetValue<string>() ?? "").Replace("@credential@", credential));
             HttpGuard http = Gate(agent, c["allow"]!.AsArray().Select(a => a!.GetValue<string>()), target, maxBytes, options);
             var call = new HttpCall
             {
@@ -147,6 +147,7 @@ public class HttpGuardTests
                 BindBody = route["bindBody"]!.GetValue<bool>(),
                 Amount = route["amount"]?.GetValue<string>(),
                 BodyHasNoAmount = route["bodyHasNoAmount"]?.GetValue<bool>() ?? false,
+                BodyCredential = route["bodyCredential"]?.GetValue<bool>() ?? false,
             };
             HttpRoute asks = Asks(false);
             for (int i = 1; i < (c["sent"]?.GetValue<int>() ?? 1); i++) Assert.True(http.Check(call, asks).Allowed, name);
@@ -156,6 +157,7 @@ public class HttpGuardTests
                 Assert.True(http.Check(call, Asks(true)).Allowed, name);
             }
             Assert.True(d.Allowed == want["allowed"]!.GetValue<bool>(), $"{name}: {d.Decision.Reason} {d.Decision.Detail} {d.Decision.Note}");
+            if (d.Allowed && want["lookedInBody"] is JsonNode looked) Assert.True(looked.GetValue<bool>() == d.LookedInBody, name);
             if (d.Allowed || want["reason"] is null) continue;
             Assert.True(want["reason"]!.GetValue<string>() == d.Decision.Reason, $"{name}: {d.Decision.Reason}");
             Assert.True(want["detail"]?.GetValue<string>() == d.Decision.Detail, $"{name}: {d.Decision.Detail}");

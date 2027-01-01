@@ -101,6 +101,13 @@ public sealed class HttpRoute
     public bool BodyHasNoAmount { get; init; }
 
     /// <summary>
+    /// Whether a route with <see cref="Resource"/>, or with <see cref="BindBody"/> off, takes a credential from the JSON
+    /// body too, as any other route does. The guard then reads every body to its end, and refuses one that is not plain
+    /// JSON or is over the limit, a body sent with a GET, and a request that uses both places (new in 5.1.0).
+    /// </summary>
+    public bool BodyCredential { get; init; }
+
+    /// <summary>
     /// Whether the handler takes its path parameters from the path alone, with [FromRoute]. An MVC action without it
     /// takes a form field of the same name first. So the guard reads the fields of a form or an upload, and refuses one
     /// where a field named in <see cref="Resource"/> has another value than the path, or where it cannot read a field's
@@ -126,13 +133,14 @@ public sealed class HttpRoute
 /// <summary>The answer on one request (new in 5.1.0).</summary>
 public sealed class HttpDecision
 {
-    internal HttpDecision(Decision decision, int status, string contentType, string body, byte[]? requestBody)
+    internal HttpDecision(Decision decision, int status, string contentType, string body, byte[]? requestBody, bool lookedInBody)
     {
         Decision = decision;
         Status = status;
         ContentType = contentType;
         Body = body;
         RequestBody = requestBody;
+        LookedInBody = lookedInBody;
     }
 
     /// <summary>The guard's answer.</summary>
@@ -152,6 +160,12 @@ public sealed class HttpDecision
 
     /// <summary>The bytes that were checked, when the guard read the body. Give these to the handler.</summary>
     public byte[]? RequestBody { get; }
+
+    /// <summary>
+    /// Whether the guard looked for a credential in the body. When it is false, nobody checked a "vouchProtocol" member
+    /// there, so do not use one (new in 5.1.0).
+    /// </summary>
+    public bool LookedInBody { get; }
 }
 
 /// <summary>
@@ -185,6 +199,7 @@ public sealed partial class Guard
         ArgumentNullException.ThrowIfNull(route);
         string action = route.Action;
         byte[]? read = null;
+        bool looked = false;
         var seen = new JsonObject
         {
             ["action"] = action,
@@ -245,6 +260,7 @@ public sealed partial class Guard
                     w.WriteBoolean("bindBody", route.BindBody);
                     w.WriteText("amount", route.Amount);
                     w.WriteBoolean("bodyHasNoAmount", route.BodyHasNoAmount);
+                    w.WriteBoolean("bodyCredential", route.BodyCredential);
                     w.WriteText("amountLine", "Amount = \"{}\"");
                     w.WriteStartArray("overPath");
                     if (!route.PathOnly) w.WriteStringValue("form");
@@ -269,13 +285,14 @@ public sealed partial class Guard
                     if (Advised.Count < 1000 && Advised.TryAdd(text, true)) _say("warning", text);
                 }
                 if (next == "done") return Decision.Read(asked.GetProperty("decision"));
+                looked = asked.GetProperty("lookedInBody").GetBoolean();
                 JsonElement made = asked.GetProperty("call");
                 Shown(seen, ToolSeen(made));
                 return DecideRaw(asked.GetProperty("credential").GetString(), WithPeer(made.GetRawText(), call.PeerCertificate), default);
             }
             throw new JsonException("the body was asked for twice");
         }, seen);
-        if (decision.Allowed) return new HttpDecision(decision, 200, "", "", read);
+        if (decision.Allowed) return new HttpDecision(decision, 200, "", "", read, looked);
         try
         {
             JsonElement answer = GuardNative.Parse(_core(GuardNative.Request("httpAnswer", w =>
@@ -286,11 +303,11 @@ public sealed partial class Guard
                 w.WriteEndObject();
                 w.WriteText("action", action);
             })));
-            return new HttpDecision(decision, answer.GetProperty("status").GetInt32(), answer.Text("contentType")!, answer.Text("body")!, read);
+            return new HttpDecision(decision, answer.GetProperty("status").GetInt32(), answer.Text("contentType")!, answer.Text("body")!, read, looked);
         }
         catch (Exception)
         {
-            return new HttpDecision(decision, 403, "application/json", "{\"error\":\"refused\"}", read);
+            return new HttpDecision(decision, 403, "application/json", "{\"error\":\"refused\"}", read, looked);
         }
     }
 }

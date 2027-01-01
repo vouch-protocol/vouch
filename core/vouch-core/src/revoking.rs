@@ -18,6 +18,7 @@ use crate::prelude::*;
 
 use serde_json::{json, Map, Value};
 
+use crate::delegatee_keys;
 use crate::revoked_list::{self, content_digest};
 
 /// The list's name when the policy does not say.
@@ -210,9 +211,12 @@ fn granted(
     pins: Option<&Value>,
 ) -> core::result::Result<Named, String> {
     let shown = file.unwrap_or("that grant");
-    let grant = match held {
-        Value::Array(chain) => chain.last().unwrap_or(&Value::Null),
-        other => other,
+    let (grant, above) = match held {
+        Value::Array(chain) => match chain.split_last() {
+            Some((grant, above)) => (grant, above),
+            None => (&Value::Null, &[] as &[Value]),
+        },
+        other => (other, &[] as &[Value]),
     };
     let intent = grant
         .get("credentialSubject")
@@ -237,8 +241,8 @@ fn granted(
         // The grant is checked as the policy's guard checks it: a policy that
         // takes a classical proof alone takes it here too.
         let require_post_quantum = pins.get(POST_QUANTUM).and_then(Value::as_bool) != Some(false);
-        let keys = pins.get(KEYS).unwrap_or(&Value::Null);
-        if let Some(problem) = signed_problem(grant, keys, require_post_quantum) {
+        let keys = with_named_keys(pins, above);
+        if let Some(problem) = signed_problem(grant, &keys, require_post_quantum) {
             let which = match file {
                 Some(file) => format!("the grant in {file}"),
                 None => "that grant".to_string(),
@@ -320,13 +324,68 @@ pub fn signed_problem(grant: &Value, pins: &Value, require_post_quantum: bool) -
     }
 }
 
+/// The keys in `pins` ([`pinned_keys`]) with the post-quantum keys that the
+/// grants `above` a grant name, each for the agent it is for
+/// ([`crate::delegatee_keys`]). A grant names keys only when its own
+/// post-quantum proof holds, under a pinned key or one the grant above it
+/// names. An agent the policy names itself has only the key pinned for it,
+/// unless a trusted root's own grant is the one that names its key. A pinned
+/// key stays as it is, and the walk stops at an agent that comes twice.
+fn with_named_keys(pins: &Value, above: &[Value]) -> Value {
+    let listed = |list: &str, did: &str| {
+        let all = pins.get(list).and_then(Value::as_array);
+        all.is_some_and(|all| all.iter().any(|one| one.as_str() == Some(did)))
+    };
+    let known = pins.get(KEYS).and_then(Value::as_object);
+    let mut known = known.cloned().unwrap_or_default();
+    let mut named = delegatee_keys::NamedKeys::new();
+    let mut walked: Vec<String> = Vec::new();
+    for grant in above {
+        let issuer = issuer_name(grant).unwrap_or_default();
+        if walked.last().is_some_and(|last| *last != issuer) {
+            break;
+        }
+        let Some(delegatee) = crate::grant_chain::delegatee_of(grant).map(String::from) else {
+            break;
+        };
+        if walked.is_empty() {
+            walked.push(issuer);
+        }
+        if walked.contains(&delegatee) {
+            break;
+        }
+        let roots_word = walked.len() == 1 && listed(ROOTS, &walked[0]);
+        let by_name = !roots_word && listed(NAMES, &delegatee);
+        let holds = signed_problem(grant, &Value::Object(known.clone()), true).is_none();
+        let noted = holds
+            && delegatee_keys::note_verified(&mut named, grant, true, by_name, None, None).is_ok();
+        let names = noted.then(|| delegatee_keys::named_to_json(&named));
+        if let Some(Ok(names)) = names {
+            let pin = known.entry(&delegatee).or_insert_with(|| json!({}));
+            if let (Some(pin), Some(names)) = (pin.as_object_mut(), names[&delegatee].as_object()) {
+                for (suite, key) in names.iter().filter(|(name, _)| *name != "by") {
+                    if !pin.get(suite).is_some_and(Value::is_string) {
+                        pin.insert(suite.clone(), key.clone());
+                    }
+                }
+            }
+        }
+        walked.push(delegatee);
+    }
+    Value::Object(known)
+}
+
 /// Where [`pinned_keys`] puts the keys, as [`signed_problem`] takes them.
 const KEYS: &str = "keys";
 /// Where [`pinned_keys`] puts the policy's `credential.requirePostQuantum`.
 const POST_QUANTUM: &str = "requirePostQuantum";
+/// Where [`pinned_keys`] puts the DIDs the policy names one by one.
+const NAMES: &str = "callersByName";
+/// Where [`pinned_keys`] puts the DIDs a chain may start from.
+const ROOTS: &str = "roots";
 
-/// The keys a policy pins, and whether it requires the post-quantum proof,
-/// or null when the text is no policy.
+/// The keys a policy pins, whether it requires the post-quantum proof, whom
+/// it names and where a chain may start, or null when the text is no policy.
 pub fn pinned_keys(policy_text: &str) -> Value {
     let Ok(loaded) = crate::policy::load(policy_text, "the policy") else {
         return Value::Null;
@@ -338,7 +397,12 @@ pub fn pinned_keys(policy_text: &str) -> Value {
             json!({"ed25519": key.ed25519, "mldsa": key.mldsa, "slhdsa128": key.slhdsa128}),
         );
     }
-    json!({KEYS: pins, POST_QUANTUM: loaded.credential.require_post_quantum})
+    json!({
+        KEYS: pins,
+        POST_QUANTUM: loaded.credential.require_post_quantum,
+        NAMES: loaded.callers_by_name(&[]),
+        ROOTS: loaded.trust.chain_roots(),
+    })
 }
 
 /// The issuer's DID, written as text or as `{"id": ...}`.

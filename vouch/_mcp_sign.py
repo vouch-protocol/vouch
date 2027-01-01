@@ -20,9 +20,8 @@ For one call to tool ``name`` with arguments ``args``, :meth:`CallSigning.meta_f
    (:meth:`CallSigning.sign`).
 
 Under a job card the resource is the card's: the hash of the call's arguments,
-as a guard reads it. A helper's credential then carries the Ed25519 proof alone,
-as ``AgentIdentity.sign_call`` signs it, and under a card that a vitals service
-counts, the agent's job pass and session proof go in the ``_meta`` as well.
+as a guard reads it. Under a card that a vitals service counts, the agent's job
+pass and session proof go in the ``_meta`` as well.
 
 Otherwise the resource is ``resource=`` (a template, a function of the arguments, or a
 map of them by tool name). Else, with ``use_published_resource=True``, the
@@ -562,8 +561,7 @@ class CallSigning:
         :func:`read_listing`, and never send a call unsigned.
       post_quantum: True signs each call with both proofs, Ed25519 and
         ML-DSA. False signs with the Ed25519 key alone, for a server that
-        takes it (``require_post_quantum=False``). Default: both proofs, or
-        Ed25519 alone for a helper under its job card.
+        takes it (``require_post_quantum=False``). Default: both proofs.
     """
 
     def __init__(
@@ -677,7 +675,7 @@ class CallSigning:
                 copy.deepcopy(intent),
                 parent_credential=parent,
                 valid_seconds=self.valid_seconds,
-                **proofs_for(self.post_quantum, parent, self.signer),
+                **proofs_for(self.post_quantum),
             )
         except ValueError as e:
             # Outside the grant: nothing widened is signed, and nothing is sent.

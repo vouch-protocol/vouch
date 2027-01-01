@@ -35,9 +35,10 @@ What each side enforces:
   and the tool checks every call again.
 
 Calls are counted per task grant, and a task grant names one tool. Each
-call that passes every other check uses one; a call refused before the count
-uses none and is not marked used. A call refused at the count (used up, or
-a counter that could not answer) is noted, so presenting it again is refused
+call that passes every other check uses one, as the guard's last step, and a
+refused call uses none. One refused before the guard marks its credential
+used can be presented again. A call refused at the count (used up, or a
+counter that could not answer) is noted, so presenting it again is refused
 as already used. The count is kept by a use counter (:mod:`.uses`), in the
 guard's replay store unless another is given, so a tool served by several
 replicas needs a shared one, as its replay check already does.
@@ -381,6 +382,9 @@ class TaskGrantGuard:
             live_pass=live_pass,
             log_args=args_digest(payload) if error is None else "args=-",
             resource_error=error,
+            # A task grant counts for who signed it, so the guard checks the
+            # governor with a key it knows, wherever in the chain it stands.
+            callers_by_name=(self._governor,),
         )
         # The grant's rule is asked in the guard's last check, and one of its
         # calls is taken in the guard's take, after the credential is marked

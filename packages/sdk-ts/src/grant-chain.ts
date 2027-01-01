@@ -118,6 +118,100 @@ function rule<T>(fn: string, args: Obj, exact = true): T {
   throw new Error(answer.error);
 }
 
+// ---------------------------------------------------------------------------
+// Whom a grant is for
+// ---------------------------------------------------------------------------
+
+/** The post-quantum public keys of one agent, as Multikey text (`u...`). */
+export interface DelegateeKeys {
+  mldsa?: string;
+  slhdsa128?: string;
+}
+
+/** {@link DelegateeKeys}, and the DID whose grant named them. */
+export interface NamedKeys extends DelegateeKeys {
+  by: string;
+}
+
+/**
+ * The line an agent hands to whoever gives it permission: its DID, `=` and
+ * its post-quantum public keys (a comma between two). A `did:key` names only
+ * its Ed25519 key, so the grant names the others for it. Any other DID
+ * publishes its keys, so its line is the DID alone.
+ *
+ * @example
+ * ```ts
+ * import { AgentIdentity, agentLine, readAgentLine } from '@vouch-protocol-official/sdk';
+ *
+ * const agent = await AgentIdentity.create(undefined, { persist: false });
+ * const { did, delegateeKeys } = readAgentLine(agent.agentLine);
+ * console.log(agentLine(did, delegateeKeys ?? {}) === agent.agentLine); // true
+ * ```
+ */
+export function agentLine(did: string, keys: DelegateeKeys = {}): string {
+  return rule<string>('writeAgentLine', { did, mldsa: keys.mldsa ?? null, slhdsa128: keys.slhdsa128 ?? null });
+}
+
+/**
+ * The DID and the keys (or null) in an agent's line. A DID alone is a line too.
+ *
+ * @throws Error it is neither.
+ *
+ * @example
+ * ```ts
+ * import { AgentIdentity, readAgentLine } from '@vouch-protocol-official/sdk';
+ *
+ * const agent = await AgentIdentity.create(undefined, { persist: false });
+ * const { did, delegateeKeys } = readAgentLine(agent.agentLine);
+ * console.log(did === agent.did, delegateeKeys?.mldsa !== undefined); // true true
+ * ```
+ */
+export function readAgentLine(text: string): { did: string; delegateeKeys: DelegateeKeys | null } {
+  return rule('readAgentLine', { text });
+}
+
+/**
+ * What a grant's intent says of the agent it is for: `delegatee`, and
+ * `delegateeKeys` when `to` tells its post-quantum keys. `to` is an
+ * AgentIdentity, its line ({@link readAgentLine}) or a DID.
+ *
+ * @throws Error a line that cannot be read.
+ */
+export function delegateeMembers(to: string | { agentLine: string }): {
+  delegatee: string;
+  delegateeKeys?: DelegateeKeys;
+} {
+  const line = typeof to === 'string' ? to : to?.agentLine;
+  // A DID, or something the core refuses in its own words.
+  if (typeof line !== 'string' || !line.includes('=')) return { delegatee: line };
+  const { did, delegateeKeys } = readAgentLine(line);
+  return { delegatee: did, ...(delegateeKeys && { delegateeKeys }) };
+}
+
+/**
+ * The post-quantum keys the grants of a chain name, one more grant down:
+ * `named` (`{}` at first) with what `grant`, which has verified, names for
+ * its delegatee. `given` are the keys the caller has itself. `byName`: the
+ * server names the delegatee itself, below the root's own grant, so only a
+ * given key counts for it. A string is the reason the chain is refused. The
+ * rule is the core's, for every walk alike.
+ */
+export function noteNamedKeys(
+  named: Record<string, NamedKeys>,
+  grant: Obj,
+  opts: { requirePostQuantum: boolean; given?: Record<string, DelegateeKeys>; byName?: boolean },
+): Record<string, NamedKeys> | string {
+  const { requirePostQuantum, given = {}, byName = false } = opts;
+  const answer = rule<{ problem?: string; named?: Record<string, NamedKeys> }>('noteNamedKeys', {
+    named,
+    grant,
+    given,
+    requirePostQuantum,
+    byName,
+  });
+  return answer.problem ?? (answer.named as Record<string, NamedKeys>);
+}
+
 /** The list form of a chain argument; refused when it is not plain JSON. */
 function plainList(values: readonly unknown[], what: string): unknown[] {
   // A missing (undefined) grant is no object: the core refuses it as one.

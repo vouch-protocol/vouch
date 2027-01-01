@@ -76,7 +76,6 @@ final class VouchCalls {
                 Map<String, Object> ask = request("fn", "toolCall", "tool", tool, "listed", listed, "seen",
                         session.seen, "target", target, "parentCredential", grant.parent);
                 ask.put("postQuantum", postQuantum);
-                ask.put("helper", agent.isHelper);
                 try {
                     answer = AgentIdentity.coreRule(splice(ask, "arguments", arguments));
                 } catch (AgentIdentity.AgentIdentityException e) {

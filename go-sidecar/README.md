@@ -114,7 +114,7 @@ A request carries `intent`, and may add `validSeconds` (a whole number above zer
 
 To sign under a grant, send the grant (or the grant chain, root first) as `parentCredential`. The sidecar checks the intent against it with the same rules the SDKs apply when they sign, builds the delegation links itself, and refuses anything outside the grant with the SDK's reason. It never signs links sent to it. For an action that spends, put the amount in the intent (`"amount": 50`). A grant with a spending cap needs it on every action, 0 for one that spends nothing.
 
-To sign every credential under one grant, start the sidecar with `VOUCH_GRANT=grant.json` and leave `parentCredential` out. The file is read again for each request. While it is set, a request that brings a grant of its own gets a 403, and so does every request when the file cannot be used. When the intent names a `delegatee`, the answer is the whole grant chain (a JSON list, root first), so the helper can use it as it is.
+To sign every credential under one grant, start the sidecar with `VOUCH_GRANT=grant.json` and leave `parentCredential` out. The file is read again for each request. While it is set, a request that brings a grant of its own gets a 403, and so does every request when the file cannot be used. When the intent names a `delegatee`, the answer is the whole grant chain (a JSON list, root first), so the helper can use it as it is. The `delegatee` can be the agent's DID or the line `vouch whoami --keys` prints. With the line, the grant names the agent's ML-DSA key, and a server that trusts you needs no pin for that agent.
 
 A refusal is plain text with the reason. The `Vouch-Help` header says what to do next. When a grant is the problem, the `Vouch-Code` header has one fixed word, such as `scope_exceeds_parent`, spelled the same in every language, so your program can match on it. A header is left out when there is nothing to put in it.
 
@@ -251,6 +251,7 @@ mux.Handle("POST /charge", h.Protect(chargeHandler, signer.HTTPRoute{Action: "ch
 
 A few things to know:
 
+- Many servers stop a header at 8 KB, and a credential can be larger. So a request with a JSON body can carry it there, as `{"vouchProtocol": {"credential": {...}}, ...}`, with `livePass` and `sessionProof` beside it (new in 5.1.0). The credential then names the URL and `#sha256:` with the SHA-256 of the other members in canonical form (RFC 8785). A request that uses the body and a header is refused. On a route with its own `Resource` or with `UnboundBody`, the signature does not cover the body, so the guard does not look in it, and `LookedInBody` in the answer is false: use nothing from `vouchProtocol` there. Set `BodyCredential: true` to take a credential from the body there too. The guard then refuses a body it cannot read whole as JSON.
 - What the credential must name is the whole path the client asked for. A router that takes a prefix off, such as `/admin`, still counts: a credential for `/x` does not open `/admin/x`.
 - `path:total` is `r.PathValue("total")`, and `body:total` is a member of the JSON body. Write the place your handler reads. Plain `total` works too, and the guard then looks in the path, then in the JSON body, or in the query on a `GET`. When it reads the amount outside the path, it logs once what to write. For the query, write `query:total`, and read it with `r.URL.Query().Get("total")`. `r.FormValue` looks into a form first. A request that also says the amount somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused.
 - On another router, set the path value before the guard: `r.SetPathValue("total", chi.URLParam(r, "total"))`.
@@ -296,7 +297,9 @@ Save a program as `main.go` in `myagent`, then run `go mod tidy && go run .`.
 
 ### Sign, verify, delegate and guard
 
-(`NewAgentIdentity`, `Delegate`, `policy.NewRules` and its options are new in sidecar 1.0.0)
+Tell the guard both keys of the one at the start of the chain. Each grant names the keys of the agent it is for, when you give `Delegate` that agent's `AgentLine`. A company with fifty agents gives a server its own two keys, once.
+
+(`NewAgentIdentity`, `Delegate`, `policy.NewRules` and its options are new in sidecar 1.0.0. `AgentLine` comes in the next version.)
 
 ```go
 package main
@@ -315,7 +318,7 @@ func check(err error) {
     }
 }
 
-// pin gives a policy both public keys of an agent. A did:key names only
+// pin gives a policy both public keys of the boss. A did:key names only
 // the Ed25519 key, so the ML-DSA key is pinned too.
 func pin(a *signer.AgentIdentity) policy.RulesOption {
     ed, err := a.Signer().PublicKeyMultikey()
@@ -340,8 +343,10 @@ func main() {
     // Delegate: the boss hands the helper a smaller permission
     helper, err := signer.NewAgentIdentity("")
     check(err)
+    line, err := helper.AgentLine() // its name and its public keys
+    check(err)
     grant, err := boss.Delegate(signer.DelegateOptions{
-        Action: "read", Target: "files", Resource: "reports", To: helper.DID()})
+        Action: "read", Target: "files", Resource: "reports", To: line})
     check(err)
     cred, err := helper.Sign(signer.SignOptions{
         Action: "read", Target: "files", Resource: "reports/q3", ParentChain: grant})
@@ -349,7 +354,7 @@ func main() {
 
     // Guard: only calls that start from the boss and match a rule may run
     g, err := policy.NewRules(policy.WithTarget("files"), policy.WithTrustedRoot(boss.DID()),
-        pin(boss), pin(helper)).
+        pin(boss)).
         Allow("read", "reports/**").
         Guard(signer.WithAudit(signer.Audit{Off: true})) // leave this out to keep a record
     check(err)
@@ -357,6 +362,10 @@ func main() {
     fmt.Println(d.Allowed) // true
 }
 ```
+
+`d.Passport.KeyNamedBy` says who named the caller's second key, when the guard has it from a grant alone. An agent that your policy names itself needs a key you pinned, or one that the company's own grant names.
+
+A `signer.GuardPolicy` that you write yourself, without a `policy.Policy`, should say in `RuleDIDs` which agents its rules name (an empty list for nobody). Without it, the guard takes a second key from the company's own grant and from no grant further down.
 
 ### Why a check failed, grant limits and exceptions
 
@@ -414,7 +423,7 @@ func main() {
     fmt.Println(out.RevokedEntry) // set when your own revoked list refused it
 
     // A limit on how long a grant may last, and an "except" rule
-    keys, err := json.Marshal(map[string]any{boss.DID(): keysOf(boss), helper.DID(): keysOf(helper)})
+    keys, err := json.Marshal(map[string]any{boss.DID(): keysOf(boss)}) // the grant names the helper's
     check(err)
     check(os.WriteFile("vouch-policy.json", []byte(`{
   "version": 1, "target": "files", "audit": false,
@@ -429,9 +438,11 @@ func main() {
     g, err := p.Guard()
     check(err)
 
+    line, err := helper.AgentLine()
+    check(err)
     try := func(grantSeconds int, resource string) {
         grant, err := boss.Delegate(signer.DelegateOptions{
-            Action: "read", Target: "files", Resource: "reports", To: helper.DID(), ValidSeconds: grantSeconds})
+            Action: "read", Target: "files", Resource: "reports", To: line, ValidSeconds: grantSeconds})
         check(err)
         cred, err := helper.Sign(signer.SignOptions{
             Action: "read", Target: "files", Resource: resource, ParentChain: grant})
@@ -1269,8 +1280,9 @@ One signed card for a whole job. It says what your agent, and every helper it ma
 
 ```go
 store := must(signer.NewMemoryJobStore("")) // or signer.OpenFileJobStore(id, "", true), shared on this computer
+line := must(agent.AgentLine()) // names the agent's two keys
 card := must(owner.JobCard("Look up 20 customers and email asha@acme.com", signer.JobCardOptions{
-	To: agent.DID(), Tools: []signer.JobTool{{Name: "crm_lookup", Arguments: []string{"customer_id"}}},
+	To: line, Tools: []signer.JobTool{{Name: "crm_lookup", Arguments: []string{"customer_id"}}},
 	Target: "acme-dev", Store: store,
 	Approve: func(screen string, _ map[string]any) bool { fmt.Println(screen); return true },
 }))
@@ -1297,7 +1309,7 @@ request := must(helper.SignCall("crm_lookup", map[string]any{"customer_id": "C1"
 decision := guard.CheckCall(request, signer.CheckCallOptions{LivePass: pass}) // at the tool's server; run the tool with request["arguments"]
 ```
 
-A helper's grant and its calls carry the Ed25519 proof alone by default. A helper is made while the job runs, so no guard can pin its ML-DSA key. The guard lets these calls through under its default policy when it pins the card's owner with both keys in `trust.keys`, and the card itself still needs both proofs. Set `PostQuantum: signer.Bool(true)` in `HelperOptions` or `SignCallOptions` for an agent whose ML-DSA key the guard pins: a pinned key always needs its proof. When a call fails because the policy pins no ML-DSA key for a did:key it trusts, the guard's log line says so and shows the `trust.keys` entry to add. The caller is told no more than before.
+A helper's grant and its calls carry both signatures, Ed25519 and ML-DSA. A helper gets both keys when it is made, and its grant names them. The job card names the lead's keys when you make it for the text of `agent.AgentLine()`. So a guard has to know one thing: the owner's two keys, in `trust.keys`. A card for a DID alone, or a helper made with 5.0.0, names no second key: when the guard pins the owner with both keys, it checks that agent's Ed25519 signature, and the log and the answer (`OneSignature`) name the agent. When the owner is not pinned this way, the guard refuses the call. To take one signature for every call, set `requirePostQuantum` to false in the policy's `credential`, make the card for the DID alone, and set `PostQuantum: signer.Bool(false)` in `HelperOptions` and `SignCallOptions`. When a call fails because the policy pins no ML-DSA key for a did:key it trusts, the guard's log line says so and shows the `trust.keys` entry to add. The caller is told no more than before.
 
 The lead keeps the card it was given once, so its next `Helper` or `SignCall` needs no `ParentChain`. `CheckCall` works out the resource from the arguments that came, so changed arguments are refused. Pass what else came with the call, such as the live pass, in `CheckCallOptions`. `IssueReplica` gives back the replica and the chain it works under, root first: the replica grant alone, or under a card the whole chain with the replica grant last. The replica remembers that chain. Under a card it may make helpers, never another replica.
 
@@ -1316,7 +1328,7 @@ customer, err := tools["crm_lookup"](ctx, map[string]any{"customer_id": "C1"})
 
 `helper.Call(ctx, session, "crm_lookup", arguments)` does the same for a tool on a guarded MCP server.
 
-A call the card does not allow, or outside the helper's own grant, is not signed and does not run. Each call carries both signatures, Ed25519 and ML-DSA. A helper made with a new key while the job runs signs with Ed25519 alone, unless you set `PostQuantum: signer.Bool(true)`. `PostQuantum: signer.Bool(false)` signs with Ed25519 alone. A grant you pass in (`ParentChain`) is used first, then the one the helper holds, then the one `VOUCH_GRANT` names. With `Guard`, the guard checks and counts each call before the function runs. Leave it out when the tool's server has a guard of its own, or the call is counted twice. A tool with a guard inside another one with a guard: the same guard checks and counts the call once, and two different guards both check it, so the tool runs only when both say yes. Guards that share a job store count the call once, and guards with a store each count it in each.
+A call the card does not allow, or outside the helper's own grant, is not signed and does not run. Each call carries both signatures, Ed25519 and ML-DSA. A helper's do too: its grant names its ML-DSA key. `PostQuantum: signer.Bool(false)` signs with Ed25519 alone. A grant you pass in (`ParentChain`) is used first, then the one the helper holds, then the one `VOUCH_GRANT` names. With `Guard`, the guard checks and counts each call before the function runs. Leave it out when the tool's server has a guard of its own, or the call is counted twice. A tool with a guard inside another one with a guard: the same guard checks and counts the call once, and two different guards both check it, so the tool runs only when both say yes. Guards that share a job store count the call once, and guards with a store each count it in each.
 
 A card counted at a vitals service (`countedAt.vitals`) needs a live session. Start it at that service, and each MCP call under the card sends its job pass and session proof by itself, and so does a wrapped tool with a `Guard`: `helper.StartHeartbeatsAt("http://127.0.0.1:8088", signer.HeartbeatsAtOptions{})`. `JobPass` and `SessionProof` give the two for a call you send yourself. New in 5.1.0.
 

@@ -19,6 +19,7 @@ import {
   MemoryReplayStore,
   Vitals,
   callMcpTool,
+  checkAgentCard,
   checkToolCall,
   issueReplicaIdentity,
   policyFromObject,
@@ -163,7 +164,7 @@ describe.each(Object.entries(WRAPPERS))('%s under a job card', (_name, wrap) => 
       target: TARGET,
       resource: jobCallResource(cardId, args),
     });
-    expect(proofs(credential)).toBe(1);
+    expect(proofs(credential)).toBe(2);
     const decision = await guard.checkCall({ action: 'crm_lookup', arguments: args, credential });
     expect(decision.allowed, JSON.stringify(decision)).toBe(true);
   });
@@ -282,11 +283,11 @@ describe.each(Object.entries(WRAPPERS))('%s under a job card', (_name, wrap) => 
     }
   });
 
-  it('signs both proofs when told to, and with no card', async () => {
+  it('signs one proof when told to, and both with no card', async () => {
     const { helper } = await job();
     const signer = await helper();
     const args = { customer_id: 'C1' };
-    expect(proofs(await signedBy(wrap, { signer, postQuantum: true }, 'crm_lookup', args))).toBe(2);
+    expect(proofs(await signedBy(wrap, { signer, postQuantum: false }, 'crm_lookup', args))).toBe(1);
     expect(proofs(await signedBy(wrap, { signer: await newAgent() }, 'crm_lookup', args))).toBe(2);
   });
 
@@ -296,7 +297,7 @@ describe.each(Object.entries(WRAPPERS))('%s under a job card', (_name, wrap) => 
     const args = { customer_id: 'C1' };
     expect(proofs(await signedBy(wrap, { signer: lead }, 'crm_lookup', args))).toBe(2);
     expect(proofs(await signedBy(wrap, { signer: lead, postQuantum: false }, 'crm_lookup', args))).toBe(1);
-    expect(proofs(await signedBy(wrap, { signer }, 'crm_lookup', args))).toBe(1);
+    expect(proofs(await signedBy(wrap, { signer }, 'crm_lookup', args))).toBe(2);
     expect(await outcome(wrap({ signer: lead, guard })('crm_lookup', args))).toBe('ran');
   });
 
@@ -648,7 +649,7 @@ describe('callMcpTool under a job card', () => {
     expect(await callMcpTool(one, server, 'crm_lookup', { customer_id: 'C3' })).toBe('job_full');
     const credential = (server.sent[0]._meta as Obj)['com.vouch-protocol/credential'];
     expect(intentOf(credential)).toMatchObject({ target: TARGET, resource: jobCallResource(cardId, { customer_id: 'C1' }) });
-    expect(proofs(credential)).toBe(1);
+    expect(proofs(credential)).toBe(2);
   });
 
   it("carries both proofs for a lead's call under its card", async () => {
@@ -730,4 +731,30 @@ describe('a card counted at a vitals service', () => {
     await callMcpTool(await helper(), server, 'crm_lookup', { customer_id: 'C1' });
     expect(Object.keys(server.sent[0]._meta as Obj)).toEqual(['com.vouch-protocol/credential']);
   });
+});
+
+it('signs an agent card under a grant that names its key, for a guard that knows the company alone', async () => {
+  const [company, agent] = [await newAgent(), await newAgent()];
+  const pin = { ed25519: await company.signer.getPublicKeyMultikey(), mldsa: company.signer.publicKeyMLDSAMultikey() };
+  const card = { name: 'Billing', url: 'https://agents.acme.example/a2a' };
+  const allow = [{ action: 'operate', target: card.url, resource: 'a2a:agent-card' }];
+  const policy = policyFromObject(
+    {
+      version: 1,
+      target: TARGET,
+      trust: { roots: [company.did], keys: { [company.did]: pin } },
+      checks: { revocation: false },
+      rules: [{ did: '*', allow }],
+    },
+    { env: {} },
+  );
+  const guard = new Guard(policy, { replayStore: new MemoryReplayStore(), log: () => undefined });
+  const signed = async (to: string) => {
+    const parentCredential = await company.delegate({ to, ...allow[0] });
+    return agent.signAgentCard(card, { parentCredential });
+  };
+  expect((await checkAgentCard(guard, await signed(agent.agentLine))).allowed).toBe(true);
+  expect((await checkAgentCard(guard, await signed(agent.did))).allowed).toBe(false);
+  const anotherKey = agent.did + company.agentLine.slice(company.did.length);
+  await expect(signed(anotherKey)).rejects.toThrow('key');
 });

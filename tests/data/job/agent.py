@@ -9,13 +9,11 @@ from vouch.job._rules import jobs_folder
 
 card = json.load(open(os.environ["VOUCH_GRANT"]))
 owner = card["issuer"] if isinstance(card["issuer"], str) else card["issuer"]["id"]
-# The agent is a did:key that `vouch job` made just now, and a did:key names
-# only its Ed25519 key, so no guard can know its ML-DSA key. Its calls are
-# signed with Ed25519 alone. The guard keeps the post-quantum default and
-# pins the owner with both keys: its Ed25519 key is in its did:key, and its
-# ML-DSA key is the one `vouch whoami --mldsa-key` prints (the test hands it
-# over in JOB_OWNER_MLDSA_KEY). Under that owner's card, with both proofs,
-# the agent's Ed25519 calls are then let through.
+# The agent is a did:key that `vouch job` made just now, and the owner's card
+# names its ML-DSA key, so its calls carry both signatures and nobody pins it.
+# The guard pins the owner with both keys: its Ed25519 key is in its did:key,
+# and its ML-DSA key is the one `vouch whoami --mldsa-key` prints (the test
+# hands it over in JOB_OWNER_MLDSA_KEY).
 owner_mldsa = os.environ.get("JOB_OWNER_MLDSA_KEY")
 if owner_mldsa:
     rules = Rules(target="acme-dev", roots=[owner]).trust_key(
@@ -65,8 +63,7 @@ def deploy(env: str) -> str:
     return _deploy(env=env, credential=current_credential())
 
 
-# Ed25519 alone: no guard knows this fresh agent's ML-DSA key (see above).
-crm_lookup, send_email, deploy = sign_tools([crm_lookup, send_email, deploy], post_quantum=False)
+crm_lookup, send_email, deploy = sign_tools([crm_lookup, send_email, deploy])
 for c in ["C1", "C2", "C3"]:
     try:
         print(crm_lookup(customer_id=c))

@@ -49,7 +49,7 @@ static std::string python() {
 // The Python vitals service: one JSON command per line in, one answer out.
 class PythonVitals {
  public:
-  explicit PythonVitals(const std::string& owner) {
+  explicit PythonVitals(const std::string& owner, bool both_signatures = false) {
     int in[2], out[2];
     if (::pipe(in) != 0 || ::pipe(out) != 0) throw std::runtime_error("no pipe");
     home_ = fs::temp_directory_path() / ("vouch-vitals-cpp-" + std::to_string(::getpid()));
@@ -66,7 +66,8 @@ class PythonVitals {
       for (const char* name : {"VOUCH_KEY", "VOUCH_DID", "VOUCH_GRANT", "VOUCH_POLICY"}) ::unsetenv(name);
       const std::string script = (kRepo / "packages" / "sdk-ts" / "tests" / "helpers" / "vitals_counter.py").string();
       const std::string py = python();
-      ::execlp(py.c_str(), py.c_str(), script.c_str(), owner.c_str(), static_cast<char*>(nullptr));
+      ::execlp(py.c_str(), py.c_str(), script.c_str(), owner.c_str(),
+               both_signatures ? "--both-signatures" : static_cast<char*>(nullptr), static_cast<char*>(nullptr));
       std::_Exit(127);
     }
     ::close(in[0]);
@@ -130,10 +131,10 @@ static const char* kTarget = "acme-dev";
 struct Family {
   vouch::AgentIdentity owner = new_agent();
   vouch::AgentIdentity agent = new_agent();
-  PythonVitals vitals{owner.did()};
+  PythonVitals vitals;
   std::string card, card_id;
 
-  Family() {
+  explicit Family(bool both_signatures = false) : vitals(owner.did(), both_signatures) {
     vouch::JobCardOptions options;
     options.to = agent.did();
     options.tools_json = kTools;
@@ -152,6 +153,8 @@ struct Family {
                                                         id.empty() ? vitals.store_id : id, "", wait);
   }
 
+  // ``root`` is a trusted owner's agent line. When it names the owner's ML-DSA
+  // key, the guard pins that key and asks for both signatures, as by default.
   std::unique_ptr<vouch::Guard> server(std::shared_ptr<vouch::job::JobStore> at,
                                        const std::string& root = std::string()) const {
     Json policy = Json::parse(R"({"version": 1, "target": "acme-dev", "audit": false, "checks": {"revocation": false},
@@ -159,8 +162,19 @@ struct Family {
       "rules": [{"did": "*", "allow": [{"action": "*", "target": "*", "resource": "**"}]}]})");
     Json trust = Json::object();
     Json roots = Json::array();
-    roots.push(Json::text(root.empty() ? owner.did() : root));
+    const size_t cut = root.find('=');
+    const std::string did = root.empty() ? owner.did() : root.substr(0, cut);
+    roots.push(Json::text(did));
     trust.set("roots", roots);
+    if (cut != std::string::npos) {
+      Json pair = Json::object();
+      pair.set("ed25519", Json::text(did.substr(8)));
+      pair.set("mldsa", Json::text(root.substr(cut + 1)));
+      Json keys = Json::object();
+      keys.set(did, pair);
+      trust.set("keys", keys);
+      policy.set("credential", Json::object());
+    }
     policy.set("trust", trust);
     vouch::GuardOptions options;
     options.replay_store = std::make_shared<vouch::MemoryReplayStore>();
@@ -288,17 +302,18 @@ static void after_a_stop_no_pass_says_stopped() {
 // A call under a card that a vitals service counts carries the job pass and
 // session proof of the agent's heartbeats. Without them the guard refuses it.
 static void a_vitals_card_call_carries_its_pass_and_proof() {
-  Family f;
+  Family f(true);  // both signatures on everything, as by default
+  const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
   Json command = Json::object();
   command.set("op", Json::text("vitalsCard"));
-  command.set("agent", Json::text(f.agent.did()));
+  command.set("agent", Json::text(agent.agent_line()));
   const Json made = f.vitals.send(command);
   const std::string url = made.at("url").as_text();
   const std::string vitals = made.at("vitals").as_text();
   const auto guard = f.server(f.store(url, vitals, vitals), made.at("owner").as_text());
   vouch::HelperOptions under;
   under.parent_credential = made.at("card").dump();
-  const vouch::AgentIdentity helper = f.agent.helper({"run_tests"}, under);
+  const vouch::AgentIdentity helper = agent.helper({"run_tests"}, under);
   std::string code;
   vouch::McpSession session(
       [](const std::string&) {

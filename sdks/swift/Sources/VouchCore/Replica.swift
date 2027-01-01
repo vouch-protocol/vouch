@@ -56,9 +56,12 @@ public extension AgentIdentity {
     ) throws -> (replica: AgentIdentity, grant: String) {
         let replica = try options.replica ?? AgentIdentity.create()
         if replica.did == did { throw VouchError.Core(message: "a replica needs a DID of its own") }
+        // The grant names the copy's post-quantum key, so no server has to be told of a copy made
+        // a moment ago.
+        let to = try options.postQuantum ? replica.agentLine() : replica.did
         var what: [String: Any] = [
             "action": action, "target": target, "resource": resource,
-            "delegatee": replica.did, "replicaOf": did, "validSeconds": options.validSeconds,
+            "delegatee": to, "replicaOf": did, "validSeconds": options.validSeconds,
         ]
         if let status = options.credentialStatus {
             let read = try? JSONSerialization.jsonObject(with: Data(status.utf8))

@@ -5,6 +5,7 @@ import static com.vouchprotocol.core.TrustNative.map;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -101,7 +102,9 @@ public final class TaskGrantGuard {
                     : answered(first.get("answer"), tool, null);
             return guard.refuseCall(new Call(tool, ""), refusal);
         }
-        Call call = new Call(tool, resource);
+        // A task grant counts for who signed it, so the guard checks the governor with a key it
+        // knows, wherever in the chain it stands.
+        Call call = new Call(tool, resource).callersByName(List.of(governorDid));
         if (livePass != null) call.livePass(livePass);
         // The grant's rule is asked in the guard's last check, and one of its
         // calls is taken in the guard's take, after the credential is marked

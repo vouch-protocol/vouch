@@ -466,7 +466,11 @@ class TaskGrantGuard {
       taken = !refusal;
       return refusal;
     };
-    Decision decision = guard_detail::GuardAccess::check(guard_, credential, Call(tool, resource), last, &take);
+    // A task grant counts for who signed it, so the guard checks the governor
+    // with a key it knows, wherever in the chain it stands.
+    Call call(tool, resource);
+    call.callers_by_name = {governor_did_};
+    Decision decision = guard_detail::GuardAccess::check(guard_, credential, call, last, &take);
     if (decision.allowed() && !taken) {
       // Never a yes that did not take one of the grant's calls.
       return guard_detail::GuardAccess::named(unavailable(kNoAnswer), decision);

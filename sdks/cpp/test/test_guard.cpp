@@ -417,9 +417,11 @@ static void test_rounds() {
   Json answers = Json::object();
   Json documents = Json::object();
   documents.set("did:web:a.example", Json::text(evil));
-  for (const char* did : {"did:web:b.example", "did:web:c.example", "did:web:d.example", "\"},{"}) {
-    documents.set(did, Json());
-  }
+  // A fetch that throws brought nothing. What came and is no text is refused, as empty text.
+  documents.set("did:web:b.example", Json());
+  documents.set("did:web:c.example", Json::text(""));
+  documents.set("did:web:d.example", Json());
+  documents.set("\"},{", Json::text(""));
   answers.set("documents", documents);
   answers.set("logs", Json::parse("{\"did:webvh:a\":{\"text\":\"{}\\n{}\\n\",\"seen\":null}}"));
   answers.set("statusLists", Json::object()).set("https://a.example/1", Json::text("not json"));
@@ -1723,13 +1725,25 @@ static void test_signed_cards(const Json& vector) {
   };
   const vouch::Guard peer = trusting("\"keys\":" + pinned_keys({&agent}));
   const vouch::Guard rooted =
-      trusting("\"keys\":" + pinned_keys({&agent, &company}) + ",\"roots\":[\"" + company.did() + "\"]");
+      trusting("\"keys\":" + pinned_keys({&company}) + ",\"roots\":[\"" + company.did() + "\"]");
   const std::string url = "https://agents.acme.example/a2a";
   const std::string plain = "{\"name\":\"Billing\",\"url\":\"" + url + "\"}";
   const std::string declares = "{\"name\":\"Billing\",\"url\":\"" + url + "\",\"capabilities\":{\"extensions\":[{\"uri\":\"" +
                                vouch::A2A_EXTENSION_URI + "\"}]}}";
   vouch::AgentCardOptions under;
-  under.parent_credential = company.delegate(agent.did(), "operate", url, "a2a:agent-card");
+  // The grant names the agent's second key, so the guard knows the company alone.
+  under.parent_credential = company.delegate(agent.agent_line(), "operate", url, "a2a:agent-card");
+  const std::string of_company = company.agent_line();
+  vouch::AgentCardOptions another;
+  another.parent_credential =
+      company.delegate(agent.did() + of_company.substr(of_company.find('=')), "operate", url, "a2a:agent-card");
+  std::string why;
+  try {
+    agent.sign_agent_card(plain, another);
+  } catch (const vouch::VouchError& e) {
+    why = e.what();
+  }
+  check(why.find("names another post-quantum key") != std::string::npos, "a grant that names another key signs no card: " + why);
   for (const std::string& given : {plain, declares}) {
     for (const vouch::Guard* gate : {&peer, &rooted}) {
       const std::string signed_card =

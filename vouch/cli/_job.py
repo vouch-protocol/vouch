@@ -228,7 +228,11 @@ def _run_agent(
     the card reach it after the fence removes every secret setting, because
     they are its own. Elsewhere it runs as you, and the card said so.
     """
-    agent_env = {"VOUCH_KEY": agent.private_key_jwk, "VOUCH_DID": agent.did}
+    from vouch.keys import keyfile
+
+    # Both of its keys, as key file text: its calls carry both signatures.
+    keys = keyfile.dumps(keyfile.from_key_pair(agent.keypair, agent.did))
+    agent_env = {"VOUCH_KEY": keys, "VOUCH_DID": agent.did}
     if not fenced:
         from vouch.tools import fence
 
@@ -331,7 +335,7 @@ def cmd_job_start(args: Any) -> int:
     ids = rule("job.newIds")
     store = FileJobStore(ids["storeId"], create=True)
     try:
-        card = issue_card(owner, agent.did, body, store_id=store.store_id, target=target)
+        card = issue_card(owner, agent, body, store_id=store.store_id, target=target)
     except ValueError as e:
         # For example an owner key with no ML-DSA part: the message says what to run.
         _forget(owner)
@@ -343,15 +347,15 @@ def cmd_job_start(args: Any) -> int:
     if isinstance(card.get("proof"), list):
         _say(
             "vouch job: your key has an ML-DSA part, so the card carries two signatures, "
-            "Ed25519 and ML-DSA-44, and so will your yes and your stop"
+            "Ed25519 and ML-DSA, and so will your yes and your stop"
         )
         pin = _mldsa_pin(card)
         if pin:
             _say(
                 "vouch job: the card names your ML-DSA key itself, so on its own it is only as "
                 "strong as Ed25519. Give each guard this pin, under trust.keys in its policy: "
-                "with it, the guard keeps its post-quantum default and takes the agents' own "
-                "Ed25519 calls under this card. Also set "
+                "with it, the guard takes the calls of the agent and of its helpers, and needs "
+                "no pin for them: the card and their grants name their keys. Also set "
                 "credential.requirePostQuantumJobCards there to refuse cards with no pin:"
             )
             _say(f"  {pin}")

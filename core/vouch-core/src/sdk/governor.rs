@@ -527,9 +527,13 @@ impl TaskGrantGuard {
             taken.set(refusal.is_none());
             refusal
         };
-        let mut decision =
-            self.guard
-                .check_hooked(credential, &Call::new(tool, resource), &last, Some(&take));
+        // A task grant counts for who signed it, so the guard checks the
+        // governor with a key it knows, wherever in the chain it stands.
+        let call = Call {
+            callers_by_name: vec![self.governor_did.clone()],
+            ..Call::new(tool, resource)
+        };
+        let mut decision = self.guard.check_hooked(credential, &call, &last, Some(&take));
         if decision.allowed && !taken.get() {
             // Never a yes that did not take one of the grant's calls.
             let mut refusal = unavailable(NO_ANSWER);

@@ -11,6 +11,7 @@ import (
 	"log"
 	"maps"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -402,13 +403,13 @@ func proofCount(t *testing.T, document any) int {
 	return 0
 }
 
-func TestJobCallsHelperAndSignCallSignWithEd25519AloneUnlessToldOtherwise(t *testing.T) {
+func TestJobCallsHelperAndSignCallSignWithBothKeysUnlessToldOtherwise(t *testing.T) {
 	signer.RealPQDefaults(t)
 	for _, c := range []struct {
 		name   string
 		choice *bool
 		proofs int
-	}{{"default", nil, 1}, {"on", signer.Bool(true), 2}, {"off", signer.Bool(false), 1}} {
+	}{{"default", nil, 2}, {"on", signer.Bool(true), 2}, {"off", signer.Bool(false), 1}} {
 		f := newJobFamily(t, jobPrompt, true)
 		options := underCard(f)
 		options.PostQuantum = c.choice
@@ -432,38 +433,28 @@ func TestJobCallsHelperAndSignCallSignWithEd25519AloneUnlessToldOtherwise(t *tes
 	}
 }
 
-// TestJobCallsHelpersWorkUnderTheDefaultPolicyAndNothingElseIsEased: under
-// the default policy, with only the owner pinned with both keys, a helper's
-// call under the owner's card runs. An Ed25519-only call under no card, from
-// a trusted did:key root with no ML-DSA pin, is refused, and the log says how
-// to pin it. The helper's call is refused when the guard does not pin the
-// owner.
-func TestJobCallsHelpersWorkUnderTheDefaultPolicyAndNothingElseIsEased(t *testing.T) {
+// TestJobCallsTheDefaultPolicyAsksForBothSignatures: under the default policy,
+// with only the owner pinned, the calls of the agent the card is for, its
+// helper and a helper's helper run with both signatures. A call or a grant
+// with one is refused, and the log says what to do.
+func TestJobCallsTheDefaultPolicyAsksForBothSignatures(t *testing.T) {
 	signer.RealPQDefaults(t)
-	f := newJobFamily(t, jobPrompt, true)
-	pin := func(agent *signer.AgentIdentity) map[string]any {
-		ed, err := agent.Signer().PublicKeyMultikey()
-		if err != nil {
-			t.Fatal(err)
-		}
-		ml, err := agent.Signer().PublicKeyMLDSAMultikey()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return map[string]any{"ed25519": ed, "mldsa": ml}
+	f := newJobFamily(t, "Look up 20 customers", true)
+	ed, err := f.owner.Signer().PublicKeyMultikey()
+	if err != nil {
+		t.Fatal(err)
 	}
-	// A root of its own, with both keys, that signs under no card.
-	root, err := signer.NewAgentIdentity("")
+	ml, err := f.owner.Signer().PublicKeyMLDSAMultikey()
 	if err != nil {
 		t.Fatal(err)
 	}
 	var lines []string
-	guardWith := func(keys map[string]any) *signer.Guard {
-		doc := map[string]any{
+	guardWith := func(keys, credential map[string]any) *signer.Guard {
+		t.Helper()
+		guard, err := loadPolicy(t, map[string]any{
 			"target": guardTarget, "rules": allowAll, "checks": map[string]any{"revocation": false}, "audit": false,
-			"trust": map[string]any{"roots": []any{f.owner.DID(), root.DID()}, "keys": keys},
-		}
-		guard, err := loadPolicy(t, doc).Guard(
+			"trust": map[string]any{"roots": []any{f.owner.DID()}, "keys": keys}, "credential": credential,
+		}).Guard(
 			signer.WithGuardReplayStore(signer.NewMemoryReplayStore(0)),
 			signer.WithGuardClock(time.Now),
 			signer.WithGuardLog(func(line string, _ signer.GuardDecision) { lines = append(lines, line) }),
@@ -474,63 +465,142 @@ func TestJobCallsHelpersWorkUnderTheDefaultPolicyAndNothingElseIsEased(t *testin
 		}
 		return guard
 	}
-	guard := guardWith(map[string]any{f.owner.DID(): pin(f.owner)})
-	helper, err := f.agent.Helper([]string{"crm_lookup"}, underCard(f))
+	pinned := map[string]any{f.owner.DID(): map[string]any{"ed25519": ed, "mldsa": ml}}
+	guard := guardWith(pinned, map[string]any{})
+	helper := func(from *signer.AgentIdentity, options signer.HelperOptions) *signer.AgentIdentity {
+		t.Helper()
+		made, err := from.Helper([]string{"crm_lookup"}, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return made
+	}
+	signed := func(agent *signer.AgentIdentity, choice *bool) map[string]any {
+		t.Helper()
+		request, err := agent.SignCall("crm_lookup", map[string]any{"customer_id": "C1"},
+			signer.SignCallOptions{PostQuantum: choice})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return request
+	}
+	check := func(guard *signer.Guard, agent *signer.AgentIdentity, choice *bool) signer.GuardDecision {
+		t.Helper()
+		return guard.CheckCall(signed(agent, choice), signer.CheckCallOptions{})
+	}
+	first := helper(f.agent, underCard(f))
+	for _, agent := range []*signer.AgentIdentity{f.agent, first, helper(first, signer.HelperOptions{})} {
+		if d := check(guard, agent, nil); !d.Allowed || d.Note != "" {
+			t.Fatalf("a call with both signatures: %+v", d)
+		}
+	}
+	oneSignature := func(what string) string {
+		return "this policy asks for two signatures, Ed25519 and ML-DSA, and " + what + " has Ed25519 alone. Make the " +
+			"grant and sign the call with Vouch Protocol 5.1.0 or later, which signs with both. To take one signature " +
+			"instead, set credential.requirePostQuantum to false in this policy"
+	}
+	refused := func(d signer.GuardDecision, note string) {
+		t.Helper()
+		if d.Allowed || d.Reason != signer.GuardReasonDidNotVerify || d.Note != note {
+			t.Fatalf("want a refusal that says %q: %+v", note, d)
+		}
+		if last := lines[len(lines)-1]; !strings.Contains(last, " ["+note+"]") {
+			t.Fatalf("the log line: %s", last)
+		}
+	}
+	// One signature on the call, though the grant names the key.
+	refused(check(guard, first, signer.Bool(false)), oneSignature("the call"))
+	// One signature on the helper's grant, which then names no key.
+	options := underCard(f)
+	options.PostQuantum = signer.Bool(false)
+	old := helper(f.agent, options)
+	refused(check(guard, old, nil), oneSignature("a grant in its chain"))
+	refused(check(guard, old, signer.Bool(false)), oneSignature("the call"))
+	// The call's second signature taken away on the way.
+	cut := signed(first, nil)
+	credential := cut["credential"].(map[string]any)
+	credential["proof"] = credential["proof"].([]any)[0]
+	refused(guard.CheckCall(cut, signer.CheckCallOptions{}), oneSignature("the call"))
+	// The owner is not pinned here.
+	if d := check(guardWith(map[string]any{}, map[string]any{}), first, nil); d.Allowed {
+		t.Fatalf("an owner that is not pinned: %+v", d)
+	}
+	// The card names the lead's ML-DSA key, so its proof is asked for even by an
+	// owner who takes one signature.
+	if d := check(guardWith(pinned, map[string]any{"requirePostQuantum": false}), old, signer.Bool(false)); d.Allowed {
+		t.Fatalf("one signature under a card that names the key: %+v", d)
+	}
+}
+
+// A card for a DID alone names no key: under a pinned owner's card the agent is
+// checked on its Ed25519 proof, and the answer and the log say so.
+func TestJobCallsACardForADIDAloneSaysWhoWasCheckedOnEd25519(t *testing.T) {
+	signer.RealPQDefaults(t)
+	f := newJobFamily(t, jobPrompt, true)
+	lead, err := signer.NewAgentIdentity("")
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := helper.SignCall("crm_lookup", map[string]any{"customer_id": "C1"}, signer.SignCallOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	const alone = "the call under the job card is signed with Ed25519 alone"
-	d := guard.CheckCall(request, signer.CheckCallOptions{})
-	if !d.Allowed || d.Note != alone {
-		t.Fatalf("the helper's call under the default policy: %+v", d)
-	}
-	if last := lines[len(lines)-1]; !strings.HasSuffix(last, " ["+alone+"]") {
-		t.Fatalf("the log line: %s", last)
-	}
-	// An Ed25519-only call under no card, from a trusted did:key root with no
-	// ML-DSA pin: refused, and the log says how to pin its key.
-	plain, err := root.Sign(signer.SignOptions{
-		Intent:      map[string]any{"action": "crm_lookup", "target": guardTarget, "resource": "db:customers"},
-		PostQuantum: signer.Bool(false),
+	card, err := f.owner.JobCard(jobPrompt, signer.JobCardOptions{
+		To: lead.DID(), Tools: jobTools, Target: guardTarget, Store: f.store,
+		Approve: func(string, map[string]any) bool { return true },
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	d = guard.Check(plain, call("crm_lookup", "db:customers"))
-	lead := root.DID()
-	pinNote := "post-quantum checks are on, and the policy pins no ML-DSA key for " + lead +
-		": a did:key names only its Ed25519 key. Pin its ML-DSA key in trust.keys: \"" + lead +
-		"\": {\"ed25519\": \"" + strings.TrimPrefix(lead, "did:key:") +
-		"\", \"mldsa\": \"<what vouch whoami --mldsa-key prints on the signer's computer>\"}"
-	if d.Allowed || d.Reason != signer.GuardReasonDidNotVerify || d.Note != pinNote {
-		t.Fatalf("an Ed25519-only call under no card: %+v", d)
+	ed, _ := f.owner.Signer().PublicKeyMultikey()
+	ml, _ := f.owner.Signer().PublicKeyMLDSAMultikey()
+	guardWith := func(credential map[string]any) *signer.Guard {
+		t.Helper()
+		guard, err := loadPolicy(t, map[string]any{
+			"target": guardTarget, "rules": allowAll, "checks": map[string]any{"revocation": false}, "audit": false,
+			"trust": map[string]any{"roots": []any{f.owner.DID()},
+				"keys": map[string]any{f.owner.DID(): map[string]any{"ed25519": ed, "mldsa": ml}}},
+			"credential": credential,
+		}).Guard(signer.WithGuardReplayStore(signer.NewMemoryReplayStore(0)), signer.WithGuardClock(time.Now),
+			signer.WithGuardLog(nil), signer.WithGuardJobStore(f.store))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return guard
 	}
-	if last := lines[len(lines)-1]; !strings.HasSuffix(last, " ["+pinNote+"]") {
-		t.Fatalf("the log line: %s", last)
-	}
-	// Signed with both keys and the root pinned, the same call runs: the rule
-	// above is what refused it.
-	dual, err := root.Sign(signer.SignOptions{
-		Intent: map[string]any{"action": "crm_lookup", "target": guardTarget, "resource": "db:customers"},
-	})
+	guard := guardWith(map[string]any{})
+	helper, err := lead.Helper([]string{"crm_lookup"}, signer.HelperOptions{ParentChain: []map[string]any{card}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	both := guardWith(map[string]any{f.owner.DID(): pin(f.owner), lead: pin(root)})
-	if d := both.Check(dual, call("crm_lookup", "db:customers")); !d.Allowed {
-		t.Fatalf("a call with both proofs from a pinned root: %+v", d)
+	for _, agent := range []*signer.AgentIdentity{lead, helper} {
+		request, err := agent.SignCall("crm_lookup", map[string]any{"customer_id": "C1"}, signer.SignCallOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := guard.CheckCall(request, signer.CheckCallOptions{})
+		// The lead's grant names the helper's key, so both of its signatures count.
+		checked := []string{lead.DID()}
+		if !d.Allowed || !slices.Equal(d.OneSignature, checked) ||
+			d.Note != "only the Ed25519 signature was checked for "+strings.Join(checked, ", ") {
+			t.Fatalf("a card that names no key: %+v", d)
+		}
 	}
-	// The same helper's call, when the guard does not pin the owner.
-	again, err := helper.SignCall("crm_lookup", map[string]any{"customer_id": "C2"}, signer.SignCallOptions{})
+	one := signer.Bool(false)
+	single, err := helper.SignCall("crm_lookup", map[string]any{"customer_id": "C1"}, signer.SignCallOptions{PostQuantum: one})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d := guardWith(map[string]any{}).CheckCall(again, signer.CheckCallOptions{}); d.Allowed {
-		t.Fatalf("a helper's call when the guard does not pin the owner: %+v", d)
+	if d := guard.CheckCall(single, signer.CheckCallOptions{}); d.Allowed {
+		t.Fatalf("one signature from a helper whose key the lead names: %+v", d)
+	}
+	old, err := lead.Helper([]string{"crm_lookup"}, signer.HelperOptions{PostQuantum: one})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, err := old.SignCall("crm_lookup", map[string]any{"customer_id": "C1"}, signer.SignCallOptions{PostQuantum: one})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := guardWith(map[string]any{"requirePostQuantum": false}).CheckCall(request, signer.CheckCallOptions{})
+	if !d.Allowed || d.Note != "the call under the job card is signed with Ed25519 alone" {
+		t.Fatalf("one signature by choice: %+v", d)
 	}
 }
 
@@ -540,6 +610,14 @@ func TestJobCallsHelpersWorkUnderTheDefaultPolicyAndNothingElseIsEased(t *testin
 func TestJobCallsALeadsTwoSignaturesUnderAPinnedOwnersCard(t *testing.T) {
 	signer.RealPQDefaults(t)
 	f := newJobFamily(t, jobPrompt, true)
+	// A card for the lead's DID alone, which names no key of the lead.
+	card, err := f.owner.JobCard(jobPrompt, signer.JobCardOptions{
+		To: f.agent.DID(), Tools: jobTools, Target: guardTarget, Store: f.store,
+		Approve: func(string, map[string]any) bool { return true },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	pin := func(agent *signer.AgentIdentity) map[string]any {
 		ed, err := agent.Signer().PublicKeyMultikey()
 		if err != nil {
@@ -567,7 +645,7 @@ func TestJobCallsALeadsTwoSignaturesUnderAPinnedOwnersCard(t *testing.T) {
 	}
 	made := func(id string) map[string]any {
 		request, err := f.agent.SignCall("crm_lookup", map[string]any{"customer_id": id},
-			signer.SignCallOptions{ParentChain: []map[string]any{f.card}, PostQuantum: signer.Bool(true)})
+			signer.SignCallOptions{ParentChain: []map[string]any{card}, PostQuantum: signer.Bool(true)})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -149,9 +149,6 @@ class AgentIdentity:
     _held: Optional[List[Dict[str, Any]]] = None
     #: It was made with that chain, and did not only keep a card it was given.
     _made_with_grant = False
-    #: It was made by :meth:`helper`: its calls under the card carry the Ed25519
-    #: proof alone, as :meth:`sign_call` signs them.
-    _is_helper = False
 
     def __init__(
         self,
@@ -290,8 +287,9 @@ class AgentIdentity:
         """
         from vouch.autosign import attach_saved_post_quantum_key, open_saved_identity
         from vouch.keys import KeyManager, keystore_problem, with_key_advice
+        from vouch.keys.keyfile import further_keys
         from vouch.keys.source import KeySourceError, check_private_half, did_key_for
-        from vouch.keys.source import key_spec, load_private_key
+        from vouch.keys.source import key_spec, load_keys
         from vouch.keys.store import EncryptedFileKeyStore
 
         try:
@@ -314,7 +312,7 @@ class AgentIdentity:
         elif spec is not None:
             # The key VOUCH_KEY names: the one this process signs as.
             try:
-                private_key, file_did = load_private_key(spec, passphrase_from_env())
+                private_key, file_did, *post_quantum = load_keys(spec, passphrase_from_env())
                 check_private_half(private_key, spec)
                 named = os.getenv("VOUCH_DID") or file_did or did_key_for(private_key, spec)
             except KeySourceError as e:
@@ -333,6 +331,16 @@ class AgentIdentity:
                     # is a did:key of a different key).
                     both = "VOUCH_KEY and VOUCH_DID" if os.getenv("VOUCH_DID") else "VOUCH_KEY"
                     raise IdentityError(f"{both} cannot sign: {e}") from None
+                if any(post_quantum):
+                    # The key file's other keys come with it, so the agent
+                    # goes on signing with both.
+                    agent = cls.from_keypair(
+                        dataclasses.replace(
+                            agent._keypair, additional_keys=further_keys(*post_quantum)
+                        ),
+                        default_expiry_seconds=default_expiry_seconds,
+                        allow_key_export=allow_key_export,
+                    )
                 # The same post-quantum key sign_tools uses for this identity.
                 try:
                     attach_saved_post_quantum_key(agent.signer, named)
@@ -490,6 +498,23 @@ class AgentIdentity:
         return self._keypair.did or ""
 
     @property
+    def agent_line(self) -> str:
+        """What this agent hands to whoever gives it permission: its DID and,
+        for a ``did:key``, every post-quantum key it signs with, as public
+        text (``did:key:z6Mk...=uZg...``). ``vouch whoami --keys`` prints the
+        same line. Whoever gives a grant passes it on as it is::
+
+            grant = owner.delegate(to=agent.agent_line, action="read", resource="reports")
+
+        A server that trusts the owner then needs to be told nothing about
+        this agent. New in 5.1.0."""
+        from vouch.delegation.grants import agent_line
+
+        held = {alg: self._keypair.key_for(alg) for alg in (MLDSA, SLHDSA128)}
+        mldsa, slhdsa128 = (key.public_key if key else None for key in held.values())
+        return agent_line(self.did, mldsa, slhdsa128)
+
+    @property
     def public_key_jwk(self) -> str:
         """This agent's Ed25519 public key, as a JWK in JSON text."""
         return self._keypair.public_key_jwk
@@ -579,7 +604,7 @@ class AgentIdentity:
         self,
         prompt: str,
         *,
-        to: str,
+        to: Union[str, "AgentIdentity"],
         tools: Sequence[Any] = (),
         target: str,
         limits: Optional[Any] = None,
@@ -597,6 +622,12 @@ class AgentIdentity:
         owner: one grant for a whole job, which the agent and every helper it
         makes work under, with one set of limits counted in one place.
 
+        ``to`` is the agent itself when it is in this program, else its
+        :attr:`agent_line` (what ``vouch whoami --keys`` prints there). The
+        card then names the agent's post-quantum key, which a guard needs to
+        check the agent's calls. A DID alone works too: each guard must then
+        have the agent's ML-DSA key in its policy.
+
         The main way is to write the limits yourself, as ``limits``. The
         card's screen goes to ``approve(screen, body)``, and only True signs;
         with no ``approve``, a person at a terminal is asked. See
@@ -605,7 +636,7 @@ class AgentIdentity:
             store = MemoryJobStore()  # or FileJobStore(store_id, folder=..., create=True)
             card = owner.job_card(
                 "Look up 20 customers and email Asha",
-                to=agent.did, target="acme-dev", store=store,
+                to=agent, target="acme-dev", store=store,
                 limits='''
                 limited:
                   - crm_lookup: { different: customer_id, max: 20 }
@@ -694,7 +725,7 @@ class AgentIdentity:
         action: Union[str, Sequence[str]],
         target: Optional[str] = None,
         resource: Optional[str] = None,
-        to: Optional[str] = None,
+        to: Union[None, str, "AgentIdentity"] = None,
         max_spend: Optional[Union[int, float]] = None,
         valid_seconds: Optional[int] = None,
         reputation_score: Optional[int] = None,
@@ -710,6 +741,13 @@ class AgentIdentity:
         Hand the returned grant to a delegatee and pass it as
         ``parent_credential=`` to its :meth:`sign` calls; the resource-narrowing
         rule (Specification §9.3) then constrains what it can sign.
+
+        ``to`` is the agent the grant is for: its :attr:`agent_line` (what
+        ``vouch whoami --keys`` prints there), or the agent itself when it is
+        in this program. The grant then names its post-quantum key, and a
+        server that trusts this owner takes the agent's calls with nothing
+        more to set up. A DID alone works too: a server must then have the
+        agent's ML-DSA key in its policy.
 
         ``max_spend`` caps what each action under the grant may spend. The
         delegatee then states it: ``sign(..., amount=50)``.
@@ -728,7 +766,7 @@ class AgentIdentity:
         job card needs only ``to`` and ``action``::
 
             helper = AgentIdentity(persist=False)
-            grant = agent.delegate(to=helper.did, action=["crm_lookup"])
+            grant = agent.delegate(to=helper, action=["crm_lookup"])
         """
         under = signer_grant(self._signer, self._under(parent_credential))
         intent: Dict[str, Any] = {
@@ -737,7 +775,9 @@ class AgentIdentity:
             "resource": _inherited(resource, "resource", under.parent),
         }
         if to:
-            intent["delegatee"] = to
+            from vouch.delegation.grants import delegatee_members
+
+            intent.update(delegatee_members(to))
         if max_spend is not None:
             from vouch.autosign import check_amount
 
@@ -778,7 +818,7 @@ class AgentIdentity:
         *,
         actions: Sequence[str],
         parent_credential: Optional[ParentCredential] = None,
-        post_quantum: bool = False,
+        post_quantum: bool = True,
     ) -> "AgentIdentity":
         """Make a helper: a new identity, kept in memory, with a grant from
         this agent for ``actions`` under the job card this agent holds::
@@ -795,12 +835,12 @@ class AgentIdentity:
         signed the card yourself, give it once: ``parent_credential=card``.
         This agent keeps it, so later calls need no ``parent_credential``.
 
-        The grant is signed with Ed25519 alone by default. A helper is made
-        while the job runs, so no guard can pin its ML-DSA key. A guard lets
-        its calls through with Ed25519 alone only under a card whose owner it
-        pins with both keys, Ed25519 and ML-DSA. Pass ``post_quantum=True``
-        when this agent's own ML-DSA key is pinned at the guard: a pinned key
-        always needs its proof.
+        The helper has an Ed25519 key and an ML-DSA key. Its grant is signed
+        with both of this agent's keys and names the helper's ML-DSA key, so no
+        guard has to be told of it. ``post_quantum=False`` signs the grant
+        with Ed25519 alone and names no second key. Only a guard with
+        ``requirePostQuantum: false`` takes that helper's calls, and they are
+        signed with ``post_quantum=False`` too.
 
         Raises:
           ValueError: this agent holds no job card, the actions are not ones
@@ -820,13 +860,13 @@ class AgentIdentity:
         from vouch.delegation.grants import grant_chain
 
         grant = self.delegate(
-            to=made.did,
+            to=made if post_quantum else made.did,
             action=list(actions),
             parent_credential=chain,
             post_quantum=post_quantum,
         )
         made._held = grant if isinstance(grant, list) else grant_chain(chain, grant)
-        made._made_with_grant = made._is_helper = True
+        made._made_with_grant = True
         self._keep(chain, parent_credential)
         return made
 
@@ -843,7 +883,7 @@ class AgentIdentity:
         *,
         target: Optional[str] = None,
         parent_credential: Optional[ParentCredential] = None,
-        post_quantum: bool = False,
+        post_quantum: bool = True,
         **arguments: Any,
     ) -> Dict[str, Any]:
         """Sign one tool call under the job card this agent holds::
@@ -860,10 +900,10 @@ class AgentIdentity:
         ``parent_credential``, ``post_quantum`` or ``credential``.
 
         The card is found as :meth:`helper` finds it. The call is signed
-        with Ed25519 alone by default, for the reason :meth:`helper` gives: a
-        guard lets it through only under a card whose owner it pins with both
-        keys. Pass ``post_quantum=True`` for an agent whose ML-DSA key the
-        guard pins: a pinned key always needs its proof.
+        with both keys, Ed25519 and ML-DSA. ``post_quantum=False`` signs with
+        Ed25519 alone, which only a guard with ``requirePostQuantum: false``
+        takes, and only for an agent whose ML-DSA key no grant names and no
+        policy pins.
 
         Raises:
           ValueError: this agent holds no job card, the action is not on the
@@ -981,7 +1021,9 @@ class AgentIdentity:
         adds it by default): verifiers that read the document refuse a
         credential without it. For a did:key, hand it to whoever verifies
         (``mldsa_public_key=`` or ``slhdsa128_public_key=``, or a pin in the
-        policy file's ``trust.keys``).
+        policy file's ``trust.keys``). A grant names the keys its agent had
+        when it was made, so have the grants this agent holds made again, with
+        the new :attr:`agent_line`.
 
         Raises:
           ValueError: ``suite`` is not one of the three; the identity already
@@ -1029,7 +1071,9 @@ class AgentIdentity:
             self._signer = self._signer_of(self._keypair, self._signer.default_expiry)
         if self.did.startswith("did:key:"):
             then = (
-                "A did:key cannot publish it: hand this public key to whoever checks what it signs"
+                "A did:key cannot publish it: hand this public key to whoever checks what it "
+                "signs. The grants this agent already holds do not name the new key, so ask "
+                "for each of them again, with the line vouch whoami --keys now prints"
             )
         else:
             then = (

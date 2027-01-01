@@ -98,7 +98,7 @@ that code too, when it stops such a call before it is sent.
 | `job_paused` | The owner paused this agent and any helper it made, or a rule paused this agent and any helper it made after that, or the whole job after agents kept trying. The rest of the job keeps working. |
 | `job_frozen` | A second copy of this agent's key opened a session of its own, so the vitals service gives it no job pass and counts none of its calls. Only the owner can lift it. |
 
-**Job passes: a copied key alone cannot work.** A job card can name a vitals service as its counter: `countedAt: {"vitals": "<DID>"}`. Each call under it then needs a job pass from that vitals service, good for 30 seconds, and a second signature over this very call by a session key the running agent made in memory and never saved. Someone who copies the agent's key file has neither, so every guard refuses their calls. The vitals service gives a job pass only for a card it counts itself, signed by an owner it trusts.
+**Job passes: a copied key alone cannot work.** A job card can name a vitals service as its counter: `countedAt: {"vitals": "<DID>"}`. Each call under it then needs a job pass from that vitals service, good for 30 seconds, and a second signature over this very call by a session key the running agent made in memory and never saved. Someone who copies the agent's key file has neither, so every guard refuses their calls. The vitals service gives a job pass only for a card it counts itself, signed by an owner it trusts. The card can name the service's second key too, so that its passes can be checked with both signatures: give the service's line (its DID, `=` and its ML-DSA key) as `vitals_did`, and the card holds it in `countedAt.vitalsKeys` (new in 5.1.0).
 
 **After the owner stops the job, every refusal says so.** A call that comes after the stop with no job pass, or with one that has run out, is refused as `job_stopped`, the same as a call the counter refused. The guard asks the counter for its signed answer first, so a missing pass never hides the stop.
 
@@ -464,6 +464,19 @@ server at start.
   JSON object` or `credential too large`.
 - `request body too large`: the request's body is over `credential.maxBytes`.
 
+### The web server answers 400, 431 or 502 and the guard logs nothing
+
+The header is larger than a server on the way takes. nginx stops at 8 KB and
+says "Request Header Or Cookie Too Large", and Node.js answers 431 above 16 KB.
+A call under a job card is larger than that.
+
+- With a JSON body, send the credential in the body instead: put it in
+  `vouchProtocol.credential`, and give `http_resource` the body as a dict (new
+  in 5.1.0). A route with `resource=` or `bind_body=False` needs
+  `body_credential=True` for that.
+- Otherwise raise the limit on that server. nginx:
+  `large_client_header_buffers 4 64k;`. Node.js: `--max-http-header-size=65536`.
+
 ### A grant or a status list is refused over its proofs
 
 The caller sees `credential did not verify` or `grant status unavailable`. The
@@ -723,6 +736,11 @@ so the checker is missing the second one.
 - In Python rules: `Rules(...).trust_key(owner).trust_key(agent)`.
 - In a policy file: `"trust": {"roots": [DID], "keys": {DID: {"ed25519": "...", "mldsa": "..."}}}`,
   with an entry for every signer. `vouch whoami --mldsa-key` prints the second key.
+- For many agents (new in 5.1.0): pin the owner alone, and let its grants name
+  the agents' keys. The agent runs `vouch whoami --keys > agent.txt`, and the
+  owner runs `vouch delegate --to agent.txt ...` (in Python
+  `owner.delegate(to=agent.agent_line, ...)`). With fifty agents of one company,
+  the server is told that company's two keys and nothing else.
 - For robots: `mldsa_keys={did: signer.public_key_mldsa_multikey()}`.
 - A did:web agent needs nothing more.
 

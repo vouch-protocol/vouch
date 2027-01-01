@@ -440,6 +440,7 @@ Unknown keys, duplicate keys, `NaN` and a file other users can write to are refu
 - The resource is `METHOD <url>` with an upper-case method. A POST, PUT or PATCH credential covers the body too (`POST <url>#sha256:<hex>`, an empty body hashes zero bytes), and so does a DELETE that has a body. `bindBody: false` (`bind_body=False` in Python) leaves it as `METHOD <url>`.
 - With `trust.roots` set, an issuer you didn't list is accepted when it holds a delegation chain from a root, within its grant (`acceptDelegates`). A credential with no chain is accepted only from a root itself.
 - A credential travels in the `Vouch-Credential` header, sent once (a LivePass in `Vouch-Live-Pass`). A request that sends two credentials is refused.
+- For a POST, PUT, PATCH or DELETE with a JSON body the credential can go in the body, as `{"vouchProtocol": {"credential": {...}}, ...}`, with `livePass` and `sessionProof` beside it. No header limit applies there, and many servers stop a header at 8 KB. Give `http_resource` (`httpResource` in TypeScript) the body as a dict, and it signs the other members. A request that uses the body and a header is refused. A route with its own `resource`, or with `bind_body=False`, does not look in the body, as the signature does not cover it: `looked_in_body` in the answer is False, so use nothing from `vouchProtocol` there. `body_credential=True` (`bodyCredential: true` in TypeScript) takes a credential from the body there too, and the guard then refuses a body it cannot read whole as JSON. (New in 5.1.0.)
 - Blocking a DID is revocation: give the guard a revocation registry (`Guard(policy, revocation_registry=registry)`).
 - A refusal carries one of a fixed list of strings (`vouch.guard.REASONS`), such as `no credential` (none was sent), `credential not readable` (one was sent, damaged), `untrusted issuer`, `credential did not verify`, `credential does not match request`, `credential already used`, `credential revoked`, `no live session`, `trust below threshold`, `authority not fresh`, `no matching rule` and `resource outside scope`. When a chain of grants is the problem, or a credential was already used, it also has a fixed `code`, such as `scope_exceeds_parent` or `nonce_replay`.
 - Over HTTP they map to 401 (caller not established), 403 (not allowed), 503 (guard couldn't answer) and 413 (too large).
@@ -497,7 +498,7 @@ For a web service, install the FastAPI extra: `pip install "vouch-protocol[fasta
 
 The route guard does this before the handler runs:
 
-1. reads the credential from the `Vouch-Credential` header,
+1. reads the credential from the `Vouch-Credential` header, or from `vouchProtocol` in a JSON body,
 2. verifies it,
 3. checks that it names this exact call,
 4. answers 401, 403, 503 or 413 if anything fails.
@@ -933,6 +934,8 @@ How it works:
 
 - `HasuraWebhook` takes the URL of your GraphQL endpoint, and reads the policy file by itself.
 - The credential comes in the `Vouch-Credential` header. It names the action `hasura.request` and that URL as its resource.
+- The credential stays in the header: Hasura passes nothing else on that could carry it. Hasura takes 1 MB of headers, so only a proxy in front of it may need a higher limit (nginx: `large_client_header_buffers 4 64k;`).
+- With `HASURA_GRAPHQL_AUTH_HOOK_MODE=POST` Hasura sends the client's headers in a JSON body, so the webhook server's own header limit does not matter. The app from `create_webhook_app` takes `GET` and `POST` (`POST` is new in 5.1.0).
 - The webhook then maps the verified issuer to a Hasura role.
 - Who may call is in the policy file, as for any guard.
 - To refuse a revoked DID, pass your own guard with a revocation registry: `HasuraWebhook(Guard(revocation_registry=registry), ...)`.
@@ -959,7 +962,7 @@ Role mapping:
 
 Success returns `(True, session variables)`, and a refusal `(False, {"error": reason})`.
 
-`create_webhook_app(guard, resource=...)` serves it as a small Flask app (`GET /auth`, `GET /health`). Point Hasura's `authorization_webhook` at the `/auth` endpoint.
+`create_webhook_app(guard, resource=...)` serves it as a small Flask app (`/auth`, `/health`). Point Hasura's `authorization_webhook` at the `/auth` endpoint.
 
 Each credential works once per process. So with several workers, share one replay store through the policy's `network.replayStore`.
 

@@ -47,6 +47,12 @@ def owner_with_mldsa() -> AgentIdentity:
     return AgentIdentity.from_keypair(generate_identity(post_quantum=True))
 
 
+def owner_with_mldsa65() -> AgentIdentity:
+    """An owner whose post-quantum key is ML-DSA-65."""
+    keys = generate_identity(post_quantum=True, post_quantum_suite="mldsa65-jcs-2024")
+    return AgentIdentity.from_keypair(keys)
+
+
 def suites(doc: Dict[str, Any]) -> Any:
     proof = doc["proof"]
     if isinstance(proof, dict):
@@ -249,6 +255,55 @@ def test_require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents()
         assert unpinned.ran == []
     # Off, the same unpinned card is used as before.
     assert Job(owner=owner).call("crm_lookup", customer_id="C1") == "C1"
+
+
+def test_an_owner_with_an_mldsa65_key_signs_the_card_the_yes_and_the_stop():
+    owner = owner_with_mldsa65()
+    switch = {"requirePostQuantumJobCards": True}
+    job = Job(owner=owner, keys=pins(owner), credential=switch)
+    both = ["eddsa-jcs-2022", "mldsa65-jcs-2024"]
+    assert suites(job.card) == both
+    assert job.call("crm_lookup", customer_id="C1") == "C1"
+    assert job.refused("deploy", env="prod").code == "job_ask"
+    yes = approve_request(owner, job.store, 1, job.card)
+    assert suites(yes) == both
+    assert job.call("deploy", env="prod") == "prod"
+    stop = sign_stop(owner, job.card)
+    assert suites(stop) == both
+    job.store.stop(stop, job.card)
+    assert job.refused("crm_lookup", customer_id="C2").code == "job_stopped"
+    assert job.ran == ["C1", "prod"]
+
+
+def test_a_card_that_names_an_mldsa65_key_takes_no_other_proof():
+    owner = owner_with_mldsa65()
+    job = Job(owner=owner)
+    other = Job(owner=owner)
+    relabelled = copy.deepcopy(job.card)
+    relabelled["proof"][1]["cryptosuite"] = "mldsa44-jcs-2024"
+    # The same Ed25519 key with an ML-DSA-44 key: a proof of another level.
+    lower = owner_with_mldsa()
+    unsigned = {k: v for k, v in job.card.items() if k != "proof"}
+    wrong_level = copy.deepcopy(job.card)
+    wrong_level["proof"][1] = lower._signer.attach_proof_set(unsigned)["proof"][1]
+    for card in (
+        stripped(job.card),
+        forged(job.card),
+        mldsa_of(job.card, other.card),
+        relabelled,
+        wrong_level,
+    ):
+        assert not job.refused("crm_lookup", card, customer_id="C1").allowed
+    assert job.ran == []
+    assert job.refused("deploy", env="prod").code == "job_ask"
+    good = sign_approval(owner, job.card, job.store.read()["requests"][0])
+    stop = sign_stop(owner, job.card)
+    for bad in (stripped(good), forged(good)):
+        with pytest.raises(ValueError):
+            job.store.approve(1, bad, job.card)
+    for bad in (stripped(stop), forged(stop)):
+        with pytest.raises(ValueError):
+            job.store.stop(bad, job.card)
 
 
 def test_an_owner_with_ed25519_alone_signs_once_as_before():

@@ -119,7 +119,10 @@ class Job:
         rules = Rules(target=TARGET, roots=roots or [self.owner.did])
         for action in ACTIONS:
             rules = rules.allow(action, resource="job:*/*")
-        options = {"vitals": self.vitals.did, "store_id": self.store.store_id, **store}
+        # A busy machine may take longer over one answer than the 2 seconds a
+        # guard waits by default. A test of that wait gives its own.
+        options = {"vitals": self.vitals.did, "store_id": self.store.store_id, "timeout": 20.0}
+        options.update(store)
         # Each guard is a server of its own, with a replay store of its own.
         return Guard(
             rules,
@@ -400,6 +403,9 @@ def test_a_slow_counter_times_out_into_a_refusal():
         server.shutdown()
         server.server_close()
     assert decision.code == "job_store_unavailable", decision
+    # The caller is not told why. The owner's log is.
+    assert decision.note.startswith("the vitals service could not be reached (")
+    assert "reached (" not in decision.refusal_text("t")
     assert took < 2.5
 
 

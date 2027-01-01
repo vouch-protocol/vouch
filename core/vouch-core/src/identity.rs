@@ -25,6 +25,7 @@ const RULES: &[&str] = &[
     "load",
     "addKey",
     "publicKey",
+    "agentLine",
     "fileName",
     "openFile",
     "sealFile",
@@ -54,6 +55,7 @@ pub fn rules_json(request: &Value) -> Result<Value> {
         "load" => load_json(request),
         "addKey" => add_key_json(request),
         "publicKey" => public_key_json(request),
+        "agentLine" => agent_line_json(request),
         "fileName" => identity_file::file_name_json(request),
         "openFile" => identity_file::open_file_json(request),
         "sealFile" => identity_file::seal_file_json(request),
@@ -684,6 +686,21 @@ fn from_jwk(text: &str) -> Result<Vec<u8>> {
         KeyEntry::Ed25519(raw) => Ok(raw),
         KeyEntry::Unusable => Err(bad("this JWK is not an Ed25519 public key")),
     }
+}
+
+/// `{"keys": K without its secrets}` to `{"line"}`, what an agent hands to
+/// whoever gives it permission: its DID and its post-quantum keys. A grant
+/// request takes the line as its `delegatee`.
+fn agent_line_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
+    let m = fields(request, "the request", &["fn", "keys"])?;
+    let keys = PublicKeys::read(m.get("keys").unwrap_or(&Value::Null), "keys")?;
+    let line = crate::delegatee_keys::write_line(
+        &keys.did,
+        keys.mldsa.as_deref(),
+        keys.slhdsa128.as_deref(),
+    )?;
+    Ok(json!({ "line": line }))
 }
 
 /// `{"text": a Multikey, a JWK or PEM}` or `{"derB64"}` to `{"publicKey"}`,

@@ -3,10 +3,8 @@ import XCTest
 
 @testable import VouchCore
 
-// The default policy, with the owner alone pinned with both keys: a helper's
-// key is made while the job runs, so no policy can pin its ML-DSA key, and its
-// calls are let through with Ed25519 alone under the card of a pinned owner.
-// The lead is not pinned, and signs as a helper does.
+// The default policy, with the owner alone pinned: the card names the lead's
+// ML-DSA key, and each helper's grant names the helper's.
 private func pinnedOwner(_ owner: AgentIdentity) throws -> String {
     #"{"version":1,"target":"acme-dev","trust":{"roots":[""# + owner.did + #""],"keys":"#
         + (try PinnedKeys.text(owner)) + "},"
@@ -27,14 +25,14 @@ final class JobCallsTests: XCTestCase {
         return set.count
     }
 
-    func testHelperAndSignCallSignWithEd25519AloneUnlessToldOtherwise() throws {
+    func testHelperAndSignCallSignWithBothKeysUnlessToldOtherwise() throws {
         for postQuantum in [false, true] {
             let job = try family()
             var under = HelperOptions(parentCredential: job.card)
             var call = SignCallOptions()
-            if postQuantum {
-                under.postQuantum = true
-                call.postQuantum = true
+            if !postQuantum {
+                under.postQuantum = false
+                call.postQuantum = false
             }
             let helper = try job.lead.helper(["crm_lookup"], options: under)
             let request = try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#, options: call)
@@ -61,7 +59,7 @@ final class JobCallsTests: XCTestCase {
         let store = try MemoryJobStore()
         let owner = try AgentIdentity.create()
         let lead = try AgentIdentity.create()
-        let card = try JobGuardTests.issue(owner, lead.did, JobCallsTests.body, storeId: store.storeId)
+        let card = try JobGuardTests.issue(owner, try lead.agentLine(), JobCallsTests.body, storeId: store.storeId)
         let resource = try XCTUnwrap(JsonReader.read(card)["credentialSubject"]?["intent"]?["resource"]?.string)
         let policy = """
             \(try pinnedOwner(owner))"checks":{"revocation":false},
@@ -84,42 +82,40 @@ final class JobCallsTests: XCTestCase {
         return "\(error)"
     }
 
-    /// Under the default policy, with only the owner pinned with both keys, a
-    /// helper's call under the owner's card runs. An Ed25519-only call under
-    /// no card, from a trusted did:key root with no ML-DSA pin, is refused, and
-    /// so is the helper's call when the guard does not pin the owner.
-    func testHelpersWorkUnderTheDefaultPolicyAndNothingElseIsEased() throws {
-        let store = try MemoryJobStore()
-        let owner = try AgentIdentity.create()
-        let lead = try AgentIdentity.create()
-        let card = try JobGuardTests.issue(owner, lead.did, JobCallsTests.body, storeId: store.storeId)
-        // A root of its own, with both keys, that signs under no card.
-        let root = try AgentIdentity.create()
-        func guardWith(_ keys: String) throws -> Guard {
-            let policy = #"{"version":1,"target":"acme-dev","trust":{"roots":[""# + owner.did + #"",""# + root.did
-                + #""],"keys":"# + keys + #"},"checks":{"revocation":false},"#
-                + #""rules":[{"did":"*","allow":[{"action":"*","resource":"**"}]}]}"#
-            return try Guard(
-                Policy.parse(policy), replayStore: MemoryReplayStore(), log: { _ in }, audit: .off, jobStore: store)
+    /// Under the default policy, with only the owner pinned, the calls of the
+    /// lead, a helper and a helper's helper run with both signatures. A call or
+    /// a grant with one is refused, and the log says what to do.
+    func testTheDefaultPolicyAsksForBothSignatures() throws {
+        let args = #"{"customer_id":"C1"}"#
+        let job = try family()
+        let helper = try job.lead.helper(["crm_lookup"], options: HelperOptions(parentCredential: job.card))
+        let below = try helper.helper(["crm_lookup"])
+        for agent in [job.lead, helper, below] {
+            let decision = job.gate.checkCall(try agent.signCall("crm_lookup", arguments: args))
+            XCTAssertTrue(decision.allowed, "\(decision.reason ?? "") \(decision.note ?? "")")
+            XCTAssertNil(decision.note)
         }
-        let gate = try guardWith(try PinnedKeys.text(owner))
-        let helper = try lead.helper(["crm_lookup"], options: HelperOptions(parentCredential: card))
-        let allowed = gate.checkCall(try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#))
-        XCTAssertTrue(allowed.allowed, "\(allowed.reason ?? "") \(allowed.detail ?? "")")
-        XCTAssertEqual(allowed.note, "the call under the job card is signed with Ed25519 alone")
-        // An Ed25519-only call under no card, from a trusted did:key root
-        // with no ML-DSA pin: refused.
-        let plain = try root.sign(
-            action: "crm_lookup", target: "acme-dev", resource: "db:customers", options: SignOptions(postQuantum: false))
-        XCTAssertFalse(gate.check(plain, Call("crm_lookup", "db:customers")).allowed)
-        // Signed with both keys and the root pinned, the same call runs: the
-        // rule above is what refused it.
-        let dual = try root.sign(action: "crm_lookup", target: "acme-dev", resource: "db:customers")
-        let both = try guardWith(try PinnedKeys.text(owner, root)).check(dual, Call("crm_lookup", "db:customers"))
-        XCTAssertTrue(both.allowed, "\(both.reason ?? "") \(both.detail ?? "")")
-        // The same helper's call, when the guard does not pin the owner.
-        XCTAssertFalse(
-            try guardWith("{}").checkCall(try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C2"}"#)).allowed)
+        func refused(_ request: String, _ note: String) {
+            let decision = job.gate.checkCall(request)
+            XCTAssertFalse(decision.allowed)
+            XCTAssertTrue(decision.note?.hasPrefix(note) ?? false, decision.note ?? "no note")
+        }
+        let asks = "this policy asks for two signatures, Ed25519 and ML-DSA, and "
+        refused(
+            try helper.signCall("crm_lookup", arguments: args, options: SignCallOptions(postQuantum: false)),
+            asks + "the call")
+        let old = try job.lead.helper(
+            ["crm_lookup"], options: HelperOptions(parentCredential: job.card, postQuantum: false))
+        refused(try old.signCall("crm_lookup", arguments: args), asks + "a grant in its chain")
+        // A card for a DID alone names no key: its Ed25519 proof is checked.
+        let lead = try AgentIdentity.create()
+        let intent = try JsonReader.read(job.card)["credentialSubject"]?["intent"]
+        let storeId = try XCTUnwrap(intent?["policy"]?["job"]?["countedAt"]?["store"]?.string)
+        let card = try JobGuardTests.issue(job.owner, lead.did, JobCallsTests.body, storeId: storeId)
+        let alone = job.gate.checkCall(
+            try lead.signCall("crm_lookup", arguments: args, options: SignCallOptions(parentCredential: card)))
+        XCTAssertTrue(alone.allowed, "\(alone.reason ?? "") \(alone.note ?? "")")
+        XCTAssertEqual(alone.note, "only the Ed25519 signature was checked for " + lead.did)
     }
 
     func testARefusalPrintsInFullAgainInEachNewWindow() {
@@ -150,7 +146,7 @@ final class JobCallsTests: XCTestCase {
         let store = try MemoryJobStore()
         let owner = try AgentIdentity.create()
         let lead = try AgentIdentity.create()
-        let card = try JobGuardTests.issue(owner, lead.did, JobCallsTests.body, storeId: store.storeId)
+        let card = try JobGuardTests.issue(owner, try lead.agentLine(), JobCallsTests.body, storeId: store.storeId)
         let policy = try Policy.parse("""
             \(try pinnedOwner(owner))"checks":{"revocation":false},
              "rules":[{"did":"*","allow":[{"action":"*","resource":"**"}]}]}
@@ -307,7 +303,7 @@ final class JobCallsTests: XCTestCase {
         let job = try family()
         let helper = try job.lead.helper(["crm_lookup"], options: HelperOptions(parentCredential: job.card))
         let (replica, chain) = try helper.issueReplica(
-            action: "crm_lookup", target: "acme-dev", resource: job.cardResource, options: ReplicaOptions(postQuantum: false))
+            action: "crm_lookup", target: "acme-dev", resource: job.cardResource)
         guard case .array(let grants) = try JsonReader.read(chain) else { return XCTFail("not a chain") }
         XCTAssertEqual(grants.count, 3)
         let call = try replica.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#)
@@ -384,7 +380,7 @@ final class JobCallsTests: XCTestCase {
         XCTAssertTrue(other.gate.checkCall(try other.lead.signCall("crm_lookup", arguments: #"{"customer_id":"C2"}"#)).allowed)
         // A chain it already holds is kept, when it is given another card.
         let held = job.lead.held
-        let card2 = try JobGuardTests.issue(job.owner, job.lead.did, JobCallsTests.body, storeId: Job.newIds().storeId)
+        let card2 = try JobGuardTests.issue(job.owner, try job.lead.agentLine(), JobCallsTests.body, storeId: Job.newIds().storeId)
         _ = try job.lead.helper(["crm_lookup"], options: HelperOptions(parentCredential: card2))
         XCTAssertEqual(job.lead.held, held)
         // A call that fails keeps nothing.

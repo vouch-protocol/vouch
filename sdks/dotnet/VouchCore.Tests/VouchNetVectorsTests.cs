@@ -266,6 +266,37 @@ public partial class VouchCallsTests
         Assert.Empty(wrong);
     }
 
+    // A server that answers with no document or log did answer: a guard refuses the agent, also
+    // with both of its keys pinned. An error page is a fetch that failed, and then the pins count.
+    [Theory]
+    [InlineData("a-did-document-that-is-not-json-and-both-pins", "PGh0bWw+")]
+    [InlineData("a-did-log-that-is-an-empty-body-and-both-pins", "/w==")]
+    public void AGuardTellsAnUnusableAnswerFromAFailedFetch(string name, string body)
+    {
+        using var wire = new Wire();
+        VouchNetwork network = wire.Network("93.184.215.14");
+        JsonObject vector = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "delegatee-keys.json")))!.AsObject();
+        JsonNode given = vector["guards"]!.AsArray().Single(one => Text(one!["name"]) == name)!;
+        DateTimeOffset now = ProtocolTime.ParseProtocolTime(Text(given["now"])!);
+        string request = new JsonObject
+        {
+            ["action"] = given["action"]!.DeepClone(), ["arguments"] = given["arguments"]!.DeepClone(), ["credential"] = given["credential"]!.DeepClone(),
+        }.ToJsonString();
+        foreach (bool down in new[] { false, true })
+        {
+            wire.Answer(down ? Encoding.ASCII.GetBytes("HTTP/1.1 500 Down\r\nContent-Length: 0\r\n\r\n") : Wire.Ok(Convert.FromBase64String(body)));
+            var guard = new Guard(Policy.FromJson(given["policy"]!.ToJsonString()), new GuardOptions
+            {
+                ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, Log = _ => { }, Clock = () => now,
+                JobStore = new MemoryJobStore(Text(given["storeId"])!),
+                FetchDocument = did => VouchFetch.SafeFetchDidDocumentAsync(did, null, network).GetAwaiter().GetResult(),
+                FetchDidLog = did => VouchFetch.SafeFetchDidLogAsync(did, null, network).GetAwaiter().GetResult(),
+            });
+            Decision d = guard.CheckCall(request);
+            Assert.True(d.Allowed == down, $"{name}: {d.Reason} {d.Detail}");
+        }
+    }
+
     // Null when this API cannot make the case's request.
     private static Func<Task<string>>? Call(SidecarClient client, JsonNode one)
     {

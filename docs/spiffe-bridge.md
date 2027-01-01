@@ -118,6 +118,8 @@ An agent at a domain (a did:web) keeps its key at that domain, so the signature 
 
 By default the guard uses only the bindings you loaded. If you want callers to send their binding with the call, set `accept_presented=True` and pass `Call(spiffe_binding=...)`. Each presented binding is then fully verified on that call. A binding follows the rule of the call it comes with. When post-quantum is asked of an agent (its call's ML-DSA proof was checked, you pinned its ML-DSA key, or the policy sets `requirePostQuantum`, the default), its binding counts only with both signatures, and the ML-DSA one is checked with the key the call was checked with. That holds for a binding you loaded and for one that came with the call. Under a job card whose owner you pinned with both keys, an agent whose ML-DSA key the guard does not know is checked on its Ed25519 signature, on its call and on its binding. A did:key does not carry its ML-DSA key, so pin it in the policy (`trust.keys`). `verify_binding` takes the key as `mldsa_public_key=`.
 
+You can give the guard an object of your own instead of `SpiffeBindings`: it needs `refusal(did, peer_spiffe_id, **more)`, which returns None when the caller is fine, or the words of a refusal. Give it `spiffe_ids(did)` too, which returns the SPIFFE IDs you keep for that agent, or an empty list. For an agent with an ID there, the guard takes the ML-DSA key you pinned, or the one that the root's own grant names, and none that a grant further down the chain names. Without `spiffe_ids` the guard cannot tell whom your object knows, so it holds every agent to that, and its log says to add `spiffe_ids`. The same holds under a job card.
+
 ## Using it in Go
 
 ```go

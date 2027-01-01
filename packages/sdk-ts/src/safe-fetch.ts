@@ -99,6 +99,9 @@ export class SafeFetchError extends Error {
   }
 }
 
+/** An answer came, and it is not JSON that can be read. @internal */
+export class UnusableAnswerError extends SafeFetchError {}
+
 export const DEFAULT_FETCH_TIMEOUT_MS = 10_000;
 export const DEFAULT_FETCH_MAX_BYTES = 1024 * 1024;
 
@@ -444,24 +447,24 @@ export async function safeFetchJson(url: string, opts: SafeFetchOptions = {}): P
 
 /** The JSON in a fetched document. @internal */
 export function parseFetched(bytes: Uint8Array, strict: boolean, maxValues = MAX_DOCUMENT_VALUES): unknown {
-  if (tooManyValues(bytes, maxValues)) throw new SafeFetchError('the document holds too many values');
+  if (tooManyValues(bytes, maxValues)) throw new UnusableAnswerError('the document holds too many values');
   let text: string;
   try {
     text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {
-    throw new SafeFetchError('the document is not UTF-8');
+    throw new UnusableAnswerError('the document is not UTF-8');
   }
   if (strict) {
-    if (nestingTooDeep(text, MAX_JSON_DEPTH)) throw new SafeFetchError('the document is nested too deeply');
+    if (nestingTooDeep(text, MAX_JSON_DEPTH)) throw new UnusableAnswerError('the document is nested too deeply');
     try {
       parsePyJson(text, { uniqueMembers: true, maxDepth: MAX_JSON_DEPTH + 1 });
     } catch {
-      throw new SafeFetchError('the document is not JSON with unique member names');
+      throw new UnusableAnswerError('the document is not JSON with unique member names');
     }
   }
   try {
     return JSON.parse(text);
   } catch {
-    throw new SafeFetchError('the document is not JSON');
+    throw new UnusableAnswerError('the document is not JSON');
   }
 }

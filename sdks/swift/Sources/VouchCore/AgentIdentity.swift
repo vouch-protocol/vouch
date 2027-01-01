@@ -38,8 +38,6 @@ public struct AgentIdentity {
     // first): the one it was made with by ``helper(_:options:)`` or as a
     // replica, or the card it was first given. Shared by copies of this value.
     private let heldChainBox = HeldChain()
-    // True for an identity `helper` made while the job runs.
-    var isHelper = false
     var held: String? {
         get { heldChainBox.get() }
         nonmutating set { heldChainBox.set(newValue) }
@@ -149,6 +147,26 @@ public struct AgentIdentity {
     /// ``trust(did:publicKey:mldsaPublicKey:)``. Nil when it holds none.
     public var mldsaPublicKey: Data? {
         (extra["mldsaPublicKey"] as? String).flatMap { Data(base64Encoded: $0) }
+    }
+
+    /// The line this agent hands to whoever gives it permission: its DID and, for a
+    /// did:key, every post-quantum key it signs with, as public text
+    /// (`did:key:z6Mk...=uZg...`). `vouch whoami --keys` prints the same line. Give
+    /// it to ``delegate(to:action:target:resource:options:)`` as `to`, and a server
+    /// that trusts the owner needs to be told nothing about this agent.
+    public func agentLine() throws -> String {
+        let answer = try AgentIdentity.rules(["fn": "agentLine", "keys": publicKeys()])
+        guard let line = answer["line"] as? String else { throw VouchError.Core(message: "the core gave no line") }
+        return line
+    }
+
+    // The keys without their secrets, as the core takes them.
+    private func publicKeys() -> [String: Any] {
+        var keys: [String: Any] = ["did": did, "ed25519PublicKey": publicKey.base64EncodedString()]
+        for name in ["mldsaPublicKey", "slhdsa128PublicKey"] {
+            if let value = extra[name] { keys[name] = value }
+        }
+        return keys
     }
 
     // Signs with the Ed25519 key alone and no grant: how load checks that the
@@ -262,6 +280,8 @@ public struct AgentIdentity {
             "mldsaKeys": mldsaKeys,
             "requirePostQuantum": requirePostQuantum,
             "requireTrustedIssuer": true,
+            // No policy names anybody beside the trusted keys above.
+            "callersByName": [String](),
             "checkStatus": checkStatus,
         ] as [String: Any])
         do {
@@ -567,10 +587,14 @@ public struct AgentIdentity {
             parentCredential: options.parentCredential, postQuantum: options.postQuantum)
     }
 
-    /// Give another agent (`to`, its DID) a permission: this action, at this
-    /// service, on this and what is under it. Returns the grant, or under
-    /// VOUCH_GRANT or the chain this identity was made with the whole chain,
-    /// ready to hand on.
+    /// Give another agent a permission: this action, at this service, on this and
+    /// what is under it. Returns the grant, or under VOUCH_GRANT or the chain this
+    /// identity was made with the whole chain, ready to hand on.
+    ///
+    /// `to` is the agent's line (``agentLine()``). The grant then names its
+    /// post-quantum key, and a server that trusts you takes the agent's calls with
+    /// nothing more to set up. A DID alone works too: a server must then have the
+    /// agent's ML-DSA key in its policy.
     public func delegate(
         to: String, action: String, target: String, resource: String,
         options: DelegateOptions = DelegateOptions()
@@ -935,10 +959,6 @@ public struct AgentIdentity {
         _ credentialJson: String, _ options: AgentVerifyOptions, _ pinned: [String: Data],
         _ pinnedMldsa: [String: (key: Data, multikey: String)]
     ) throws -> VerifyOutcome {
-        var own: [String: Any] = ["did": did, "ed25519PublicKey": publicKey.base64EncodedString()]
-        for name in ["mldsaPublicKey", "slhdsa128PublicKey"] {
-            if let value = extra[name] { own[name] = value }
-        }
         var trusted: [String: Any] = [:]
         for (issuerDid, key) in pinned where issuerDid != did {
             var entry = ["ed25519": key.base64EncodedString()]
@@ -946,7 +966,7 @@ public struct AgentIdentity {
             trusted[issuerDid] = entry
         }
         var request: [String: Any] = [
-            "fn": "verifyStep", "credential": credentialJson, "now": AgentIdentity.iso(Date()), "own": own,
+            "fn": "verifyStep", "credential": credentialJson, "now": AgentIdentity.iso(Date()), "own": publicKeys(),
             "trusted": trusted, "checkStatus": true, "requirePostQuantum": options.requirePostQuantum,
             "can": ["documents", "statusLists"],
         ]

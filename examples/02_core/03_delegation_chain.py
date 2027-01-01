@@ -23,9 +23,10 @@ human = vouch.AgentIdentity(persist=False)
 orchestrator = vouch.AgentIdentity(persist=False)
 worker = vouch.AgentIdentity(persist=False)
 
-# A did:key names only its Ed25519 key, so the verifier also keeps each
-# participant's ML-DSA key, by DID, to check the post-quantum proofs.
-mldsa_keys = {a.did: a.signer.public_key_mldsa_multikey() for a in (human, orchestrator, worker)}
+# A did:key names only its Ed25519 key, so the verifier also keeps the human's
+# ML-DSA key, to check the post-quantum proofs. Each grant below names the keys
+# of the agent it is for, so the verifier needs no key of the other two.
+mldsa_keys = {human.did: human.signer.public_key_mldsa_multikey()}
 
 print("Chain Participants:")
 print(f"   Human:        {human.did}")
@@ -43,7 +44,7 @@ root_grant = human.delegate(
     action="read",
     target="database",
     resource="https://db.example.com/",
-    to=orchestrator.did,
+    to=orchestrator,
     valid_seconds=3600,
 )
 print("   1. Human -> Orchestrator: read on https://db.example.com/")
@@ -54,7 +55,7 @@ sub_grant = orchestrator.delegate(
     action="read",
     target="database",
     resource="https://db.example.com/users",
-    to=worker.did,
+    to=worker,
     valid_seconds=600,
     parent_credential=root_grant,
 )

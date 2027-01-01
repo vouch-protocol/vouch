@@ -142,6 +142,61 @@ func TestSignAgentCard(t *testing.T) {
 	}
 }
 
+// A grant to the agent's own line names its second key, so a guard that knows
+// the owner alone takes its card. A grant that names another key signs none.
+func TestSignAgentCardUnderAGrantThatNamesItsKey(t *testing.T) {
+	signer.RealPQDefaults(t)
+	identity := func() *signer.AgentIdentity {
+		made, err := signer.NewAgentIdentity("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return made
+	}
+	owner, agent := identity(), identity()
+	line := func(a *signer.AgentIdentity) string {
+		text, err := a.AgentLine()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return text
+	}
+	const url = "https://agent.example/a2a"
+	sign := func(to string) (map[string]any, error) {
+		grant, err := owner.Delegate(signer.DelegateOptions{To: to, Action: "operate", Target: url, Resource: signer.AgentCardResource})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return agent.SignAgentCard(map[string]any{"name": "helper", "url": url}, signer.AgentCardOptions{ParentChain: grant})
+	}
+	ed25519, err := owner.Signer().PublicKeyMultikey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mldsa, err := owner.Signer().PublicKeyMLDSAMultikey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	guard, err := loadPolicy(t, map[string]any{"target": guardTarget, "rules": allowAll, "trust": map[string]any{
+		"roots": []any{owner.DID()}, "keys": map[string]any{owner.DID(): map[string]any{"ed25519": ed25519, "mldsa": mldsa}},
+	}}).Guard(signer.WithGuardLog(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for to, allowed := range map[string]bool{line(agent): true, agent.DID(): false} {
+		card, err := sign(to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := guard.CheckAgentCard(card, false); d.Allowed != allowed {
+			t.Errorf("under a grant to %s: %+v", to, d)
+		}
+	}
+	if _, err := sign(agent.DID() + strings.TrimPrefix(line(owner), owner.DID())); err == nil || !strings.Contains(err.Error(), "key") {
+		t.Errorf("under a grant that names another key: %v", err)
+	}
+}
+
 func TestOpenAIToolCallHostile(t *testing.T) {
 	agent := extraAgent(t)
 	guard := extraGuard(t, agent)

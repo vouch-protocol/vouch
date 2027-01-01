@@ -36,7 +36,7 @@ final class VouchWire implements AutoCloseable {
 
     // Every host and address the vectors use over https.
     private static final String[] NAMES = {"example.com", "status.example", "xn--exmple-cua.com", "localhost",
-            "sidecar.example", "partner.example", "vouch-sidecar", "sidecar", "notlocalhost", "kube",
+            "sidecar.example", "partner.example", "agent.example", "empty.agent.example", "vouch-sidecar", "sidecar", "notlocalhost", "kube",
             "a".repeat(63)};
     private static final String[] ADDRESSES = {"127.0.0.1", "::1", "93.184.215.14", "2606:4700:4700::1111",
             "10.0.0.5", "10.255.255.255", "172.16.0.1", "172.31.255.255", "172.18.0.2", "192.168.1.20",

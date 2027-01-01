@@ -45,6 +45,8 @@ fn main() {
     // trusted on the command line.
     let issuer = credential_issuer(&credential);
     let mut input = DecisionInput::new(credential, now);
+    // No policy here, so nobody is named one by one.
+    input.callers_by_name = Some(Vec::new());
     input.allowed_issuers = Some(vec![trusted.clone()]);
 
     match decide(&input) {

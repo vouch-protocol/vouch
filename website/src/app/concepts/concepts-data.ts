@@ -1032,11 +1032,11 @@ def crm_lookup(customer_id: str) -> str:
 
 
 # 1. Your prompt becomes a card, and you say yes once.
-card = owner.job_card("Look up 2 customers", to=lead.did, tools=[crm_lookup],
+card = owner.job_card("Look up 2 customers", to=lead, tools=[crm_lookup],
                       target="acme-dev", approve=lambda screen, body: True, store=store)
 
 # 2. Your agent makes a helper. Both sign their calls under the one card.
-grant = lead.delegate(to=helper.did, action=["crm_lookup"], parent_credential=[card])
+grant = lead.delegate(to=helper, action=["crm_lookup"], parent_credential=[card])
 [by_lead] = sign_tools([crm_lookup], signer=lead.signer, parent_credential=[card])
 [by_helper] = sign_tools([crm_lookup], signer=helper.signer, parent_credential=[card, grant])
 

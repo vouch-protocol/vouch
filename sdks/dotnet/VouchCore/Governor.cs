@@ -512,7 +512,9 @@ public sealed class TaskGrantGuard
                 : Decision.Refused(GuardReason.DidNotVerify, null, null, tool, null);
             return _guard.RefuseCall(new Call(tool, ""), refusal);
         }
-        var call = new Call(tool, resource) { LivePass = livePass };
+        // A task grant counts for who signed it, so the guard checks the governor with a key
+        // it knows, wherever in the chain it stands.
+        var call = new Call(tool, resource) { LivePass = livePass, CallersByName = new[] { _governorDid } };
         // The grant's rule is asked in the guard's last check, and one of its
         // calls is taken in the guard's take, after the credential is marked
         // used and checked again: a call refused at any step takes no call.

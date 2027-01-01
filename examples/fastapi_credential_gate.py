@@ -19,6 +19,12 @@ Run & verify:
        cred = agent.sign(action="read", target="inbox", resource=resource)
      curl -X POST localhost:8000/api/resource -H "Vouch-Credential: <cred JSON>"   # 200
      curl -X POST localhost:8000/api/resource                                      # 401
+  4. Too large for a header (many servers stop at 8 KB)? Send it in the JSON body:
+       url, body = "http://localhost:8000/api/resource", {"note": "hi"}
+       cred = agent.sign(action="read", target="inbox",
+                         resource=http_resource("POST", url, body))
+       requests.post(url, json={**body, "vouchProtocol": {"credential": cred}})     # 200
+     (On a route with resource=, write body_credential=True for this.)
 """
 
 from typing import Annotated, Any

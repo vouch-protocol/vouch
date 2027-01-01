@@ -36,7 +36,7 @@ import {
 } from './guard/index';
 import { helpFor } from './help';
 import { canonicalizeToString } from './jcs';
-import { callPostQuantum, cardResource, sessionPasses } from './job';
+import { cardResource, sessionPasses } from './job';
 import { grantFor, grantedIntent, signChecked, type Under } from './operator-grant';
 import { signsPostQuantum } from './pq-defaults';
 import { isPrintableChar } from './pycompat';
@@ -202,7 +202,7 @@ export async function callMcpTool<C extends McpClient>(
     );
   }
   const intent = intentOf(tool, target, listed, JSON.parse(sent) as Obj, under, (why) => refuse(why + under.hint));
-  const postQuantum = callPostQuantum(options?.postQuantum, under.parent, agent);
+  const postQuantum = signsPostQuantum(options?.postQuantum);
 
   /** One round's params, with a credential of its own. */
   const signed = async (round: number, more: Obj = {}): Promise<Parameters<McpClient['callTool']>[0]> => {

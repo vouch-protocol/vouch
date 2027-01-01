@@ -22,13 +22,13 @@ import { type JobCheck } from '../../packages/sdk-ts/src/job';
 import { FileJobStore } from '../../packages/sdk-ts/src/job-file';
 import { FileLimitStore } from '../../packages/sdk-ts/src/limits/store';
 
-const STORE = 'st_BuPEdV5hhjcrq5ANjSgY8a';
+const COUNTER = JSON.parse(fs.readFileSync(path.join(__dirname, '../../test-vectors/job/counter.json'), 'utf8'));
+const STORE: string = COUNTER.storeId;
 const args = process.argv.slice(2).filter((a) => a !== '--');
 
 /** A call that counts one new customer on a line with room for many. */
 function jobCheck(name: string): JobCheck {
-  const file = path.join(__dirname, '../../test-vectors/job/counter.json');
-  const { check } = JSON.parse(fs.readFileSync(file, 'utf8')).steps[0];
+  const { check } = COUNTER.steps[0];
   const digest = crypto.createHash('sha256').update(name).digest('hex');
   return { ...check, credentialKey: digest, takes: [{ ...check.takes[0], limit: 1_000_000, valueDigest: digest }] };
 }

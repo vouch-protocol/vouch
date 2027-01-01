@@ -23,7 +23,8 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 ## vouch whoami
 
 - `--did DID`: Use it when you have saved several identities and want to confirm that one of them is really on this machine. It must be saved here, or the command fails.
-- `--mldsa-key`: Use it when someone checks what you sign and needs your post-quantum key: a did:key names the Ed25519 key alone. Send them what it prints, for --mldsa-key DID=KEY.
+- `--keys`: Use it when someone gives you permission or trusts what you sign. A did:key names one of your keys alone, and this line names them all. Send it as a file: vouch whoami --keys > agent.txt. Nothing in it is secret.
+- `--mldsa-key`: Use it when a program needs your ML-DSA key alone, with no DID in front. To give your keys to a person, use --keys.
 
 ## vouch did-document
 
@@ -49,7 +50,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 
 ## vouch delegate
 
-- `--to DID`: Use it to name who receives the grant: the DID of the sub-agent or the tool you are handing a task to.
+- `--to AGENT`: Use it to name who receives the grant. Give the agent.txt the agent made with vouch whoami --keys: the grant then names its post-quantum key, and a server that knows your keys needs nothing else. A DID works too. For a did:key that is not saved on this computer, each server must then pin the agent's key.
 - `--action ACTION`: Use it to limit what the grant allows. Give one action, such as read, or a comma-separated list. The delegatee can do nothing outside it.
 - `--resource RESOURCE`: Use it to limit where the grant applies. reports covers reports and anything under reports/, such as reports/q3. It is a plain prefix, so reports does not cover reports-archive.
 - `--target TARGET`: Use it when the grant is for one named service, such as an API host. You can leave it off when the action and resource already say enough.
@@ -104,7 +105,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 
 ## vouch trust
 
-- `--mldsa-key DID=KEY`: Use it when your server checks did:key callers: each one's post-quantum key is pinned in the policy, so their second proof can be checked. Pin the root and everyone under it; the policy must trust a root first.
+- `--mldsa-key DID=KEY`: Use it when a did:key agent holds a grant that does not name its post-quantum key, or when the policy names the agent itself. Give the line that vouch whoami --keys prints for it, or a .txt file with it. The policy must trust a root first.
 - `--policy FILE`: Leave it out when you run this in your server's folder: the policy there is found by itself. Use it for a policy file that is somewhere else.
 - `--yes`: Use it when the command stopped to show you that others named in the policy are affected too, and you want that. It prints the exact command to run.
 
@@ -129,7 +130,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 
 ## vouch policy init
 
-- `--root DOMAIN`: Use it to say whose agents may call your server. It is all most servers need: an agent with a grant from that company may then do what its grant allows, and no more.
+- `--root ROOT`: Use it to say whose agents may call your server. It is all most servers need: an agent with a grant from that company may then do what its grant allows, and no more. With no domain, give the root.txt the owner made with vouch whoami --keys.
 - `--action ACTION`: Use it when this server should allow less than a grant might, for example only read. Leave it out to let each grant decide.
 - `--resource RESOURCE`: Use it when this server should only open one part of what it has, for example reports. Leave it out to let each grant decide.
 - `--except PATTERN`: Use it with --resource to keep one part of it closed, for example reports/private. No other rule and no grant can open that part again for the actions --action names, or for any action when you leave --action out. Give it more than once to keep more parts closed.

@@ -96,6 +96,12 @@ struct HttpRoute {
   // such as an upload. Such a body is refused otherwise. A plain name
   // is then a path parameter only. With "body:total" it changes nothing.
   bool body_has_no_amount = false;
+  // Whether a route with a resource of its own, or with bind_body off, takes a
+  // credential from the JSON body too, as any other route does. The guard then
+  // reads every body to its end, and refuses one that is not plain JSON or is
+  // over the limit, a body sent with a GET, and a request that uses both
+  // places. New in 5.1.0.
+  bool body_credential = false;
 };
 
 // The answer on one request.
@@ -106,6 +112,10 @@ struct HttpDecision {
   std::string body;           // the refusal to send back, as JSON text
   // The bytes that were checked, when the guard read the body.
   std::optional<std::vector<uint8_t>> request_body;
+  // Whether the guard looked for a credential in the body. When it is false,
+  // nobody checked a "vouchProtocol" member there, so do not use one. New in
+  // 5.1.0.
+  bool looked_in_body = false;
 
   bool allowed() const { return decision.allowed(); }
 };
@@ -119,6 +129,7 @@ class HttpGuard {
   HttpDecision check(const HttpCall& call, const HttpRoute& route) const {
     using Json = guard_detail::Json;
     std::optional<std::vector<uint8_t>> read;
+    bool looked = false;
     Json named = Json::object();
     Json seen = Json::object();
     named.set("action", Json::text(route.action));
@@ -148,6 +159,7 @@ class HttpGuard {
         }
         for (const Json& advice : asked.at("advice").as_list()) say_once(advice.as_text());
         if (next == "done") return Decision(asked.at("decision"), false);
+        looked = asked.at("lookedInBody").as_boolean();
         // The workload comes from the client certificate alone: the core
         // never reads one from the request.
         Json made = asked.at("call");
@@ -157,7 +169,7 @@ class HttpGuard {
       }
       return Guard::failed("the core asked for the body twice");
     });
-    HttpDecision out{decision, 200, "", "", std::move(read)};
+    HttpDecision out{decision, 200, "", "", std::move(read), looked};
     if (!decision.allowed()) answer(out, route.action);
     return out;
   }
@@ -231,6 +243,7 @@ class HttpGuard {
     asked.set("bindBody", Json::boolean(route.bind_body));
     asked.set("amount", Json::text_or_null(route.amount));
     asked.set("bodyHasNoAmount", Json::boolean(route.body_has_no_amount));
+    asked.set("bodyCredential", Json::boolean(route.body_credential));
     asked.set("amountLine", Json::text("route.amount = \"{}\";"));
     asked.set("header", Json::text(route.header));
     asked.set("livePassHeader", Json::text(route.live_pass_header));

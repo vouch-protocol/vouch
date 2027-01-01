@@ -14,11 +14,18 @@ public struct SafeFetchError: Error, CustomStringConvertible {
     public let message: String
     /// The HTTP status, when the server answered with one that is refused; else 0.
     public let status: Int
+    /// The server answered, and it is no document or log.
+    let unusable: Bool
     public var description: String { message }
 
     public init(_ message: String, status: Int = 0) {
+        self.init(message, status: status, unusable: false)
+    }
+
+    init(_ message: String, status: Int, unusable: Bool) {
         self.message = message
         self.status = status
+        self.unusable = unusable
     }
 }
 
@@ -119,7 +126,7 @@ public struct VouchNetwork {
             if let why = answer["refusal"]?.string {
                 var status = 0
                 if case .number(let digits)? = answer["status"] { status = Int(digits) ?? 0 }
-                throw SafeFetchError(why, status: status)
+                throw SafeFetchError(why, status: status, unusable: answer["unusable"] != nil)
             }
             if let text = answer["text"]?.string { return text }
             if chunk.isEmpty { throw SafeFetchError("the answer ended early") }

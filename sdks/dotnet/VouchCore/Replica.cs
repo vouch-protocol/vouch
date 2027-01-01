@@ -29,16 +29,18 @@ public partial class AgentIdentity
     // was made by Helper (so the replica works under the same job card), else
     // alone. It is never signed under the grant VOUCH_GRANT names: the replica
     // copies this identity, it is not a step further down a chain.
-    private string ReplicaGrant(string replicaDid, string action, string target, string resource,
+    private string ReplicaGrant(AgentIdentity replica, string action, string target, string resource,
         int validSeconds, string? credentialStatus, bool postQuantum)
     {
-        if (replicaDid == _did) throw new VouchException("a replica needs a DID of its own");
+        if (replica.Did == _did) throw new VouchException("a replica needs a DID of its own");
         var sign = new JsonObject
         {
             ["action"] = action,
             ["target"] = target,
             ["resource"] = resource,
-            ["delegatee"] = replicaDid,
+            // The grant names the copy's post-quantum key, so no server has to be told of a
+            // copy made a moment ago.
+            ["delegatee"] = postQuantum ? replica.AgentLine() : replica.Did,
             ["replicaOf"] = _did,
             ["validSeconds"] = validSeconds,
         };
@@ -109,7 +111,7 @@ public partial class AgentIdentity
     {
         options ??= new ReplicaOptions();
         AgentIdentity replica = options.Replica ?? AgentIdentity.Create();
-        string grant = ReplicaGrant(replica.Did, action, target, resource,
+        string grant = ReplicaGrant(replica, action, target, resource,
             options.ValidSeconds ?? DefaultReplicaSeconds, options.CredentialStatus, options.PostQuantum);
         ((AgentIdentity)replica)._held = ParseGrant(grant) switch
         {

@@ -169,9 +169,7 @@ class CallSigner:
             (Ed25519 and ML-DSA, plus SLH-DSA when the signer holds that
             key), for a verifier that pins the agent's post-quantum key or
             requires one. Needs a signer with its keys in this process. False
-            signs with the Ed25519 key alone. Default: the proof set, except
-            for a helper under its job card, whose calls carry the Ed25519
-            proof alone as :meth:`vouch.AgentIdentity.sign_call` signs them.
+            signs with the Ed25519 key alone. Default: the proof set.
         on_signed: Receives each credential (one argument).
         on_refused: ``"answer"`` (the default) or ``"raise"``.
         guard: A :class:`vouch.Guard` that checks each call under a job card
@@ -515,7 +513,7 @@ class CallSigner:
             parent_credential=parent_credential,
             valid_seconds=self.valid_seconds,
             extra=extra or None,
-            **proofs_for(self.post_quantum, parent_credential, self.signer),
+            **proofs_for(self.post_quantum),
         )
 
     def refused(self, error: SigningRefusedError) -> str:

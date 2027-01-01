@@ -1299,8 +1299,12 @@ def test_a_replica_under_no_card_signs_as_before_and_under_its_grant_when_given(
 
 
 def test_a_replica_of_a_helper_works_under_the_card(job, kind):
-    replica, _ = issue_replica_identity(job.first, post_quantum=False)
     ran: List[Any] = []
+    # The lead's grant names the helper's key, so its grant needs both proofs.
+    single, _ = issue_replica_identity(job.first, post_quantum=False)
+    (tool,) = kind.sign([kind.make(_send_email(ran))], signer=single, guard=job.guard)
+    assert "was not run" in _said(kind, tool, {"to": "asha@acme.com"}) and not ran
+    replica, _ = issue_replica_identity(job.first)
     (tool,) = kind.sign([kind.make(_send_email(ran))], signer=replica, guard=job.guard)
     kind.run(tool, {"to": "asha@acme.com"})
     assert len(ran) == 1
@@ -1310,15 +1314,15 @@ def test_a_replica_of_a_helper_works_under_the_card(job, kind):
 def test_sign_intent_signs_a_helpers_call_as_sign_call_does(job):
     theirs = job.first.sign_call("look_up", customer="C1")["credential"]
     resource = theirs["credentialSubject"]["intent"]["resource"]
-    for who, proofs in ((job.first, 1), (job.lead, 2)):
+    for who in (job.first, job.lead):
         made = sign_intent("look_up", target=TARGET, resource=resource, signer=who)
-        assert _suites(made) == ["eddsa-jcs-2022", "mldsa44-jcs-2024"][:proofs]
+        assert _suites(made) == ["eddsa-jcs-2022", "mldsa44-jcs-2024"]
         call = {"action": "look_up", "arguments": {"customer": "C1"}, "credential": made}
         assert job.guard.check_call(call).allowed
-    both = sign_intent(
-        "look_up", target=TARGET, resource=resource, signer=job.first, post_quantum=True
+    one = sign_intent(
+        "look_up", target=TARGET, resource=resource, signer=job.first, post_quantum=False
     )
-    assert _suites(both) == ["eddsa-jcs-2022", "mldsa44-jcs-2024"]
+    assert _suites(one) == ["eddsa-jcs-2022"]
     with pytest.raises(ValueError, match="post_quantum is True or False"):
         sign_intent("look_up", target=TARGET, resource=resource, post_quantum="no")
 

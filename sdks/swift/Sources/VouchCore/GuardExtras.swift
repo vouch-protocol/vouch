@@ -330,6 +330,9 @@ public struct HasuraWebhook: Sendable {
                 Json.Member("fn", .string("hasuraCall")),
                 Json.Member("headers", .array(headers.map { .array([.string($0.0), .string($0.1)]) })),
                 Json.Member("resource", .string(resource)),
+                // The DIDs that have a role here: the guard then takes no key
+                // for one of them that only a grant further down names.
+                Json.Member("roles", roles),
             ]
             if let header = header { request.append(Json.Member("header", .string(header))) }
             let asked = try gate.core.askGuard(request)

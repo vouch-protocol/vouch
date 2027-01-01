@@ -70,6 +70,10 @@ pub struct Call {
     /// credential signs their hash as the resource. [`Guard::check_call`]
     /// fills them in from the signed call.
     pub arguments: Option<Value>,
+    /// The DIDs your own code gives something to, outside the policy (a role
+    /// for one DID, say). The guard checks a call by one of them as it does
+    /// one by a DID its policy names.
+    pub callers_by_name: Vec<String>,
 }
 
 impl Call {
@@ -87,6 +91,7 @@ impl Call {
             spiffe_binding: None,
             peer_certificate: None,
             arguments: None,
+            callers_by_name: Vec::new(),
         }
     }
 
@@ -115,6 +120,9 @@ impl Call {
         }
         if let Some(binding) = &self.spiffe_binding {
             call["spiffeBinding"] = binding.clone();
+        }
+        if !self.callers_by_name.is_empty() {
+            call["callersByName"] = json!(self.callers_by_name);
         }
         call
     }
@@ -1433,6 +1441,17 @@ impl Guard {
                     return Err("the core asked for the same thing again");
                 }
                 let got = in_time().then(|| guarded(|| fetch(name))).flatten();
+                // An answer that came and is no document goes to the core as
+                // an empty one. Only a fetch that failed is null.
+                let got = match got {
+                    Some(Err(e))
+                        if matches!(kind.as_str(), "documents" | "logs")
+                            && e.is::<super::fetch::UnusableAnswer>() =>
+                    {
+                        Some(Ok(json!("")))
+                    }
+                    got => got,
+                };
                 found[name] = match got {
                     Some(Ok(text)) if in_time() && kind == "logs" => {
                         json!({"text": text, "seen": self.seen.get(name)?})

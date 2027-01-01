@@ -47,6 +47,12 @@ type HTTPRoute struct {
 	// otherwise. A plain name is then a path value only. With "body:total" it
 	// changes nothing.
 	BodyHasNoAmount bool
+	// BodyCredential takes a credential from the JSON body on a route with
+	// Resource or UnboundBody too, as any other route does. The guard then
+	// reads every body to its end, and refuses one that is not plain JSON or
+	// is over the limit, a body sent with a GET, and a request that uses both
+	// places. Without it the guard does not look in the body there. New in 5.1.0.
+	BodyCredential bool
 	// Header carries the credential. Empty is "Vouch-Credential".
 	Header string
 	// LivePassHeader carries a LivePass. Empty is "Vouch-Live-Pass".
@@ -64,6 +70,10 @@ type HTTPDecision struct {
 	Body        string
 	// RequestBody is the body that was checked, when the guard read one.
 	RequestBody []byte
+	// LookedInBody says whether the guard looked for a credential in the body.
+	// When it is false, nobody checked a "vouchProtocol" member there, so do
+	// not use one. New in 5.1.0.
+	LookedInBody bool
 }
 
 // HTTPGuard checks HTTP requests with a Guard.
@@ -179,7 +189,9 @@ func (h *HTTPGuard) check(r *http.Request, route HTTPRoute, pattern string) HTTP
 	if asked.Credential != nil {
 		credential = *asked.Credential
 	}
-	return h.answer(g.Check(credential, call), route.Action, body)
+	d := h.answer(g.Check(credential, call), route.Action, body)
+	d.LookedInBody = asked.LookedInBody
+	return d
 }
 
 // refuseHTTPEarly records, logs and traces a refusal made before any check.
@@ -198,8 +210,10 @@ type httpAsked struct {
 	Next       string
 	Credential *string
 	Advice     []string
-	Decision   struct{ Reason, Detail string }
-	Call       struct {
+	// Whether the core looked for a credential in the body.
+	LookedInBody bool
+	Decision     struct{ Reason, Detail string }
+	Call         struct {
 		Resource      string
 		ResourceError string
 		LivePass      any
@@ -284,6 +298,7 @@ func (h *HTTPGuard) ask(r *http.Request, route HTTPRoute, pattern string) (httpA
 				"bindBody":        !route.UnboundBody,
 				"amount":          orNil(route.Amount),
 				"bodyHasNoAmount": route.BodyHasNoAmount,
+				"bodyCredential":  route.BodyCredential,
 				"amountLine":      `Amount: "{}"`,
 				"header":          orNil(route.Header),
 				"livePassHeader":  orNil(route.LivePassHeader),

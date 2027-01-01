@@ -26,6 +26,8 @@ DEFAULTS: List[Tuple[str, str, str]] = [
     ("vouch.signer", "Signer.sign_status_list", "post_quantum"),
     ("vouch.agent", "AgentIdentity.sign", "post_quantum"),
     ("vouch.agent", "AgentIdentity.delegate", "post_quantum"),
+    ("vouch.agent", "AgentIdentity.helper", "post_quantum"),
+    ("vouch.agent", "AgentIdentity.sign_call", "post_quantum"),
     ("vouch.agent", "AgentIdentity.verify", "require_post_quantum"),
     ("vouch.autosign", "_sign_under", "post_quantum"),
     ("vouch.verifier", "Verifier.__init__", "require_post_quantum"),

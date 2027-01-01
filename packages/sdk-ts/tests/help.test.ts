@@ -138,6 +138,7 @@ describe('the help says which check failed', () => {
             target: 'files',
             trust: { issuers: [agent.did] },
             checks: { revocation: false },
+            audit: false, // the audit file is shared by every test process
             rules: [{ did: agent.did, allow: [{ action: 'read', resource: 'db/**' }] }],
           },
           { env: {} },
@@ -298,6 +299,7 @@ async function setup() {
         target: 'files',
         trust: { issuers: [agent.did] },
         checks: { revocation: false },
+        audit: false, // the audit file is shared by every test process
         rules: [{ did: agent.did, allow: [{ action: 'read', resource: 'db/**' }] }],
       },
       { env: {} },

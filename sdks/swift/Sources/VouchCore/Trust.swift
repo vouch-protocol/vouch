@@ -826,7 +826,7 @@ public enum RootOfTrust {
         var pairs: [(String, Json)] = [
             ("credential", .text(options.actionCredential)), ("now", .string(micros(Date()))),
             ("clockSkewSeconds", .number(String(options.clockSkewSeconds))),
-            ("statusLists", object([])), ("checkStatus", .bool(true)),
+            ("statusLists", object([])), ("checkStatus", .bool(true)), ("callersByName", .array([])),
             ("requirePostQuantum", .bool(options.requirePostQuantum)), ("mldsaKeys", mldsaKeys),
         ]
         if !options.pinnedKeys.isEmpty {

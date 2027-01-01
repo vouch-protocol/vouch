@@ -133,6 +133,9 @@ public final class HasuraWebhook {
             }
             request.put("headers", pairs);
             request.put("resource", resource);
+            // The DIDs that have a role here: the guard then takes no key for one
+            // of them that only a grant further down names.
+            request.put("roles", roles);
             if (header != null) {
                 request.put("header", header);
             }

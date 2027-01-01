@@ -1927,6 +1927,49 @@ class RuleSet:
             return RuleDecision(False, REASON_RESOURCE_OUTSIDE_SCOPE)
         return RuleDecision(False, REASON_NO_MATCHING_RULE)
 
+    def strictest_tier(
+        self,
+        own: Optional[str],
+        action: str,
+        target: str,
+        resource: str,
+        chain: Sequence[str],
+        default: str,
+    ) -> str:
+        """The tier of an allowed call: ``own``, the caller's, or a stricter
+        one that the policy asks of an agent in its ``chain``. An agent whose
+        own block names a tier for this call keeps it when it hands the call
+        on. ``*`` blocks are left out: they say nothing of an agent of the
+        chain that they do not say of the caller. None stands for
+        ``default``. New in 5.1.0."""
+        _check_chain(chain)
+        blocks = [
+            {
+                "did": did,
+                "allow": [
+                    {"action": r.action, "target": r.target, "resource": r.resource, "tier": r.tier}
+                    for r in self.by_did[did]
+                ],
+            }
+            for did in dict.fromkeys(chain)
+            if did != ANY and did in self.by_did
+        ]
+        if not blocks:
+            return own or default
+        from vouch import _corecall
+
+        request = {
+            "fn": "strictestTier",
+            "blocks": blocks,
+            "own": own or None,
+            "action": action,
+            "target": target,
+            "resource": resource,
+            "chain": [block["did"] for block in blocks],
+            "default": default,
+        }
+        return str(_corecall.call("policy_rules", request)["tier"])
+
     def fence_hit(
         self,
         did: str,

@@ -404,7 +404,9 @@ public struct TaskGrantGuard {
         var counting: Json?
         var taken = false
         let decision = gate.check(
-            credential, Call(tool, resource, livePass: livePass),
+            // A task grant counts for who signed it, so the guard checks the governor with a
+            // key it knows, wherever in the chain it stands.
+            credential, Call(tool, resource, livePass: livePass, callersByName: [governorDid]),
             last: { pending in
                 switch try self.refusal(credential, call) {
                 case .refused(let answer): return try Decision.refused(answer, issuer: pending.issuer)

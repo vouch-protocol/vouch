@@ -183,7 +183,7 @@
       "path": "whoami",
       "summary": "Print the DID of your saved identity, on one line",
       "description": "",
-      "usage": "vouch whoami [-h] [--did DID] [--mldsa-key]",
+      "usage": "vouch whoami [-h] [--did DID] [--keys | --mldsa-key]",
       "group": false,
       "source": "python",
       "options": [
@@ -200,22 +200,40 @@
           "useWhen": "Use it when you have saved several identities and want to confirm that one of them is really on this machine. It must be saved here, or the command fails."
         },
         {
+          "name": "--keys",
+          "flags": [
+            "--keys"
+          ],
+          "positional": false,
+          "help": "Print one line with the DID and its post-quantum public keys, to send to whoever gives this identity permission or trusts it: vouch whoami --keys > agent.txt",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it when someone gives you permission or trusts what you sign. A did:key names one of your keys alone, and this line names them all. Send it as a file: vouch whoami --keys > agent.txt. Nothing in it is secret.",
+          "newIn": "5.1.0"
+        },
+        {
           "name": "--mldsa-key",
           "flags": [
             "--mldsa-key"
           ],
           "positional": false,
-          "help": "Print the identity's ML-DSA public key instead, for a verifier to pin with --mldsa-key DID=KEY",
+          "help": "Print the identity's ML-DSA public key alone",
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Use it when someone checks what you sign and needs your post-quantum key: a did:key names the Ed25519 key alone. Send them what it prints, for --mldsa-key DID=KEY."
+          "useWhen": "Use it when a program needs your ML-DSA key alone, with no DID in front. To give your keys to a person, use --keys."
         }
       ],
       "examples": [
         {
           "command": "vouch whoami",
           "says": "Print the DID of the saved identity.",
+          "runs": true
+        },
+        {
+          "command": "vouch whoami --keys > agent.txt",
+          "says": "Write the line that names you and your keys, for whoever gives you permission.",
           "runs": true
         }
       ]
@@ -497,21 +515,22 @@
       "path": "delegate",
       "summary": "Grant another agent's DID part of what you may do",
       "description": "",
-      "usage": "vouch delegate [-h] --to DID --action ACTION --resource RESOURCE [--target TARGET] [--parent FILE | --no-parent] [--valid-for DURATION] [--max-spend AMOUNT] [--status-list URL] [--new-list] [--out FILE] [--post-quantum | --no-post-quantum] [--key KEY] [--did DID]",
+      "usage": "vouch delegate [-h] --to AGENT --action ACTION --resource RESOURCE [--target TARGET] [--parent FILE | --no-parent] [--valid-for DURATION] [--max-spend AMOUNT] [--status-list URL] [--new-list] [--out FILE] [--post-quantum | --no-post-quantum] [--key KEY] [--did DID]",
       "group": false,
       "source": "python",
       "options": [
         {
-          "name": "--to DID",
+          "name": "--to AGENT",
           "flags": [
             "--to"
           ],
           "positional": false,
-          "help": "The delegatee's DID",
+          "help": "Who gets the grant: the .txt file the agent made with vouch whoami --keys, the line in it, or a DID. The line names the agent's post-quantum key, so a server needs to know yours alone",
           "required": true,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it to name who receives the grant: the DID of the sub-agent or the tool you are handing a task to."
+          "useWhen": "Use it to name who receives the grant. Give the agent.txt the agent made with vouch whoami --keys: the grant then names its post-quantum key, and a server that knows your keys needs nothing else. A DID works too. For a did:key that is not saved on this computer, each server must then pin the agent's key.",
+          "newIn": "5.1.0"
         },
         {
           "name": "--action ACTION",
@@ -1150,7 +1169,7 @@
           "name": "root",
           "flags": [],
           "positional": true,
-          "help": "A DID or a domain (yourcompany.com means did:web:yourcompany.com)",
+          "help": "A domain (yourcompany.com means did:web:yourcompany.com), a DID, or for a did:key the .txt file its owner made with vouch whoami --keys",
           "required": false,
           "repeatable": false,
           "takesValue": true
@@ -1161,11 +1180,11 @@
             "--mldsa-key"
           ],
           "positional": false,
-          "help": "Pin a did:key's ML-DSA public key, so its post-quantum proof can be checked (repeatable). The signer prints it with vouch whoami --mldsa-key",
+          "help": "Pin the post-quantum key of a did:key that is not a root (repeatable): the line that vouch whoami --keys prints for it, or a .txt file with it. A grant that names the key needs no pin",
           "required": false,
           "repeatable": true,
           "takesValue": true,
-          "useWhen": "Use it when your server checks did:key callers: each one's post-quantum key is pinned in the policy, so their second proof can be checked. Pin the root and everyone under it; the policy must trust a root first."
+          "useWhen": "Use it when a did:key agent holds a grant that does not name its post-quantum key, or when the policy names the agent itself. Give the line that vouch whoami --keys prints for it, or a .txt file with it. The policy must trust a root first."
         },
         {
           "name": "--policy FILE",
@@ -1199,6 +1218,11 @@
           "runs": true
         },
         {
+          "command": "vouch trust root.txt",
+          "says": "Trust the did:key identity whose owner made root.txt with vouch whoami --keys.",
+          "runs": false
+        },
+        {
           "command": "vouch trust",
           "says": "List the roots you trust.",
           "runs": true
@@ -1217,7 +1241,7 @@
           "name": "root",
           "flags": [],
           "positional": true,
-          "help": "The DID or domain to remove",
+          "help": "The DID, domain or .txt file to remove",
           "required": false,
           "repeatable": false,
           "takesValue": true
@@ -1442,7 +1466,7 @@
       "path": "policy init",
       "summary": "Write a vouch-policy.json, ready to use when you name a --root",
       "description": "",
-      "usage": "vouch policy init [-h] [--root DOMAIN] [--action ACTION] [--resource RESOURCE] [--except PATTERN] [--signer] [--did DID] [--target TARGET] [--force] [file]",
+      "usage": "vouch policy init [-h] [--root ROOT] [--action ACTION] [--resource RESOURCE] [--except PATTERN] [--signer] [--did DID] [--target TARGET] [--force] [file]",
       "group": false,
       "source": "python",
       "options": [
@@ -1456,16 +1480,17 @@
           "takesValue": true
         },
         {
-          "name": "--root DOMAIN",
+          "name": "--root ROOT",
           "flags": [
             "--root"
           ],
           "positional": false,
-          "help": "Whose grants count: a DID or a domain (yourcompany.com means did:web:yourcompany.com); repeatable. Enough on its own: callers may then do what their grant allows",
+          "help": "Whose grants count: a domain (yourcompany.com means did:web:yourcompany.com), a DID, or for a did:key the .txt file its owner made with vouch whoami --keys; repeatable. Enough on its own: callers may then do what their grant allows",
           "required": false,
           "repeatable": true,
           "takesValue": true,
-          "useWhen": "Use it to say whose agents may call your server. It is all most servers need: an agent with a grant from that company may then do what its grant allows, and no more."
+          "useWhen": "Use it to say whose agents may call your server. It is all most servers need: an agent with a grant from that company may then do what its grant allows, and no more. With no domain, give the root.txt the owner made with vouch whoami --keys.",
+          "newIn": "5.1.0"
         },
         {
           "name": "--action ACTION",
@@ -4377,7 +4402,7 @@
             "--mldsa-key"
           ],
           "positional": false,
-          "help": "The ML-DSA public key of a --trusted-authority (repeat for several). It checks the second signature of its AuthorityStates. With --counter it is also the key of a job card owner counted here: a did:key names its Ed25519 key alone; with this pin, that owner's cards, yeses, stops and reads must carry an ML-DSA proof under this key. The owner prints it with vouch whoami --mldsa-key. Calls under a card are counted only for an owner pinned this way, since helpers sign with Ed25519 alone",
+          "help": "The ML-DSA public key of a --trusted-authority (repeat for several). It checks the second signature of its AuthorityStates. With --counter it is also the key of a job card owner counted here: a did:key names its Ed25519 key alone; with this pin, that owner's cards, yeses, stops and reads must carry an ML-DSA proof under this key. The owner prints it with vouch whoami --mldsa-key. Calls under a card are counted only for an owner pinned this way",
           "required": false,
           "repeatable": true,
           "takesValue": true,

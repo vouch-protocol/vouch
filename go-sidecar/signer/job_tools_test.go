@@ -163,11 +163,12 @@ func TestJobToolsAChangedArgumentIsRefused(t *testing.T) {
 	}
 }
 
-func TestJobToolsBothSignaturesWhenAskedForAndWithNoCard(t *testing.T) {
+func TestJobToolsBothSignaturesUnlessToldOneAndWithNoCard(t *testing.T) {
 	f := newToolJob(t)
-	both := mustRun(t, f.helper(t, "crm_lookup"), signer.SignToolsOptions{PostQuantum: signer.Bool(true)}, "crm_lookup", customer("C1"))
-	if proofCount(t, both) != 2 {
-		t.Fatal("asked for both, and one was made")
+	both := mustRun(t, f.helper(t, "crm_lookup"), signer.SignToolsOptions{}, "crm_lookup", customer("C1"))
+	one := mustRun(t, f.helper(t, "crm_lookup"), signer.SignToolsOptions{PostQuantum: signer.Bool(false)}, "crm_lookup", customer("C1"))
+	if proofCount(t, both) != 2 || proofCount(t, one) != 1 {
+		t.Fatalf("a helper signed with %d by default, and %d when told one", proofCount(t, both), proofCount(t, one))
 	}
 	ordinary := mustRun(t, f.owner, signer.SignToolsOptions{}, "crm_lookup", map[string]any{"id": "r/1"})
 	if got := intentOf(ordinary); proofCount(t, ordinary) != 2 || got["target"] != "agent:tool-call" || got["resource"] != "r/1" {
@@ -247,11 +248,11 @@ func TestJobToolsAHelpersMcpCallIsSignedUnderItsCard(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got := strings.Join(codes, " "); got != "allowed allowed job_full" || proofCount(t, last) != 1 {
+	if got := strings.Join(codes, " "); got != "allowed allowed job_full" || proofCount(t, last) != 2 {
 		t.Fatalf("the server said %s", got)
 	}
-	if _, err := helper.Call(context.Background(), session("crm_lookup"), "crm_lookup", customer("C1"), signer.CallOptions{PostQuantum: signer.Bool(true)}); err != nil || proofCount(t, last) != 2 {
-		t.Fatalf("both signatures: %v", err)
+	if _, err := helper.Call(context.Background(), session("crm_lookup"), "crm_lookup", customer("C1"), signer.CallOptions{PostQuantum: signer.Bool(false)}); err != nil || proofCount(t, last) != 1 {
+		t.Fatalf("one signature when told: %v", err)
 	}
 	codes = nil
 	if _, err := helper.Call(context.Background(), session("send_email"), "send_email", customer("C1")); err == nil || codes != nil || !strings.Contains(err.Error(), "was not sent") {

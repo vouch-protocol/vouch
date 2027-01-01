@@ -34,6 +34,7 @@ export type Core = {
   recoverySplitIdentity: (seedB64: string, threshold: number, shares: number) => string;
   recoveryRecoverIdentity: (sharesJson: string, did: string) => string;
   checkParentGrants: (requestJson: string) => string;
+  grantChainRules: (requestJson: string) => string;
   verifyDecision: (requestJson: string) => string;
   thresholdGenerateKey: (minSigners: number, maxSigners: number) => string;
   thresholdCommit: (keyShareJson: string) => string;

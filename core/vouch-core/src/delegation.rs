@@ -16,6 +16,7 @@ use serde_json::{json, Map, Value};
 
 use crate::attenuation;
 use crate::data_integrity;
+use crate::delegatee_keys::{self, ChainWalk, NamedKeys};
 use crate::error::{CoreError, Result};
 use crate::grant_chain;
 use crate::hybrid;
@@ -215,6 +216,8 @@ struct GrantIssuerKeys {
     /// The proofs the issuer's document requires on its grant: one for each
     /// post-quantum assertion key it publishes.
     requires: hybrid::Required,
+    /// The ML-DSA key is the one a job card names for its own signer.
+    mldsa_from_card: bool,
 }
 
 /// A grant issuer's keys, in the reference's order: the caller's key for the
@@ -231,7 +234,11 @@ fn grant_issuer_keys(
     grant: &Value,
     grant_keys: &BTreeMap<String, Vec<u8>>,
     opts: &ChainOptions,
+    named: &NamedKeys,
 ) -> Option<GrantIssuerKeys> {
+    // The keys the grant above names for this issuer, after the caller's.
+    let by_grant = named.get(issuer);
+    let named_requires = delegatee_keys::required(named, issuer);
     // A post-quantum key known for the grant issuer is a key whose proof the
     // grant must carry: otherwise it could be stripped, and the grant would
     // stand on its Ed25519 proof alone. An unusable answer (an empty key)
@@ -248,21 +255,19 @@ fn grant_issuer_keys(
         crate::job::root_card_mldsa(grant).filter(|_| !pinned_mldsa && !opts.require_pq);
     let given_requires = hybrid::Required {
         post_quantum: false,
-        mldsa: pinned_mldsa || card_mldsa.is_some(),
+        mldsa: pinned_mldsa || card_mldsa.is_some() || named_requires.mldsa,
         mldsa_levels: 0,
-        slhdsa128: opts.slhdsa_keys.is_some_and(|m| m.contains_key(issuer)),
+        slhdsa128: opts.slhdsa_keys.is_some_and(|m| m.contains_key(issuer))
+            || named_requires.slhdsa128,
     };
-    let given_mldsa = opts
-        .mldsa_keys
-        .and_then(|m| m.get(issuer))
-        .filter(|k| !k.is_empty())
-        .cloned()
-        .or(card_mldsa);
-    let given_slhdsa = opts
-        .slhdsa_keys
-        .and_then(|m| m.get(issuer))
-        .filter(|k| !k.is_empty())
-        .cloned();
+    let pinned = delegatee_keys::given_or_named(
+        opts.mldsa_keys.and_then(|m| m.get(issuer)),
+        by_grant.and_then(|k| k.mldsa.as_ref()),
+    );
+    let given_slhdsa = delegatee_keys::given_or_named(
+        opts.slhdsa_keys.and_then(|m| m.get(issuer)),
+        by_grant.and_then(|k| k.slhdsa128.as_ref()),
+    );
     let has_document = issuer.starts_with("did:web:") || crate::did_webvh::is_did_webvh(issuer);
     let fetched = opts
         .grant_documents
@@ -290,7 +295,8 @@ fn grant_issuer_keys(
         let Some(state) = state else {
             return Some(GrantIssuerKeys {
                 ed25519,
-                mldsa: given_mldsa,
+                mldsa_from_card: pinned.is_none() && card_mldsa.is_some(),
+                mldsa: pinned.or(card_mldsa),
                 slhdsa128: given_slhdsa,
                 requires: given_requires,
             });
@@ -310,14 +316,11 @@ fn grant_issuer_keys(
             },
         );
         let published = keys.required();
-        let pinned = opts
-            .mldsa_keys
-            .and_then(|m| m.get(issuer))
-            .filter(|k| !k.is_empty());
         return Some(GrantIssuerKeys {
             ed25519,
             // A pin, then the key the document publishes, then the card's.
-            mldsa: pinned.cloned().or(keys.mldsa).or(given_mldsa),
+            mldsa_from_card: pinned.is_none() && keys.mldsa.is_none() && card_mldsa.is_some(),
+            mldsa: pinned.or(keys.mldsa).or(card_mldsa),
             slhdsa128: given_slhdsa.or(keys.slhdsa128),
             requires: hybrid::Required {
                 post_quantum: false,
@@ -353,14 +356,11 @@ fn grant_issuer_keys(
         mldsa_levels: 0,
         slhdsa128: published.slhdsa128 || given_requires.slhdsa128,
     };
-    let pinned = opts
-        .mldsa_keys
-        .and_then(|m| m.get(issuer))
-        .filter(|k| !k.is_empty());
     Some(GrantIssuerKeys {
         ed25519: keys.ed25519?,
         // A pin, then the key the document publishes, then the card's.
-        mldsa: pinned.cloned().or(keys.mldsa).or(given_mldsa),
+        mldsa_from_card: pinned.is_none() && keys.mldsa.is_none() && card_mldsa.is_some(),
+        mldsa: pinned.or(keys.mldsa).or(card_mldsa),
         slhdsa128: given_slhdsa.or(keys.slhdsa128),
         requires,
     })
@@ -374,18 +374,20 @@ pub(crate) fn grant_ed25519_key(
     grant_keys: &BTreeMap<String, Vec<u8>>,
     opts: &ChainOptions,
 ) -> Option<Vec<u8>> {
-    grant_issuer_keys(issuer, grant, grant_keys, opts).map(|k| k.ed25519)
+    // The Ed25519 key never comes from a grant.
+    grant_issuer_keys(issuer, grant, grant_keys, opts, &NamedKeys::new()).map(|k| k.ed25519)
 }
 
 /// Whether a grant that verified carries an ML-DSA proof with no key known
-/// for its giver.
+/// for its giver, neither here nor from the grant above it (`named`).
 pub(crate) fn grant_mldsa_unkeyed(
     issuer: &str,
     grant: &Value,
     grant_keys: &BTreeMap<String, Vec<u8>>,
     opts: &ChainOptions,
+    named: &NamedKeys,
 ) -> bool {
-    let key = grant_issuer_keys(issuer, grant, grant_keys, opts).and_then(|k| k.mldsa);
+    let key = grant_issuer_keys(issuer, grant, grant_keys, opts, named).and_then(|k| k.mldsa);
     unkeyed_mldsa(&hybrid::proof_suites(grant), &key)
 }
 
@@ -551,6 +553,19 @@ pub fn check_grant_for_signing(
     known: &KnownGrantKeys,
 ) -> core::result::Result<Option<Unchecked>, &'static str> {
     crate::nesting::deep_guard!(Err(crate::nesting::TOO_DEEP); grant, known);
+    check_grant_naming(grant, now, skew, known, &mut NamedKeys::new())
+}
+
+/// [`check_grant_for_signing`] for one grant of a chain read from the root
+/// down: `named` holds the keys the grants above it name, and takes the ones
+/// this grant names.
+pub(crate) fn check_grant_naming(
+    grant: &Value,
+    now: i128,
+    skew: i128,
+    known: &KnownGrantKeys,
+    named: &mut NamedKeys,
+) -> core::result::Result<Option<Unchecked>, &'static str> {
     const INVALID: &str = "delegation_signature_invalid";
     const UNRESOLVED: &str = "delegation_issuer_key_unresolved";
     if crate::credentials::check_envelope_as(grant, crate::credentials::SubjectRole::Grant)
@@ -591,7 +606,7 @@ pub fn check_grant_for_signing(
         ..Default::default()
     };
     let has_document = known.documents.contains_key(issuer);
-    let Some(keys) = grant_issuer_keys(issuer, grant, &known.ed25519, &opts) else {
+    let Some(keys) = grant_issuer_keys(issuer, grant, &known.ed25519, &opts, named) else {
         // A did:key carries its key, and a key or a document at hand was
         // read: none of them has the key the proof names.
         if issuer.starts_with("did:key:") || known.ed25519.contains_key(issuer) || has_document {
@@ -630,10 +645,33 @@ pub fn check_grant_for_signing(
         now,
         skew,
     ) {
+        delegatee_keys::note(
+            named,
+            grant,
+            trusted_post_quantum(&carried, &keys, hybrid::Required::default()),
+            false,
+            Some(&known.mldsa),
+            Some(&known.slhdsa128),
+        )?;
         Ok(None)
     } else {
         Err(INVALID)
     }
+}
+
+/// Whether a verified grant carries a post-quantum proof checked with a key
+/// that did not come from the grant itself.
+fn trusted_post_quantum(
+    carried: &[hybrid::Suite],
+    keys: &GrantIssuerKeys,
+    only_asked: hybrid::Required,
+) -> bool {
+    carried.iter().any(|suite| match suite.mldsa_level() {
+        Some(_) => keys.mldsa.is_some() && !keys.mldsa_from_card && !only_asked.mldsa,
+        None => {
+            *suite == hybrid::Suite::Slhdsa128 && keys.slhdsa128.is_some() && !only_asked.slhdsa128
+        }
+    })
 }
 
 fn first_64(s: &str) -> String {
@@ -976,6 +1014,44 @@ pub fn verify_delegation_chain_noting(
     cause: &mut Option<&'static str>,
 ) -> Option<String> {
     crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); credential, opts);
+    let mut walk = ChainWalk::default();
+    let reason = walk_delegation_chain(credential, now_iso, clock_skew_seconds, opts, &mut walk);
+    if walk.cause.is_some() {
+        *cause = walk.cause;
+    }
+    reason
+}
+
+/// [`verify_delegation_chain_with`], which also says in `walk` what it
+/// learned on the way: why a grant's proofs were refused, and the
+/// post-quantum keys the verified grants name for the agents they are for
+/// ([`crate::delegatee_keys`]). Each grant is checked with the key the grant
+/// above it names when its issuer has no other. After a refusal, `walk.named`
+/// holds nothing.
+pub fn walk_delegation_chain(
+    credential: &Value,
+    now_iso: &str,
+    clock_skew_seconds: i64,
+    opts: &ChainOptions,
+    walk: &mut ChainWalk,
+) -> Option<String> {
+    crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); credential, opts);
+    *walk = ChainWalk::default();
+    let reason = walk_links(credential, now_iso, clock_skew_seconds, opts, walk);
+    if reason.is_some() {
+        walk.named.clear();
+    }
+    reason
+}
+
+fn walk_links(
+    credential: &Value,
+    now_iso: &str,
+    clock_skew_seconds: i64,
+    opts: &ChainOptions,
+    walk: &mut ChainWalk,
+) -> Option<String> {
+    let ChainWalk { cause, named } = walk;
     let malformed = || Some("malformed_delegation".to_string());
     if let Some(reason) = chain_links_problem(credential, now_iso, clock_skew_seconds, opts) {
         return Some(reason);
@@ -1039,8 +1115,13 @@ pub fn verify_delegation_chain_noting(
             *cause = Some(hybrid::CAUSE_PROOF_MISSING);
             return Some("delegation_signature_invalid".into());
         }
-        let Some(keys) = grant_issuer_keys(link_issuer, grant, grant_keys, opts) else {
-            *cause = Some(hybrid::CAUSE_KEY_NOT_KNOWN);
+        let Some(keys) = grant_issuer_keys(link_issuer, grant, grant_keys, opts, named) else {
+            let ended = crate::decision::document_refusal(link_issuer, opts.grant_documents)
+                == Some(crate::decision::REASON_DEACTIVATED);
+            *cause = Some(match ended {
+                true => crate::decision::REASON_DEACTIVATED,
+                false => hybrid::CAUSE_KEY_NOT_KNOWN,
+            });
             return Some("delegation_issuer_key_unresolved".into());
         };
         let required = hybrid::Required {
@@ -1064,6 +1145,15 @@ pub fn verify_delegation_chain_noting(
         if required.any() && unkeyed_mldsa(&carried, &keys.mldsa) {
             *cause = Some(hybrid::CAUSE_KEY_NOT_KNOWN);
             return Some(crate::decision::MISSING_MLDSA_KEY.into());
+        }
+        // Where the Ed25519 proof may decide, the document that could name an
+        // ML-DSA key has to be here: its absence is no word that there is none.
+        if index > 0
+            && opts.mldsa_may_be_unchecked
+            && crate::decision::document_missing(link_issuer, opts.grant_documents, opts.mldsa_keys)
+        {
+            *cause = Some(crate::decision::REASON_NO_DOCUMENT);
+            return Some("delegation_issuer_key_unresolved".into());
         }
         // Below a job card, an ML-DSA proof with no key known for its signer
         // is not checked: the Ed25519 proof decides.
@@ -1134,6 +1224,20 @@ pub fn verify_delegation_chain_noting(
             WindowState::Expired => return Some("delegation_expired".into()),
             WindowState::NotYetValid => return Some("delegation_not_yet_valid".into()),
             WindowState::Inverted => return malformed(),
+        }
+        // The grant holds, so what it names for its delegatee counts for the
+        // link below, or for the call.
+        let only_asked =
+            delegatee_keys::only_asked(named, link_issuer, opts.mldsa_keys, opts.slhdsa_keys);
+        if let Err(reason) = delegatee_keys::note(
+            named,
+            grant,
+            trusted_post_quantum(&carried, &keys, only_asked),
+            opts.mldsa_may_be_unchecked,
+            opts.mldsa_keys,
+            opts.slhdsa_keys,
+        ) {
+            return Some(reason.into());
         }
         grants.push(grant);
     }

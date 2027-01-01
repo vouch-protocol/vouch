@@ -23,7 +23,7 @@ Example::
     agent = AgentIdentity(persist=False)
     store = MemoryJobStore()
     card = owner.job_card(
-        "Look up 20 customers", to=agent.did, tools=["crm_lookup"], target="acme-dev",
+        "Look up 20 customers", to=agent, tools=["crm_lookup"], target="acme-dev",
         approve=lambda screen, body: True, store=store,
     )
     # Pin the owner's keys: a did:key names only its Ed25519 key, and the
@@ -46,6 +46,7 @@ from vouch.job._rules import new_ids as _new_ids
 from vouch.job._rules import now_text as _now_text
 from vouch.job._rules import owner_mldsa as _owner_mldsa
 from vouch.job._rules import rule as _rule
+from vouch.job._rules import vitals_keys
 from vouch.job.store import FileJobStore, JobStore, MemoryJobStore
 
 
@@ -107,7 +108,7 @@ def job_card(
     owner: Any,
     prompt: str,
     *,
-    to: str,
+    to: Any,
     tools: Sequence[Any] = (),
     target: str,
     limits: Optional[Union[str, Mapping[str, Any]]] = None,
@@ -157,7 +158,10 @@ def job_card(
       owner: the owner's ``AgentIdentity`` or ``Signer``. Never the agent's.
       prompt: the job, in the owner's words. It is the card's title when
         ``limits`` has no ``job:`` line.
-      to: the agent's DID.
+      to: the agent: its ``AgentIdentity``, or its line (what ``vouch whoami
+        --keys`` prints where the agent is). The card then names the agent's
+        ML-DSA key, and a guard needs no pin for it. With a DID alone, each
+        guard must have that key in its policy.
       tools: the agent's tools: names, dicts or functions. Needed for a
         draft; with ``limits``, only their labels are used, for the screen.
       target: the guard's target.
@@ -178,7 +182,9 @@ def job_card(
       vitals: the address of the vitals service that counts the card, such
         as ``http://127.0.0.1:8088``, for a family whose guards run on
         several servers. Give ``vitals_did`` with it.
-      vitals_did: that service's did:key. The card names it
+      vitals_did: that service's did:key, or its line: the did:key, ``=`` and
+        its ML-DSA key. With the line the card names that key too, and nobody
+        has to pin it. The card names the service
         (``countedAt.vitals``), so every guard believes only its answers, and
         every agent gets its job passes from it. Each guard then counts with
         ``VitalsJobStore.of(vitals, card)``.
@@ -196,11 +202,15 @@ def job_card(
             "a card counted at a vitals service is counted there: leave store out, and give "
             "each guard VitalsJobStore.of(vitals, card)"
         )
+    from vouch.delegation.grants import delegatee_members, read_agent_line
+
     if vitals is not None:
         from vouch.job.vitals import VitalsJobStore
 
         # The same checks a guard's store makes: a real address and a did:key.
-        VitalsJobStore(vitals, vitals=str(vitals_did), store_id=str(vitals_did))
+        service = read_agent_line(str(vitals_did))[0]
+        VitalsJobStore(vitals, vitals=service, store_id=service)
+    agent_did = delegatee_members(to)["delegatee"]
     entries = [_tool_entry(t) for t in tools]
     question: Optional[str] = None
     if limits is not None:
@@ -217,7 +227,7 @@ def job_card(
         if workspace:
             request["workspace"] = workspace
         if policy is not None:
-            request.update(policy=policy, agentDid=to, target=target)
+            request.update(policy=policy, agentDid=agent_did, target=target)
         if suggest is None:
             suggested = _rule("job.suggest", **request)
             body, question = suggested["body"], suggested.get("question")
@@ -230,7 +240,7 @@ def job_card(
         body["vitals"] = vitals_did
     labels = {e["name"]: e["label"] for e in entries if e.get("label")}
     screen = _rule(
-        "job.show", body=body, agentDid=to, labels=labels, fence="off", keyLocked=key_locked
+        "job.show", body=body, agentDid=agent_did, labels=labels, fence="off", keyLocked=key_locked
     )["text"]
     if question:
         screen = f"{question}\n\n{screen}"
@@ -278,7 +288,7 @@ def sign_approval(
     names that store, so only that device may spend it, and it lasts until the
     card ends by default. Any other yes lasts 300 seconds by default and at
     most 900. A card that names the owner's ML-DSA key gets a yes with both
-    proofs, Ed25519 and ML-DSA-44.
+    proofs, Ed25519 and ML-DSA.
 
     Raises:
       ValueError: the key is not the card owner's, or the request is not one
@@ -384,4 +394,5 @@ __all__ = [
     "sign_approval",
     "sign_pause",
     "sign_stop",
+    "vitals_keys",
 ]

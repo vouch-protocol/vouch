@@ -452,6 +452,13 @@ def _anchor_config_problem(expected_issuer: Any, trusted_root: Any) -> Optional[
     return None
 
 
+def _named_issuer(expected_issuer: Optional[str]) -> List[str]:
+    """The producer the caller names, whose own key the check then needs."""
+    from vouch.trusted_roots import normalize_root
+
+    return [] if expected_issuer is None else [normalize_root(expected_issuer)]
+
+
 def _has_anchor(public_key: Any, expected_issuer: Optional[str], trusted_root: Any) -> bool:
     """True when the caller named whom to trust."""
     return public_key is not None or expected_issuer is not None or trusted_root is not None
@@ -569,6 +576,7 @@ def verify_model(
             expected_resource=expected,
             # The signer is checked against the caller's anchor next.
             require_pinned_did_key=False,
+            _callers_by_name=_named_issuer(expected_issuer),
         )
     except MissingMLDSAKeyError:
         return VerifyOutcome(False, None, "the credential needs an ML-DSA key to verify")

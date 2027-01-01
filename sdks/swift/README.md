@@ -92,17 +92,17 @@ print(try boss.verify(credential))  // true
 
 // Delegate: the helper may read customers for you.
 let helper = try AgentIdentity.create()
-let grant = try boss.delegate(to: helper.did, action: "read_customer", target: "crm", resource: "customers")
+let grant = try boss.delegate(to: helper.agentLine(), action: "read_customer", target: "crm", resource: "customers")
 let asked = try helper.sign(
     action: "read_customer", target: "crm", resource: "customers/7",
     options: SignOptions(parentCredential: grant))
 
 // Guard: the closure runs only when the call is allowed. Both sign with two
-// proofs, Ed25519 and ML-DSA. A did:key names only the Ed25519 key, so the
-// rules pin each ML-DSA key with trustKey.
+// proofs, Ed25519 and ML-DSA. The rules pin only the boss: the grant names the
+// helper's ML-DSA key, because it was made with the helper's line.
 let gate = try Guard(
     Rules(target: "crm", trustedRoot: boss.did)
-        .trustKey(boss).trustKey(helper)
+        .trustKey(boss)
         .allow("read_customer", resource: "customers/**"))
 let row = try gate.run(asked, Call("read_customer", "customers/7")) { "customer 7" }
 print(row)  // customer 7
@@ -118,7 +118,7 @@ import VouchCore
 // `guard` is a word of the Swift language, so call it `gate`.
 let gate = try Guard(
     Rules(target: "crm", trustedRoot: boss.did)          // your service, and whose grants count
-        .trustKey(boss).trustKey(helper)                 // their ML-DSA keys, for the post-quantum proofs
+        .trustKey(boss)                                  // your ML-DSA key, for the post-quantum proofs
         .allow("read_customer", resource: "customers/**"))
 
 let row = try gate.run(credential, Call("read_customer", "customers/7")) {
@@ -130,7 +130,7 @@ A refusal throws a `RefusedError`. Its `help` says what the caller can do next. 
 
 - To keep the rules in a file, write `Guard(Policy.load())`. It reads the file `VOUCH_POLICY` names, or `vouch-policy.json` in the working directory, as JSON. It refuses a file that other users can change. An app that carries its policy in its bundle reads the file itself and calls `Policy.parse(text)`.
 - `gate.check(credential, call)` gives a `Decision` and never throws: `allowed`, `reason`, `help`.
-- `trustKey(did, ed25519:, mldsa:)` pins a DID's keys as Multikeys, or `trustKey(identity)` for an identity you hold. The guard needs a did:key signer's ML-DSA key pinned to check its post-quantum proof. A DID's keys are pinned once.
+- `trustKey(did, ed25519:, mldsa:)` pins a DID's keys as Multikeys, or `trustKey(identity)` for an identity you hold. The guard needs a did:key signer's ML-DSA key pinned to check its post-quantum proof. An agent you gave a grant to needs no pin when the grant names its key: `boss.delegate(to: helper.agentLine(), ...)`. A DID's keys are pinned once.
 - For an MCP server, `gate.checkToolCall(params, resource: "customers/{id}")` takes the `params` of a `tools/call` as JSON. Give it the tool's `inputSchema:` too, so that it knows the tool's arguments and defaults. Run your tool with `decision.arguments`, which are the arguments that were checked.
 - Each credential works once. Every guard in one process shares one memory of used credentials. More than one server needs a store they share: write a `ReplayStore` and pass it as `replayStore:`.
 - The guard fetches nothing by itself. To accept callers whose keys are on the web, pass `fetchDocument:`, `fetchDidLog:` and `fetchStatusList:`. A call that needs something nobody can fetch is refused.
@@ -162,6 +162,7 @@ try HttpRoute(action: "charge", amount: "body:total")
 
 A few things to know:
 
+- Many servers stop a header at 8 KB, and a credential can be larger. So a request with a JSON body can carry it there, as `{"vouchProtocol": {"credential": {...}}, ...}`, with `livePass` and `sessionProof` beside it (new in 5.1.0). The credential then names the URL and `#sha256:` with the SHA-256 of the other members in canonical form (RFC 8785). A request that uses the body and a header is refused. On a route with its own `resource` or with `bindBody` off, the signature does not cover the body, so the guard does not look in it, and `lookedInBody` in the answer is false: use nothing from `vouchProtocol` there. Set `bodyCredential: true` to take a credential from the body there too. The guard then refuses a body it cannot read whole as JSON.
 - `target` is the path and query as the client sent them, with the whole path. A router that takes a prefix off, such as `/admin`, still counts: a credential for `/x` does not open `/admin/x`.
 - `path:total` is a path parameter in `params`, and `body:total` is a member of the JSON body. Write the place your handler reads. Plain `total` works too, and the guard then looks in the path, then in the JSON body, or in the query on a `GET`. When it reads the amount outside the path, it logs once what to write. For the query, write `query:total`, and read it from the query and nowhere else. A request that also says the amount somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused.
 - Beside an amount in the URL, a body the guard cannot look into, such as an upload, is refused. Set `bodyHasNoAmount: true` when the handler never takes the amount from the body.
@@ -402,7 +403,7 @@ let helper = try AgentIdentity.create()
 
 // The helper may pay from this account, at most 50 each time.
 let grant = try boss.delegate(
-    to: helper.did, action: "pay", target: "bank", resource: "accounts/7",
+    to: helper.agentLine(), action: "pay", target: "bank", resource: "accounts/7",
     options: DelegateOptions(maxSpend: 50))
 let credential = try helper.sign(
     action: "pay", target: "bank", resource: "accounts/7",
@@ -411,7 +412,6 @@ let credential = try helper.sign(
 // A third party accepts the helper because its permission starts at the boss.
 let server = try AgentIdentity.create()
 server.trust(did: boss.did, publicKey: boss.publicKey, mldsaPublicKey: boss.mldsaPublicKey)
-server.trust(did: helper.did, publicKey: helper.publicKey, mldsaPublicKey: helper.mldsaPublicKey)
 let outcome = try server.verify(credential, options: AgentVerifyOptions(trustedRoot: [boss.did]))
 print(outcome.valid, outcome.reason ?? "")
 ```
@@ -489,7 +489,7 @@ let store = try MemoryJobStore()
 
 // The owner reads the card and says yes. Only true signs.
 let card = try owner.jobCard(
-    "Look up 20 customers", to: agent.did, tools: #"[{"name":"crm_lookup","arguments":["customer_id"]}]"#,
+    "Look up 20 customers", to: try agent.agentLine(), tools: #"[{"name":"crm_lookup","arguments":["customer_id"]}]"#,
     target: "acme-dev",
     options: JobCardOptions(store: store, approve: { screen, _ in print(screen); return true }))
 
@@ -515,7 +515,7 @@ let request = try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C1"
 let decision = gate.checkCall(request)  // run the tool with exactly request's arguments
 ```
 
-A helper's grant and its calls carry the Ed25519 proof alone by default. A helper is made while the job runs, so no guard can pin its ML-DSA key. The guard lets these calls through under its default policy when it pins the card's owner with both keys in `trust.keys`, and the card itself still needs both proofs. Pass `postQuantum: true` to `HelperOptions` or `SignCallOptions` for an agent whose ML-DSA key the guard pins: a pinned key always needs its proof.
+A helper's grant and its calls carry both signatures, Ed25519 and ML-DSA. A helper gets both keys when it is made, and its grant names them. The job card names the lead's keys when you make it for `agent.agentLine()`. So a guard has to know one thing: the owner's two keys, in `trust.keys`. A card for a DID alone, or a helper made with 5.0.0, names no second key: when the guard pins the owner with both keys, it checks that agent's Ed25519 signature, and the log names the agent. When the owner is not pinned this way, the guard refuses the call. To take one signature for every call, set `requirePostQuantum` to false in the policy's `credential`, make the card for the DID alone, and pass `postQuantum: false` in `HelperOptions` and `SignCallOptions`.
 
 A helper remembers its chain, so its own `sign`, `signCall` and `helper` need no `parentCredential`. It may do only what its maker may, and only the tools named. Under `vouch job` (which sets `VOUCH_GRANT`) the agent finds its card by itself. A replica made with `issueReplica` is an `AgentIdentity` too, and remembers its grant the same way: under a job card it may make helpers, never another copy.
 
@@ -540,7 +540,7 @@ let customer = try tools["crm_lookup"]!(#"{"customer_id":"C1"}"#)
 
 `helper.call(session, "crm_lookup", arguments: arguments)` does the same for a tool on a guarded MCP server.
 
-A call the card does not allow, or outside the helper's own grant, is not signed and does not run. Each call carries both signatures, Ed25519 and ML-DSA. A helper made with a new key while the job runs signs with Ed25519 alone, unless you set `postQuantum: true`. `postQuantum: false` signs with Ed25519 alone. A grant you pass in (`parentCredential`) is used first, then the one the helper holds, then the one `VOUCH_GRANT` names. With `guard`, the guard checks and counts each call before the function runs. Leave it out when the tool's server has a guard of its own, or the call is counted twice. A tool with a guard inside another one with a guard: the same guard checks and counts the call once, and two different guards both check it, so the tool runs only when both say yes. Guards that share a job store count the call once, and guards with a store each count it in each. This holds for a call made on the same thread. A tool that calls another one on a new thread makes a new call, which is counted again.
+A call the card does not allow, or outside the helper's own grant, is not signed and does not run. Each call carries both signatures, Ed25519 and ML-DSA. A helper's do too: its grant names its ML-DSA key. `postQuantum: false` signs with Ed25519 alone. A grant you pass in (`parentCredential`) is used first, then the one the helper holds, then the one `VOUCH_GRANT` names. With `guard`, the guard checks and counts each call before the function runs. Leave it out when the tool's server has a guard of its own, or the call is counted twice. A tool with a guard inside another one with a guard: the same guard checks and counts the call once, and two different guards both check it, so the tool runs only when both say yes. Guards that share a job store count the call once, and guards with a store each count it in each. This holds for a call made on the same thread. A tool that calls another one on a new thread makes a new call, which is counted again.
 
 A card counted at a vitals service (`countedAt.vitals`) needs a live session. Start it at that service, and each MCP call under the card sends its job pass and session proof by itself, and so does a wrapped tool with a `guard`: `try helper.startHeartbeats(at: "http://127.0.0.1:8088")`. `jobPass` and `sessionProof` give the two for a call you send yourself. New in 5.1.0.
 
@@ -988,17 +988,17 @@ _ = try Rules(target: "crm", trustedRoot: boss.did)
 
 // A grant for 90 days is longer than the limit, so the call is refused.
 let grant = try boss.delegate(
-    to: helper.did, action: "read", target: "crm", resource: "reports",
+    to: helper.agentLine(), action: "read", target: "crm", resource: "reports",
     options: DelegateOptions(validSeconds: 90 * 86400))
 let asked = try helper.sign(
     action: "read", target: "crm", resource: "reports/q1",
     options: SignOptions(parentCredential: grant))
 
-// The guard needs both public keys of the two who signed.
+// The guard needs both public keys of the boss. The grant names the helper's.
 let pinned = try Rules(
     target: "crm", trustedRoot: boss.did,
     sections: #"{"credential":{"maxGrantLifetime":"30d"}}"#)
-    .trustKey(boss).trustKey(helper)
+    .trustKey(boss)
     .allow("read", resource: "reports/**", except: ["reports/pay/**"])
 
 let decision = try Guard(pinned).check(asked, Call("read", "reports/q1"))

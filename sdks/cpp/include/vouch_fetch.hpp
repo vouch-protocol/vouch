@@ -353,6 +353,7 @@ struct Answer {
   bool got = false;
   std::string text;  // the body, or why it is refused
   int status = 0;
+  bool unusable = false;  // the server answered, and it is no document or log
 };
 
 // Send `request` and read the answer, which the core reads as it comes.
@@ -391,9 +392,10 @@ inline Answer net_exchange(Connection& stream, const std::string& request, const
     if (const Json* why = answer.find("refusal")) {
       const Json* status = answer.find("status");
       return {false, why->as_text(),
-              status != nullptr && !status->is_null() ? static_cast<int>(status->as_number()) : 0};
+              status != nullptr && !status->is_null() ? static_cast<int>(status->as_number()) : 0,
+              answer.find("unusable") != nullptr};
     }
-    if (const Json* text = answer.find("text")) return {true, text->as_text(), 0};
+    if (const Json* text = answer.find("text")) return {true, text->as_text(), 0, false};
     if (read == 0) throw VouchError("the answer ended early");
     // Never more than the core reads: it refuses past its own limit.
     const Json* more = answer.find("more");
@@ -423,6 +425,7 @@ inline std::string net_fetch(const Json& request, const char* kind, const Networ
     const std::string bytes = net_base64_decode(at.at("request").as_text());
     const Watched open = net_open(network, found, port, host, true, deadline);
     Answer answer = net_exchange(*open.stream, bytes, kind, deadline);
+    if (answer.unusable) throw UnusableAnswer(answer.text);
     if (!answer.got) throw VouchError(answer.text);
     return std::move(answer.text);
   } catch (const VouchError&) {

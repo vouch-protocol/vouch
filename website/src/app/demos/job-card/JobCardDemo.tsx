@@ -510,7 +510,7 @@ function JobCard() {
             <>
               <Note>the agent, in its own code</Note>
               <Prompt>helper = AgentIdentity(persist=False)</Prompt>
-              <Prompt>grant = agent.delegate(to=helper.did, action=[&quot;crm_lookup&quot;], parent_credential=[card])</Prompt>
+              <Prompt>grant = agent.delegate(to=helper, action=[&quot;crm_lookup&quot;], parent_credential=[card])</Prompt>
             </>
           }
           done={helpers}

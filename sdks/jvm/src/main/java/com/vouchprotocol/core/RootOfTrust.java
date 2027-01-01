@@ -242,7 +242,8 @@ public final class RootOfTrust {
     private static Used decideAction(ChainOptions options, Map<String, Object> mldsaKeys) {
         Map<String, Object> request = map("credential", options.actionCredential, "now", TrustNative.micros(null),
                 "clockSkewSeconds", options.clockSkewSeconds, "statusLists", map(), "checkStatus", true,
-                "requirePostQuantum", options.requirePostQuantum, "mldsaKeys", mldsaKeys);
+                "requirePostQuantum", options.requirePostQuantum, "mldsaKeys", mldsaKeys,
+                "callersByName", new ArrayList<>());
         try {
             if (options.pinnedKeys != null && !options.pinnedKeys.isEmpty()) {
                 Map<String, Object> trusted = map();

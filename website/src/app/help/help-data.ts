@@ -126,7 +126,7 @@ def say_yes(screen, body):
 
 card = me.job_card(
     "Look up 3 customers",
-    to=helper.did,
+    to=helper,
     tools=tools,
     target="crm",
     store=store,
@@ -219,7 +219,7 @@ const tools = [
 ];
 const store = new MemoryJobStore();
 const card = await me.jobCard('Look up 3 customers', {
-  to: helper.did,
+  to: helper,
   tools,
   target: 'crm',
   store,
@@ -1172,7 +1172,7 @@ A wrong DID, a locked identity file or a post-quantum key from another identity 
 
 An identity whose lock is in the OS vault, or that is locked with a passphrase, has no key file. Its file is the one \`vouch init\` printed after \`Identity saved to:\`, in \`~/.vouch/keys\`. Open it by its path: \`from vouch.keys import load_identity_file\`, then \`Signer.from_keypair(load_identity_file(path))\`, adding the passphrase for one saved with a passphrase. \`path\` is that file's full path.
 
-Giving \`Signer\` a key file is Python only for now. In TypeScript, \`readKeyFile\` reads a key file's text. The other SDKs read key files through \`VOUCH_KEY\` or the saved identity.
+Giving \`Signer\` a key file is Python only for now. In TypeScript, \`readKeyFile\` reads a key file's text. The other SDKs read key files through \`VOUCH_KEY\`, which takes the file's path or its text, or the saved identity. Every key in the file comes along, so the agent goes on signing with both.
 
 ## Key rotation
 
@@ -1843,13 +1843,15 @@ The pin is the key. A card that names another key is refused with \`job_no_card\
 
 ### Helper calls
 
-Helpers work under the default policy. \`helper\` and \`sign_call\` (\`helper\` and \`signCall\` in TypeScript) sign with Ed25519 alone by default, because a helper is made while the job runs and no guard can pin its ML-DSA key.
+Helper calls carry both signatures. \`helper\` gives a new helper both keys, and its grant names them. \`sign_call\` (\`signCall\` in TypeScript) signs with both. The job card names the lead agent's keys in the same way when you make it for the agent itself, \`to=agent\`, or for the line that \`vouch whoami --keys\` prints.
 
-The only setup is your own pin, with both keys, as shown above. A guard then takes a call with the Ed25519 signature alone only under a card whose owner is pinned this way, and only when the card names that same ML-DSA key. Your card is still checked with both signatures. Every call outside such a card still needs both.
+The only setup is your own pin, with both keys, as shown above. The guard reads every other key from the card and from the grants under it.
 
-If the guard pins an agent's own ML-DSA key, that agent passes \`post_quantum=True\` to \`sign_call\`. A pinned key always needs its signature.
+A helper made with 5.0.0, or a card for a DID alone, names no second key. Under a card whose owner is pinned with both keys, the guard then checks that agent's Ed25519 signature. The log and the answer (\`one_signature\`, \`oneSignature\` in TypeScript) name the agent. Make the helper or the card again, or pin the agent's ML-DSA key, and both signatures are checked. When the owner is not pinned this way, the guard refuses the call, and its log says which key to add.
 
-From 5.1.0 (TypeScript SDK 6.1.0), a lead's tools, \`call\` and \`delegate\` sign with both keys. When any agent under the card, a lead or a helper, signs with both and the guard does not know its ML-DSA key, the guard checks its Ed25519 signature, and the log and the answer (\`one_signature\`, \`oneSignature\` in TypeScript) name that agent. Pin its ML-DSA key too, and both are checked. The card limits what those calls can do, and the card itself has both signatures.
+A key that a grant does name always needs its signature, also when the card above it names none. An agent with a \`did:web\` or \`did:webvh\` name publishes its keys in a DID document: when your server cannot get that document, the call is refused, unless you pin both of the agent's keys. An answer that is not the agent's own document is always refused, also when both keys are pinned. A \`did:webvh\` log that fails its checks, or that says the DID is deactivated, is refused in the same way.
+
+To take one signature for every call, set \`"credential": {"requirePostQuantum": false}\` in the policy, make the card for the agent's DID alone, and pass \`post_quantum=False\` to \`helper\` and \`sign_call\`.
 
 A call can also fail because the policy has no ML-DSA key for a \`did:key\` it trusts. The guard's log line then says so and shows the \`trust.keys\` entry to add. The caller is not told.
 
@@ -3177,7 +3179,7 @@ A helper is two lines the agent already has: a fresh identity, and a grant with 
 
 \`\`\`python
 helper = AgentIdentity(persist=False)
-grant = agent.delegate(to=helper.did, action=["crm_lookup"], parent_credential=[card])
+grant = agent.delegate(to=helper, action=["crm_lookup"], parent_credential=[card])
 \`\`\`
 
 The helper signs with its own key, so you can see which one did what. Its grant comes from the card, so it shares the card's limits. Twenty helpers get 20 customer look-ups between them, never 20 each. There is no cap on how many helpers an agent makes.
@@ -3249,7 +3251,7 @@ When the person taps Yes on your own page, sign the card in your code. In Python
 \`\`\`python
 card = owner.job_card(
     "Look up 20 customers and email Asha",
-    to=agent.did, tools=[crm_lookup, send_email], target="acme-dev",
+    to=agent, tools=[crm_lookup, send_email], target="acme-dev",
     approve=lambda screen, body: show_and_ask(screen),
 )
 \`\`\`
@@ -3372,6 +3374,20 @@ vouch trust --mldsa-key DID=KEY
 \`\`\`
 
 Do this for each did:key agent that calls. Do it for a did:key owner who gives grants too.
+
+### Pin only the company (new in 5.1.0)
+
+A grant can name the keys of the agent it is for. Your server then needs the company's keys and no others. Say Acme has fifty agents. Your server is told Acme's two keys, once, and it checks both signatures of all fifty, and of the next agent Acme adds. The [keys in grants demo](/demos/named-keys/) shows it in your browser, with a forged call that is refused.
+
+\`\`\`bash
+vouch whoami --keys > agent.txt          # on the agent's machine; nothing in it is secret
+vouch delegate --to agent.txt --action read --target acme --resource docs --out grant.json   # at Acme
+vouch policy init --root owner.txt --target acme   # on the server; owner.txt is Acme's own file
+\`\`\`
+
+In Python: \`owner.delegate(to=agent.agent_line, action="read", resource="docs")\`. Every SDK has the same line of text: \`agentLine\` in TypeScript, \`agentLine()\` in Java and Swift, \`AgentLine()\` in Go and .NET, \`agent_line()\` in Rust and C++.
+
+If your policy names an agent itself, in a rule or a role, pin that agent's key too, unless the company gave it its grant directly.
 
 In code, \`Rules(...).trust_key(owner).trust_key(agent)\` pins both keys of each. With \`vouch.verify\`, pass \`public_key=\` and \`mldsa_public_key=\`. For a chain of grants, pass \`mldsa_key_resolver=\`, a function from a DID to that second key.
 
@@ -3561,6 +3577,7 @@ Because they share the engine, they share the same safe defaults. There's nothin
 - **HTTP bodies are covered.** The resource is \`METHOD <url>\`, with the method in capitals. A POST, PUT or PATCH credential also covers the body (\`POST <url>#sha256:<hex>\`; an empty body hashes zero bytes). So does a DELETE that has a body. \`bindBody: false\` (\`bind_body=False\` in Python) leaves it as \`METHOD <url>\`.
 - **Roots and chains.** With \`trust.roots\` set, an issuer you didn't list is accepted if it holds a permission chain from a root and stays within its grant (\`acceptDelegates\`). A credential with no chain is accepted only from a root itself.
 - **One header.** A credential travels in the \`Vouch-Credential\` header, sent once (a LivePass in \`Vouch-Live-Pass\`). A request that sends two credentials is refused.
+- **Or in the body.** Many servers stop a header at 8 KB. So a request with a JSON body can carry the credential there, in \`vouchProtocol.credential\`. Give \`http_resource\` the body as a dict, and it signs the rest of the body. Use one place: a request with both is refused. A route with its own \`resource\`, or with \`bind_body=False\`, does not look in the body, and \`looked_in_body\` in its answer is False. Write \`body_credential=True\` to take a credential there too (\`bodyCredential\` in TypeScript). (New in 5.1.0.)
 - **Blocking a DID is revocation.** Give the guard a revocation registry (\`Guard(policy, revocation_registry=registry)\`) to refuse a DID wherever it appears in a chain.
 
 ## Ask it in Python
@@ -3724,7 +3741,7 @@ For the same call, \`vouch verify --json\` gives the reason \`scope_exceeds_pare
 | \`job_paused\` | The owner paused this agent and any helper it made, or a rule paused this agent and any helper it made after that, or the whole job after agents kept trying. The rest of the job keeps working. |
 | \`job_frozen\` | A second copy of this agent's key opened a session of its own, so the vitals service gives it no job pass and counts none of its calls. Only the owner can lift it. |
 
-**Job passes: a copied key alone cannot work.** A job card can name a vitals service as its counter: \`countedAt: {"vitals": "<DID>"}\`. Each call under it then needs a job pass from that vitals service, good for 30 seconds, and a second signature over this very call by a session key the running agent made in memory and never saved. Someone who copies the agent's key file has neither, so every guard refuses their calls. The vitals service gives a job pass only for a card it counts itself, signed by an owner it trusts.
+**Job passes: a copied key alone cannot work.** A job card can name a vitals service as its counter: \`countedAt: {"vitals": "<DID>"}\`. Each call under it then needs a job pass from that vitals service, good for 30 seconds, and a second signature over this very call by a session key the running agent made in memory and never saved. Someone who copies the agent's key file has neither, so every guard refuses their calls. The vitals service gives a job pass only for a card it counts itself, signed by an owner it trusts. The card can name the service's second key too, so that its passes can be checked with both signatures: give the service's line (its DID, \`=\` and its ML-DSA key) as \`vitals_did\`, and the card holds it in \`countedAt.vitalsKeys\` (new in 5.1.0).
 
 **After the owner stops the job, every refusal says so.** A call that comes after the stop with no job pass, or with one that has run out, is refused as \`job_stopped\`, the same as a call the counter refused. The guard asks the counter for its signed answer first, so a missing pass never hides the stop.
 
@@ -5521,7 +5538,7 @@ So give a credential enough time for the check, and sign a new one if it ran out
 
 \`HasuraWebhook\` takes the URL of your GraphQL endpoint, and reads the policy file by itself.
 
-1. The credential comes in the \`Vouch-Credential\` header. Its action is \`hasura.request\`, and its resource is that URL.
+1. The credential comes in the \`Vouch-Credential\` header. Its action is \`hasura.request\`, and its resource is that URL. Hasura takes headers up to 1 MB, but a proxy in front of it may stop at 8 KB. In nginx, set \`large_client_header_buffers 4 64k;\`.
 2. The webhook checks it, then maps the issuer to a Hasura role.
 
 Who may call goes in the policy file, as for any guard. To refuse a revoked DID, pass your own guard with a revocation registry: \`HasuraWebhook(Guard(revocation_registry=registry), ...)\`.
@@ -5546,7 +5563,7 @@ How roles are given:
 - \`did_roles\` maps one exact DID.
 - An issuer acting through a permission chain gets \`delegated_role\`.
 
-Success returns \`(True, session variables)\`, and a refusal returns \`(False, {"error": reason})\`. \`create_webhook_app(guard, resource=...)\` serves it as a small Flask app (needs the \`hasura\` extra).
+Success returns \`(True, session variables)\`, and a refusal returns \`(False, {"error": reason})\`. \`create_webhook_app(guard, resource=...)\` serves it as a small Flask app (needs the \`hasura\` extra). It takes both of Hasura's webhook modes. With \`HASURA_GRAPHQL_AUTH_HOOK_MODE=POST\` Hasura sends the client's headers in a JSON body, so the webhook server's own header limit does not matter.
 
 ## Models, media, transports and agent cards {#what-each-check-covers}
 

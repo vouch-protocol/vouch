@@ -57,8 +57,7 @@ type SignToolsOptions struct {
 	// PostQuantum says whether each call carries the post-quantum proof too.
 	// nil, the default, means yes: the Ed25519 proof plus the ML-DSA proof.
 	// An identity with no ML-DSA key then refuses and says how to add one.
-	// Bool(false) signs with the Ed25519 key alone, and so does nil for a call
-	// under a job card by an agent Helper made.
+	// Bool(false) signs with the Ed25519 key alone.
 	PostQuantum *bool
 	// Guard, when set, checks each call under a job card right here, after it
 	// is signed and before the function runs, so the card's limits hold for a
@@ -105,7 +104,7 @@ func (a *AgentIdentity) signTool(name string, run ToolFunc, options SignToolsOpt
 			return nil, cannot(err.Error())
 		}
 		request := map[string]any{"fn": "functionCall", "name": name, "arguments": json.RawMessage(given), "grantFromEnvironment": fromEnvironment,
-			"postQuantum": options.PostQuantum, "helper": a.isHelper, "guard": options.Guard != nil}
+			"postQuantum": options.PostQuantum, "guard": options.Guard != nil}
 		for key, value := range map[string]string{"target": options.Target, "resource": options.Resource, "amount": options.Amount} {
 			if value != "" {
 				request[key] = value

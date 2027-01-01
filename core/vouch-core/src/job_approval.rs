@@ -15,8 +15,9 @@
 //! When the card names the owner's ML-DSA key (`mldsaPublicKey`), the
 //! card, every yes and every stop carry two proofs: `"proof": [eddsa-jcs-2022,
 //! mldsa44-jcs-2024]`, in that order, two separate proofs over the same
-//! document, never one composite proof. Both must verify, the ML-DSA-44 one
-//! under the key the card names ([`owner_proofs`]). Everything that names a
+//! document, never one composite proof. An owner with an ML-DSA-65 key makes
+//! the second one an `mldsa65-jcs-2024` proof. Both must verify, the ML-DSA
+//! one under the key the card names ([`owner_proofs`]). Everything that names a
 //! card names it by its digest, which covers both proofs.
 //!
 //! It lasts at most 15 minutes ([`crate::approval::MAX_APPROVAL_SECONDS`], the
@@ -119,7 +120,7 @@ pub(crate) fn trusted_mldsa(card: &Value, trust: OwnerTrust<'_>) -> Result<Optio
 /// - The card names no ML-DSA key: the document carries one Ed25519 proof
 ///   (an object), which the caller checks. Ok(None).
 /// - The card names one: the document carries exactly two proofs, the Ed25519
-///   proof then the ML-DSA proof (`mldsa44-jcs-2024`), and both verify:
+///   proof then the ML-DSA proof (of the named key's own level), and both verify:
 ///   the first under the owner's did:key, the second under the named key.
 ///   Ok(Some(doc with its Ed25519 proof alone)), for the checks that read one
 ///   proof.
@@ -134,7 +135,7 @@ pub(crate) fn owner_proofs(
     what: &str,
 ) -> Result<Option<Value>> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); doc);
-    use crate::hybrid::{Suite, MLDSA44_CRYPTOSUITE_ID};
+    use crate::hybrid::Suite;
     let proof = doc.get("proof");
     let Some(key) = mldsa else {
         return match proof {
@@ -145,18 +146,26 @@ pub(crate) fn owner_proofs(
             _ => Ok(None),
         };
     };
+    let mldsa = crate::decision::mldsa_key_from_json(&json!(key))
+        .ok_or_else(|| bad("the job card's ML-DSA key cannot be read"))?;
+    // The second proof is of the named key's own level (ML-DSA-44 or
+    // ML-DSA-65), under that level's own name.
+    let level = crate::pq::MlDsaLevel::of_public_len(mldsa.len())
+        .ok_or_else(|| bad("the job card's ML-DSA key cannot be read"))?;
     let items = match proof {
         Some(Value::Array(items)) => items,
         _ => {
             return Err(bad(format!(
                 "{what} has no ML-DSA proof, and its job card says the owner signs with both \
-                 Ed25519 and ML-DSA-44"
+                 Ed25519 and {}",
+                level.name()
             )))
         }
     };
     let in_order = items.len() == 2
         && Suite::of_proof(&items[0]) == Some(Suite::Eddsa)
-        && items[1].get("cryptosuite").and_then(Value::as_str) == Some(MLDSA44_CRYPTOSUITE_ID);
+        && items[1].get("cryptosuite").and_then(Value::as_str)
+            == Some(Suite::of_mldsa_level(level).id());
     if !in_order {
         return Err(bad(format!(
             "{what} must carry two proofs: the Ed25519 proof, then the ML-DSA proof"
@@ -165,8 +174,6 @@ pub(crate) fn owner_proofs(
     let ed25519 = crate::authority_state::did_key_ed25519(owner).ok_or_else(|| {
         bad("the job card's owner is not a did:key, and its key cannot be read here")
     })?;
-    let mldsa = crate::decision::mldsa_key_from_json(&json!(key))
-        .ok_or_else(|| bad("the job card's ML-DSA key cannot be read"))?;
     if !matches!(crate::hybrid::verify_dual(doc, &ed25519, &mldsa), Ok(true)) {
         return Err(bad(format!(
             "{what}'s two proofs do not both verify under the owner's keys"
@@ -631,14 +638,14 @@ pub fn stop_unsigned(card: &Value) -> Result<Value> {
 
 /// Check a stop against its card at `now`: signed by the card's owner, for
 /// exactly this card, and inside the card's window. One Ed25519 check, and an
-/// ML-DSA-44 check too when the card names the owner's ML-DSA key, so a
+/// ML-DSA check too when the card names the owner's ML-DSA key, so a
 /// microcontroller runs it too.
 pub fn verify_stop(stop: &Value, card: &Value, now_iso: &str) -> Result<()> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); stop, card);
     verify_stop_with(stop, card, now_iso, OwnerTrust::default())
 }
 
-/// [`verify_stop`], with what the verifier knows of the owner's ML-DSA-44
+/// [`verify_stop`], with what the verifier knows of the owner's ML-DSA
 /// key.
 pub fn verify_stop_with(
     stop: &Value,
@@ -711,7 +718,7 @@ pub fn verify_stop_at(stop: &Value, card: &Value, store_id: &str, now_iso: &str)
     verify_stop_at_with(stop, card, store_id, now_iso, OwnerTrust::default())
 }
 
-/// [`verify_stop_at`], with what the verifier knows of the owner's ML-DSA-44
+/// [`verify_stop_at`], with what the verifier knows of the owner's ML-DSA
 /// key.
 pub fn verify_stop_at_with(
     stop: &Value,

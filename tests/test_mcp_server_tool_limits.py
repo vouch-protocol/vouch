@@ -374,6 +374,24 @@ def test_delegate_refuses_a_delegatee_that_is_not_a_did(own, monkeypatch, to):
     assert out == "Error issuing delegation: 'to' must be a DID."
 
 
+def test_delegate_takes_the_line_of_an_agent_and_names_its_keys(own, monkeypatch):
+    from vouch import AgentIdentity
+
+    did, _, tmp_path = own
+    helper = AgentIdentity.from_keypair(generate_identity(post_quantum=True))
+    _rules(monkeypatch, tmp_path, {did: [_READ], helper.did: [_READ]})
+    asked = {"action": "read", "target": "calendar", "resource": "calendar/work"}
+    intent = json.loads(notary.delegate(**asked, to=helper.agent_line))["credentialSubject"][
+        "intent"
+    ]
+    assert intent["delegatee"] == helper.did
+    assert intent["delegateeKeys"]["mldsa"] == helper._signer.public_key_mldsa_multikey()
+    # The rules are asked about the DID in the line.
+    stranger = AgentIdentity(persist=False)
+    assert _refusal(notary.delegate(**asked, to=stranger.agent_line))["delegatee"] == stranger.did
+    assert "Error issuing delegation" in notary.delegate(**asked, to=helper.agent_line[:-9])
+
+
 def test_delegate_needs_a_rule_covering_every_depth_under_the_resource(own, monkeypatch):
     did, _, tmp_path = own
     one_level = {"action": "read", "target": "calendar", "resource": "calendar/work/*"}
