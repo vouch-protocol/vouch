@@ -79,6 +79,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A job card gives you every call it allows, even when guards share one counter.** Before, a program that stopped in the middle of counting a call could use up a slot, and the same call sent again used a second one. So with a limit of 20, fewer than 20 calls could run. Now each call counts once, and never more than the limit runs. This holds in every language that counts in the folder under `~/.vouch/jobs`.
+- **The job card example in the Python docs runs as written.** It pins the owner's keys with `trust_key(owner)` and allows job calls with `allow("crm_lookup", resource="job:*/*")`. One help page had the same missing pin.
+- **The guard's log says how to pin a missing key.** When a guard refuses a call because it does not know a key, the log line shows the policy line to add and the command that prints the key: `vouch whoami --mldsa-key`.
 - **The ROS 2 `/cmd_vel` example reads where the robot is.** It now listens to the robot's pose, `nav_msgs/Odometry` on `odom` by default (set `poseTopic` and `poseType` to change it). It refuses every drive command until a pose arrives, and again when the last pose is older than half a second (`maxPoseAgeSeconds`).
 - **The Gemini Robotics-ER 2 bridge reads where the robot is too.** Its position now comes from the robot's live pose, `amcl_pose` in the `map` frame by default (set `poseTopic`, `poseType` and `poseFrame`). Until a fresh pose arrives, and whenever the last one is stale, every call that moves the robot is refused. Reaching a navigate goal no longer counts as a pose.
 - **A pose counts by when it was measured.** Both ROS 2 examples read each pose's own time stamp, so a pose that arrives late, or is sent again, counts as old. A pose stamped ahead of the robot's clock, or in a frame other than the work area's (`poseFrame`), is dropped.

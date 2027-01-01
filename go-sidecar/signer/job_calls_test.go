@@ -505,7 +505,7 @@ func TestJobCallsHelpersWorkUnderTheDefaultPolicyAndNothingElseIsEased(t *testin
 	pinNote := "post-quantum checks are on, and the policy pins no ML-DSA key for " + lead +
 		": a did:key names only its Ed25519 key. Pin its ML-DSA key in trust.keys: \"" + lead +
 		"\": {\"ed25519\": \"" + strings.TrimPrefix(lead, "did:key:") +
-		"\", \"mldsa\": \"<its ML-DSA public key, starting with u>\"}"
+		"\", \"mldsa\": \"<what vouch whoami --mldsa-key prints for its signer>\"}"
 	if d.Allowed || d.Reason != signer.GuardReasonDidNotVerify || d.Note != pinNote {
 		t.Fatalf("an Ed25519-only call under no card: %+v", d)
 	}

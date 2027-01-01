@@ -49,7 +49,7 @@ const noteNotDecidedByCard = "the call is not one the job card decides"
 func noMLDSAPinNote(did string) string {
 	ed25519 := strings.TrimPrefix(did, "did:key:")
 	return noteNoMLDSAPin + " " + did + ": a did:key names only its Ed25519 key. Pin its ML-DSA key in trust.keys: \"" +
-		did + "\": {\"ed25519\": \"" + ed25519 + "\", \"mldsa\": \"<its ML-DSA public key, starting with u>\"}"
+		did + "\": {\"ed25519\": \"" + ed25519 + "\", \"mldsa\": \"<what vouch whoami --mldsa-key prints for its signer>\"}"
 }
 
 // chainGrants is the grants of a credential's embedded chain, root first.

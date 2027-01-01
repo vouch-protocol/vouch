@@ -89,6 +89,35 @@ fn twenty_different_customers_then_full_then_repeats_still_allowed() {
     assert_eq!(read["requests"].as_array().unwrap().len(), 2);
 }
 
+/// A take that ended after it kept the credential and before it counted
+/// (its program was killed): the same call sent again is refused as used and
+/// counts nothing, and a new call takes the slot. Nothing is counted twice.
+#[test]
+fn a_take_that_ended_before_it_counted_counts_nothing_and_its_call_is_used() {
+    let root = folder("ended");
+    let store = opened(&root);
+    let (_, lead, card) = lead_family();
+    let chain = [card];
+    let args = json!({ "customer_id": "C1" });
+    let cred = call_cred(&lead, &chain, "crm_lookup", &args);
+    let checked = check(&cred, None, &call_of("crm_lookup", &args), Some(STORE_ID)).unwrap();
+    let key = checked["credentialKey"].as_str().unwrap();
+    // What that take left: the credential, and no count.
+    fs::write(root.join("creds").join(key), "").unwrap();
+    let again = decide(&store, &cred, "crm_lookup", &args);
+    assert_eq!(again["code"], "job_already_used", "{again}");
+    let read = || {
+        read_json(&json!({"fn": "job.storeRead", "folder": root.to_str(), "storeId": STORE_ID}))
+            .unwrap()
+    };
+    assert_eq!(read()["lines"], json!([]));
+    let fresh = call_cred(&lead, &chain, "crm_lookup", &args);
+    assert_eq!(decide(&store, &fresh, "crm_lookup", &args)["allowed"], true);
+    let lines = read()["lines"].clone();
+    assert_eq!(lines.as_array().unwrap().len(), 1, "{lines}");
+    assert_eq!(lines[0]["n"], 1, "{lines}");
+}
+
 /// 100 helpers at depth 1 to 10, each its own DID, released by one barrier.
 fn hundred_helpers() -> Vec<(Value, Value)> {
     let (_, lead, card) = lead_family();
