@@ -743,6 +743,22 @@
       ]
     },
     {
+      "id": "cl-kernel-host-ip-written-another-way-refused",
+      "source": "CHANGELOG.md",
+      "text": "**Kernel grants refuse a host name that is really an IP address written another way.** The network stack reads a name such as `0x7f000001`, `0177.0x1` or `127.0x1` as an address (here 127.0.0.1), so a grant that names it is refused with a message that asks for the plain address instead.",
+      "tests": [
+        "tests/test_kernel_rules.py::test_host_written_as_another_ip_form_is_refused",
+        "tests/test_kernel_rules.py::test_address_rule_matches_glibc_inet_aton",
+        "tests/test_kernel_rules.py::test_vectors_refuse",
+        "ebpf/rules::TestHostWrittenAsAnotherIPFormIsRefused",
+        "ebpf/rules::TestVectorsRefuse"
+      ],
+      "languages": [
+        "python",
+        "go"
+      ]
+    },
+    {
       "id": "cl-vitals-every-tier-asks",
       "source": "CHANGELOG.md",
       "text": "**Naming a vitals service now asks for a live pass.** If your policy lists a service under `heartbeat.vitals`, every freshness tier (routine, sensitive and critical) refuses a call that comes with no live pass.",

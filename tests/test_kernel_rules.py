@@ -5,6 +5,9 @@ helper (``ebpf/rules``), so both compile every grant to the same bytes.
 """
 
 import json
+import random
+import socket
+import sys
 import os
 
 import pytest
@@ -149,3 +152,128 @@ def test_child_cannot_add_a_ping():
     child = compile_scope([{"kind": "icmp", "host": "10.0.0.5"}])
     assert "ping" in check_narrower(child, parent)
     assert check_narrower(child, compile_scope([{"kind": "icmp", "host": "10.0.0.5"}])) is None
+
+
+# A host name that the network stack would read as an IPv4 address.
+ATON_HOSTS = [
+    "0x7f000001",
+    "0X7F000001",
+    "0x7F00a001",
+    "0xc0000201",
+    "0x0",
+    "0xffffffff",
+    "127.0x1",
+    "127.0.0x1",
+    "0x7f.0x0.0x0.0x1",
+    "0177.0x1",
+    "10.0.0xff",
+    "10.0xffff",
+]
+
+
+@pytest.mark.parametrize("kind", ["connect", "icmp"])
+@pytest.mark.parametrize("host", ATON_HOSTS)
+def test_host_written_as_another_ip_form_is_refused(kind, host):
+    entry = {"kind": kind, "host": host}
+    if kind == "connect":
+        entry["port"] = 443
+    with pytest.raises(KernelRuleError, match="IP address written another way"):
+        compile_scope([entry])
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "0x7f000001.",
+        "127.0x1.",
+        "017700000001",
+        "0177.0.0.01",
+        "0177.0x0.0.1",
+        "0x7f.1",
+        "127.1",
+        "2130706433",
+    ],
+)
+def test_other_ip_forms_stay_refused(host):
+    with pytest.raises(KernelRuleError):
+        compile_scope([{"kind": "connect", "host": host, "port": 443}])
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "0x",
+        "0xg1",
+        "0x7f.example",
+        "cafe",
+        "09a",
+        "0x100000000",
+        "1.2.3.0x100",
+        "1.2.3.4.0x5",
+        "deadbeef",
+    ],
+)
+def test_names_that_only_look_like_numbers_are_kept(host):
+    rule_set = compile_scope([{"kind": "connect", "host": host, "port": 443}])
+    assert rule_set["rules"][0]["host"] == host
+
+
+def test_a_child_cannot_sneak_loopback_in_as_a_name():
+    parent = compile_scope([{"kind": "connect", "host": "api.example.com", "port": 443}])
+    with pytest.raises(KernelRuleError):
+        check_narrower(
+            compile_scope([{"kind": "connect", "host": "0x7f000001", "port": 443}]), parent
+        )
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="compares against glibc inet_aton")
+def test_address_rule_matches_glibc_inet_aton():
+    from vouch.tools.kernel_rules import _is_inet_aton_address
+
+    def aton(text):
+        try:
+            socket.inet_aton(text)
+        except OSError:
+            return False
+        return True
+
+    rng = random.Random(20270101)
+    alphabet = "0123456789abcdefx"
+    for _ in range(50000):
+        host = ".".join(
+            "".join(rng.choice(alphabet) for _ in range(rng.randint(1, 11)))
+            for _ in range(rng.randint(1, 5))
+        )
+        assert _is_inet_aton_address(host) == aton(host), host
+
+
+@pytest.mark.parametrize(
+    "host,want",
+    [
+        ("0", True),
+        ("00", True),
+        ("08", False),
+        ("0x", False),
+        ("0x.1", False),
+        ("0xffffffff", True),
+        ("0x100000000", False),
+        ("4294967295", True),
+        ("4294967296", False),
+        ("1.16777215", True),
+        ("1.16777216", False),
+        ("1.2.65535", True),
+        ("1.2.65536", False),
+        ("1.2.3.255", True),
+        ("1.2.3.256", False),
+        ("256.1", False),
+        ("1.2.3.4.5", False),
+        ("1.2.3.4.", False),
+        ("", False),
+        ("0xffffffffffffffffff", False),
+        ("1..2", False),
+    ],
+)
+def test_address_rule_edges_match_the_rust_core(host, want):
+    from vouch.tools.kernel_rules import _is_inet_aton_address
+
+    assert _is_inet_aton_address(host) is want

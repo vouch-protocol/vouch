@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The browser build checks the type of every argument, as the native SDKs do.** A flag must be `true`, `false` or left out, and a count or a tier must be a whole number. Anything else is refused with the same words the other languages use. For example, `reasoningVerifyIntentFreshness` refuses `"critical"` as the tier with `tier must be a whole number`, and `thresholdGenerateKey(70000, 3)` says which counts it takes.
 
+- **Kernel grants refuse a host name that is really an IP address written another way.** The network stack reads a name such as `0x7f000001`, `0177.0x1` or `127.0x1` as an address (here 127.0.0.1), so a grant that names it is refused with a message that asks for the plain address instead. Python and Go give the same answer.
+
 ## [5.1.0] - 2027-01-01
 
 Every signed record now carries two signatures by default: budgets and reputation records, audit exports, authority states, job logs and the calls helpers make under a job card. A server also learns each agent's second key from its grant, so you no longer copy keys around by hand.
