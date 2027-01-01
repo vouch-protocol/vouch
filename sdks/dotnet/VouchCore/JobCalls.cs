@@ -122,7 +122,7 @@ public partial class AgentIdentity
             ["delegatee"] = both ? made.AgentLine() : made.Did,
         };
         string grant = Made(sign, null, null, chain.ToJsonString(TrustNative.Writing), both);
-        ((AgentIdentity)made)._held = GrantChain(chain, ParseGrant(grant));
+        made._held = GrantChain(chain, ParseGrant(grant));
         Keep(chain, options?.ParentCredential);
         return made;
     }
@@ -171,7 +171,7 @@ public partial class AgentIdentity
     // parent credential. A chain this identity already holds is kept.
     private void Keep(JsonArray chain, string? given)
     {
-        if (!string.IsNullOrEmpty(given) && _held is null) _held = (JsonArray)chain.DeepClone();
+        if (!string.IsNullOrEmpty(given)) _held ??= (JsonArray)chain.DeepClone();
     }
 
     // The whole chain this identity works under, root first: the one given, the one it was made

@@ -76,11 +76,16 @@ const RULES: &[&str] = &[
     "httpAnswer",
     "callResource",
     "peerId",
+    "readCard",
+    "cardRefusal",
+    "signCard",
+    "signedCard",
 ];
 
 /// Every guard rule as one JSON request: `{"fn": "start" | "reasons" |
-/// "toolCall" | "step" | ..., ...}`. The last eleven are the guard's extras:
-/// see [`crate::other_calls`], [`crate::span`] and [`crate::did_registry`].
+/// "toolCall" | "step" | ..., ...}`. Those after `step` are the guard's extras:
+/// see [`crate::other_calls`], [`crate::span`], [`crate::did_registry`] and
+/// [`crate::agent_card`].
 /// `httpCall` and `httpAnswer` read an HTTP request a server received, and
 /// `httpRoute` says whether a route could work.
 pub fn rules_json(request: &Value) -> Result<Value> {
@@ -101,6 +106,10 @@ pub fn rules_json(request: &Value) -> Result<Value> {
         "callResource" => call_resource_json(request),
         "peerId" => crate::peer_cert::peer_id_json(request),
         "certificateUse" => crate::peer_cert::certificate_use_json(request),
+        "readCard" => crate::agent_card::read_card_json(request),
+        "cardRefusal" => crate::agent_card::card_refusal_json(request),
+        "signCard" => crate::agent_card::sign_card_json(request),
+        "signedCard" => crate::agent_card::signed_card_json(request),
         _ => unknown_rule(RULES),
     }
 }
@@ -602,6 +611,12 @@ struct Call<'a> {
     /// The callers the adapter names one by one, outside the policy (such as
     /// the DIDs of a role mapping).
     callers_by_name: Vec<String>,
+    /// The names of the arguments the tool takes, when the server knows them:
+    /// a call under a job card is held to them.
+    takes: Option<&'a Value>,
+    /// The tool takes arguments that `takes` does not list too, or nobody
+    /// knows which it takes.
+    takes_any: bool,
 }
 
 impl<'a> Call<'a> {
@@ -626,6 +641,8 @@ impl<'a> Call<'a> {
                 "sessionProof",
                 "peerRead",
                 "callersByName",
+                "takes",
+                "takesAny",
             ],
         )?;
         let text = |name: &str| match members.contains_key(name) {
@@ -663,6 +680,8 @@ impl<'a> Call<'a> {
                     .ok_or_else(|| bad("\"callersByName\" must be a list of DIDs"))?,
                 Some(_) => return Err(bad("\"callersByName\" must be a list of DIDs")),
             },
+            takes: members.get("takes").filter(|v| !v.is_null()),
+            takes_any: flag("takesAny", false)?,
         })
     }
 }
@@ -1629,6 +1648,8 @@ impl<'a> Check<'a> {
                 "target": asked_target,
                 "resource": resource,
                 "arguments": job.arguments,
+                "takes": self.call.takes,
+                "takesAny": self.call.takes_any,
             });
             // `credential.requirePostQuantumJobCards`: the owners pinned with
             // an ML-DSA key, each with that key.
@@ -3114,6 +3135,8 @@ const ADDED_DETAILS: &[&str] = &[
     crate::agent_card::DETAIL_CARD_CHANGED,
     crate::agent_card::DETAIL_CARD_ADDRESS,
     crate::agent_card::DETAIL_CARD_FOREIGN,
+    crate::agent_card::DETAIL_CARD_PLACE,
+    crate::agent_card::DETAIL_CARD_SIGNATURES,
     // Also in DETAILS; listed here too so a log note in these words is kept.
     DETAIL_REPLICA,
     crate::live_pass::DETAIL_PASS_MISSING,

@@ -210,6 +210,7 @@ fn check_card(case: &Value) -> Value {
 #[test]
 fn agent_cards_match_the_shared_vector() {
     let file = vector("agent-card");
+    assert_eq!(file["extension"], vouch_core::agent_card::A2A_EXTENSION_URI);
     each(cases(&file, "cases"), |case| {
         let mut want = case["expect"].clone();
         let got = check_card(case);
@@ -226,6 +227,26 @@ fn agent_cards_match_the_shared_vector() {
     });
     each(cases(&file, "unreadable"), |case| {
         same(&check_card(case)["allowed"], &json!(false), "allowed")
+    });
+    each(cases(&file, "signing"), |case| {
+        let mut request = json!({"fn": "signCard", "card": case["card"], "issuer": case["issuer"]});
+        if !case["parentCredential"].is_null() {
+            request["parentCredential"] = case["parentCredential"].clone();
+        }
+        let intent = match guard::rules_json(&request) {
+            Err(refused) => {
+                let said = refused.to_string();
+                let said = said.strip_prefix("json error: ").unwrap_or(&said);
+                return same(&json!(said), &case["error"], "error");
+            }
+            Ok(answer) => answer["intent"].clone(),
+        };
+        same(&intent, &case["intent"], "intent")?;
+        let credential = json!({"id": "urn:example:credential"});
+        let request = json!({"fn": "signedCard", "card": case["card"], "credential": credential});
+        let signed = guard::rules_json(&request).map_err(|e| e.to_string())?;
+        let want: Value = serde_json::from_str(case["signed"].as_str().unwrap()).unwrap();
+        same(&signed["card"], &want, "signed")
     });
 }
 

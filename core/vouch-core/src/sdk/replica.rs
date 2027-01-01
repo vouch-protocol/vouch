@@ -110,18 +110,19 @@ impl AgentIdentity {
             "delegatee": to,
             REPLICA_OF: self.did(),
         });
-        // An identity made by `helper` signs the replica grant under the
-        // chain it holds, so the replica works under the same job card.
+        // An identity made by `helper`, or one that keeps a job card, signs the
+        // replica grant under it, so the replica works under the same card.
+        let own = self.held().or_else(|| self.kept_card());
         let grant = self.issue_with_status(
             intent,
             Some(options.valid_seconds.unwrap_or(DEFAULT_REPLICA_SECONDS)),
-            self.held(),
+            own.clone(),
             options.post_quantum,
             credential_status,
         )?;
         let made: Value = crate::authority_state::parse_json_no_duplicates(&grant)?;
         // Under a chain the whole chain comes back, root first, as in Python.
-        let (held, grant) = match &self.held() {
+        let (held, grant) = match &own {
             Some(chain) => {
                 let whole = Value::Array(crate::grant_chain::grant_chain(chain, &made)?);
                 let text = whole.to_string();

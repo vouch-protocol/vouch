@@ -318,8 +318,8 @@ Other agents can talk to it over A2A (the agent-to-agent protocol):
 
 Its A2A agent card (a public description of the agent) is at
 `/.well-known/agent-card.json`. The card is signed with
-`vouch.integrations.a2a.sign_agent_card` when the sidecar starts. It's valid
-for 90 days and lists `https://agent.vouch-protocol.com/a2a` as its URL.
+`vouch.integrations.a2a.sign_agent_card` by the sidecar, which signs it again
+each day it is asked for. It's valid for 30 days and lists `https://agent.vouch-protocol.com/a2a` as its URL.
 
 ### Privacy and safety
 

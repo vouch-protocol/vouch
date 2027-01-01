@@ -53,7 +53,12 @@ impl Guard {
             }
             let arguments = asked["arguments"].take();
             *seen = super::shown_call(&asked["call"]);
-            let (mut decision, line) = self.decide(credential, &asked["call"])?;
+            let mut call = asked["call"].take();
+            let signed = super::job_call(credential, &mut call, [&arguments]);
+            let input = json!({"credential": credential, "call": call});
+            let input = self.with_job(input, Some(&signed));
+            let (mut decision, line) =
+                self.decide_input(input, super::true_unless_false(&call), None)?;
             if decision.allowed {
                 decision.arguments = Some(arguments);
             }

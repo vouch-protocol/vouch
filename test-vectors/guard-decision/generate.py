@@ -338,6 +338,8 @@ def passport_of(p: Any) -> Optional[Dict[str, Any]]:
             for link in p.delegation_chain
         ],
         "parentGrantDigest": p.parent_grant_digest,
+        # As the core says it: only when a grant alone names the key.
+        **({"keyNamedBy": p.key_named_by} if p.key_named_by is not None else {}),
     }
 
 

@@ -192,6 +192,20 @@
     },
     {
       "reason": "credential not readable",
+      "detail": "the card must list the Vouch Protocol extension once, with its one credential in that entry's params.vouchCredential and none at the top",
+      "help": "The agent card has its credential in the wrong place, or in two places. Ask the agent's owner to list the Vouch Protocol extension once in the card, and to sign the card again.",
+      "code": null,
+      "why": "detail"
+    },
+    {
+      "reason": "credential not readable",
+      "detail": "the card's signatures are not written the way A2A writes them",
+      "help": "The signatures member of the agent card holds something that is not an A2A signature. Ask the agent's owner to have their A2A library write that member again, or to take it out.",
+      "code": null,
+      "why": "detail"
+    },
+    {
+      "reason": "credential not readable",
       "detail": "an address in the card is not a plain https address",
       "help": "An address in the agent card is not a plain https address. Ask the agent's owner to write each address as https, a host and a path, and to sign the card again.",
       "code": null,

@@ -155,3 +155,16 @@ export function realPath(p: string): string {
   // Python's abspath: made absolute, then tidied.
   return path.resolve(joinRealpath('', p, new Map())[0]);
 }
+
+/**
+ * What follows `name` in the file name `found`, or undefined. On a Mac and on
+ * Windows `Limits.json` and `limits.json` are one file, so the case of `name`
+ * does not count there. What follows it is given as it is: the programs write
+ * it themselves, always in small letters, so a file whose random digits are
+ * capitals is not one of theirs and stays, on every system.
+ */
+export function nameAfter(found: string, name: string): string | undefined {
+  const oneCase = process.platform === 'darwin' || process.platform === 'win32';
+  const [whole, start] = oneCase ? [found.toLowerCase(), name.toLowerCase()] : [found, name];
+  return whole.startsWith(start) ? found.slice(found.length - (whole.length - start.length)) : undefined;
+}

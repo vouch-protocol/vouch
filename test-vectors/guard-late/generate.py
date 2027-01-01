@@ -674,14 +674,14 @@ def amounts(out: Cases) -> None:
 
 
 def card(who: Any, change: Any = None, **more: Any) -> str:
-    from vouch.guard._cards import card_digest
+    from vouch.guard._cards import read_card
 
     page = {"name": "Billing agent", "url": "https://agent.example/a2a"}
     wants = {
         "action": "operate",
         "target": page["url"],
         "resource": "a2a:agent-card",
-        "cardDigest": card_digest(page),
+        "cardDigest": read_card(page)["digest"],
     }
     page["vouchCredential"] = kit.credential(who, wants, **more)
     return kit.compact({**page, **(change or {})})

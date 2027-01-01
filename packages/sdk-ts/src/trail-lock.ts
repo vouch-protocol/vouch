@@ -2,12 +2,15 @@
  * The lock file every audit trail writer takes around a write, in every
  * language: `<trail>.lock`, holding `pid@host`. Node has no system file lock,
  * so this file is what makes writers in Node, Python and the core take turns.
+ * What holds when it goes while a write is under way is at {@link takeTrailTurn}.
  * Node only; not part of the package's public names.
  */
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+
+import { nameAfter } from './paths';
 
 /** A busy lock is tried again after this pause, for at most LOCK_WAIT_MS, as in Python. */
 const LOCK_PAUSE_MS = 20;
@@ -97,8 +100,8 @@ const LOCK_TEXT_MAX = 1024;
 const ORPHAN_AGE_MS = 60_000;
 /** How long a release keeps trying to delete the lock, as in Python and the core. */
 const RELEASE_WAIT_MS = 2_000;
-/** The end of the names writers give their part-made and moved lock files. */
-const LEFTOVER = /^\.(new|stale)\.[0-9]+\.[0-9a-f]+$/;
+/** The end of the names writers give the files they make next to a lock. */
+const LEFTOVER = /^\.(new|stale|copy|turn)(\.[0-9]+\.[0-9a-f]+)$/;
 /** What link() fails with where a folder takes no hard links. */
 const NO_LINKS = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'EXDEV', 'EMLINK', 'ENOSYS', 'EINVAL']);
 
@@ -119,13 +122,13 @@ function busy(error: unknown, lockPath: string): boolean {
   return code === 'EEXIST' || ((code === 'EPERM' || code === 'EACCES') && exists(lockPath));
 }
 
-/** The error for a lock that cannot be made, in the core's words. */
-function cannotMake(lockPath: string, error: unknown): Error {
+/** The error for a lock file or a turn file that cannot be made, in the core's words. */
+function cannotMake(lockPath: string, error: unknown, kind = 'lock'): Error {
   const code = (error as NodeJS.ErrnoException).code;
   const reason =
     code === 'EACCES' || code === 'EPERM' ? 'permission denied' : String((error as Error).message).toLowerCase();
   const trail = lockPath.endsWith('.lock') ? lockPath.slice(0, -'.lock'.length) : lockPath;
-  return Object.assign(new Error(`could not make the lock file of the trail file ${trail} (${reason})`), {
+  return Object.assign(new Error(`could not make the ${kind} file of the trail file ${trail} (${reason})`), {
     code,
     cannotMake: true,
   });
@@ -152,6 +155,8 @@ export function makeLock(lockPath: string, me: string): boolean {
     if ((error as { cannotMake?: boolean }).cannotMake) throw error;
     if (busy(error, lockPath)) return false;
     const code = (error as NodeJS.ErrnoException).code ?? '';
+    // Its own file is gone when it stood still for a minute: try again.
+    if (code === 'ENOENT') return false;
     if (!NO_LINKS.has(code) && code !== 'EACCES') throw error;
   } finally {
     fs.rmSync(own, { force: true });
@@ -197,22 +202,22 @@ export function releaseLock(lockPath: string, me: string): void {
 }
 
 /**
- * Deletes this user's `<lock>.new.*` and `<lock>.stale.*` files left by a
- * writer that stopped part way, once they are a minute old.
+ * The turn files of others next to the lock ({@link takeTrailTurn}), each with
+ * the name of its copy; `mine` is the name of this one. Deletes this user's
+ * other files left by a writer that stopped part way, once they are a minute old.
  */
-function sweepLeftovers(lockPath: string): void {
+function othersTurns(lockPath: string, mine: string): { turn: string; copy: string }[] {
   const folder = path.dirname(lockPath);
-  const base = path.basename(lockPath);
-  let names: string[];
-  try {
-    names = fs.readdirSync(folder);
-  } catch {
-    return;
-  }
   const uid = typeof process.geteuid === 'function' ? process.geteuid() : undefined;
-  for (const name of names) {
-    if (!name.startsWith(base) || !LEFTOVER.test(name.slice(base.length))) continue;
+  const others: { turn: string; copy: string }[] = [];
+  for (const name of fs.readdirSync(folder)) {
+    const end = LEFTOVER.exec(nameAfter(name, path.basename(lockPath)) ?? '');
+    if (end === null) continue;
     const file = path.join(folder, name);
+    if (end[1] === 'turn') {
+      if (name !== mine) others.push({ turn: file, copy: `${lockPath}.copy${end[2]}` });
+      continue;
+    }
     try {
       const st = fs.lstatSync(file);
       if (!st.isFile() || (uid !== undefined && st.uid !== uid)) continue;
@@ -221,6 +226,7 @@ function sweepLeftovers(lockPath: string): void {
       // Gone already, or not ours.
     }
   }
+  return others;
 }
 
 function processEnded(pid: number): boolean {
@@ -235,9 +241,9 @@ function processEnded(pid: number): boolean {
 /**
  * Clears the lock when it names a program on this computer that has ended,
  * and reports whether it did; false means wait. The lock is first moved to a
- * name of its own, and removed only if the moved file still holds the same
- * text: if another writer took the lock in between, its lock is put back. A
- * lock of another computer, or one this user cannot read, is refused at once,
+ * name of its own, so its name is free at once. It is never put back: when
+ * another writer took the lock in between, that writer's turn is over, and it
+ * takes another ({@link takeTrailTurn}). A lock of another computer, or one this user cannot read, is refused at once,
  * since this one cannot tell whether that program still runs.
  */
 function clearStaleLock(lockPath: string): boolean {
@@ -267,19 +273,8 @@ function clearStaleLock(lockPath: string): boolean {
   } catch {
     return false; // Gone already, or not ours to move (a shared folder): wait.
   }
-  try {
-    if (lockText(moved) === text) return true;
-    // A live writer's lock was moved: put it back, unless a new one is there.
-    try {
-      trailLockIo.link(moved, lockPath);
-    } catch {
-      // Another writer holds the lock now; the trail's own checks still stop
-      // two writers from breaking the chain.
-    }
-    return false;
-  } finally {
-    fs.rmSync(moved, { force: true });
-  }
+  fs.rmSync(moved, { force: true });
+  return true;
 }
 
 /**
@@ -293,7 +288,6 @@ export function takeTrailLock(trailPath: string, waitMs: number = LOCK_WAIT_MS):
   const lockPath = `${trailPath}.lock`;
   const me = `${process.pid}@${os.hostname()}`;
   const until = Date.now() + waitMs;
-  sweepLeftovers(lockPath);
   for (;;) {
     if (makeLock(lockPath, me)) {
       // Let go only of this writer's own lock.
@@ -307,4 +301,217 @@ export function takeTrailLock(trailPath: string, waitMs: number = LOCK_WAIT_MS):
     }
     pause(LOCK_PAUSE_MS + crypto.randomInt(LOCK_PAUSE_MS));
   }
+}
+
+/** A writer's turn at the trail. */
+export interface TrailTurn {
+  /** Whether another program took it over: then nothing it wrote counts yet. */
+  lost(): boolean;
+  /** Lets the next writer go. */
+  end(): void;
+}
+
+/**
+ * Takes a turn at the trail: the lock, and a file next to it,
+ * `<trail>.lock.turn.<pid>.<hex>`, that is there for as long as the turn is.
+ * Gives undefined when another program took the turn over: take another.
+ *
+ * A lock says who may write, but it can go while its writer stands still: two
+ * writers may clear one old lock, or a person deletes it. So in every language
+ * a writer does this:
+ *
+ * 1. take the lock;
+ * 2. make its turn file;
+ * 3. look for the turn files of others. There is one only when another turn was
+ *    not brought to its end. Then write a mark in it, delete the copy that turn
+ *    was making (`.copy.` in place of `.turn.`), make a copy of the trail, move
+ *    that over the trail, and only then delete the marked file;
+ * 4. open the trail, and see that its own turn file has no mark;
+ * 5. read, and write its line at the end;
+ * 6. see that its turn file has no mark. Only then is the line recorded;
+ * 7. delete its turn file, then its lock.
+ *
+ * A writer that stood still finds its turn file marked or gone, and what it
+ * still writes goes to the old file, which nobody reads any more. It takes
+ * another turn and looks first whether the copy has its line. core/vouch-core/src/trail_file.rs
+ * says more.
+ */
+export function takeTrailTurn(trailPath: string, waitMs: number = LOCK_WAIT_MS): TrailTurn | undefined {
+  const lockPath = `${trailPath}.lock`;
+  const release = takeTrailLock(trailPath, waitMs);
+  const name = `.${process.pid}.${crypto.randomBytes(6).toString('hex')}`;
+  const [file, copy] = [`${lockPath}.turn${name}`, `${lockPath}.copy${name}`];
+  const lost = (): boolean => (fs.lstatSync(file, { throwIfNoEntry: false })?.size ?? 1) > 0;
+  const end = (): void => {
+    for (const own of [copy, file]) removeIfPossible(own);
+    release();
+  };
+  let taken = false;
+  try {
+    try {
+      fs.closeSync(fs.openSync(file, 'wx', 0o600));
+    } catch (error) {
+      throw cannotMake(lockPath, error, 'turn');
+    }
+    const others = othersTurns(lockPath, path.basename(file));
+    if (others.length > 0) {
+      try {
+        for (const other of others) {
+          mark(other.turn);
+          fs.rmSync(other.copy, { force: true });
+        }
+        if (!copyOver(trailPath, copy, lost)) return undefined;
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code ?? '';
+        // Windows moves nothing over a file that a program has open.
+        const inUse = process.platform === 'win32' && ['EPERM', 'EACCES', 'EBUSY'].includes(code);
+        if (inUse || code === 'ENOENT' || lost()) {
+          pause(LOCK_PAUSE_MS);
+          return undefined;
+        }
+        throw new Error(
+          `a program stopped while it wrote to the audit trail ${trailPath}, and its turn could not be ` +
+            `brought to an end (${(error as Error).message}). Nothing was written. Try again; if this ` +
+            `stays, and no program is writing the trail, delete ${others[0].turn}`,
+        );
+      }
+      for (const other of others) removeIfPossible(other.turn);
+    }
+    taken = true;
+    return { lost, end };
+  } finally {
+    if (!taken) end();
+  }
+}
+
+/** How often a trail is read again while another program puts a copy in its place, and the pause before each. */
+const READ_TRIES = 100;
+const READ_PAUSE_MS = 10;
+
+/**
+ * What `read` gives, read again while another program puts a copy in the
+ * trail's place. The file that was read may then hold a line that the copy
+ * lacks: one written late, by a writer that stood still. `read` calls
+ * `settled` with the file once it was read, while that is still open, and hears
+ * whether no copy was on its way. The order matters: a copy that is gone by the
+ * first look was moved over the trail, and the second look sees that.
+ */
+export function readSettled<T>(trailPath: string, read: (settled: (fd: number) => boolean) => T): T {
+  for (let left = READ_TRIES - 1; ; left--) {
+    let again = false;
+    let got: T | undefined;
+    let failed: { error: unknown } | undefined;
+    try {
+      got = read((fd) => {
+        const settled = !replaced(trailPath, fd);
+        again = !settled && left > 0;
+        return settled;
+      });
+    } catch (error) {
+      failed = { error };
+    }
+    if (again) {
+      pause(READ_PAUSE_MS);
+      continue;
+    }
+    if (failed) throw failed.error;
+    return got as T;
+  }
+}
+
+function replaced(trailPath: string, fd: number): boolean {
+  let names: string[] = [];
+  try {
+    names = fs.readdirSync(path.dirname(trailPath));
+  } catch {
+    // A folder this user may not list.
+  }
+  const base = `${path.basename(trailPath)}.lock`;
+  if (names.some((name) => LEFTOVER.exec(nameAfter(name, base) ?? '')?.[1] === 'copy')) return true;
+  const [now, read] = [fs.statSync(trailPath, { bigint: true, throwIfNoEntry: false }), fs.fstatSync(fd, { bigint: true })];
+  return now === undefined || now.dev !== read.dev || now.ino !== read.ino;
+}
+
+function removeIfPossible(file: string): void {
+  try {
+    fs.rmSync(file, { force: true });
+  } catch {
+    // Open in another program, on Windows. The next writer looks at it again.
+  }
+}
+
+/** Writes the mark in the turn file of another, if it is still there. */
+function mark(turnFile: string): void {
+  const { O_WRONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+  let fd: number;
+  try {
+    fd = fs.openSync(turnFile, O_WRONLY | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw error;
+  }
+  try {
+    fs.writeSync(fd, 'x');
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** Copies the trail and moves the copy over it, if there is a trail. False when the turn is lost. */
+function copyOver(trailPath: string, copy: string, lost: () => boolean): boolean {
+  const { O_RDONLY } = fs.constants;
+  const noFollow = fs.constants.O_NOFOLLOW ?? 0;
+  let from: number;
+  try {
+    from = fs.openSync(trailPath, O_RDONLY | noFollow | (fs.constants.O_NONBLOCK ?? 0));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true;
+    throw error;
+  }
+  try {
+    const stat = fs.fstatSync(from);
+    if (!stat.isFile()) throw new Error(`${trailPath} is not a regular file`);
+    const to = fs.openSync(copy, 'wx', 0o600);
+    try {
+      // Who takes this turn over marks it first, and then deletes the copy: one
+      // made after that is seen here, one made before is gone when it is moved.
+      if (lost()) return false;
+      const part = Buffer.allocUnsafe(Math.max(4096, Math.min(stat.size, 1 << 20)));
+      let last = 0x0a;
+      // A line that is being written at this moment is there in full soon.
+      for (let tries = 0; tries < 20; tries++) {
+        for (;;) {
+          const n = fs.readSync(from, part, 0, part.length, null);
+          if (n === 0) break;
+          for (let done = 0; done < n; ) done += fs.writeSync(to, part, done, n - done);
+          last = part[n - 1];
+        }
+        if (last === 0x0a) break;
+        pause(10);
+      }
+      if (process.platform !== 'win32') {
+        try {
+          if (fs.fstatSync(to).gid !== stat.gid) fs.fchownSync(to, stat.uid, stat.gid);
+        } catch {
+          // Not a group this user may give a file to.
+        }
+        fs.fchmodSync(to, stat.mode & 0o7777);
+      }
+      fs.fsyncSync(to);
+    } finally {
+      fs.closeSync(to);
+    }
+  } finally {
+    fs.closeSync(from);
+  }
+  fs.renameSync(copy, trailPath);
+  if (process.platform !== 'win32') {
+    const folder = fs.openSync(path.dirname(trailPath), O_RDONLY);
+    try {
+      fs.fsyncSync(folder);
+    } finally {
+      fs.closeSync(folder);
+    }
+  }
+  return true;
 }

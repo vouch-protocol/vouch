@@ -40,6 +40,11 @@ public struct Call: Sendable {
     /// one DID, say). The guard checks a call by one of them as it does one by a
     /// DID its policy names.
     public var callersByName: [String]
+    /// What other guards of the same tool did a moment ago with this call's
+    /// very credential, in the stores this guard has too: marked it used, and
+    /// counted the call. That is no second use, and every other check is made
+    /// as always.
+    var before = (marked: false, counted: false)
 
     public init(
         _ action: String, _ resource: String, target: String? = nil, tier: String? = nil, amount: Double? = nil,
@@ -570,6 +575,11 @@ public final class Guard: @unchecked Sendable {
         withoutActuallyEscaping(amount) { checked(credential, call, amount: $0) }
     }
 
+    /// The A2A extension of Vouch Protocol. An agent card that declares it holds its
+    /// credential in the `params` of that declaration, and a signed call goes in the
+    /// `metadata` of an A2A message under it.
+    public static let a2aExtensionURI = "https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md"
+
     /// Whether an A2A Agent Card's credential is good for the card. `card` is the
     /// text you received. A card is shown to many, so its credential is not used
     /// up, unless `singleUse` is true.
@@ -657,7 +667,8 @@ public final class Guard: @unchecked Sendable {
             members.append(Json.Member("consume", .bool(call.consume)))
             sent = .object(members)
             let arguments = try call.arguments.map(JsonReader.read)
-            return try decide(credential, sent, amount: amount, last: last, arguments: arguments)
+            return try decide(
+                credential, sent, amount: amount, last: last, arguments: arguments, before: call.before)
         }
         return spanned("function", sent) { decision }
     }
@@ -762,6 +773,32 @@ public final class Guard: @unchecked Sendable {
         livePass: String? = nil, sessionProof: String? = nil, peerSpiffeId: String? = nil,
         spiffeBinding: String? = nil, peerCertificate: [Data]? = nil, callersByName: [String] = []
     ) -> Decision {
+        checkCall(
+            request,
+            Call(
+                "", "", target: target, tier: tier, amount: amount, livePass: livePass, peerSpiffeId: peerSpiffeId,
+                spiffeBinding: spiffeBinding, peerCertificate: peerCertificate, sessionProof: sessionProof,
+                callersByName: callersByName))
+    }
+
+    /// ``checkCall(_:target:tier:amount:livePass:sessionProof:peerSpiffeId:spiffeBinding:peerCertificate:callersByName:)``
+    /// for a call that `guards`, others of the same tool, let through a moment ago
+    /// with this very credential.
+    func checkCall(
+        _ request: String, livePass: String?, sessionProof: String?, after guards: [Guard]
+    ) -> Decision {
+        var given = Call("", "", livePass: livePass, sessionProof: sessionProof)
+        // Without a store of their own, two guards count in the same folder store.
+        given.before = (
+            guards.contains { sameStore($0.store, store) },
+            guards.contains { $0.jobStore === jobStore }
+        )
+        return checkCall(request, given)
+    }
+
+    /// `given` is what came beside the request. Its action, its resource and its
+    /// arguments are not read.
+    private func checkCall(_ request: String, _ given: Call) -> Decision {
         let signed = (try? JsonReader.read(request)) ?? .null
         let read: Json
         do {
@@ -797,12 +834,9 @@ public final class Guard: @unchecked Sendable {
         else {
             return settled { throw GuardFailure.badAnswer }
         }
-        return check(
-            credential.text,
-            Call(
-                action, resource, target: target, tier: tier, amount: amount, livePass: livePass,
-                peerSpiffeId: peerSpiffeId, spiffeBinding: spiffeBinding, peerCertificate: peerCertificate,
-                arguments: arguments.text, sessionProof: sessionProof, callersByName: callersByName))
+        var asked = given
+        (asked.action, asked.resource, asked.arguments) = (action, resource, arguments.text)
+        return check(credential.text, asked)
     }
 
     /// Run `body` only when the call may run, and give back what it gives.
@@ -945,13 +979,13 @@ public final class Guard: @unchecked Sendable {
     /// checked against.
     func decide(
         _ credential: String?, _ call: Json, amount: (() -> Double?)? = nil, last: LastCheck? = nil,
-        arguments: Json? = nil
+        arguments: Json? = nil, before: (marked: Bool, counted: Bool) = (false, false)
     ) throws -> (Decision, line: String) {
         var usedOnce = true
         if case .bool(false)? = call["consume"] { usedOnce = false }
         return try decide(
             input: [Json.Member("credential", .text(credential)), Json.Member("call", call)], consume: usedOnce,
-            livePass: call["livePass"]?.text, amount: amount, last: last, arguments: arguments)
+            livePass: call["livePass"]?.text, amount: amount, last: last, arguments: arguments, before: before)
     }
 
     /// What the guard did so far for a call under a job card: the `job` of
@@ -971,13 +1005,15 @@ public final class Guard: @unchecked Sendable {
     }
 
     /// `input` says which call this is: `credential` and `call`, or `card` and
-    /// `singleUse`. `consume`: the credential is used up.
+    /// `singleUse`. `consume`: the credential is used up. `before` is as ``Call``
+    /// has it.
     private func decide(
         input: [Json.Member], consume usedOnce: Bool, livePass: String?, amount: (() -> Double?)?,
-        last: LastCheck? = nil, arguments: Json? = nil
+        last: LastCheck? = nil, arguments: Json? = nil, before: (marked: Bool, counted: Bool) = (false, false)
     ) throws -> (Decision, line: String) {
         let decided = try rounds(
-            input: input, consume: usedOnce, livePass: livePass, amount: amount, last: last, arguments: arguments)
+            input: input, consume: usedOnce, livePass: livePass, amount: amount, last: last, arguments: arguments,
+            before: before)
         if decided.0.allowed { return decided }
         let answer = stoppedInstead(input: input, decided)
         if let reporter = reporter, let credential = Json.object(input)["credential"]?.string {
@@ -1023,7 +1059,7 @@ public final class Guard: @unchecked Sendable {
 
     private func rounds(
         input: [Json.Member], consume usedOnce: Bool, livePass: String?, amount: (() -> Double?)?,
-        last: LastCheck?, arguments: Json?
+        last: LastCheck?, arguments: Json?, before: (marked: Bool, counted: Bool)
     ) throws -> (Decision, line: String) {
         let list = try revokedText()
         let fetchUntil = ProcessInfo.processInfo.systemUptime + policy.fetchBudget
@@ -1092,7 +1128,7 @@ public final class Guard: @unchecked Sendable {
                 // A call the trail cannot record is refused before its credential
                 // is used up, so it can be sent again.
                 if !auditReady() { return Guard.auditNotReady() }
-                if let refused = try markUsed(answer, now: now) { return refused }
+                if let refused = try markUsed(answer, now: now, before: before.marked) { return refused }
                 job.marked = true
             case "mark":
                 return try mark(answer, now: now, last: last)
@@ -1106,6 +1142,9 @@ public final class Guard: @unchecked Sendable {
                 if !auditReady() { return Guard.auditNotReady() }
                 now = max(now, try time())
                 job.taken = takeJob(answer["take"], arguments: job.arguments, now: now, input: input)
+                if before.counted, job.taken?["answer"]?.string == "already_used" {
+                    job.taken = .object([Json.Member("answer", .string("allowed"))])
+                }
             case "fetch":
                 try fetch(answer["fetch"], livePass: livePass, amount: amount, into: &answers, until: fetchUntil)
             default:
@@ -1139,8 +1178,9 @@ public final class Guard: @unchecked Sendable {
     }
 
     /// Mark the credential used. Nil on its first use, else the core's answer
-    /// for what the store said.
-    private func markUsed(_ answer: Json, now: Date) throws -> (Decision, line: String)? {
+    /// for what the store said. `before`: another guard of the same tool marked it
+    /// in this very store a moment ago, which is no second use.
+    private func markUsed(_ answer: Json, now: Date, before: Bool = false) throws -> (Decision, line: String)? {
         guard let key = answer["replay"]?["key"]?.string, !key.isEmpty,
             case .number(let seconds)? = answer["replay"]?["expiresAt"], let expiry = Double(seconds),
             expiry.isFinite
@@ -1157,7 +1197,7 @@ public final class Guard: @unchecked Sendable {
         } catch {
             return try finished(answer["ifFailed"], yesMayStand: false)
         }
-        guard firstUse else { return try finished(answer["ifUsed"], yesMayStand: false) }
+        guard firstUse || before else { return try finished(answer["ifUsed"], yesMayStand: false) }
         let after = try timeNow()
         // A binding may end while the store is asked.
         if let bound = answer["bindingUntil"] {
@@ -1370,4 +1410,10 @@ extension Guard {
     var clockSkewText: String? {
         (try? JsonReader.read(policy.json))?["credential"]?["clockSkew"]?.string
     }
+}
+
+/// Whether these are one and the same store, not two that are alike.
+private func sameStore(_ one: Any, _ other: Any) -> Bool {
+    guard type(of: one) is AnyClass, type(of: other) is AnyClass else { return false }
+    return (one as AnyObject) === (other as AnyObject)
 }

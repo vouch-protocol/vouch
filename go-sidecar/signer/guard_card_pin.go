@@ -96,11 +96,11 @@ const (
 // oneSignatureNote is that note when the call or a grant of its chain carries
 // the Ed25519 proof alone, else "".
 func oneSignatureNote(credential map[string]any) string {
-	if !carriesPostQuantumProof(credential) {
+	if !checkedPostQuantumProof(credential, true) {
 		return oneSignatureCall
 	}
 	for _, grant := range chainGrants(credential) {
-		if !carriesPostQuantumProof(grant) {
+		if !checkedPostQuantumProof(grant, true) {
 			return oneSignatureGrant
 		}
 	}

@@ -8,37 +8,31 @@ agent, optionally through a delegation chain to an accountable human or org.
 
 A2A standardized how agents discover and talk to each other via Agent Cards.
 It does not, on its own, prove who stands behind an agent. This module adds
-that proof as an optional, additive field on the card. The receiving side
-checks it with ``vouch.guard.a2a.check_agent_card``.
+that proof to the card. The receiving side checks it with
+``vouch.guard.a2a.check_agent_card``.
+
+A card that declares the A2A extension ``A2A_EXTENSION_URI`` carries the
+credential in the ``params`` of that declaration, as A2A asks of an extension
+(docs/interop/a2a-extension-v1.md). Any other card carries it as a member of
+its own, ``vouchCredential``.
 """
 
 from __future__ import annotations
 
-import functools
-import copy
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple
 
 from vouch import Signer
+from vouch.crypto import jcs
 from vouch.signer import ParentCredential
 
-from vouch.guard._cards import (  # noqa: F401  (one copy, shared with vouch.guard.a2a)
-    VOUCH_CARD_FIELD,
-    CardAddress,
-    _issuer_owns_url,
-    card_addresses,
-    card_digest,
-    card_identity,
-    card_url,
-    foreign_address,
-    is_https_address,
-    unreadable_address,
-)
-from vouch.guard._engine import _cut
+from vouch.guard._cards import A2A_EXTENSION_URI, VOUCH_CARD_FIELD, ask
+
+__all__ = ["A2A_EXTENSION_URI", "VOUCH_CARD_FIELD", "sign_agent_card"]
 
 
 def sign_agent_card(
     signer: Signer,
-    card: Dict[str, Any],
+    card: Any,
     *,
     parent_credential: Optional[ParentCredential] = None,
     post_quantum: bool = True,
@@ -46,10 +40,21 @@ def sign_agent_card(
 ) -> Dict[str, Any]:
     """Return a copy of an A2A Agent Card with a Vouch Credential attached.
 
+    Give it the ``AgentCard`` of A2A's own Python library (``a2a-sdk``), and it
+    returns the JSON to serve. It signs the card just as that library serves
+    it. Or give the card as a dict, or as its JSON text.
+
     The credential binds to the card's ``url`` (the stable agent identity; on
     an a2a-sdk 1.x card, the url of its first ``supportedInterfaces`` entry), and
     when ``parent_credential`` is supplied, extends a delegation chain so the
     agent's authority traces back to an accountable principal.
+
+    When the card declares the A2A extension ``A2A_EXTENSION_URI`` in
+    ``capabilities.extensions``, the credential goes in the ``params`` of that
+    declaration. An ``AgentCard`` has to declare it, because it has no other
+    place for the credential. Sign a dict as it will be served. A2A's own
+    ``signatures`` are made over the credential, so add them after this. Any
+    that the card has are left out, because they no longer fit.
 
     Every address in the card where the agent is called (its ``url``, the url
     of each interface, and the addresses in members A2A does not define) must
@@ -62,143 +67,87 @@ def sign_agent_card(
 
     Args:
         signer: The operating agent or principal's Signer.
-        card: An A2A Agent Card as a dict (name, url, version, capabilities, ...).
+        card: An A2A Agent Card: an ``AgentCard`` of ``a2a-sdk``, a dict (name,
+            url, version, capabilities, ...), or its JSON text.
         parent_credential: Optional grant, or grant chain (a list of grants,
             root first), to sign under (delegation). Left out, it is signed
             under no grant: the one ``VOUCH_GRANT`` names is for tool calls.
-        post_quantum: With True, sign with post-quantum signatures too
-            (:meth:`Signer.sign_post_quantum`): the credential carries a
-            proof set, Ed25519 with ML-DSA-44, and SLH-DSA too when the
-            signer holds that key. With False or left out, it carries one
-            signature (Ed25519).
-        valid_seconds: Optional validity window override.
+        post_quantum: Left out, or True, the credential carries two
+            signatures, Ed25519 and ML-DSA, and one with SLH-DSA too when the
+            signer holds that key. With False it carries Ed25519 alone.
+        valid_seconds: How long the credential lasts. Left out, 30 days for a
+            card that declares the extension (the most a guard takes by
+            default), and the signer's own default for any other card. A
+            card that you replace still passes until its credential ends, so
+            choose a shorter time when your addresses change often.
 
     Returns:
-        A new card dict with a ``vouchCredential`` field. The input is not mutated.
+        A new card dict with the credential on it, as ``vouchCredential``. The
+        input is not mutated.
 
     Raises:
         ValueError: an address in the card is not a plain https address, an
             interface's tenant is not one plain name, or an address does not
-            belong to the signer. The message says which one, and what to do.
+            belong to the signer. Or the card declares the extension twice.
+            Or the library of an ``AgentCard`` would serve another card than the
+            one that was signed.
+            The message says which one, and what to do.
     """
-    url = _card_identity(card)
-    intent = {
-        "action": "operate",
-        "target": url,
-        "resource": "a2a:agent-card",
-        # The whole card, as signed: any later change to it breaks the binding.
-        "cardDigest": card_digest(card),
-    }
     # An AgentIdentity signs with the signer it holds.
     signer = getattr(signer, "signer", signer)
-    _check_addresses(card, getattr(signer, "did", None), parent_credential)
-    issue = functools.partial(signer.sign, post_quantum=post_quantum)
-    credential = issue(
-        intent=intent,
+    card_type = type(card)
+    card, again = _as_served(card)
+    # The core says what the credential of this card is about, or why the card
+    # cannot be signed.
+    asked = ask("signCard", card, issuer=signer.did, parentCredential=parent_credential)
+    credential = signer.sign(
+        intent=asked["intent"],
         parent_credential=parent_credential,
-        valid_seconds=valid_seconds,
+        valid_seconds=asked["validSeconds"] if valid_seconds is None else valid_seconds,
+        post_quantum=post_quantum,
     )
-    signed = copy.deepcopy(card)
-    signed[VOUCH_CARD_FIELD] = credential
+    signed = ask("signedCard", card, credential=credential)["card"]
+    if again is not None:
+        if VOUCH_CARD_FIELD in signed:
+            entry = "AgentExtension(uri=A2A_EXTENSION_URI)"
+            how = f".append({entry})" if hasattr(card_type, "DESCRIPTOR") else f" = [{entry}]"
+            raise ValueError(
+                "the card cannot be signed: an a2a-sdk AgentCard holds the credential only in "
+                "the Vouch Protocol extension. List it on the card first: "
+                f"card.capabilities.extensions{how}"
+            )
+        if jcs.canonicalize(again(signed)) != jcs.canonicalize(signed):
+            raise ValueError(
+                "the card cannot be signed: a2a-sdk would not serve it as it was signed. Sign "
+                "the JSON that your server sends, and serve what you get back: "
+                "sign_agent_card(agent, json.loads(text))"
+            )
     return signed
 
 
-def _check_addresses(
-    card: Dict[str, Any], signer: Any, parent_credential: Optional[ParentCredential]
-) -> None:
-    """Refuse to sign a card with an address that is not plain, or not the
-    signer's.
-
-    Raises:
-        ValueError: it holds one. The message says which.
-    """
-    addresses = card_addresses(card)
-    unreadable = unreadable_address(addresses)
-    if unreadable is not None:
-        raise ValueError(_not_readable(unreadable))
-    called = next((a for a in addresses if a.called), None)
-    if called is not None and card_url(card) is None:
-        # Every receiver reads this address, and none takes it for the url
-        # the credential is bound to.
-        raise ValueError(
-            f"{_which(called)}, but the card has no url where A2A puts it: 'url', or the "
-            "'url' of the first entry of 'supportedInterfaces'. Spell that member as A2A does"
-        )
-    if parent_credential is None:
-        # A signer whose DID names none of the places to call signs the card
-        # as it is: whoever receives it lists that DID.
-        if not any(_issuer_owns_url(signer, a.value) for a in addresses if a.called):
-            return
-        foreign = foreign_address(addresses, signer)
-        if foreign is None:
-            return
-        way_out = "or sign with a DID that receivers list, such as your organisation's"
-        if is_https_address(foreign.value):
+def _as_served(card: Any) -> Tuple[Any, Optional[Callable[[Dict[str, Any]], Dict[str, Any]]]]:
+    """The JSON that ``a2a-sdk`` serves for its own ``AgentCard``, and what it
+    serves once it has read a card from JSON. Any other card is given back as it
+    is, with None."""
+    kind = type(card)
+    message = getattr(getattr(kind, "DESCRIPTOR", None), "full_name", None)
+    if message == "lf.a2a.v1.AgentCard":  # a2a-sdk 1.x
+        try:
+            from a2a.server.request_handlers.response_helpers import agent_card_to_dict
+            from google.protobuf.json_format import ParseDict
+        except ImportError as exc:
             raise ValueError(
-                f"{_which(foreign)}, which does not belong to {signer}. Every address in a card "
-                f"must belong to the agent that signs it. Take that address out, {way_out}"
-            )
-        raise ValueError(
-            f"{_which(foreign)}, which is not a plain https address, so it cannot be shown to "
-            f"belong to {signer}. Write it as a plain https address, take it out, {way_out}"
+                "the card cannot be signed: this a2a-sdk does not say how it serves a card. Sign "
+                "the JSON that your server sends, and serve what you get back: "
+                "sign_agent_card(agent, json.loads(text))"
+            ) from exc
+        return agent_card_to_dict(card), lambda signed: agent_card_to_dict(
+            ParseDict(signed, kind(), ignore_unknown_fields=True)
         )
-    given = (
-        parent_credential if isinstance(parent_credential, (list, tuple)) else (parent_credential,)
-    )
-    grants = [_intent_of(grant) for grant in given]
-    if not grants or not all(isinstance(intent, dict) for intent in grants):
-        return  # not a grant: the signer says so
-    foreign = foreign_address(addresses, signer, grants)
-    if foreign is not None:
-        raise ValueError(
-            f"{_which(foreign)}, which is outside the grant. Ask for a grant whose target lists "
-            "every address in the card"
-        )
+    if any(k.__name__ == "AgentCard" and k.__module__.startswith("a2a.") for k in kind.__mro__):
+        # a2a-sdk 0.3, whose cards are pydantic models.
+        def write(model: Any) -> Dict[str, Any]:
+            return model.model_dump(mode="json", exclude_none=True, by_alias=True)
 
-
-def _not_readable(found: CardAddress) -> str:
-    """Why the card cannot be signed with what callers read at ``found``."""
-    if found.kind == "list":
-        return (
-            f"the card cannot be signed: its {_place(found)} is {_kind_of(found.value)}. It must "
-            "be a list of interfaces, each with a url"
-        )
-    if found.kind == "tenant":
-        return (
-            f"{_which(found)}. Write the tenant as one plain name, with no slash, backslash, "
-            "'%', ';', ':', '@', '?', '#' or blank in it"
-        )
-    return (
-        f"{_which(found)}. Write each address as a plain https address, such as "
-        "https://agents.example.com/a2a (http only for localhost)"
-    )
-
-
-def _which(address: CardAddress) -> str:
-    return f"the card cannot be signed: its {_place(address)} is {_cut(ascii(address.value), 200)}"
-
-
-def _place(address: CardAddress) -> str:
-    """Where the address stands, on one line of visible ASCII."""
-    return _cut(ascii(address.place)[1:-1], 100)
-
-
-def _kind_of(value: Any) -> str:
-    if isinstance(value, dict):
-        return "an object"
-    if isinstance(value, str):
-        return "text"
-    if isinstance(value, bool):
-        return "true or false"
-    return "a number" if isinstance(value, (int, float)) else "not a list"
-
-
-def _intent_of(grant: Any) -> Any:
-    subject = grant.get("credentialSubject") if isinstance(grant, dict) else None
-    return subject.get("intent") if isinstance(subject, dict) else None
-
-
-def _card_identity(card: Dict[str, Any]) -> str:
-    """What a card's credential binds to: its url (a 1.x card's first
-    ``supportedInterfaces`` url), else its name."""
-    return card_identity(card)
+        return write(card), lambda signed: write(kind.model_validate(signed))
+    return card, None

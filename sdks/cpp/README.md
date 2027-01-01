@@ -143,7 +143,7 @@ std::string row = gate.run(credential, vouch::Call("read_customer", "customers/7
 - For an MCP server, call `gate.check_tool_call(params_json, "customers/{id}")`. On a yes, run `tool()` with `arguments_json()`. Give it the tool's input schema too, as the last argument, when the tool has one.
 - With more than one server, write a `vouch::ReplayStore` that they share, and give it as `GuardOptions::replay_store`.
 - To accept a `did:web` or `did:webvh` caller, or to check a status list, give the guard your own `fetch_document`, `fetch_did_log` and `fetch_status_list` functions. `vouch::safe_fetch_did_document`, `safe_fetch_did_log` and `safe_fetch_json` below can do the fetching.
-- The guard can also check a revocation list (`RevocationRegistry`), authority epochs (`AuthorityEpochs`), the calling workload (`SpiffeBindings`), agent cards (`check_agent_card`), OpenAI tool calls (`check_openai_tool_call`) and Hasura requests (`HasuraWebhook`), and hand each decision to your tracer (`GuardOptions::on_span`).
+- The guard can also check a revocation list (`RevocationRegistry`), authority epochs (`AuthorityEpochs`), the calling workload (`SpiffeBindings`), agent cards (`check_agent_card`), OpenAI tool calls (`check_openai_tool_call`) and Hasura requests (`HasuraWebhook`), and hand each decision to your tracer (`GuardOptions::on_span`). A card that lists the Vouch Protocol A2A extension (`vouch::A2A_EXTENSION_URI`) has its credential in that entry: see [the guide](https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md).
 
 ### Where revocations are kept, and trace spans
 
@@ -423,6 +423,19 @@ vouch::AgentIdentity remote = vouch::AgentIdentity::from_backend(
 vouch::SignOptions classical;
 classical.post_quantum = false;
 std::string paid = remote.sign("pay", "bank", "accounts/7", classical);
+```
+
+### Sign an agent card
+
+```cpp
+#include <iostream>
+#include "vouch.hpp"
+
+// The card exactly as you will serve it. Every address in it must be the agent's own.
+vouch::AgentIdentity billing = vouch::AgentIdentity::create("agents.example.com");
+std::string signed_card = billing.sign_agent_card(
+    R"({"name": "Billing agent", "url": "https://agents.example.com/a2a"})");
+std::cout << signed_card << "\n";
 ```
 
 ### Say how much, and hand on a smaller permission (new in 5.0.0)
@@ -1190,3 +1203,24 @@ A card counted at a vitals service needs two things with each call: that card's 
 Guards on several servers count one card at the vitals service it names (`vouch vitals --counter`). Include `vouch_job_vitals.hpp` and give each guard the counter there: `guard_options.job_store = std::make_shared<vouch::job::VitalsJobStore>("http://127.0.0.1:8088", vitals_did, store_id)`, where `store_id` is the card's `countedAt.store`, or the vitals DID when the card names `countedAt.vitals`. The guard sends each signed call to the vitals service, which checks it again, counts it and signs its answer. The guard believes only that service's answer to that very call, and asks once more, right before it allows the call, whether the job was stopped. Plain http goes only to this machine; use https for any other. When the counter cannot be reached, every call under the card is refused. A call can use a slot and still be refused, when its answer comes too late or the job was stopped in between, so a limit is never passed.
 
 When the owner's key has an ML-DSA part, as `AgentIdentity::create` makes it, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44. The guard checks both.
+
+### A helper with wrapped tools (new in 5.1.0)
+
+Wrap your own functions once with `vouch::sign_tools`, and give it the helper. Each call is signed under the card the helper holds, and says exactly which arguments it is for. Include `vouch_call.hpp`.
+
+```cpp
+auto tools = vouch::sign_tools(helper, {
+    {"crm_lookup", [&](const std::string& arguments, const std::string& credential) {
+       return look_up(arguments, credential);  // your function: send both to the tool's server
+     }},
+});
+std::string customer = tools.at("crm_lookup")(R"({"customer_id": "C1"})");
+```
+
+`helper.call(session, "crm_lookup", arguments)` does the same for a tool on a guarded MCP server.
+
+A call the card does not allow, or outside the helper's own grant, is not signed and does not run. Each call carries both signatures, Ed25519 and ML-DSA. A helper's do too: its grant names its ML-DSA key. `post_quantum = false` signs with Ed25519 alone. A grant you pass in (`parent_credential`) is used first, then the one the helper holds, then the one `VOUCH_GRANT` names. The server gives its guard the name, the arguments and the credential as one request, as `check_call` above takes it.
+
+A card counted at a vitals service (`countedAt.vitals`) needs a live session. Start it at that service, and each MCP call under the card sends its job pass and session proof by itself (include `vouch_job_vitals.hpp`): `helper.start_heartbeats_at("http://127.0.0.1:8088")`. `job_pass` and `session_proof` give the two for a call you send yourself. New in 5.1.0.
+
+The tool runs with exactly the arguments that were signed. When a server lists what a tool takes, a call with an argument the tool does not take is refused. When the card's line goes by an argument, a tool that takes any argument gets only the ones it lists. One that lists none gets the ones that line names. A lead keeps the job card it made a helper under, and its wrapped tools and MCP calls sign the calls the card names under it. Its other tool calls are signed as before, as ordinary calls. `sign` and `delegate` stay under the card. A replica of a helper signs under the card too. The tools of a replica with no card sign ordinary calls: pass its grant as `parent_credential` to sign them under it. Handing on a part of the card (`delegate`) gives back the whole chain, for the other agent to sign with.

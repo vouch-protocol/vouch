@@ -796,13 +796,41 @@ impl Guard {
     /// Whether this call may run with this credential. `credential` is the
     /// text that came with the call, and empty when none did.
     pub fn check(&self, credential: &str, call: &Call) -> Decision {
+        self.check_after(credential, call, Before::default())
+    }
+
+    /// [`Self::check`], for a call that another guard of the same tool let
+    /// through a moment ago with this very credential.
+    pub(super) fn check_after(&self, credential: &str, call: &Call, before: Before) -> Decision {
         let arguments = call.arguments.clone();
         let call = self.call_json(call);
         self.spanned("function", &call, || {
             let input = json!({"credential": credential, "call": call});
             let input = self.with_job(input, arguments.as_ref());
-            self.decide_input(input, true_unless_false(&call), None)
+            self.decide_with(input, true_unless_false(&call), None, None, before)
         })
+    }
+
+    /// Where this guard marks a credential and counts a call.
+    pub(super) fn places(&self) -> Places {
+        Places {
+            replay: self.store.place(),
+            jobs: self
+                .options
+                .job_store
+                .as_ref()
+                .map(|s| Arc::as_ptr(s).cast()),
+        }
+    }
+
+    /// What the guards at these places did for this one. Without a store of
+    /// their own, two guards count in the same folder store.
+    pub(super) fn before(&self, let_through: &[Places]) -> Before {
+        let own = self.places();
+        Before {
+            marked: let_through.iter().any(|p| p.replay == own.replay),
+            counted: let_through.iter().any(|p| p.jobs == own.jobs),
+        }
     }
 
     /// [`Self::check`] for a call whose amount only your tool can say.
@@ -931,10 +959,10 @@ impl Guard {
         const UNREADABLE: &str = "the tool call cannot be read";
         // The call as the trail shows it: never its arguments.
         self.spanned_seen("mcp", &Value::Null, |seen| {
-            let params = parse_json_no_duplicates(params_json);
+            let params = parse_json_no_duplicates(params_json).map_err(|_| UNREADABLE)?;
             let asked = (self.core)(&json!({
                 "fn": "toolCall",
-                "params": params.map_err(|_| UNREADABLE)?,
+                "params": params,
                 "resource": tool.resource,
                 "amount": tool.amount,
                 "inputSchema": tool.input_schema,
@@ -952,8 +980,15 @@ impl Guard {
             let mut call = asked["call"].clone();
             self.read_peer(&mut call, tool.peer_certificate);
             *seen = shown_call(&call);
+            // A job call may sign the arguments as the tool gets them, or as
+            // they were sent: the job step reads the ones it signed.
+            let mut sent = params["arguments"].clone();
+            if let Some(sent) = sent.as_object_mut() {
+                sent.shift_remove("credential");
+            }
+            let signed = job_call(credential, &mut call, [&asked["arguments"], &sent]);
             let input = json!({"credential": credential, "call": call});
-            let input = self.with_job(input, Some(&asked["arguments"]));
+            let input = self.with_job(input, Some(&signed));
             let (mut decision, line) = self.decide_input(input, true_unless_false(&call), None)?;
             if decision.allowed {
                 decision.arguments = Some(asked["arguments"].clone());
@@ -1128,7 +1163,7 @@ impl Guard {
     /// `input` is what says which call this is: `credential` and `call`, or
     /// `card` and `singleUse`. `consume`: the credential is used up.
     fn decide_input(&self, input: Value, consume: bool, amount: Option<Amount>) -> Answer {
-        self.decide_with(input, consume, amount, None)
+        self.decide_with(input, consume, amount, None, Before::default())
     }
 
     /// [`Self::check`] with one more check, run after every other one passed
@@ -1140,7 +1175,7 @@ impl Guard {
         self.spanned("function", &call, || {
             let input = json!({"credential": credential, "call": call});
             let input = self.with_job(input, arguments.as_ref());
-            self.decide_with(input, true, None, Some(last))
+            self.decide_with(input, true, None, Some(last), Before::default())
         })
     }
 
@@ -1162,6 +1197,7 @@ impl Guard {
         consume: bool,
         amount: Option<Amount>,
         last: Option<LastCheck>,
+        before: Before,
     ) -> Answer {
         // Read once, so that the whole call is decided on one list. The empty
         // text is a list that cannot be read, which refuses every call.
@@ -1218,7 +1254,10 @@ impl Guard {
                         return Self::audit_not_ready();
                     }
                     let arguments = input["job"]["arguments"].clone();
-                    let said = self.job_take(&step["take"], &arguments, &protocol_time(now));
+                    let mut said = self.job_take(&step["take"], &arguments, &protocol_time(now));
+                    if before.counted && said["answer"] == "already_used" {
+                        said = json!({"answer": "allowed"});
+                    }
                     input["job"]["taken"] = said;
                     taken = true;
                 }
@@ -1250,7 +1289,7 @@ impl Guard {
                     if !self.audit_ready() {
                         return Self::audit_not_ready();
                     }
-                    let answer = self.marked(&step)?;
+                    let answer = self.marked(&step, before.marked)?;
                     if answer != "ifFirst" {
                         let (mut decision, line) = Decision::read(step.get(answer))?;
                         decision.allowed = false;
@@ -1382,7 +1421,7 @@ impl Guard {
     /// The last step: mark the credential used, and give the answer the core
     /// has ready for what the store says.
     fn mark(&self, step: &Value) -> Answer {
-        let answer = self.marked(step)?;
+        let answer = self.marked(step, false)?;
         let decision = Decision::read(step.get(answer))?;
         if answer != "ifFirst" && decision.0.allowed {
             Err("the core gave no decision")?;
@@ -1391,8 +1430,9 @@ impl Guard {
     }
 
     /// Mark the credential used, and say which of the core's answers holds:
-    /// `ifFirst`, `ifUsed`, `ifFailed` or `ifBindingEnded`.
-    fn marked(&self, step: &Value) -> Result<&'static str, String> {
+    /// `ifFirst`, `ifUsed`, `ifFailed` or `ifBindingEnded`. `before` is
+    /// [`Before::marked`].
+    fn marked(&self, step: &Value, before: bool) -> Result<&'static str, String> {
         const UNREADABLE: &str = "the core gave no decision";
         for other in ["ifUsed", "ifFailed"] {
             if Decision::read(step.get(other))?.0.allowed {
@@ -1401,7 +1441,11 @@ impl Guard {
         }
         let key = step["replay"]["key"].as_str().ok_or(UNREADABLE)?;
         let expires_at = step["replay"]["expiresAt"].as_f64().ok_or(UNREADABLE)?;
-        Ok(match mark(&*self.store, key, expires_at, &|| self.now()) {
+        let said = match mark(&*self.store, key, expires_at, &|| self.now()) {
+            Marked::Used if before => Marked::First,
+            said => said,
+        };
+        Ok(match said {
             // A binding may end while the store is asked.
             Marked::First
                 if step["bindingUntil"]
@@ -1416,6 +1460,46 @@ impl Guard {
             Marked::Ended => Err("the credential ended while it was checked")?,
         })
     }
+}
+
+/// The addresses of a guard's stores, compared and never read.
+#[derive(Clone, Copy)]
+pub(super) struct Places {
+    replay: *const (),
+    jobs: Option<*const ()>,
+}
+
+/// What another guard of the same tool did a moment ago with this very
+/// credential, in the stores this guard has too. That is no second use, and
+/// every other check is made as always.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Before {
+    /// It marked the credential used in the same replay store.
+    marked: bool,
+    /// It counted the call in the same job store.
+    counted: bool,
+}
+
+/// A call under a job card signs the hash of its arguments, under the card's
+/// resource. `call` gets the credential's own resource when that is the job
+/// call resource of exactly one of `candidates`, and the arguments it signed
+/// come back (else the first). The job step checks the card id against the
+/// card.
+fn job_call<const N: usize>(credential: &str, call: &mut Value, candidates: [&Value; N]) -> Value {
+    let read = parse_json_no_duplicates(credential).unwrap_or(Value::Null);
+    let claimed = read["credentialSubject"]["intent"]["resource"]
+        .as_str()
+        .unwrap_or_default();
+    if let Some(card) = crate::job::card_id_in(claimed) {
+        let signed = |a: &&&Value| {
+            a.is_object() && crate::job::call_resource(card, a).is_ok_and(|r| r == claimed)
+        };
+        if let Some(arguments) = candidates.iter().find(signed) {
+            call["resource"] = json!(claimed);
+            return (*arguments).clone();
+        }
+    }
+    candidates.first().map_or(Value::Null, |a| (*a).clone())
 }
 
 /// A note from the guard itself, such as where it records: to standard
@@ -2237,7 +2321,7 @@ mod tests {
 
     #[test]
     fn every_agent_card_of_the_shared_vectors_is_the_same() {
-        assert!(decisions_as_in("agent-card/vector.json") > 120);
+        assert!(decisions_as_in("agent-card/vector.json") > 195);
     }
 
     /// How many cases of a file of decisions ran, all as written.

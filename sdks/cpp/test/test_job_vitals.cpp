@@ -20,6 +20,7 @@
 #include <string>
 #include <thread>
 
+#include "vouch_call.hpp"
 #include "vouch_guard.hpp"
 #include "vouch_job.hpp"
 #include "vouch_job_vitals.hpp"
@@ -151,13 +152,14 @@ struct Family {
                                                         id.empty() ? vitals.store_id : id, "", wait);
   }
 
-  std::unique_ptr<vouch::Guard> server(std::shared_ptr<vouch::job::JobStore> at) const {
+  std::unique_ptr<vouch::Guard> server(std::shared_ptr<vouch::job::JobStore> at,
+                                       const std::string& root = std::string()) const {
     Json policy = Json::parse(R"({"version": 1, "target": "acme-dev", "audit": false, "checks": {"revocation": false},
       "credential": {"requirePostQuantum": false},
       "rules": [{"did": "*", "allow": [{"action": "*", "target": "*", "resource": "**"}]}]})");
     Json trust = Json::object();
     Json roots = Json::array();
-    roots.push(Json::text(owner.did()));
+    roots.push(Json::text(root.empty() ? owner.did() : root));
     trust.set("roots", roots);
     policy.set("trust", trust);
     vouch::GuardOptions options;
@@ -281,6 +283,71 @@ static void after_a_stop_no_pass_says_stopped() {
   stop.set("op", Json::text("stopVitalsCard"));
   check(f.vitals.send(stop).at("ok").as_boolean(), "the owner's stop of the vitals card is taken");
   check(run_tests() == "job_stopped", "after the stop, the same refusal says the job was stopped");
+}
+
+// A call under a card that a vitals service counts carries the job pass and
+// session proof of the agent's heartbeats. Without them the guard refuses it.
+static void a_vitals_card_call_carries_its_pass_and_proof() {
+  Family f;
+  Json command = Json::object();
+  command.set("op", Json::text("vitalsCard"));
+  command.set("agent", Json::text(f.agent.did()));
+  const Json made = f.vitals.send(command);
+  const std::string url = made.at("url").as_text();
+  const std::string vitals = made.at("vitals").as_text();
+  const auto guard = f.server(f.store(url, vitals, vitals), made.at("owner").as_text());
+  vouch::HelperOptions under;
+  under.parent_credential = made.at("card").dump();
+  under.post_quantum = false;  // the agent of this family has its Ed25519 key alone
+  const vouch::AgentIdentity helper = f.agent.helper({"run_tests"}, under);
+  std::string code;
+  vouch::McpSession session(
+      [](const std::string&) {
+        return std::string(R"({"tools": [{"name": "run_tests", "inputSchema": {"type": "object"},)"
+                           R"( "_meta": {"com.vouch-protocol/intent": {"arguments": "all"}}}]})");
+      },
+      [&](const vouch::ToolRequest& request) {
+        Json params = Json::object();
+        params.set("name", Json::text(request.name));
+        params.set("arguments", Json::parse(request.arguments));
+        params.set("_meta", Json::parse(request.meta));
+        const vouch::Decision d =
+            guard->check_tool_call(params.dump(), std::string(), std::string(), R"({"type": "object"})");
+        code = d.allowed() ? std::string("allowed") : d.code();
+        return std::string("{}");
+      });
+  vouch::CallOptions alone;
+  alone.post_quantum = false;
+  const auto call = [&] {
+    code = "not sent";
+    helper.call(session, "run_tests", "{}", alone);
+    return code;
+  };
+  check(call() == "job_pass_missing", "with no heartbeats the call has no job pass");
+  check(helper.job_pass().empty(), "no job pass before the heartbeats");
+  std::vector<std::string> problems;
+  vouch::HeartbeatsAtOptions at;
+  at.every = 3600;
+  at.on_problem = [&](const std::string& why) { problems.push_back(why); };
+  helper.start_heartbeats_at(url, at);
+  std::string said = call();
+  check(said == "allowed", "the call carries its job pass and session proof: " + said);
+  check(!helper.job_pass().empty() && helper.job_pass() == helper.job_pass(), "the job pass is kept");
+  helper.stop_heartbeats();
+  helper.start_heartbeats_at(url, at);
+  said = call();
+  check(said == "allowed", "the next session goes on at once: " + said);
+  helper.stop_heartbeats();
+  check(problems.empty(), "no problems: " + (problems.empty() ? std::string() : problems.front()));
+  bool refused = false;
+  try {
+    vouch::HeartbeatsAtOptions other;
+    other.card = f.card;
+    f.owner.start_heartbeats_at(url, other);
+  } catch (const vouch::VouchError&) {
+    refused = true;
+  }
+  check(refused, "a card that no vitals service counts has no such heartbeats");
 }
 
 // A guard the card names in watchedBy reports each try outside the card to
@@ -496,6 +563,7 @@ int main() {
   }
   one_limit_one_use_one_stop();
   after_a_stop_no_pass_says_stopped();
+  a_vitals_card_call_carries_its_pass_and_proof();
   a_watching_guard_reports_tries_in_the_background();
   down_and_back();
   only_its_vitals();

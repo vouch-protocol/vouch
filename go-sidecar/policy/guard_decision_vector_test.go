@@ -252,11 +252,15 @@ func passportValue(p *signer.CredentialPassport) any {
 	}
 	chain := []signer.DelegationLink{}
 	chain = append(chain, p.DelegationChain...)
-	return map[string]any{
+	said := map[string]any{
 		"sub": p.Sub, "issuer": p.Issuer, "validFrom": p.ValidFrom, "validUntil": p.ValidUntil,
 		"credentialId": p.CredentialID, "intent": p.Intent, "reputationScore": p.ReputationScore,
 		"delegationChain": chain, "parentGrantDigest": orNil(p.ParentGrantDigest),
 	}
+	if p.KeyNamedBy != "" {
+		said["keyNamedBy"] = p.KeyNamedBy
+	}
+	return said
 }
 
 func vectorCall(t *testing.T, given map[string]any) signer.GuardCall {

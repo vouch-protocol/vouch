@@ -30,7 +30,9 @@ Key handling:
 
 Agent card:
     At startup the sidecar builds the AI assistant's A2A agent card for the
-    endpoint in VOUCH_A2A_URL and signs it with ``sign_agent_card``. The card's
+    endpoint in VOUCH_A2A_URL and signs it with ``sign_agent_card``, for 30
+    days. It signs the card again when someone asks for it and the credential is
+    a day old, so a sidecar that runs for months never serves an old one. The card's
     content comes from vouch_agent.card, never from the caller, so serving it
     adds nothing to what the chat process can get signed.
 
@@ -47,6 +49,7 @@ import argparse
 import json
 import os
 import sys
+import time
 from typing import Any
 
 import uvicorn
@@ -58,7 +61,7 @@ from vouch.crypto import multikey
 from vouch.integrations.a2a import sign_agent_card
 from vouch.keys import generate_identity
 
-from .card import CARD_VALID_SECONDS, DEFAULT_A2A_URL, build_card
+from .card import CARD_RENEW_SECONDS, CARD_VALID_SECONDS, DEFAULT_A2A_URL, build_card
 
 SIGNING_KEY_ENV = "VOUCH_AGENT_SIGNING_KEY"
 
@@ -138,12 +141,24 @@ def configure(
     _state.clear()
     _state.update(
         signer=signer,
-        card=sign_agent_card(signer, build_card(a2a_url), valid_seconds=CARD_VALID_SECONDS),
+        a2a_url=a2a_url,
         did=did,
         document=did_document(did, public_jwk),
         resource_prefix=resource_prefix,
         mode=mode,
     )
+    signed_card()
+
+
+def signed_card() -> dict[str, Any]:
+    """The signed agent card, signed again once its credential is a day old."""
+    now = time.time()
+    # A clock that was set back counts as old too.
+    if not 0 <= now - _state.get("card_signed_at", -CARD_RENEW_SECONDS) < CARD_RENEW_SECONDS:
+        card = build_card(_state["a2a_url"])
+        _state["card"] = sign_agent_card(_state["signer"], card, valid_seconds=CARD_VALID_SECONDS)
+        _state["card_signed_at"] = now
+    return _state["card"]
 
 
 @app.get("/health")
@@ -163,7 +178,7 @@ async def document() -> dict[str, Any]:
 
 @app.get("/agent-card")
 async def agent_card() -> dict[str, Any]:
-    return _state["card"]
+    return signed_card()
 
 
 @app.post("/sign")

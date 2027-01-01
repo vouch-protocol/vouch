@@ -335,10 +335,11 @@ fn a_lock_whose_program_may_still_run_is_never_taken_away() {
         rules_json(&json!({"fn": "lockClear", "path": path, "flock": flock})).unwrap()
     };
     let delete = "delete that file";
-    let ten = "by itself 10 minutes after";
+    let one = "by itself a minute after";
     let elsewhere = format!("{host}/{boot}/1/1");
-    // This program; the same with no start time; another computer; another container, with no flock or with one nobody here can ask
-    // about; and one Node made there, nine minutes ago.
+    // This program; the same with no start time; another computer; another
+    // container, with no flock or with one nobody here can ask about; and one
+    // Node made there, less than a minute ago.
     for (text, seconds, hinted) in [
         (
             format!("{me}@{host}/{boot}/{space}/{started}/none/0\n"),
@@ -356,8 +357,8 @@ fn a_lock_whose_program_may_still_run_is_never_taken_away() {
             delete,
         ),
         (format!("7@{elsewhere}/none/0\n"), 3600, delete),
-        (format!("7@{elsewhere}/node/0\n"), 540, ten),
-        ("7@another-computer\n".into(), 540, ten),
+        (format!("7@{elsewhere}/node/0\n"), 20, one),
+        ("7@another-computer\n".into(), 20, one),
         (String::new(), 30, "by itself a minute after"),
     ] {
         for flock in [false, true] {
@@ -386,8 +387,8 @@ fn a_lock_whose_program_may_still_run_is_never_taken_away() {
         assert_eq!(asked(false)["cleared"], json!(false));
         assert_eq!(asked(true), json!({"cleared": true, "hint": ""}));
     }
-    // One Node made, more than ten minutes ago.
-    made(&format!("7@{elsewhere}/node/0\n"), 660);
+    // One Node made, more than a minute ago.
+    made(&format!("7@{elsewhere}/node/0\n"), 61);
     assert_eq!(asked(true), json!({"cleared": true, "hint": ""}));
     made(&format!("7@{elsewhere}/none/0\n"), 3600);
     let answer = rules_json(&json!({

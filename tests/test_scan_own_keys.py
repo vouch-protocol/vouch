@@ -1529,16 +1529,20 @@ def test_shares_far_apart_in_a_large_file_are_still_the_key(tmp_path):
 
 
 def test_many_typed_keys_are_hidden_quickly():
+    """Eight times the keys, in eight times the text, take about eight times
+    as long to hide."""
+    from _growth import TIMES, assert_grows_in_step
+
     from vouch.tools.scan.finders import bare_keys_in, hide_keys
 
     rng = random.Random("many typed keys")
-    text = "".join(f"ED25519_SEED={rng.getrandbits(256):064x}\n" for _ in range(13_000))
-    keys = bare_keys_in([text])
-    assert len(keys) == 13_000
-    began = time.monotonic()
+    lines = [f"ED25519_SEED={rng.getrandbits(256):064x}\n" for _ in range(13_000)]
+    text, few = "".join(lines), "".join(lines[: len(lines) // TIMES])
+    keys, few_keys = bare_keys_in([text]), bare_keys_in([few])
+    assert len(keys) == 13_000 and len(few_keys) == 13_000 // TIMES
     shown = hide_keys(text * 2, keys)
-    assert time.monotonic() - began < 5
     assert not any(key in shown for key in keys[:200])
+    assert_grows_in_step(lambda: hide_keys(few * 2, few_keys), lambda: hide_keys(text * 2, keys))
 
 
 def _slashed_keys_case(count: int) -> Tuple[List[str], str, List[str]]:

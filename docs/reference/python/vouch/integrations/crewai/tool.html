@@ -86,9 +86,9 @@ model to remember and no prompt to write. Three tiers of effort:</p>
     
             <div class="docstring"><p>Sign-wrap a list of CrewAI tools (or plain functions).</p>
 
-<p>Plain callables are wrapped and returned. CrewAI tool objects made by the
-<code>@tool</code> decorator have their function wrapped in place; a <code>BaseTool</code>
-subclass has its <code>_run</code> (and its own <code>_arun</code>) wrapped. Every call the
+<p>Plain callables are wrapped and returned. CrewAI tool objects come back as
+signed copies: one made by the <code>@tool</code> decorator has its function
+wrapped, and a <code>BaseTool</code> subclass has its <code>_run</code> (and its own <code>_arun</code>) wrapped. Every call the
 agent makes is then signed under the tool's name, sync or async, and the
 <code>tools=[...]</code> list keeps its shape. Takes <code>parent_credential</code>, <code>target</code>,
 <code>resource</code>, <code>on_signed</code> and <code>valid_seconds</code> like

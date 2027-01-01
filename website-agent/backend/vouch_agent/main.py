@@ -265,7 +265,7 @@ async def did_document() -> JSONResponse:
 async def agent_card() -> JSONResponse:
     """Serve the AI assistant's signed A2A agent card.
 
-    The sidecar builds and signs the card at startup, so its vouchCredential
+    The sidecar builds and signs the card, so its vouchCredential
     verifies against the DID document served at /.well-known/did.json.
     Returns 404 when no signing sidecar is configured.
     """

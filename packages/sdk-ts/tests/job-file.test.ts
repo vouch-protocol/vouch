@@ -177,8 +177,8 @@ describe('the folder is the one every language counts in', { timeout: SLOW }, ()
       place += `/${boot}/${fs.statSync('/proc/self/ns/pid', { bigint: true }).ino}/1/none/0`;
     }
     fs.writeFileSync(lock, `999999999@${place}\n`);
-    // The host alone is how 5.0.0 wrote it: that one goes after ten minutes.
-    const old = new Date(Date.now() - 660_000);
+    // The host alone is how 5.0.0 wrote it: that one goes after a minute.
+    const old = new Date(Date.now() - 61_000);
     fs.utimesSync(lock, old, old);
     expect(store.take(step.check, step.arguments, step.now).answer).toBe('allowed');
     expect(fs.existsSync(lock)).toBe(false);

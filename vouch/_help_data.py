@@ -651,6 +651,8 @@ DETAILS = {
             "the request carries vouchProtocol in its body and a Vouch Protocol header too: send one of them": "The request says who is calling in two places. Put the credential, the live pass and the session proof all in the body, or all in headers.",
             "this route also takes a credential from the body, so the body must be plain JSON in UTF-8": "This route may find the credential in the body, so the server has to read the whole body. Send it as plain JSON in UTF-8, not packed and not as a form or a file.",
             "credential too large": "The credential is larger than this server accepts. Sign it under a shorter grant chain, send it in the JSON body as vouchProtocol.credential if a header limit is in the way, or ask the server's owner to raise credential.maxBytes and the web server's header limit (nginx: large_client_header_buffers).",
+            "the card must list the Vouch Protocol extension once, with its one credential in that entry's params.vouchCredential and none at the top": "The agent card has its credential in the wrong place, or in two places. Ask the agent's owner to list the Vouch Protocol extension once in the card, and to sign the card again.",
+            "the card's signatures are not written the way A2A writes them": "The signatures member of the agent card holds something that is not an A2A signature. Ask the agent's owner to have their A2A library write that member again, or to take it out.",
             "an address in the card is not a plain https address": "An address in the agent card is not a plain https address. Ask the agent's owner to write each address as https, a host and a path, and to sign the card again.",
         },
         (

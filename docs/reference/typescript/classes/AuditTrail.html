@@ -18,6 +18,11 @@ nobody else holds it and removed when the append ends. Python and every
 other SDK take the same file, so writers in any language take turns. A
 write by somebody else between two appends is read and checked, and
 refused if it does not keep this chain.</p>
+<p>When a trail is opened while another program is putting a copy in its place,
+its last line is not certain yet: the copy may lack it. Until this writer's
+first append, that one line may differ, and no other. Who can write to the
+trail's folder could put a copy file there to cause this, so keep the folder
+to its writers. A signed head is what proves the trail.</p>
 </div>
 <div class="tsd-comment tsd-typography">
 <div class="tsd-tag-example">

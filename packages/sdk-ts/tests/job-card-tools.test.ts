@@ -19,6 +19,7 @@ import {
   MemoryReplayStore,
   Vitals,
   callMcpTool,
+  checkAgentCard,
   checkToolCall,
   issueReplicaIdentity,
   policyFromObject,
@@ -235,6 +236,28 @@ describe.each(Object.entries(WRAPPERS))('%s under a job card', (_name, wrap) => 
     const good = wrap({ signer, guard: other });
     expect(await outcome(good('crm_lookup', { customer_id: 'C3' }))).toBe('ran');
     expect(await outcome(good('crm_lookup', { customer_id: 'C4' }))).toBe('ran');
+  });
+
+  // A card is signed under the grant given or none: never under the chain an
+  // identity holds, nor the one VOUCH_GRANT names, which are for calls.
+  it('signs an agent card under no grant it holds', async () => {
+    const mine = await job();
+    const helper = await mine.helper();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-grant-'));
+    try {
+      const file = path.join(dir, 'grant.json');
+      const grant = await mine.owner.sign({
+        intent: { action: 'operate', target: 'elsewhere', resource: 'a2a:agent-card', delegatee: helper.did } as never,
+      });
+      fs.writeFileSync(file, JSON.stringify(grant), { mode: 0o600 });
+      vi.stubEnv('VOUCH_GRANT', file);
+      const signed = await helper.signAgentCard({ name: 'Billing', url: 'https://agents.acme.example/a2a' });
+      const credential = JSON.stringify((signed as { vouchCredential: unknown }).vouchCredential);
+      expect(credential).not.toContain('parentGrantDigest');
+      expect(credential).not.toContain('delegationChain');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('takes the grant given first, then the one held, then VOUCH_GRANT', async () => {
@@ -708,4 +731,30 @@ describe('a card counted at a vitals service', () => {
     await callMcpTool(await helper(), server, 'crm_lookup', { customer_id: 'C1' });
     expect(Object.keys(server.sent[0]._meta as Obj)).toEqual(['com.vouch-protocol/credential']);
   });
+});
+
+it('signs an agent card under a grant that names its key, for a guard that knows the company alone', async () => {
+  const [company, agent] = [await newAgent(), await newAgent()];
+  const pin = { ed25519: await company.signer.getPublicKeyMultikey(), mldsa: company.signer.publicKeyMLDSAMultikey() };
+  const card = { name: 'Billing', url: 'https://agents.acme.example/a2a' };
+  const allow = [{ action: 'operate', target: card.url, resource: 'a2a:agent-card' }];
+  const policy = policyFromObject(
+    {
+      version: 1,
+      target: TARGET,
+      trust: { roots: [company.did], keys: { [company.did]: pin } },
+      checks: { revocation: false },
+      rules: [{ did: '*', allow }],
+    },
+    { env: {} },
+  );
+  const guard = new Guard(policy, { replayStore: new MemoryReplayStore(), log: () => undefined });
+  const signed = async (to: string) => {
+    const parentCredential = await company.delegate({ to, ...allow[0] });
+    return agent.signAgentCard(card, { parentCredential });
+  };
+  expect((await checkAgentCard(guard, await signed(agent.agentLine))).allowed).toBe(true);
+  expect((await checkAgentCard(guard, await signed(agent.did))).allowed).toBe(false);
+  const anotherKey = agent.did + company.agentLine.slice(company.did.length);
+  await expect(signed(anotherKey)).rejects.toThrow('key');
 });

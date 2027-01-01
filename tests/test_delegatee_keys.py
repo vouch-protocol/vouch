@@ -412,7 +412,7 @@ def test_a_workspace_check_that_cannot_say_whom_it_knows(people, caplog):
 def test_an_agent_card_under_a_borrowed_name_is_not_taken(people):
     """A card of a name this server trusts may give any address, so the name
     has to be the agent's own."""
-    from vouch.guard._cards import card_digest
+    from vouch.guard._cards import ask
     from vouch.guard.a2a import check_agent_card
 
     owner, lead, friend, _ = people
@@ -423,7 +423,8 @@ def test_an_agent_card_under_a_borrowed_name_is_not_taken(people):
 
     def carded(who: Party) -> Dict[str, Any]:
         chain = grant(lead, who, grant(owner, lead, **scope), **scope)
-        said = call(who, chain, more={"cardDigest": card_digest(card)}, **scope)
+        digest = ask("signCard", card, issuer=who.did)["intent"]["cardDigest"]
+        said = call(who, chain, more={"cardDigest": digest}, **scope)
         return {**card, "vouchCredential": said}
 
     pinned = guard_of([owner], {p.did: p.pin() for p in (owner, friend)}, rules)

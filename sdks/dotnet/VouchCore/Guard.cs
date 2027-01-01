@@ -569,7 +569,10 @@ public sealed partial class Guard : IDisposable
     /// </summary>
     /// <param name="request">The signed call, exactly as it was received.</param>
     /// <param name="options">What else came with the call, such as the live pass. The action, resource and arguments come only from the request.</param>
-    public Decision CheckCall(string? request, CheckCallOptions? options = null)
+    public Decision CheckCall(string? request, CheckCallOptions? options = null) => CheckCall(request, options, null);
+
+    /// <summary><paramref name="after"/>: the other guards of the same tool that let this very credential through a moment ago.</summary>
+    internal Decision CheckCall(string? request, CheckCallOptions? options, IReadOnlyCollection<Guard>? after)
     {
         JsonObject read;
         string? action = null;
@@ -626,7 +629,7 @@ public sealed partial class Guard : IDisposable
             // The certificate is read once, so every round decides on the same workload.
             string? peer = PeerOf(checkedCall);
             return Decide(Input(credential, w => checkedCall.Write(w, peer)), checkedCall.LivePass, true, arguments, job: jobArguments,
-                signed: new(credential, checkedCall.LivePass, checkedCall.SessionProof));
+                signed: new(credential, checkedCall.LivePass, checkedCall.SessionProof, after));
         }, Plain(checkedCall));
     }
 
@@ -644,6 +647,14 @@ public sealed partial class Guard : IDisposable
             return Decide(Input(credential, w => call.Write(w, peer, withAmount: false)), call.LivePass, call.Consume, default, amount,
                 job: call.JobArguments(), signed: new(credential, call.LivePass, call.SessionProof));
         }, Plain(call));
+
+    /// <summary>
+    /// The A2A extension of Vouch Protocol. An agent card that declares it holds its credential in the
+    /// <c>params</c> of that declaration, and a signed call goes in the <c>metadata</c> of an A2A message
+    /// under it.
+    /// </summary>
+    public const string A2AExtensionUri =
+        "https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md";
 
     /// <summary>
     /// Whether the credential of an A2A agent card is good for the card. A card is shown to many, so its
@@ -1216,6 +1227,11 @@ public sealed partial class Guard : IDisposable
                     if (!AuditReady()) return Decision.AuditNotWritten(null);
                     now = Later(now);
                     taken = TakeJob(answer.GetProperty("take"), jobArguments, now, signed);
+                    // Counted a moment ago by another guard of the same tool, in this very store. Without a store
+                    // of their own, two guards count in the same folder store.
+                    if (LimitRules.TextIfAny(taken["answer"]) == "already_used"
+                        && signed?.After?.Any(g => ReferenceEquals(g._jobStore, _jobStore)) == true)
+                        taken = new JsonObject { ["answer"] = "allowed" };
                     break;
                 case "fetch":
                     Fetch(answer.GetProperty("fetch"), livePass, answers, spent, amount);
@@ -1238,7 +1254,7 @@ public sealed partial class Guard : IDisposable
                     // A call the trail cannot record is refused before its credential is used up, so it
                     // can be sent again.
                     if (!AuditReady()) return Decision.AuditNotWritten(Decision.Read(answer.GetProperty("ifUsed"), arguments));
-                    if (MarkUsed(answer, now) is { } notFirst) return notFirst;
+                    if (MarkUsed(answer, now, signed?.After?.Any(g => ReferenceEquals(g._store, _store)) == true) is { } notFirst) return notFirst;
                     marked = true;
                     break;
                 case "done":
@@ -1324,8 +1340,11 @@ public sealed partial class Guard : IDisposable
         };
     }
 
-    /// <summary>A signed call as it came: its credential, live pass and session proof, each as JSON or null.</summary>
-    private sealed record SignedCall(string? Credential, string? LivePass, string? SessionProof);
+    /// <summary>
+    /// A signed call as it came: its credential, live pass and session proof, each as JSON or null, and the other
+    /// guards of the same tool that let this very credential through a moment ago.
+    /// </summary>
+    private sealed record SignedCall(string? Credential, string? LivePass, string? SessionProof, IReadOnlyCollection<Guard>? After = null);
 
     /// <summary>Get what the core asks for. What cannot be had is null, never left out, and the core refuses a call that needs it.</summary>
     private void Fetch(JsonElement wanted, string? livePass, JsonObject answers, Stopwatch spent, Func<double?>? amount)
@@ -1404,8 +1423,10 @@ public sealed partial class Guard : IDisposable
     /// <summary>
     /// Mark the credential used. Null on its first use, else the core's answer for what
     /// the store said. A job's mark has no decision for a first use: the core is asked again.
+    /// <paramref name="before"/>: another guard of the same tool marked it in this very store a
+    /// moment ago, which is no second use.
     /// </summary>
-    private Decision? MarkUsed(JsonElement answer, DateTimeOffset now)
+    private Decision? MarkUsed(JsonElement answer, DateTimeOffset now, bool before = false)
     {
         JsonElement replay = answer.GetProperty("replay");
         string? key = replay.GetProperty("key").GetString();
@@ -1429,7 +1450,7 @@ public sealed partial class Guard : IDisposable
         {
             return failed;
         }
-        if (!firstUse) return used;
+        if (!firstUse && !before) return used;
         if (Later(now) > expiresAt) throw new InvalidOperationException(Ended);
         // A binding may end while the store is asked.
         if (answer.TryGetProperty("bindingUntil", out JsonElement until) && (Later(now) - DateTimeOffset.UnixEpoch).TotalSeconds > until.GetDouble())

@@ -9,6 +9,7 @@ import (
 	"math"
 	"net"
 	neturl "net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -199,9 +200,11 @@ func (p GuardPolicy) tierSettings(name string) (GuardTier, string) {
 
 // postQuantumRequired reports whether the policy requires a post-quantum
 // proof of issuer: requirePostQuantum, a pinned post-quantum key, or a
-// requireSuites entry other than eddsa-jcs-2022.
-func (p GuardPolicy) postQuantumRequired(issuer string) bool {
-	if p.requirePostQuantum() {
+// requireSuites entry other than eddsa-jcs-2022. Under a job card whose owner
+// is pinned (cardPinned), requirePostQuantum asks both proofs of the card, not
+// of the call.
+func (p GuardPolicy) postQuantumRequired(issuer string, cardPinned bool) bool {
+	if p.requirePostQuantum() && !cardPinned {
 		return true
 	}
 	if pin := p.Keys[issuer]; pin.MLDSA != "" || pin.SLHDSA128 != "" {
@@ -215,13 +218,15 @@ func (p GuardPolicy) postQuantumRequired(issuer string) bool {
 	return false
 }
 
-// carriesPostQuantumProof reports whether the credential carries a proof of a
-// suite other than eddsa-jcs-2022, as the core counts its proofs
-// (ProofSuites). Proofs the core counts none of are read as one that does.
-func carriesPostQuantumProof(credential map[string]any) bool {
+// checkedPostQuantumProof reports whether the credential was checked with a
+// proof of a suite other than eddsa-jcs-2022, as the core counts its proofs
+// (ProofSuites). mldsaChecked is false when this guard has no ML-DSA key for
+// the caller, so that proof was left unchecked. Proofs the core counts none of
+// are read as one that was checked.
+func checkedPostQuantumProof(credential map[string]any, mldsaChecked bool) bool {
 	suites := ProofSuites(credential)
 	for _, suite := range suites {
-		if suite != CryptosuiteEddsaJcs2022 {
+		if suite != CryptosuiteEddsaJcs2022 && (mldsaChecked || !strings.HasPrefix(suite, "mldsa")) {
 			return true
 		}
 	}
@@ -374,6 +379,9 @@ type GuardCall struct {
 	// then runs on a call that is otherwise allowed, before the credential is
 	// marked used: a decision it returns is the answer instead.
 	then func(allowed GuardDecision) *GuardDecision
+	// after is this call as other guards of the same tool let it through a
+	// moment ago, with this very credential, or nil. Only SignTools sets it.
+	after *checkedCall
 	// What the log line shows in place of Resource: a text of the server's own
 	// (logResource), and the digest of the call's arguments, shown on a refused
 	// line as it is (logArgs).
@@ -383,6 +391,11 @@ type GuardCall struct {
 	// jobResource is the job call resource the credential claims for exactly
 	// these arguments, or "".
 	jobResource string
+	// takes is the names of the arguments the tool takes, nil when they are
+	// not known: a call under a job card is held to them. takesAny: the tool
+	// takes others too, or does not say.
+	takes    []string
+	takesAny bool
 }
 
 // PeerCheck is an extra check on who is calling, run after the credential
@@ -1083,11 +1096,13 @@ func (g *Guard) decideCall(raw any, call GuardCall) GuardDecision {
 	if g.peer != nil {
 		// The caller's workload must be the one the verified issuer bound
 		// itself to (spiffe.Bindings).
+		// The binding is held to the rule its issuer's call was checked under.
 		// Post-quantum asked of this issuer means a binding counts only with
 		// both proofs, the ML-DSA one under the key of this call.
+		mldsaChecked := !slices.Contains(checked.notChecked, passport.Issuer)
 		keys := PeerKeys{
 			Ed25519: issuerKey, MLDSA: issuerMLDSA,
-			PostQuantum: p.postQuantumRequired(passport.Issuer) || carriesPostQuantumProof(credential),
+			PostQuantum: p.postQuantumRequired(passport.Issuer, cardPinned) || checkedPostQuantumProof(credential, mldsaChecked),
 		}
 		presented := call.SpiffeBinding
 		var detail string
@@ -1221,7 +1236,7 @@ func (g *Guard) decideCall(raw any, call GuardCall) GuardDecision {
 				if !g.auditReady() {
 					return g.auditNotReady(shown)
 				}
-				if d, refused := g.markUsed(passport, ended, shown); refused {
+				if d, refused := g.markUsed(passport, ended, shown); refused && !(d.Reason == GuardReasonAlreadyUsed && call.after.marked(g)) {
 					return d
 				}
 				jobDone["marked"] = true
@@ -1237,7 +1252,11 @@ func (g *Guard) decideCall(raw any, call GuardCall) GuardDecision {
 				if !g.auditReady() {
 					return g.auditNotReady(shown)
 				}
-				jobDone["taken"] = g.jobTake(job, call, text)
+				taken := g.jobTake(job, call, text)
+				if taken["answer"] == "already_used" && call.after.counted(g) {
+					taken = map[string]any{"answer": "allowed"}
+				}
+				jobDone["taken"] = taken
 				counted, _ = job["check"].(map[string]any)
 			default:
 				break steps

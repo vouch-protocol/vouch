@@ -117,7 +117,7 @@ test_calls: test_calls.cpp ../include/vouch_call.hpp ../include/vouch.hpp
 
 # Job cards: the shared vectors and the guard's count, with every warning an
 # error, and then with the checks for memory faults.
-JOB_DEPS = test_job.cpp ../include/vouch_job.hpp ../include/vouch_trust.hpp ../include/vouch_json.hpp ../include/vouch_guard.hpp ../include/vouch_governor.hpp ../include/vouch.hpp ../include/vouch_core.h
+JOB_DEPS = test_job.cpp ../include/vouch_call.hpp ../include/vouch_job.hpp ../include/vouch_trust.hpp ../include/vouch_json.hpp ../include/vouch_guard.hpp ../include/vouch_governor.hpp ../include/vouch.hpp ../include/vouch_core.h
 
 test_job: $(JOB_DEPS)
 	$(CXX) $(CXXFLAGS) -Werror -pthread test_job.cpp -o $@ $(LDFLAGS)

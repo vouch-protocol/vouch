@@ -245,21 +245,38 @@ public sealed class HeartbeatSession
     }
 
     /// <summary>The next heartbeat, signed. Send it to the vitals service.</summary>
-    public JsonObject Build()
+    public JsonObject Build() => Build(end: false);
+
+    // With end, the session's last heartbeat.
+    internal JsonObject Build(bool end)
     {
         lock (_lock)
         {
             var (commitment, reveal, fresh) = _chain.Peek();
-            JsonObject built = Step(new JsonObject
+            var request = new JsonObject
             {
                 ["type"] = "build",
                 ["now"] = HeartbeatCore.Now(),
                 ["commitment"] = commitment,
                 ["reveal"] = reveal,
-            });
-            JsonObject heartbeat = Finish(built);
+            };
+            if (end) request["end"] = true;
+            JsonObject heartbeat = Finish(Step(request));
             _chain.Keep(fresh);
             return heartbeat;
+        }
+    }
+
+    // Give a session that opens under a job card its key, before its first
+    // heartbeat is built. last is the last key; gives back the session's.
+    internal JsonNode? KeyFor(JsonObject card, JsonNode? last)
+    {
+        lock (_lock)
+        {
+            JsonObject made = Job.Ask("job.sessionKeyFor", ("agent", _state), ("card", card.DeepClone()), ("last", last?.DeepClone()));
+            if (made["event"] is not JsonObject step) return last;
+            KeepStep((JsonObject)step.DeepClone());
+            return made["key"]?.DeepClone();
         }
     }
 
@@ -464,11 +481,15 @@ public partial class AgentIdentity
         public Thread? Timer;
         public ManualResetEventSlim? Stop;
         public bool Resend;
+        public readonly object JobLock = new();  // taken before the session's own lock
+        public JobBeats? Job;
     }
 
     private static readonly object BeatsLock = new();
     private static readonly Dictionary<string, Beats> BeatsByDid = new(StringComparer.Ordinal);
     private static readonly Dictionary<string, string> EndedSessions = new(StringComparer.Ordinal);
+    // The key of each of those that had one.
+    private static readonly Dictionary<string, JsonNode> EndedKeys = new(StringComparer.Ordinal);
 
     // The raw signature of the bytes a heartbeat rule hands back to sign.
     internal byte[] SignBytes(byte[] input)
@@ -535,6 +556,9 @@ public partial class AgentIdentity
     /// service's answer.
     /// </summary>
     public void StartHeartbeats(string did, Func<JsonObject, JsonObject> send, double every = 60, Action<string>? onProblem = null)
+        => StartBeats(did, send, every, onProblem, null);
+
+    private void StartBeats(string did, Func<JsonObject, JsonObject> send, double every, Action<string>? onProblem, JobBeats? job)
     {
         if (!(double.IsFinite(every) && every > 0))
             throw new VouchException("every must be a number of seconds above 0");
@@ -546,6 +570,11 @@ public partial class AgentIdentity
             Beats beats = BeatsFor(new[] { did });
             if (beats.Timer is not null) throw new VouchException("This agent's heartbeats already run on a timer");
             beats.Stop = stop;
+            if (job is not null)
+            {
+                job.Key = EndedKeys.GetValueOrDefault(_did);
+                beats.Job = job;
+            }
             beats.Timer = new Thread(() =>
             {
                 try
@@ -595,6 +624,13 @@ public partial class AgentIdentity
     {
         try
         {
+            if (!beats.Resend)
+            {
+                lock (beats.JobLock)
+                {
+                    if (beats.Job is JobBeats job) job.Key = beats.Session.KeyFor(job.Card, job.Key);
+                }
+            }
             JsonObject heartbeat = beats.Resend ? beats.Session.Retry() : beats.Session.Build();
             JsonObject answer;
             try
@@ -637,7 +673,12 @@ public partial class AgentIdentity
         // A handler on the timer's own thread may stop it: that thread ends by itself.
         if (beats.Timer is not null && beats.Timer != Thread.CurrentThread) beats.Timer.Join();
         string ended = beats.Session.SessionId;
-        lock (BeatsLock) EndedSessions[_did] = ended;
+        JsonNode? key = LastJobBeat(beats, ended);
+        lock (BeatsLock)
+        {
+            EndedSessions[_did] = ended;
+            if (key is not null) EndedKeys[_did] = key;
+        }
     }
 
     /// <summary>The latest live pass the heartbeat timer got, while it is valid, or null.</summary>

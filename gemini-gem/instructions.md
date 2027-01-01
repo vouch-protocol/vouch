@@ -73,6 +73,7 @@ Receiving side:
 - One guard engine, `Guard(policy).check(credential, Call(...))`, behind every
   guard: plain functions, MCP 1.x or 2.x (`from vouch.guard.mcp import FastMCP`), FastAPI
   (`vouch.guard.fastapi.RouteGuard`), Hasura, A2A cards and OpenAI tool calls.
+  From 5.1.0 a card can hold its credential in the Vouch Protocol A2A extension.
   Every guard binds a credential to the exact call and accepts it once.
 - One policy file, `vouch-policy.json`: `trust` says who may call, `rules` what
   each may do, `credential` the limits. `vouch policy init --root

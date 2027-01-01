@@ -20,6 +20,10 @@ public partial class GuardVectorTests
     private static string Name(JsonObject one) => one["name"]!.GetValue<string>();
 
     [Fact]
+    public void TheA2AExtensionHasTheSharedName()
+        => Assert.Equal(Vector("agent-card/vector.json")["extension"]!.GetValue<string>(), Guard.A2AExtensionUri);
+
+    [Fact]
     public void AnUnreadableCardIsRefused()
     {
         foreach (JsonObject one in Cases(Vector("agent-card/vector.json"), "unreadable"))
@@ -29,6 +33,64 @@ public partial class GuardVectorTests
             Assert.False(got.Allowed, Name(one));
             Assert.Null(host.Marked);
         }
+    }
+
+    [Fact]
+    public void ACardIsSignedAsTheVectorSays()
+    {
+        foreach (JsonObject one in Cases(Vector("agent-card/vector.json"), "signing"))
+        {
+            var agent = AgentIdentity.Load(one["issuer"]!.GetValue<string>(), one["seed"]!.GetValue<string>(), one["publicKey"]!.GetValue<string>());
+            var options = new AgentCardOptions { ParentCredential = one["parentCredential"]?.ToJsonString(), PostQuantum = false };
+            string card = one["card"]!.GetValue<string>();
+            if (one["error"] is JsonNode error)
+            {
+                Assert.Equal(error.GetValue<string>(), Assert.Throws<VouchException>(() => agent.SignAgentCard(card, options)).Message);
+                continue;
+            }
+            JsonNode signed = JsonNode.Parse(agent.SignAgentCard(card, options))!;
+            JsonNode place = signed["vouchCredential"] is null
+                ? signed["capabilities"]!["extensions"]!.AsArray().First(e => e!["uri"]!.GetValue<string>() == Guard.A2AExtensionUri)!["params"]!
+                : signed;
+            Assert.True(Same(place["vouchCredential"]!["credentialSubject"]!["intent"], one["intent"]), Name(one));
+            place["vouchCredential"] = new JsonObject { ["id"] = "urn:example:credential" };
+            Assert.True(Same(signed, JsonNode.Parse(one["signed"]!.GetValue<string>())), Name(one));
+        }
+    }
+
+    [Fact]
+    public void TheGuardTakesASignedCardAndRefusesAChangedOne()
+    {
+        var agent = AgentIdentity.Create();
+        var company = AgentIdentity.Create();
+        Guard Trusting(JsonObject trust) => new(Policy.FromJson(new JsonObject
+        {
+            ["version"] = 1,
+            ["target"] = "files",
+            ["trust"] = trust,
+            ["rules"] = JsonNode.Parse("""[{"did":"*","allow":[{"action":"operate","target":"*","resource":"a2a:agent-card"}]}]"""),
+        }.ToJsonString()), new GuardOptions { Log = _ => { } });
+        Guard peer = Trusting(new JsonObject { ["keys"] = PinnedKeys.Node(agent) });
+        Guard rooted = Trusting(new JsonObject { ["keys"] = PinnedKeys.Node(company), ["roots"] = new JsonArray(company.Did) });
+        const string url = "https://agents.acme.example/a2a";
+        // The grant names the agent's second key, so the guard knows the company alone.
+        var under = new AgentCardOptions { ParentCredential = company.Delegate(agent.AgentLine(), "operate", url, "a2a:agent-card") };
+        string anotherKey = agent.Did + company.AgentLine().Substring(company.Did.Length);
+        var another = new AgentCardOptions { ParentCredential = company.Delegate(anotherKey, "operate", url, "a2a:agent-card") };
+        Assert.Contains("key", Assert.Throws<VouchException>(() => agent.SignAgentCard("{\"url\":\"" + url + "\"}", another)).Message);
+        var declares = new JsonObject
+        {
+            ["url"] = url,
+            ["capabilities"] = new JsonObject { ["extensions"] = new JsonArray(new JsonObject { ["uri"] = Guard.A2AExtensionUri }) },
+        };
+        foreach (string card in new[] { new JsonObject { ["url"] = url }.ToJsonString(), declares.ToJsonString() })
+            foreach ((Guard gate, string signed) in new[] { (peer, agent.SignAgentCard(card)), (rooted, agent.SignAgentCard(card, under)) })
+            {
+                Assert.True(gate.CheckAgentCard(signed).Allowed);
+                JsonNode changed = JsonNode.Parse(signed)!;
+                changed["name"] = "Other";
+                Assert.False(gate.CheckAgentCard(changed.ToJsonString()).Allowed);
+            }
     }
 
     [Fact]

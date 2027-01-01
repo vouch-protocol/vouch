@@ -45,9 +45,19 @@ pub trait ReplayStore: Send + Sync {
     ///
     /// Both times are seconds since 1970.
     fn check_and_mark(&self, key: &str, expires_at: f64, now: f64) -> Result<bool, BoxError>;
+
+    /// Which store this is: its address, compared and never read.
+    #[doc(hidden)]
+    fn place(&self) -> *const () {
+        std::ptr::from_ref(self).cast()
+    }
 }
 
 impl<S: ReplayStore + ?Sized> ReplayStore for Arc<S> {
+    fn place(&self) -> *const () {
+        (**self).place()
+    }
+
     fn check_and_mark(&self, key: &str, expires_at: f64, now: f64) -> Result<bool, BoxError> {
         (**self).check_and_mark(key, expires_at, now)
     }

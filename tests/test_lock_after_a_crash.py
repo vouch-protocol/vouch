@@ -337,7 +337,7 @@ def test_typescript_goes_on_after_a_python_container_that_was_killed(folder, env
         _end(inner)
         swap = {"op": "swap", "path": str(path), "key": "k", "old": "0", "new": "1"}
         if not shutil.which("flock", path="/usr/bin:/bin"):
-            _aged(folder / LOCK, 660)
+            _aged(folder / LOCK, 61)
         assert _ts([swap], tmp_path) == [{"swapped": True}]
     assert FileLimitStore(path).read("k") == "1"
 
@@ -357,11 +357,11 @@ def test_a_typescript_container_that_was_killed_holds_no_one_up_after_ten_minute
             lock = folder / LOCK
             new = str(int(old) + 1)
             # It may still run, as far as anyone can tell.
-            _aged(lock, 540)
-            with pytest.raises(LimitStoreError, match="by itself 10 minutes after") as no:
+            _aged(lock, 20)
+            with pytest.raises(LimitStoreError, match="by itself a minute after") as no:
                 FileLimitStore(path, wait_seconds=0.5).swap("k", old, new, None)
             assert str(lock) in str(no.value)
-            _aged(lock, 660)
+            _aged(lock, 61)
             if ts:
                 assert _ts([{**swap, "old": old, "new": new}], tmp_path) == [{"swapped": True}]
             else:

@@ -146,10 +146,97 @@ final class GuardExtrasTests: XCTestCase {
     }
 
     func testEveryAgentCardOfTheSharedVectors() throws {
-        XCTAssertGreaterThan(try decisions("agent-card/vector.json"), 120)
+        XCTAssertGreaterThan(try decisions("agent-card/vector.json"), 195)
+        let named = try JsonReader.read(sharedVector("agent-card/vector.json"))["extension"]
+        XCTAssertEqual(named?.string, Guard.a2aExtensionURI)
         for item in try JsonReader.read(sharedVector("agent-card/vector.json"))["unreadable"]!.array {
             let made = try makeCase(item)
             XCTAssertFalse(made.gate.checkAgentCard(item["card"]!.string!).allowed, item["name"]!.string!)
+        }
+    }
+
+    /// A signed card with `credential` in place of its own, and what its own says.
+    private func swapped(_ card: String, _ credential: String) throws -> (card: String, intent: String) {
+        var whole = try JSONSerialization.jsonObject(with: Data(card.utf8)) as! [String: Any]
+        let standIn = try JSONSerialization.jsonObject(with: Data(credential.utf8))
+        func intent(_ holder: [String: Any]) throws -> String {
+            let subject = (holder["vouchCredential"] as! [String: Any])["credentialSubject"] as! [String: Any]
+            return try AgentIdentity.jsonText(subject["intent"]!)
+        }
+        if whole["vouchCredential"] != nil {
+            let said = try intent(whole)
+            whole["vouchCredential"] = standIn
+            return (try AgentIdentity.jsonText(whole), said)
+        }
+        var capabilities = whole["capabilities"] as! [String: Any]
+        var entries = capabilities["extensions"] as! [[String: Any]]
+        let at = entries.firstIndex { $0["uri"] as? String == Guard.a2aExtensionURI }!
+        var params = entries[at]["params"] as! [String: Any]
+        let said = try intent(params)
+        params["vouchCredential"] = standIn
+        entries[at]["params"] = params
+        capabilities["extensions"] = entries
+        whole["capabilities"] = capabilities
+        return (try AgentIdentity.jsonText(whole), said)
+    }
+
+    func testACardIsSignedAsTheVectorSays() throws {
+        for item in try JsonReader.read(sharedVector("agent-card/vector.json"))["signing"]!.array {
+            let name = item["name"]!.string!
+            let agent = AgentIdentity.load(
+                did: item["issuer"]!.string!, seed: Data(base64Encoded: item["seed"]!.string!)!,
+                publicKey: Data(base64Encoded: item["publicKey"]!.string!)!)
+            let parent = item["parentCredential"]!.members == nil && item["parentCredential"]!.array.isEmpty
+                ? nil : item["parentCredential"]!.text
+            let options = AgentCardOptions(parentCredential: parent, postQuantum: false)
+            if let error = item["error"]?.string {
+                XCTAssertThrowsError(try agent.signAgentCard(item["card"]!.string!, options: options), name) {
+                    guard case VouchError.Core(let message) = $0 else { return XCTFail(name) }
+                    XCTAssertEqual(message, error, name)
+                }
+                continue
+            }
+            let got = try swapped(
+                agent.signAgentCard(item["card"]!.string!, options: options), #"{"id":"urn:example:credential"}"#)
+            XCTAssertTrue(try VJ.same(VJ.parse(got.intent), VJ.parse(item["intent"]!.text), 0), name)
+            XCTAssertTrue(try VJ.same(VJ.parse(got.card), VJ.parse(item["signed"]!.string!), 0), name)
+        }
+    }
+
+    func testTheGuardTakesASignedCardAndRefusesAChangedOne() throws {
+        let agent = try AgentIdentity.create()
+        let company = try AgentIdentity.create()
+        func trusting(_ trust: String) throws -> Guard {
+            let policy = "{\"version\":1,\"target\":\"files\",\"trust\":{\(trust)},"
+                + #""rules":[{"did":"*","allow":[{"action":"operate","target":"*","resource":"a2a:agent-card"}]}]}"#
+            return try Guard(
+                Policy.parse(policy, source: "<test>"), replayStore: MemoryReplayStore(), log: { _ in })
+        }
+        let peer = try trusting("\"keys\":\(try PinnedKeys.text(agent))")
+        let rooted = try trusting(
+            "\"keys\":\(try PinnedKeys.text(company)),\"roots\":[\"\(company.did)\"]")
+        let url = "https://agents.acme.example/a2a"
+        let under = AgentCardOptions(
+            parentCredential: try company.delegate(
+                // The grant names the agent's second key, so the guard knows the company alone.
+                to: agent.agentLine(), action: "operate", target: url, resource: "a2a:agent-card"))
+        let anotherKey = agent.did + String(try company.agentLine().dropFirst(company.did.count))
+        let another = AgentCardOptions(
+            parentCredential: try company.delegate(
+                to: anotherKey, action: "operate", target: url, resource: "a2a:agent-card"))
+        XCTAssertThrowsError(try agent.signAgentCard("{\"url\":\"\(url)\"}", options: another)) {
+            XCTAssertTrue(said($0).contains("key"), said($0))
+        }
+        let declares = "{\"url\":\"\(url)\",\"capabilities\":{\"extensions\":[{\"uri\":\"\(Guard.a2aExtensionURI)\"}]}}"
+        for card in ["{\"url\":\"\(url)\"}", declares] {
+            let both = [
+                (peer, try agent.signAgentCard(card)), (rooted, try agent.signAgentCard(card, options: under)),
+            ]
+            for (gate, signed) in both {
+                XCTAssertTrue(gate.checkAgentCard(signed).allowed)
+                let changed = try JsonReader.read(signed).with("name", .string("Other")).text
+                XCTAssertFalse(gate.checkAgentCard(changed).allowed)
+            }
         }
     }
 

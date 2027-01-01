@@ -353,7 +353,7 @@ Each framework has an extra of the same name on the one package. Each one issues
 - **`vouch-protocol[langchain]`** signs each LangChain tool call, sync or async, before the tool runs.
 - **`vouch-protocol[langgraph]`** signs LangGraph tool calls and graph nodes, so a signed trail runs across the whole graph.
 - **`vouch-protocol[crewai]`** a CrewAI tool, with supervisor-to-worker delegation that can only narrow authority, never widen it.
-- **`vouch-protocol[a2a]`** binds an A2A (Agent2Agent) Agent Card to an identity, so two agents can verify each other before they collaborate.
+- **`vouch-protocol[a2a]`** binds an A2A (Agent2Agent) Agent Card to an identity, so two agents can verify each other before they collaborate. It is an A2A extension: see [the guide](docs/interop/a2a-extension-v1.md).
 - **`vouch-protocol[openai]`** signs OpenAI function calls and checks them on the other side.
 - **`vouch-protocol[agent-framework]`**, **`[pydantic-ai]`**, **`[strands]`**, **`[llama-index]`** and **`[claude-agent-sdk]`** sign every tool call in Microsoft Agent Framework, Pydantic AI, AWS Strands Agents, LlamaIndex and the Claude Agent SDK. They don't run a tool unsigned on their own: a call that cannot be signed answers the model with the reason. See [docs/integrations/agent-frameworks.md](docs/integrations/agent-frameworks.md).
 - **Vercel AI SDK** and **Mastra** (TypeScript): `signAiSdkTools` and `signMastraTools` sign each tool before it runs.
@@ -855,6 +855,8 @@ from vouch.guard.a2a import check_agent_card
 
 decision = check_agent_card(guard, signed_card)
 ```
+
+A card can hold its credential in an A2A extension, and an A2A message can carry a signed call. [The guide](docs/interop/a2a-extension-v1.md) has an example you can run.
 
 For TypeScript, the same engine ships in the SDK (`Guard`, `checkRequest`, `requireGuard`), and `@vouch-protocol-official/mcp-guard` is the thin adapter for MCP servers.
 

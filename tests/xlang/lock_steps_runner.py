@@ -5,8 +5,10 @@ it reads, and answers ``ok`` or ``error <why>``.
 
 A line is a name that no other change has. ``kind`` is what is changed in the
 folder: ``limits`` (the limit file), ``job`` (the job counter), ``revoked``
-(``vouch revoke`` in Python), ``core`` (the same in the Rust core) or
-``epochs`` (the MCP signer's record). ``limits`` and ``job`` are the Rust core.
+(``vouch revoke`` in Python), ``core`` (the same in the Rust core), ``epochs``
+(the MCP signer's record), ``trail`` (the audit trail in Python) or
+``trail-core`` (the same in the Rust core). ``limits`` and ``job`` are the Rust
+core.
 """
 
 import hashlib
@@ -88,6 +90,22 @@ def changer(kind, folder):
             said = mcp_signer.create_authority_state(1, subject_did=f"did:web:{name}.example")
             if not said.startswith("{"):
                 raise RuntimeError(said)
+
+    elif kind == "trail":
+        from vouch.accountability.audit_trail import AuditTrail
+
+        add = AuditTrail(os.path.join(folder, "audit.jsonl")).append
+
+    elif kind == "trail-core":
+        from vouch import _corecall
+
+        asked = {"fn": "record", "path": os.path.join(folder, "audit.jsonl"), "policyId": "p"}
+        asked.update(now="2026-12-28T12:05:00Z", decision={"allowed": True, "reason": "ok"})
+
+        def add(name):
+            said = _corecall.call("guard_audit", {**asked, "call": {"action": name}})
+            if said["written"] is not True:
+                raise RuntimeError(str(said))
 
     else:
         raise SystemExit(f"no such kind: {kind}")

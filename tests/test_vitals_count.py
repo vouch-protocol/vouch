@@ -518,7 +518,8 @@ def test_vouch_vitals_counter_counts_under_its_own_did(keystore, tmp_path):
         with pytest.raises(ValueError, match="job_counted_elsewhere"):
             VitalsJobStore(url, vitals=did, store_id=did).stop(sign_stop(owner, card), card)
     # A restart counts in the same store.
-    os.close(vitals_server._HELD_DATA_DIRS.pop(str(data.resolve())))
+    for fd in vitals_server._HELD_DATA_DIRS.pop(str(data.resolve())):
+        os.close(fd)
     again, same = vitals_server.build_vitals(parse(*flags, "--data-dir", str(data)))
     assert same == did and again.state.counter.store_id == did
 
