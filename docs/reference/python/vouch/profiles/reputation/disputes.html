@@ -128,7 +128,7 @@ the disputed receipt is excluded from scoring and from the evidence Merkle root.
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">build_dispute</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">challenger_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">receipt</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">reason</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">valid_from</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">build_dispute</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">challenger_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">receipt</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">reason</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">valid_from</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -137,6 +137,8 @@ the disputed receipt is excluded from scoring and from the evidence Merkle root.
             <div class="docstring"><p>Challenge a specific receipt, binding to its id, content digest and claim:
 what it says, the same for a copy its issuer signs again under a new id or
 date.</p>
+
+<p><code>post_quantum=False</code> signs with the Ed25519 key alone.</p>
 </div>
 
 
@@ -145,13 +147,15 @@ date.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">build_dispute_resolution</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">arbiter_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">dispute</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">upheld</span><span class="p">:</span> <span class="nb">bool</span>,</span><span class="param">	<span class="n">rationale</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_from</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">build_dispute_resolution</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">arbiter_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">dispute</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">upheld</span><span class="p">:</span> <span class="nb">bool</span>,</span><span class="param">	<span class="n">rationale</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_from</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#build_dispute_resolution"></a>
     
             <div class="docstring"><p>Uphold or dismiss a dispute, signed by an arbiter.</p>
+
+<p><code>post_quantum=False</code> signs with the Ed25519 key alone.</p>
 </div>
 
 
@@ -160,26 +164,40 @@ date.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_dispute</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">dispute</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>, </span><span class="param"><span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">):</span></span>
+        <span class="name">verify_dispute</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">dispute</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">):</span></span>
 
         
     </div>
     <a class="headerlink" href="#verify_dispute"></a>
     
-    
+            <div class="docstring"><p>Check a DisputeCredential. Returns (ok, subject).</p>
+
+<p><code>public_key</code> is the issuer's Ed25519 key. With its ML-DSA key in
+<code>mldsa_public_key</code> (raw bytes or a "u" Multikey) both proofs must be good.
+<code>require_post_quantum=False</code> checks the Ed25519 proof alone, for a record
+made with an older version.</p>
+</div>
+
 
                 </section>
                 <section id="verify_dispute_resolution">
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_dispute_resolution</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">resolution</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>, </span><span class="param"><span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">):</span></span>
+        <span class="name">verify_dispute_resolution</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">resolution</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">):</span></span>
 
         
     </div>
     <a class="headerlink" href="#verify_dispute_resolution"></a>
     
-    
+            <div class="docstring"><p>Check a DisputeResolution. Returns (ok, subject).</p>
+
+<p><code>public_key</code> is the issuer's Ed25519 key. With its ML-DSA key in
+<code>mldsa_public_key</code> (raw bytes or a "u" Multikey) both proofs must be good.
+<code>require_post_quantum=False</code> checks the Ed25519 proof alone, for a record
+made with an older version.</p>
+</div>
+
 
                 </section>
     </main>

@@ -95,7 +95,9 @@ folder, so it outlives a restart, and a log that was changed, cut, deleted
 or put back from before stops the vitals service from starting: a freeze
 that cannot be read is never taken as no freeze. Only the owner's signed
 word lifts a freeze, and the line that lifts it keeps that word, checked
-again at each start.</p>
+again at each start with the owner's pinned keys, else with the ones its DID
+says it has. A word that no longer checks out, such as after the owner
+changed its key, lifts nothing: the freeze stays, and the log says so.</p>
 </div>
 
                 
@@ -145,19 +147,26 @@ freeze it names, so the new one stays.</p>
 <ul>
 <li><strong>path:</strong>  the log each freeze and unfreeze is written to
 (<code><a href="../job/signed_log.html">vouch.job.signed_log</a></code>), or None to keep them in memory only.</li>
-<li><strong>signer:</strong>  the vitals service's Signer (Ed25519), which signs the log.
+<li><strong>signer:</strong>  the vitals service's Signer, which signs the log with both keys.
 Needed with a file.</li>
 <li><strong>owner_key:</strong>  <code>did -&gt; Ed25519PublicKey</code> for owners that are not
-did:key, to check each unfreeze word again at start.</li>
+did:key and not pinned, to check each unfreeze word again at start.</li>
 <li><strong>anchor_folder:</strong>  the job counter's store folder, which keeps a second
 signed copy of the log's head. Needed with a file.</li>
+<li><strong>owner_keys:</strong>  the owners' pinned keys, as the job counter takes them:
+<code>{did: {"ed25519": "z...", "mldsa": "u..."}}</code>. A pinned ML-DSA key
+always needs its proof.</li>
+<li><strong>post_quantum:</strong>  sign the log with both keys, Ed25519 and ML-DSA. False uses
+the Ed25519 key alone.</li>
+<li><strong>require_post_quantum:</strong>  False reads a log made with an older version, which has one
+signature, and signs it again with both.</li>
 </ul>
 
 <h6 id="raises">Raises:</h6>
 
 <ul>
 <li><strong>ValueError:</strong>  the log, its head or its anchor is not as this vitals
-service wrote it, or an unfreeze in it does not check out.</li>
+service wrote it.</li>
 </ul>
 </div>
 
@@ -165,7 +174,7 @@ service wrote it, or an unfreeze in it does not check out.</li>
                             <div id="JobFreezes.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">JobFreezes</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">path</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">owner_key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">anchor_folder</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">JobFreezes</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">path</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">owner_key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">anchor_folder</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">owner_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span>)</span>
 
         
     </div>

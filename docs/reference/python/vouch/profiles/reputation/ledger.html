@@ -182,13 +182,19 @@ top; this module is self-hostable and open.</p>
 already in the ledger, or whose content digest (<code><a href="#receipt_digest">receipt_digest()</a></code>) is,
 is a resend of one already admitted: <code><a href="#ReputationLedger.append">append</a></code> ignores it and returns
 False instead of raising, so sending a receipt twice is harmless.</p>
+
+<p><code>resolver</code> gives an issuer's Ed25519 key, and <code>mldsa_key_resolver</code> its
+ML-DSA key, or None when it has none. <code>resolver</code> may also give an
+issuer's own identity, which holds both. Every receipt must carry both
+proofs. <code>require_post_quantum=False</code> checks the Ed25519 proof alone, for
+receipts made with an older version. A lookup that fails refuses the receipt.</p>
 </div>
 
 
                             <div id="ReputationLedger.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">ReputationLedger</span><span class="signature pdoc-code condensed">(<span class="param"><span class="o">*</span>, </span><span class="param"><span class="n">resolver</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]</span>, </span><span class="param"><span class="o">**</span><span class="n">agg_kwargs</span><span class="p">:</span> <span class="n">Any</span></span>)</span>
+        <span class="name">ReputationLedger</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">resolver</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">mldsa_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="o">**</span><span class="n">agg_kwargs</span><span class="p">:</span> <span class="n">Any</span></span>)</span>
 
         
     </div>
@@ -317,7 +323,7 @@ the issuer, or a signature that does not verify.</p>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">apply_resolution</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">resolution</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>, </span><span class="param"><span class="n">arbiter_public_key</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+        <span class="name">apply_resolution</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">resolution</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">arbiter_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">arbiter_mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
 
         
     </div>
@@ -335,6 +341,11 @@ returns False when the ledger holds no matching receipt yet. One that
 names only an id excludes by id. One that names the receipt's claim
 also excludes a copy signed again under a new id or date, even when the
 ledger never sees the disputed receipt itself.</p>
+
+<p>The resolution must carry both proofs, so give the arbiter's ML-DSA key
+in <code>arbiter_mldsa_public_key</code>, or their own identity as
+<code>arbiter_public_key</code>. This ledger's <code>require_post_quantum</code> applies
+here too.</p>
 </div>
 
 
@@ -343,7 +354,7 @@ ledger never sees the disputed receipt itself.</p>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">snapshot</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">agent</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">snapshot</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">agent</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -359,13 +370,15 @@ ledger never sees the disputed receipt itself.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">build_reputation_credential</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">agent</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">score</span><span class="p">:</span> <span class="n"><a href="aggregate.html#ReputationScore">vouch.profiles.reputation.aggregate.ReputationScore</a></span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">evidence_root</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">receipt_count</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_from</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">build_reputation_credential</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">agent</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">score</span><span class="p">:</span> <span class="n"><a href="aggregate.html#ReputationScore">vouch.profiles.reputation.aggregate.ReputationScore</a></span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">evidence_root</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">receipt_count</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_from</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#build_reputation_credential"></a>
     
             <div class="docstring"><p>Issue a signed snapshot of an agent's reputation score.</p>
+
+<p><code>post_quantum=False</code> signs with the Ed25519 key alone.</p>
 </div>
 
 
@@ -399,7 +412,7 @@ They share this digest.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_reputation_credential</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">30</span></span><span class="return-annotation">):</span></span>
+        <span class="name">verify_reputation_credential</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">):</span></span>
 
         
     </div>
@@ -420,6 +433,11 @@ Give a past moment to check a snapshot kept as a record.</li>
 <li><strong>clock_skew_seconds:</strong>  How far the issuer's clock may differ from yours,
 a whole number from 0 to 120. The default is 30, as elsewhere in
 the SDK, so a fresh snapshot from another machine verifies at once.</li>
+<li><strong>mldsa_public_key:</strong>  The issuer's ML-DSA key (raw bytes or a "u"
+Multikey), pinned or from its DID document. The snapshot must
+carry both proofs.</li>
+<li><strong>require_post_quantum:</strong>  Both proofs are needed. False checks the
+Ed25519 one alone, for a record made with an older version.</li>
 </ul>
 
 <h6 id="raises">Raises:</h6>

@@ -75,9 +75,8 @@
                         <div class="docstring"><p>Vouch &lt;-> Amnesia bridge.</p>
 
 <p>Optional integration: when an Amnesia <code>EgressDecision</code> is available, wrap
-it in a Verifiable Credential 2.0 with a Data Integrity proof
-(<code>eddsa-jcs-2022</code>, or with <code>mldsa44-jcs-2024</code> a post-quantum proof set:
-an <code>eddsa-jcs-2022</code> proof and an <code>mldsa44-jcs-2024</code> proof) so that the
+it in a Verifiable Credential 2.0 with two Data Integrity proofs, Ed25519 and
+ML-DSA, so that the
 egress decision becomes a verifiable, replayable audit artifact in the
 broader Vouch ecosystem.</p>
 
@@ -174,7 +173,7 @@ Customers who deploy both gain unified attestations.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">attest_decision</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">decision</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n"><a href="../../vouch.html#Signer">vouch.Signer</a></span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">issuer_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">cryptosuite</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'eddsa-jcs-2022'</span>,</span><span class="param">	<span class="n">contexts</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#AmnesiaEgressAttestation">AmnesiaEgressAttestation</a></span>:</span></span>
+        <span class="name">attest_decision</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">decision</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n"><a href="../../vouch.html#Signer">vouch.Signer</a></span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">issuer_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">cryptosuite</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">contexts</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n"><a href="#AmnesiaEgressAttestation">AmnesiaEgressAttestation</a></span>:</span></span>
 
         
     </div>
@@ -191,13 +190,15 @@ Customers who deploy both gain unified attestations.</p>
 private key.</li>
 <li><strong>issuer_did:</strong>  Optional override for <code>vc.issuer</code>. Defaults to the
 signer's DID.</li>
-<li><strong>cryptosuite:</strong>  <code>eddsa-jcs-2022</code> (classical, the default) or
-<code>mldsa44-jcs-2024</code> (post-quantum: a proof set of an
-<code>eddsa-jcs-2022</code> proof and an <code>mldsa44-jcs-2024</code> proof).</li>
+<li><strong>cryptosuite:</strong>  names the proofs instead of <code>post_quantum</code>:
+<code>mldsa44-jcs-2024</code> for both, or <code>eddsa-jcs-2022</code> for the Ed25519
+proof alone.</li>
 <li><strong>contexts:</strong>  Optional extra <code>@context</code> entries appended to the VC.</li>
 <li><strong>valid_seconds:</strong>  How long the attestation stays valid, in whole seconds
 (<code>validUntil</code>). None (the default) sets no end: an audit record
 stays checkable. The start (<code>validFrom</code>) is the signing time.</li>
+<li><strong>post_quantum:</strong>  sign with two proofs, Ed25519 and ML-DSA. False signs with
+the Ed25519 key alone.</li>
 </ul>
 
 <h6 id="returns">Returns:</h6>
@@ -235,6 +236,13 @@ choice), or <code>valid_seconds</code> is not a whole number above zero.</li>
 
 <p>Returns one <code><a href="#AmnesiaEgressAttestation">AmnesiaEgressAttestation</a></code> per parseable line. Lines that
 cannot be parsed are skipped with a warning.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  the signer cannot sign as asked, for example because it
+holds no ML-DSA key and <code>post_quantum=False</code> was not given.</li>
+</ul>
 </div>
 
 
