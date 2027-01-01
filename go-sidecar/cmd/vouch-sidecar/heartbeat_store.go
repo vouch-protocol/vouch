@@ -32,6 +32,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
@@ -91,10 +92,14 @@ func openBeatStore(dir, did string) (*beatStore, error) {
 			"would fork its session chain, so this sidecar does not start; stop the other one first", did)
 	}
 	s := &beatStore{did: did, path: path, lock: lock}
-	// A temporary file a crash left behind may hold a restart secret.
-	if left, err := filepath.Glob(filepath.Join(dir, ".beat-*")); err == nil {
+	// A temporary file a crash left behind may hold a restart secret. Only
+	// this DID's own temporary files are removed, and only old ones: the
+	// folder is shared, and another DID's sidecar may be writing its own.
+	if left, err := filepath.Glob(filepath.Join(dir, beatTempPrefix(path)+"*")); err == nil {
 		for _, name := range left {
-			_ = os.Remove(name)
+			if info, err := os.Lstat(name); err == nil && time.Since(info.ModTime()) > staleBeatTempAge {
+				_ = os.Remove(name)
+			}
 		}
 	}
 	if s.lineage, err = readBeatFile(path); err != nil {
@@ -185,11 +190,22 @@ func (s *beatStore) save(saved signer.HeartbeatSaved) error {
 	return nil
 }
 
+// staleBeatTempAge is how old a temporary file must be before a new start
+// removes it. A write takes far less, so no live writer still owns it.
+const staleBeatTempAge = 10 * time.Minute
+
+// beatTempPrefix is the name prefix of the temporary files written for
+// path. It carries the DID's file stem, so each DID sweeps only its own.
+func beatTempPrefix(path string) string {
+	base := filepath.Base(path)
+	return ".beat-" + strings.TrimSuffix(base, filepath.Ext(base)) + "-"
+}
+
 // writeBeatFile writes text to path through a temporary file in the same
 // folder, synced, so a crash leaves the old file or the new one.
 func writeBeatFile(path string, text []byte) error {
 	dir := filepath.Dir(path)
-	temp, err := os.CreateTemp(dir, ".beat-*")
+	temp, err := os.CreateTemp(dir, beatTempPrefix(path)+"*")
 	if err != nil {
 		return err
 	}

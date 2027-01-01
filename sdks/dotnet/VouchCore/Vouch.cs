@@ -270,7 +270,8 @@ public static class Vouch
             // grant issuers' ML-DSA keys and the post-quantum setting.
             var request = new System.Text.Json.Nodes.JsonObject
             {
-                ["credential"] = System.Text.Json.Nodes.JsonNode.Parse(credentialJson),
+                // Caller text goes in as one parsed JSON value.
+                ["credential"] = TrustNative.ObjectPart(credentialJson, "credential_json"),
                 ["publicKey"] = options.PublicKeyB64,
                 ["now"] = now,
                 ["clockSkewSeconds"] = options.ClockSkewSeconds,

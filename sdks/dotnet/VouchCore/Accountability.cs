@@ -279,13 +279,20 @@ public sealed class AuditTrail
 
     /// <summary>The state, signed: keep it apart from the trail, so a trail that was cut short shows.</summary>
     public string SignedHead(string signerJson) =>
-        AccountabilityCore.Call(AccountabilityCore.Accountability, "signedHead", "{\"state\":" + State + ",\"signer\":" + signerJson + "}");
+        AccountabilityCore.Call(AccountabilityCore.Accountability, "signedHead", "{\"state\":" + State + ",\"signer\":" + Signer(signerJson) + "}");
 
     /// <summary>The whole trail as one signed document.</summary>
     public string SignedExport(string signerJson)
     {
         var text = JsonNode.Parse(Verify())!["text"] ?? throw new VouchException("the trail does not read, so it is not exported");
-        return AccountabilityCore.Call(AccountabilityCore.Accountability, "signedExport", "{\"text\":" + Text((string)text!) + ",\"signer\":" + signerJson + "}");
+        return AccountabilityCore.Call(AccountabilityCore.Accountability, "signedExport", "{\"text\":" + Text((string)text!) + ",\"signer\":" + Signer(signerJson) + "}");
+    }
+
+    // Caller text goes in only when it reads as exactly one JSON object.
+    private static string Signer(string signerJson)
+    {
+        TrustNative.ObjectPart(signerJson, "signer_json");
+        return signerJson;
     }
 
     /// <summary>Check a trail you did not write: {"ok", "reasons", "brokenAt", "state", "provenCount", "text", ...}.</summary>

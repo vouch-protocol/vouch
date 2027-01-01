@@ -34,6 +34,15 @@ private func quote(_ value: String) throws -> String {
     return String(String(decoding: data, as: UTF8.self).dropFirst().dropLast())
 }
 
+// Caller text goes in only when it reads as exactly one JSON object.
+private func objectText(_ text: String, _ name: String) throws -> String {
+    do {
+        return try AgentIdentity.objectPart(text, name)
+    } catch {
+        throw RequestRefused(description: "\(name) must be a JSON object")
+    }
+}
+
 private func nowText() -> String {
     ISO8601DateFormatter().string(from: Date())
 }
@@ -283,8 +292,7 @@ public final class AuditTrail: @unchecked Sendable {
         }
         if let metadataJson {
             // One object, so it adds no other member to the entry.
-            _ = try members(of: metadataJson)
-            entry.append("\"metadata\":" + metadataJson)
+            entry.append("\"metadata\":" + (try objectText(metadataJson, "metadata_json")))
         }
         lock.lock()
         defer { lock.unlock() }
@@ -304,7 +312,7 @@ public final class AuditTrail: @unchecked Sendable {
 
     /// The state, signed: keep it apart from the trail, so a trail that was cut short shows.
     public func signedHead(_ signerJson: String) throws -> String {
-        try VouchCore.accountabilityRules(requestJson: ruleRequest("signedHead", "{\"state\":\(state),\"signer\":\(signerJson)}"))
+        try VouchCore.accountabilityRules(requestJson: ruleRequest("signedHead", "{\"state\":\(state),\"signer\":\(try objectText(signerJson, "signer_json"))}"))
     }
 
     /// The whole trail as one signed document.
@@ -312,7 +320,7 @@ public final class AuditTrail: @unchecked Sendable {
         guard let text = try members(of: verify())["text"] as? String else {
             throw RequestRefused(description: "the trail does not read, so it is not exported")
         }
-        return try VouchCore.accountabilityRules(requestJson: ruleRequest("signedExport", "{\"text\":\(try quote(text)),\"signer\":\(signerJson)}"))
+        return try VouchCore.accountabilityRules(requestJson: ruleRequest("signedExport", "{\"text\":\(try quote(text)),\"signer\":\(try objectText(signerJson, "signer_json"))}"))
     }
 
     /// Check a trail you did not write: {"ok", "reasons", "brokenAt", "state", "text", ...}.

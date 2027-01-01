@@ -79,6 +79,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Wrappers build every core request from parsed values.** C++, Java, .NET, Swift and Go now check that each piece of JSON you pass, such as a credential or a signer, is exactly one JSON object before it goes to the core. Text that is not is refused with a message that names it, such as `credentialJson must be a JSON object`.
+- **Two sidecars can share one heartbeat folder.** A sidecar that starts no longer removes the files another sidecar is writing there.
+- **A task grant's call is counted only when the call is allowed.** In the Go sidecar, a call refused at the last step, such as one sent twice, no longer uses one of the grant's calls.
 - **The ROS 2 `/cmd_vel` example reads where the robot is.** It now listens to the robot's pose, `nav_msgs/Odometry` on `odom` by default (set `poseTopic` and `poseType` to change it). It refuses every drive command until a pose arrives, and again when the last pose is older than half a second (`maxPoseAgeSeconds`).
 - **The Gemini Robotics-ER 2 bridge reads where the robot is too.** Its position now comes from the robot's live pose, `amcl_pose` in the `map` frame by default (set `poseTopic`, `poseType` and `poseFrame`). Until a fresh pose arrives, and whenever the last one is stale, every call that moves the robot is refused. Reaching a navigate goal no longer counts as a pose.
 - **A pose counts by when it was measured.** Both ROS 2 examples read each pose's own time stamp, so a pose that arrives late, or is sent again, counts as old. A pose stamped ahead of the robot's clock, or in a frame other than the work area's (`poseFrame`), is dropped.

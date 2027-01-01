@@ -430,6 +430,18 @@
       ]
     },
     {
+      "id": "cl-task-grant-late-refusal-takes-no-call",
+      "source": "CHANGELOG.md",
+      "text": "**A task grant's call is counted only when the call is allowed.** In the Go sidecar, a call refused at the last step, such as one sent twice, no longer uses one of the grant's calls.",
+      "tests": [
+        "go-sidecar/signer::TestACallRefusedAfterTheGrantRuleTakesNoCall",
+        "go-sidecar/signer::TestManyCallsAtOnceNeverRunPastTheGrant"
+      ],
+      "languages": [
+        "go"
+      ]
+    },
+    {
       "id": "cl-unrel-a-template-fills-in-one-name",
       "source": "CHANGELOG.md",
       "text": "**A template fills in one name, never a pattern.** A rule reads `*` as \"any text\".",
@@ -7706,6 +7718,25 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-wrappers-one-json-object-per-part",
+      "source": "CHANGELOG.md",
+      "text": "Text that is not is refused with a message that names it, such as `credentialJson must be a JSON object`.",
+      "tests": [
+        "sdks/cpp/test/test_request_parts.cpp::an extra member is refused in the keyed form",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/RequestPartsTest.java::verifyWithKeysRefusesTextAfterTheCredential",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/RequestPartsTest.java::auditTrailSignerMustBeOneObject",
+        "sdks/dotnet/VouchCore.Tests/RequestPartsTests.cs::VerifyWithKeysRefusesTextAfterTheCredential",
+        "sdks/dotnet/VouchCore.Tests/RequestPartsTests.cs::AuditTrailSignerMustBeOneObject",
+        "go-sidecar/internal/core::TestJobRulesWithSecretTakesOneJSONString"
+      ],
+      "languages": [
+        "cpp",
+        "java",
+        "dotnet",
+        "go"
       ]
     },
     {

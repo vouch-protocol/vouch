@@ -2353,7 +2353,11 @@ inline std::string verify_with_keys(const std::string& credential_json, const Ve
   const std::string now = options.now.empty() ? detail::iso_now() : options.now;
   if (options.trusted_root.has_keys() || !options.mldsa_keys.empty()) {
     // One request carries every key: the roots and their keys, the grant
-    // issuers' ML-DSA keys and the post-quantum setting.
+    // issuers' ML-DSA keys and the post-quantum setting. The credential goes
+    // in only as one JSON object, read by the core first.
+    if (!detail::is_one_json_object(credential_json)) {
+      throw VouchError("credential_json must be one JSON object");
+    }
     std::string mldsa = "{";
     for (const auto& entry : options.mldsa_keys) {
       if (mldsa.size() > 1) mldsa.push_back(',');
