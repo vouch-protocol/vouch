@@ -122,23 +122,29 @@ function methodName(vmId, did) {
 // both graders refuse the same text.
 const MAX_BASE58_LEN = 8192;
 
+/** The bytes of base58btc text, or null. Nine digits at a time (58^9 is below
+ * 2^53), and the number written out in hex, so a long text costs a few
+ * milliseconds and not tens of them. */
 function b58decode(s) {
   if (s.length > MAX_BASE58_LEN) return null;
   let zeros = 0;
   while (zeros < s.length && s[zeros] === "1") zeros++;
   let num = 0n;
-  for (const ch of s) {
-    const idx = B58_ALPHABET.indexOf(ch);
-    if (idx < 0) return null;
-    num = num * 58n + BigInt(idx);
+  for (let i = 0; i < s.length; i += 9) {
+    const part = s.slice(i, i + 9);
+    let value = 0;
+    for (const ch of part) {
+      const idx = B58_ALPHABET.indexOf(ch);
+      if (idx < 0) return null;
+      value = value * 58 + idx;
+    }
+    num = num * 58n ** BigInt(part.length) + BigInt(value);
   }
-  const bytes = [];
-  while (num > 0n) {
-    bytes.push(Number(num % 256n));
-    num /= 256n;
-  }
-  bytes.reverse();
-  return new Uint8Array([...new Array(zeros).fill(0), ...bytes]);
+  let hex = num === 0n ? "" : num.toString(16);
+  if (hex.length % 2) hex = "0" + hex;
+  const out = new Uint8Array(zeros + hex.length / 2);
+  for (let i = 0; i < hex.length / 2; i++) out[zeros + i] = parseInt(hex.slice(2 * i, 2 * i + 2), 16);
+  return out;
 }
 
 /** Unpadded base64url, in its one canonical spelling: text whose last
@@ -690,12 +696,32 @@ function outsideWindow(cred, now) {
   return null;
 }
 
+/** The values of an `@context`: an array's members, any other value as one
+ * value. null for a context that names nothing (null or an empty array). */
+function contextValues(context) {
+  if (context === null || context === undefined) return null;
+  if (Array.isArray(context)) return context.length ? context : null;
+  return [context];
+}
+
+/** Whether the proof carries no `@context`, or the document's `@context` starts
+ * with every value of the proof's, in the same order (the eddsa-jcs-2022 rule,
+ * as the Rust core checks it). */
+function proofContextMatches(document, proof) {
+  if (!Object.hasOwn(proof, "@context")) return true;
+  const want = contextValues(proof["@context"]);
+  const have = contextValues(document["@context"]);
+  if (want === null || have === null || have.length < want.length) return false;
+  return want.every((value, i) => jcs(value) === jcs(have[i]));
+}
+
 async function hashData(candidate, proof) {
   const document = { ...candidate };
   delete document.proof;
   const config = { ...proof };
   delete config.proofValue;
-  if ("@context" in document) config["@context"] = document["@context"];
+  // The proof's own @context when it carries one, else the document's.
+  if (!Object.hasOwn(config, "@context") && "@context" in document) config["@context"] = document["@context"];
   const a = await sha256(jcs(config));
   const b = await sha256(jcs(document));
   const out = new Uint8Array(64);
@@ -719,11 +745,27 @@ async function verifyEd25519(raw, signature, message) {
   }
 }
 
+// The order of the Ed25519 group, L (RFC 8032).
+const ED25519_L = 2n ** 252n + 27742317777372353535851937790883648493n;
+
+/** Whether a signature passes the strict rules the Rust core applies before it
+ * checks one: 64 bytes, R a canonical encoding that is not of small order, and
+ * S below L. WebCrypto does not promise all of these. */
+function isStrictSignature(signature) {
+  if (signature.length !== 64) return false;
+  const r = toBigInt([...signature.slice(0, 32)].reverse()) & ((1n << 255n) - 1n);
+  if (r >= ED25519_P || ED25519_SMALL_ORDER_Y.includes(r)) return false;
+  return toBigInt([...signature.slice(32)].reverse()) < ED25519_L;
+}
+
 async function verifyProof(candidate, raw) {
   const proof = candidate.proof;
   if (typeof proof.proofValue !== "string" || !proof.proofValue.startsWith("z")) return false;
   const signature = b58decode(proof.proofValue.slice(1));
-  if (!signature) return false;
+  if (!signature || !isStrictSignature(signature)) return false;
+  const unsigned = { ...proof };
+  delete unsigned.proofValue;
+  if (!proofContextMatches(candidate, unsigned)) return false;
   if (await verifyEd25519(raw, signature, await hashData(candidate, proof))) return true;
   return verifyEd25519(raw, signature, await legacyDigest(candidate, proof));
 }
@@ -737,15 +779,28 @@ async function verifyAssertion(cred, doc, did, now) {
   }
   const outside = outsideWindow(cred, now);
   if (outside) return [false, outside];
+  // Both are read differently by different programs, so a signature over
+  // them could check out in one grader and not in another.
+  if (tooLarge(cred)) return [false, "holds a number larger than 2^53 - 1"];
+  if (hasBrokenText(cred)) return [false, "holds text that is not valid Unicode"];
   const proofs = Array.isArray(cred.proof) ? cred.proof : [cred.proof];
   const eddsa = proofs.filter((p) => isObject(p) && p.cryptosuite === EDDSA_CRYPTOSUITE);
   if (!eddsa.length) return [false, "has no eddsa-jcs-2022 proof"];
+  // A proof set holds one Ed25519 proof, as the Rust core reads one. Checking
+  // many would let one document cost the grader many checks of all of it.
+  if (eddsa.length > 1) return [false, "has more than one eddsa-jcs-2022 proof"];
   const base = { ...cred };
   delete base.proof;
   let signer = "";
   for (const item of eddsa) {
     if (item.type !== "DataIntegrityProof" || item.proofPurpose !== "assertionMethod") {
       return [false, "has a proof that is not an assertionMethod DataIntegrityProof"];
+    }
+    // The Rust core tells 1 from 1.0 when it compares the proof's @context with
+    // the document's, and JSON.parse cannot, so a number there is refused by
+    // both graders.
+    if (Object.hasOwn(item, "@context") && holdsNumber(item["@context"])) {
+      return [false, "has a proof whose @context holds a number"];
     }
     const [raw, detail] = ed25519Key(doc, did, item.verificationMethod);
     if (!raw) return [false, detail];
@@ -855,6 +910,36 @@ function tooLarge(value) {
     const one = left.pop();
     if (typeof one === "number" && !(Math.abs(one) <= Number.MAX_SAFE_INTEGER)) return true;
     if (one !== null && typeof one === "object") for (const inner of Object.values(one)) left.push(inner);
+  }
+  return false;
+}
+
+/** Whether a value holds a JSON number anywhere. No recursion. */
+function holdsNumber(value) {
+  const left = [value];
+  while (left.length) {
+    const one = left.pop();
+    if (typeof one === "number") return true;
+    // One value at a time: spreading a huge list into push() overflows the stack.
+    if (one !== null && typeof one === "object") for (const inner of Object.values(one)) left.push(inner);
+  }
+  return false;
+}
+
+/** Whether a value holds a name or a text that is not whole Unicode text (a
+ * lone surrogate). No recursion, so a value may nest as deep as it likes. */
+function hasBrokenText(value) {
+  const left = [value];
+  while (left.length) {
+    const one = left.pop();
+    if (typeof one === "string") {
+      if (!one.isWellFormed()) return true;
+    } else if (one !== null && typeof one === "object") {
+      for (const [name, inner] of Object.entries(one)) {
+        if (!name.isWellFormed()) return true;
+        left.push(inner);
+      }
+    }
   }
   return false;
 }
@@ -1033,24 +1118,59 @@ function ipv4IsPublic(ip) {
   if (a === 172 && b >= 16 && b <= 31) return false;
   if (a === 192 && b === 168) return false;
   if (a === 192 && b === 0 && (c === 0 || c === 2)) return false;
+  if (a === 192 && b === 88 && c === 99) return false; // 6to4 relay
   if (a === 198 && (b === 18 || b === 19)) return false;
   if (a === 198 && b === 51 && c === 100) return false;
   if (a === 203 && b === 0 && c === 113) return false;
   return true;
 }
 
+/** The eight 16-bit groups of an IPv6 address, or null. An address that ends
+ * in IPv4 form gives its last two groups from it. */
+function ipv6Groups(ip) {
+  let v = ip.toLowerCase();
+  const v4 = /^(.*:)(\d+\.\d+\.\d+\.\d+)$/.exec(v);
+  if (v4) {
+    const p = v4[2].split(".").map(Number);
+    if (p.some((n) => n > 255)) return null;
+    v = v4[1] + ((p[0] << 8) | p[1]).toString(16) + ":" + ((p[2] << 8) | p[3]).toString(16);
+  }
+  const halves = v.split("::");
+  if (halves.length > 2) return null;
+  const part = (text) => (text ? text.split(":") : []);
+  const head = part(halves[0]);
+  const tail = halves.length === 2 ? part(halves[1]) : [];
+  const missing = 8 - head.length - tail.length;
+  if (halves.length === 1 ? missing !== 0 : missing < 1) return null;
+  const all = [...head, ...new Array(halves.length === 2 ? missing : 0).fill("0"), ...tail];
+  if (!all.every((g) => /^[0-9a-f]{1,4}$/.test(g))) return null;
+  return all.map((g) => parseInt(g, 16));
+}
+
+// Special ranges inside 2000::/3 (the IANA special-purpose registry), as
+// [first group, second group or null, mask on the second group].
+const IPV6_SPECIAL = [
+  [0x2001, 0x0000, 0xffff], // 2001::/32 Teredo
+  [0x2001, 0x0002, 0xffff], // 2001:2::/48 benchmarking, refused as the whole 2001:2::/32
+  [0x2001, 0x0010, 0xfff0], // 2001:10::/28 ORCHID
+  [0x2001, 0x0020, 0xfff0], // 2001:20::/28 ORCHIDv2
+  [0x2001, 0x0db8, 0xffff], // 2001:db8::/32 documentation
+  [0x2002, null, 0], // 2002::/16 6to4
+];
+
 function ipv6IsPublic(ip) {
-  const v = ip.toLowerCase();
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(v);
-  if (mapped) return ipv4IsPublic(mapped[1]);
-  if (v === "::" || v === "::1") return false;
-  const first = parseInt(v.split(":")[0] || "0", 16);
-  if ((first & 0xfe00) === 0xfc00) return false; // fc00::/7 unique local
-  if ((first & 0xffc0) === 0xfe80) return false; // fe80::/10 link local
-  if ((first & 0xff00) === 0xff00) return false; // multicast
-  if (first === 0x2001 && parseInt(v.split(":")[1] || "0", 16) === 0x0db8) return false;
-  if (first === 0x2002 || first === 0x0064 || first === 0) return false; // 6to4, NAT64, embedded v4
-  return (first & 0xe000) === 0x2000; // global unicast 2000::/3
+  const g = ipv6Groups(ip);
+  if (!g) return false;
+  // An IPv4 address written as IPv6 (::ffff:a.b.c.d) is judged as IPv4.
+  if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) {
+    return ipv4IsPublic([g[6] >> 8, g[6] & 255, g[7] >> 8, g[7] & 255].join("."));
+  }
+  const [first, second] = g;
+  if ((first & 0xfff0) === 0x3ff0) return false; // 3fff::/20 documentation
+  for (const [a, b, mask] of IPV6_SPECIAL) {
+    if (first === a && (b === null || (second & mask) === b)) return false;
+  }
+  return (first & 0xe000) === 0x2000; // global unicast 2000::/3, which leaves out ::, ::1, fc00::/7, fe80::/10, ff00::/8, 64:ff9b::/96 and the rest
 }
 
 async function dohAddresses(host, type) {
@@ -1064,14 +1184,69 @@ async function dohAddresses(host, type) {
   return (body.Answer || []).filter((a) => a.type === code).map((a) => a.data);
 }
 
-/** True only for a DNS name whose every A and AAAA answer is a public address. */
-export async function hostIsPublic(host) {
+// A host name the grader looks up: letters, digits, dots and hyphens, ending in
+// a top-level name of letters or its punycode (xn--) form. An IP literal never
+// matches.
+const HOST_RE = /^[a-z0-9.-]+\.([a-z]{2,}|xn--[a-z0-9-]+)$/;
+const INTERNAL_SUFFIXES = [".localhost", ".local", ".internal"];
+
+// Each label of a host name: 1 to 63 letters, digits or hyphens, with no
+// hyphen at either end. The whole name is at most 253 characters.
+const LABEL_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+
+function isPlainHost(h) {
+  return (
+    h.length <= 253 &&
+    HOST_RE.test(h) &&
+    h.split(".").every((label) => LABEL_RE.test(label)) &&
+    !INTERNAL_SUFFIXES.some((suffix) => h.endsWith(suffix))
+  );
+}
+
+/**
+ * The domain to grade from what a person typed, or null. Spaces around it, a
+ * leading http:// or https://, a path and a port are dropped, and it is
+ * lowercased. It must be printable ASCII, and what is left must be a plain
+ * public host name. The same rule as
+ * normalize_domain in vouch/profiles/reputation/grade.py; the shared vector
+ * pins it for both.
+ */
+export function normalizeDomain(raw) {
+  return readTyped(raw)?.domain ?? null;
+}
+
+// What the answer says when a port or a path was dropped from what was typed.
+export const DROPPED_NOTE = (domain) => `graded ${domain} (the port and path are not part of this DID)`;
+
+/** `{domain, note}` for what a person typed, or null: the domain to grade, and
+ * the note to show when a port or a path (more than a lone "/") was dropped,
+ * else null. */
+export function readTyped(raw) {
+  if (typeof raw !== "string") return null;
+  const typed = raw.replace(/^[ \t\n\r\f\v]+|[ \t\n\r\f\v]+$/g, "");
+  if (!/^[\x21-\x7e]*$/.test(typed)) return null;
+  const bare = typed.toLowerCase().replace(/^https?:\/\//, "");
+  const host = bare.replace(/\/.*$/, "");
+  const d = host.replace(/:[0-9]+$/, "");
+  if (!isPlainHost(d)) return null;
+  const dropped = d !== host || (bare !== host && bare !== host + "/");
+  return { domain: d, note: dropped ? DROPPED_NOTE(d) : null };
+}
+
+/** True only for a DNS name whose every A and AAAA answer is a public address.
+ * `cache`, a Map, keeps each answer for the rest of one grade. */
+export async function hostIsPublic(host, cache = null) {
   const h = host.toLowerCase();
-  if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(h)) return false; // also rejects IP literals
-  if (h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal")) return false;
+  if (cache && cache.has(h)) return cache.get(h);
+  const answer = lookUpPublic(h);
+  if (cache) cache.set(h, answer);
+  return answer;
+}
+
+async function lookUpPublic(h) {
+  if (!isPlainHost(h)) return false;
   try {
-    const v4 = await dohAddresses(h, "A");
-    const v6 = await dohAddresses(h, "AAAA");
+    const [v4, v6] = await Promise.all([dohAddresses(h, "A"), dohAddresses(h, "AAAA")]);
     if (!v4.length && !v6.length) return false;
     return v4.every(ipv4IsPublic) && v6.every(ipv6IsPublic);
   } catch {
@@ -1116,7 +1291,7 @@ async function readCapped(body, maxBytes, deadline) {
  */
 export async function guardedFetchJson(
   url,
-  { maxBytes, maxRedirects = 3, timeoutMs = 5000, notJson = null }
+  { maxBytes, maxRedirects = 3, timeoutMs = 5000, notJson = null, dns = null }
 ) {
   const deadline = Date.now() + 3 * timeoutMs;
   let current = url;
@@ -1128,29 +1303,41 @@ export async function guardedFetchJson(
       return null;
     }
     if (u.protocol !== "https:" || u.username || u.password) return null;
-    if (!(await hostIsPublic(u.hostname))) return null;
+    if (!(await hostIsPublic(u.hostname, dns))) return null;
     const remaining = deadline - Date.now();
     if (remaining <= 0) return null;
     let resp;
+    let body;
     try {
+      // One timer for the answer and its body, so a server that sends its
+      // body slowly is stopped at the deadline too.
       resp = await fetch(u.toString(), {
         redirect: "manual",
         headers: { Accept: "application/json, application/did+json, application/ld+json" },
         signal: AbortSignal.timeout(Math.min(timeoutMs, remaining)),
       });
+      if ([301, 302, 303, 307, 308].includes(resp.status)) {
+        const location = resp.headers.get("Location");
+        await resp.body?.cancel();
+        if (!location) return null;
+        current = new URL(location, u).toString();
+        continue;
+      }
+      if (resp.status !== 200) {
+        await resp.body?.cancel();
+        return null;
+      }
+      const declared = resp.headers.get("Content-Length");
+      if (declared && /^\d+$/.test(declared) && Number(declared) > maxBytes) {
+        await resp.body?.cancel();
+        return null;
+      }
+      body = await readCapped(resp.body, maxBytes, deadline);
     } catch {
+      // A dropped connection, a body cut off at the deadline, or a bad
+      // Location: nothing was fetched.
       return null;
     }
-    if ([301, 302, 303, 307, 308].includes(resp.status)) {
-      const location = resp.headers.get("Location");
-      if (!location) return null;
-      current = new URL(location, u).toString();
-      continue;
-    }
-    if (resp.status !== 200) return null;
-    const declared = resp.headers.get("Content-Length");
-    if (declared && /^\d+$/.test(declared) && Number(declared) > maxBytes) return null;
-    const body = await readCapped(resp.body, maxBytes, deadline);
     if (!body) return null;
     const value = parseJson(body);
     return value === NOT_JSON ? notJson : value;

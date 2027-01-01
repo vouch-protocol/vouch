@@ -78,6 +78,7 @@ _DID_RE = re.compile(r"did:[a-z0-9]+:[A-Za-z0-9._:%-]+")
 # ASCII with no spaces.
 _SHOWN_ID_RE = re.compile(r"[\x21-\x7e]{1,200}")
 _B64URL_RE = re.compile(r"[A-Za-z0-9_-]*")
+_LONE_SURROGATE_RE = re.compile("[\ud800-\udfff]")
 _TIME_RE = re.compile(
     r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]+))?"
     r"(Z|[+-][0-9]{2}:[0-9]{2})"
@@ -851,11 +852,21 @@ def _verify_assertion(
     outside = _outside_window(cred, now)
     if outside:
         return False, outside
+    # Both are read differently by different programs, so a signature over
+    # them could check out in one grader and not in another.
+    if _too_large(cred):
+        return False, "holds a number larger than 2^53 - 1"
+    if _has_broken_text(cred):
+        return False, "holds text that is not valid Unicode"
     proof = cred.get("proof")
     proofs = proof if isinstance(proof, list) else [proof]
     eddsa = [p for p in proofs if isinstance(p, dict) and p.get("cryptosuite") == EDDSA_CRYPTOSUITE]
     if not eddsa:
         return False, "has no eddsa-jcs-2022 proof"
+    # A proof set holds one Ed25519 proof, as the Rust core reads one. Checking
+    # many would let one document cost the grader many checks of all of it.
+    if len(eddsa) > 1:
+        return False, "has more than one eddsa-jcs-2022 proof"
     base = {k: v for k, v in cred.items() if k != "proof"}
     signer = ""
     for item in eddsa:
@@ -864,6 +875,11 @@ def _verify_assertion(
             or item.get("proofPurpose") != "assertionMethod"
         ):
             return False, "has a proof that is not an assertionMethod DataIntegrityProof"
+        # The Rust core tells 1 from 1.0 when it compares the proof's
+        # @context with the document's, and JavaScript cannot, so a number
+        # there is refused by both graders.
+        if "@context" in item and _holds_number(item["@context"]):
+            return False, "has a proof whose @context holds a number"
         raw, detail = _ed25519_key(doc, did, item.get("verificationMethod"))
         if raw is None:
             return False, detail
@@ -971,6 +987,44 @@ def _too_large(value: Any) -> bool:
         elif isinstance(one, list):
             left.extend(one)
         elif isinstance(one, (int, float)) and not abs(one) <= 2**53 - 1:
+            return True
+    return False
+
+
+def _holds_number(value: Any) -> bool:
+    """Whether ``value`` holds a JSON number anywhere (true and false are not
+    numbers). No recursion."""
+    left = [value]
+    while left:
+        one = left.pop()
+        if isinstance(one, bool):
+            continue
+        if isinstance(one, (int, float)):
+            return True
+        if isinstance(one, dict):
+            left.extend(one.values())
+        elif isinstance(one, list):
+            left.extend(one)
+    return False
+
+
+def _has_broken_text(value: Any) -> bool:
+    """Whether ``value`` holds a name or a text that is not whole Unicode text
+    (a lone surrogate, which JSON's \\u escapes can spell). No recursion, so a
+    value may nest as deep as it likes."""
+    left = [value]
+    while left:
+        one = left.pop()
+        if isinstance(one, str):
+            texts = [one]
+        elif isinstance(one, dict):
+            texts = [name for name in one if isinstance(name, str)]
+            left.extend(one.values())
+        else:
+            if isinstance(one, list):
+                left.extend(one)
+            continue
+        if any(_LONE_SURROGATE_RE.search(text) for text in texts):
             return True
     return False
 
@@ -1236,6 +1290,68 @@ def fetch_did_document(did: str, timeout: float = 5) -> Any:
     except ValueError:
         return None
     return _fetch(url, timeout, DID_DOCUMENT_MAX_BYTES, 0, not_json=NOT_JSON)
+
+
+# A host name the grader looks up: letters, digits, dots and hyphens, ending in
+# a top-level name of letters or its punycode (xn--) form. An IP literal never
+# matches. The same rule as the web grader's.
+_HOST_RE = re.compile(r"[a-z0-9.-]+\.(?:[a-z]{2,}|xn--[a-z0-9-]+)")
+_INTERNAL_SUFFIXES = (".localhost", ".local", ".internal")
+# Each label of a host name: 1 to 63 letters, digits or hyphens, with no
+# hyphen at either end.
+_LABEL_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+# What may be typed: printable ASCII with no spaces, once the spaces around it
+# are dropped.
+_TYPED_DOMAIN_RE = re.compile(r"[\x21-\x7e]*")
+
+
+def normalize_domain(raw: Any) -> Optional[str]:
+    """The domain to grade from what a person typed, or None.
+
+    Spaces around it, a leading http:// or https://, a path and a port are
+    dropped, and it is lowercased. It must be printable ASCII, and what is
+    left must be a plain public host name: labels of 1 to 63 letters, digits
+    or hyphens with no hyphen at either end, at most 253 characters, no IP
+    address, no localhost, .local or .internal name. The web grader reads the
+    domain the same way, and test-vectors/grade pins it for both, so
+    `vouch grade https://agent.example.com/` and the web form grade the same
+    DID.
+    """
+    read = read_typed(raw)
+    return read[0] if read else None
+
+
+def dropped_note(domain: str) -> str:
+    """What the answer says when a port or a path was dropped."""
+    return f"graded {domain} (the port and path are not part of this DID)"
+
+
+def read_typed(raw: Any) -> Optional[Tuple[str, Optional[str]]]:
+    """(domain, note) for what a person typed, or None: the domain to grade
+    (see `normalize_domain`), and the note to show when a port or a path
+    (more than a lone "/") was dropped, else None. The web grader's
+    readTyped does the same."""
+    if not isinstance(raw, str):
+        return None
+    typed = raw.strip(" \t\n\r\f\v")
+    if not _TYPED_DOMAIN_RE.fullmatch(typed):
+        return None
+    bare = re.sub(r"^https?://", "", typed.lower())
+    host = re.sub(r"/.*$", "", bare)
+    domain = re.sub(r":[0-9]+$", "", host)
+    if not _is_plain_host(domain):
+        return None
+    dropped = domain != host or bare not in (host, host + "/")
+    return domain, dropped_note(domain) if dropped else None
+
+
+def _is_plain_host(domain: str) -> bool:
+    return (
+        len(domain) <= 253
+        and _HOST_RE.fullmatch(domain) is not None
+        and all(_LABEL_RE.fullmatch(label) for label in domain.split("."))
+        and not domain.endswith(_INTERNAL_SUFFIXES)
+    )
 
 
 def inspect_domain(

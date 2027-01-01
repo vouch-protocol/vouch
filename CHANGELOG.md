@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`vouch grade`, the web grader and the Agent Trust Index give the same answer in more cases.** A signed status list is now read the same way by all three. One that only one program could read (a very large number, broken text, or more than one Ed25519 signature) now counts for none of them, with the reason.
+- **`vouch grade` takes a link as well as a domain.** `vouch grade https://agent.example.com/` grades `agent.example.com`, as the web form does. When a port or a path is left out, both say which domain was graded. An IP address or `localhost` gets a clear message, where before it printed a Python error.
+- **The web grader answers even when a site is slow or breaks off.** Before, a site that sent its files slowly could make the form show only "could not reach the grader". The grader also looks each site up once per grade and fetches its files at the same time, so a grade is quicker.
 - **The browser build checks the type of every argument, as the native SDKs do.** A flag must be `true`, `false` or left out, and a count or a tier must be a whole number. Anything else is refused with the same words the other languages use. For example, `reasoningVerifyIntentFreshness` refuses `"critical"` as the tier with `tier must be a whole number`, and `thresholdGenerateKey(70000, 3)` says which counts it takes.
 
 ## [5.1.0] - 2027-01-01

@@ -7039,16 +7039,31 @@ def _grade(args) -> int:
     import json as _json
     from vouch.profiles.reputation import grade as grading
 
-    report = grading.grade_domain(args.domain, timeout=args.timeout)
+    typed = grading.read_typed(args.domain)
+    if typed is None:
+        print(
+            "vouch grade: give the agent's public domain name, for example: "
+            "vouch grade agent.example.com (an IP address, localhost or an internal "
+            "name can't hold a did:web)",
+            file=sys.stderr,
+        )
+        return 2
+    domain, note = typed
+    report = grading.grade_domain(domain, timeout=args.timeout)
 
     if args.badge:
         Path(args.badge).write_text(grading.badge_svg(report), encoding="utf-8")
 
     if args.json:
-        print(_json.dumps(report.to_dict(), indent=2))
+        answer = report.to_dict()
+        if note:
+            answer["note"] = note
+        print(_json.dumps(answer, indent=2))
         return 0
 
     print(f"Agent Trust grade for {report.domain}: {report.grade}  ({report.score}/100)")
+    if note:
+        print(f"  note       : {note}")
     reasons = report.signals.get("reasons") or {}
 
     def _why(key: str) -> str:

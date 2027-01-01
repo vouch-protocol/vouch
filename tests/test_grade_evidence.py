@@ -791,3 +791,102 @@ def test_a_post_quantum_key_alone_earns_the_key_points():
         signals = g.identity_signals(did, doc)
         assert g.score_signals(signals)["score"] == 100
         assert signals["method"] == f"did:web, {name} (Multikey)"
+
+
+@pytest.mark.parametrize("typed, expected, note", VECTOR["typedDomains"])
+def test_a_typed_domain_is_read_as_the_web_grader_reads_it(typed, expected, note):
+    assert g.normalize_domain(typed) == expected
+    assert g.read_typed(typed) == (None if expected is None else (expected, note))
+
+
+def test_a_status_list_with_two_eddsa_proofs_is_refused():
+    case = _case("real-mldsa44-key")
+    url, lst = next(iter(case["documents"].items()))
+    doc = dict(lst, proof=[lst["proof"], dict(lst["proof"])])
+    ok, why = g.revocation_signal(case["didDocument"], case["did"], {url: doc}.get, NOW)
+    assert (ok, why) == (False, f"status list {url} has more than one eddsa-jcs-2022 proof")
+
+
+@pytest.mark.parametrize(
+    "typed", ["https://127.0.0.1/", "printer.local", "[::1]", "b\u00fccher.example", "a b.example"]
+)
+def test_the_grade_command_refuses_what_is_not_a_public_domain(typed, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from vouch import cli
+
+    def no_lookup(*args, **kwargs):
+        raise AssertionError("looked up")
+
+    monkeypatch.setattr(g, "grade_domain", no_lookup)
+    args = SimpleNamespace(domain=typed, timeout=5, badge=None, json=False)
+    assert cli._grade(args) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "give the agent's public domain name" in captured.err
+    assert typed not in captured.err
+
+
+def test_the_grade_command_grades_the_domain_in_a_url(monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from vouch import cli
+
+    asked = []
+
+    def fake(domain, timeout=5):
+        asked.append(domain)
+        return g.grade_signals(g.empty_signals(), domain=domain)
+
+    monkeypatch.setattr(g, "grade_domain", fake)
+    args = SimpleNamespace(
+        domain=" HTTPS://Agent.Example.com:443/a2a ", timeout=5, badge=None, json=True
+    )
+    assert cli._grade(args) == 0
+    assert asked == ["agent.example.com"]
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["domain"] == "agent.example.com"
+    assert answer["note"] == (
+        "graded agent.example.com (the port and path are not part of this DID)"
+    )
+    args = SimpleNamespace(domain="agent.example.com/", timeout=5, badge=None, json=False)
+    assert cli._grade(args) == 0
+    assert "note" not in capsys.readouterr().out
+
+
+def _with_proof_context(name, proof_context):
+    case = _case("real-mldsa44-key")
+    url, lst = next(iter(case["documents"].items()))
+    proof = dict(lst["proof"], **{"@context": proof_context})
+    return g.revocation_signal(
+        case["didDocument"], case["did"], {url: dict(lst, proof=proof)}.get, NOW
+    )
+
+
+@pytest.mark.parametrize("value", [1, 1.0, 0, -2.5, {"n": 3}, [[7]]])
+def test_a_number_in_a_proofs_context_is_refused(value):
+    ok, why = _with_proof_context("x", ["https://www.w3.org/ns/credentials/v2", value])
+    assert not ok and why.endswith("has a proof whose @context holds a number")
+
+
+def test_true_in_a_proofs_context_is_not_a_number():
+    ok, why = _with_proof_context("x", ["https://www.w3.org/ns/credentials/v2", True])
+    assert not ok and "holds a number" not in why
+
+
+@pytest.mark.parametrize(
+    "tail, reason",
+    [
+        ([], "has a proof that does not verify against #key-1"),
+        ([1], "has a proof whose @context holds a number"),
+    ],
+)
+def test_a_proof_context_of_130000_values_gives_the_web_graders_answer(tail, reason):
+    """The same two cases as the worker's test of a wide proof @context."""
+    case = _case("real-mldsa44-key")
+    url, lst = next(iter(case["documents"].items()))
+    proof = dict(lst["proof"], **{"@context": ["a"] * 130000 + tail})
+    changed = dict(lst, proof=proof)
+    assert len(json.dumps(changed, separators=(",", ":"))) < 1024 * 1024
+    got = g.revocation_signal(case["didDocument"], case["did"], {url: changed}.get, NOW)
+    assert got == (False, f"status list {url} {reason}")

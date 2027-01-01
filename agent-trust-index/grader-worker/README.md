@@ -19,18 +19,12 @@ CORS is open (`*`) because the responses are public and carry no secrets.
 ## Deploy
 
 ```bash
-cd agent-trust-index/grader-worker
-npm install -g wrangler   # if needed
-wrangler login
-wrangler deploy
+cd agent-trust-index/grader-worker && npx wrangler login && npx wrangler deploy
 ```
 
-That publishes it at `https://vouch-grader.<your-subdomain>.workers.dev`.
-
-To serve it at a clean custom domain (recommended, and the default the website
-form points at), add a route in the Cloudflare dashboard for
-`grade.vouch-protocol.com`, or uncomment the `routes` block in `wrangler.toml`
-and redeploy.
+`wrangler.toml` already routes the custom domain `grade.vouch-protocol.com`,
+the default the website form points at. The workers.dev URL stays available
+too. `npx wrangler deploy --dry-run` builds the worker without publishing it.
 
 ## Point the website at it
 
@@ -79,9 +73,20 @@ node --test agent-trust-index/grader-worker/test/
 
 ## Safety
 
-The worker validates the domain (rejects IP literals, localhost, and internal
-names) so it cannot be pointed at private infrastructure. Every fetch, including
+The worker reads the domain the way `vouch grade` does (`normalizeDomain`,
+pinned for both by `typedDomains` in the shared vector): it drops a leading
+`https://`, a path and a port, and refuses IP literals, localhost and internal
+names, so it cannot be pointed at private infrastructure. Every fetch, including
 the status-list URLs a DID document names, goes through `guardedFetchJson`:
-https only, a host whose every A and AAAA answer (looked up over DNS-over-HTTPS)
-is a public address, redirects followed by hand and re-checked hop by hop, a
-size cap per document, and a time limit per fetch.
+https only, a host whose every A and AAAA answer (looked up over DNS-over-HTTPS,
+once per host for each grade) is a public address, redirects followed by hand
+and re-checked hop by hop, and a size cap per document. Each hop, its body
+included, gets at most 5 seconds, and one fetch at most 15 seconds in all,
+redirects included. A host that is slow, breaks off or answers with something
+odd counts as serving nothing; the answer is still a grade.
+
+When a port or a path was dropped from the domain given, the report says so in
+`note`: `graded agent.example.com (the port and path are not part of this DID)`.
+A domain that is not a public host name gets `400` with
+`{"error": "invalid_or_missing_domain"}`. An error inside a grade gets `502`
+with `{"error": "grading_failed"}`. Neither error answer is cached.
