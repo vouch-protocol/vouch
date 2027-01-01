@@ -34,9 +34,18 @@ type fakeVitals struct {
 	vitals *signer.Vitals
 	server *httptest.Server
 	down   atomic.Bool
-	// loseNext counts the vitals answers to lose: the heartbeat is
-	// checked (and counted) and the connection is then cut.
+	// loseNext counts the vitals answers to lose: a heartbeat the service
+	// accepts (and counts) that carries signed calls gets its connection
+	// cut in place of the answer, and the service goes down at that moment.
+	// Any other heartbeat is answered as usual, so a lost answer always
+	// stands for a heartbeat that was counted with calls in it.
 	loseNext atomic.Int32
+	// hold, when set, keeps each heartbeat waiting until it is closed;
+	// held counts the heartbeats that came in meanwhile. While one waits,
+	// the sidecar is busy sending it and takes no new signatures into a
+	// heartbeat.
+	hold atomic.Pointer[chan struct{}]
+	held atomic.Int32
 	// tamper changes each live pass after it is signed.
 	tamper atomic.Bool
 	// otherPass, when set, is sent back in place of each live pass: a
@@ -47,6 +56,7 @@ type fakeVitals struct {
 	received []map[string]any // every heartbeat, as sent
 	passed   []map[string]any // the heartbeats that got a live pass
 	passes   []map[string]any
+	lost     []map[string]any // the counted heartbeats whose answer was lost
 }
 
 func newFakeVitals(t *testing.T, opts ...signer.VitalsOption) *fakeVitals {
@@ -78,6 +88,14 @@ func (f *fakeVitals) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.URL.Path {
 	case "/heartbeat":
+		if hold := f.hold.Load(); hold != nil {
+			f.held.Add(1)
+			select {
+			case <-*hold:
+			case <-r.Context().Done():
+				return
+			}
+		}
 		raw, _ := io.ReadAll(r.Body)
 		var heartbeat map[string]any
 		if err := core.IntoNumbers(raw, &heartbeat); err != nil {
@@ -89,14 +107,26 @@ func (f *fakeVitals) serve(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		var calls int64
+		if digest, ok := heartbeat["behavioralDigest"].(map[string]any); ok {
+			if n, ok := digest["apiCalls"].(json.Number); ok {
+				calls, _ = n.Int64()
+			}
+		}
+		lose := answer["ok"] == true && calls > 0 && f.loseNext.Load() > 0
 		f.mu.Lock()
 		f.received = append(f.received, heartbeat)
 		if answer["ok"] == true {
 			f.passed = append(f.passed, heartbeat)
 			f.passes = append(f.passes, answer["livePass"].(map[string]any))
 		}
+		if lose {
+			f.lost = append(f.lost, heartbeat)
+		}
 		f.mu.Unlock()
-		if f.loseNext.Load() > 0 {
+		if lose {
+			// Down before the connection is cut, so no resend gets in first.
+			f.down.Store(true)
 			f.loseNext.Add(-1)
 			conn, _, err := w.(http.Hijacker).Hijack()
 			if err == nil {
@@ -120,6 +150,13 @@ func (f *fakeVitals) serve(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// lostAnswers is the counted heartbeats whose answer was lost.
+func (f *fakeVitals) lostAnswers() []map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]map[string]any(nil), f.lost...)
 }
 
 func (f *fakeVitals) snapshot() (received, passed []map[string]any) {
@@ -485,27 +522,40 @@ func TestSignaturesInAHeartbeatOfALapsedSessionAreReportedInTheNext(t *testing.T
 }
 
 func TestAHeartbeatCountedWithItsAnswerLostIsNeverCountedTwice(t *testing.T) {
-	// Three missed intervals lapse the session: enough room that an
-	// ordinary beat on a busy machine is not refused.
-	f := newFakeVitals(t, signer.WithVitalsSetting("maxMissed", 3))
+	// Eight missed intervals (2 s) lapse the session: room for an ordinary
+	// beat on a busy machine, and for the vitals service's clock, which
+	// keeps when it last saw the session in whole seconds and so can see up
+	// to a second more than has passed. The outage below is longer.
+	f := newFakeVitals(t, signer.WithVitalsSetting("maxMissed", 8))
 	_, h, beats := beatingSidecar(t, f)
 	waitFor(t, 10*time.Second, "a live pass", func() bool { return beats.health()["lastPassAt"] != nil })
-	first := beats.health()["sessionId"]
+	// The three are signed while a heartbeat waits at the service, so the
+	// next heartbeat holds all three.
+	release := make(chan struct{})
+	f.hold.Store(&release)
+	waitFor(t, 10*time.Second, "a heartbeat on its way", func() bool { return f.held.Load() > 0 })
 	const signed = 3
 	for i := 0; i < signed; i++ {
 		do(t, h, http.MethodPost, "/sign", goodIntent)
 	}
-	// The next heartbeat (holding the three) is counted, its answer lost;
-	// then an outage long enough that its resend is refused as lapsed.
+	// The heartbeat holding the three is counted and its answer lost, and
+	// the service goes down then, long enough that its resend is refused
+	// as lapsed.
 	f.loseNext.Store(1)
-	waitFor(t, 10*time.Second, "the answer to be lost", func() bool { return f.loseNext.Load() == 0 })
-	f.down.Store(true)
+	f.hold.Store(nil)
+	close(release)
+	waitFor(t, 10*time.Second, "a counted heartbeat's answer to be lost", func() bool { return len(f.lostAnswers()) == 1 })
+	lost := f.lostAnswers()[0]
+	if n, _ := countedCalls(t, []map[string]any{lost}); n != signed {
+		t.Fatalf("the heartbeat whose answer was lost carried %d calls, not %d", n, signed)
+	}
+	lostSession := lost["session_id"]
 	time.Sleep(14 * beatEvery)
 	f.down.Store(false)
-	waitFor(t, 15*time.Second, "a new session", func() bool {
+	waitFor(t, 15*time.Second, "a new session after the lost answer's", func() bool {
 		_, passed := f.snapshot()
-		return beats.health()["sessionId"] != first && len(passed) > 0 &&
-			passed[len(passed)-1]["session_id"] != first
+		return beats.health()["sessionId"] != lostSession && len(passed) > 0 &&
+			passed[len(passed)-1]["session_id"] != lostSession
 	})
 	time.Sleep(3 * beatEvery)
 	_, passed := f.snapshot()
