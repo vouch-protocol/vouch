@@ -53,7 +53,7 @@ rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
 ## Use (Swift Package Manager)
 
 ```swift
-.package(url: "https://github.com/vouch-protocol/vouch-swift.git", from: "5.0.0")
+.package(url: "https://github.com/vouch-protocol/vouch-swift.git", from: "5.1.0")
 ```
 
 ```swift
