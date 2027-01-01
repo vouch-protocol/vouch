@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Pull requests and main no longer run macOS jobs.** That means the Python macOS wheel tests, the Swift SDK build, the Safari extension build and the macOS signing sidecar builds. They kept waiting for macOS runners and getting cancelled. Releases still build everything on macOS. A run by hand of the Tests workflow adds macOS, and the Safari build runs by hand before a store upload.
+
 ### Fixed
 
 - **Printing an identity shows no secret key.** In Swift, `print(agent)`, `dump(agent)` and a crash log now show an `AgentIdentity` with its DID and public keys only. The same holds for Swift's key pairs and robot guard, for Go's `AgentIdentity`, `Signer`, `Identity`, `RecoveredIdentity`, `Config` and robot guard with any `fmt` verb and in `slog`, for TypeScript's `AgentIdentity` and `Signer` in `console.log`, `JSON.stringify` and a copy made with `{...agent}`, and for Python's `KeyPair` and `KeyConfig`. The keys are still there to sign with and to save.
