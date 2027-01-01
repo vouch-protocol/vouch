@@ -12,8 +12,8 @@ of our own is ever taken off, and only to put a new one of the same kind in
 its place. One of ours with something around it is refused with ``ValueError``.
 """
 
-import collections
 import contextlib
+import contextvars
 import copy
 import functools
 import inspect
@@ -26,7 +26,6 @@ from typing import (
     AsyncIterator,
     Callable,
     ContextManager,
-    Deque,
     Dict,
     Iterable,
     Iterator,
@@ -98,6 +97,8 @@ def own_mark(obj: Any, kind: str) -> Optional[Mark]:
     if wrapper is None:
         return None
     if wrapper is obj or (inspect.ismethod(obj) and wrapper is obj.__func__):
+        return found
+    if _read(obj, "__vouch_carried__") is wrapper:  # see carrying()
         return found
     return None
 
@@ -305,6 +306,14 @@ def known_other_agent(before: Mapping[str, Any], given: Mapping[str, Any]) -> bo
     return other_agent(before, given) and all(
         _did_of(settings.get("signer")) for settings in (before, given)
     )
+
+
+def same_agent(one: Any, other: Any) -> bool:
+    """Whether the signers ``one`` and ``other`` sign as the same agent."""
+    if one is other:
+        return True
+    did = _did_of(one)
+    return did is not None and did == _did_of(other)
 
 
 def _did_of(signer: Any) -> Optional[str]:
@@ -598,24 +607,27 @@ _numbers = itertools.count()
 _running: "ContextVar[Any]" = ContextVar("vouch_running", default=None)
 
 
-#: The last calls made with no context that were let through: when, and the
-#: ``signer`` of each.
-_allowed_apart: "Deque[Tuple[int, Any]]" = collections.deque(maxlen=MOST_APART)
-
-
-def allowed_apart(since: int, signer: Any) -> bool:
-    """Whether a call of the agent ``signer`` signs as, made with no context,
-    was let through after ``since``."""
-    others = [one for at, one in list(_allowed_apart) if at > since]
-    if any(one is signer for one in others):
-        return True
-    did = _did_of(signer) if others else None
-    return did is not None and any(_did_of(one) == did for one in others)
-
-
 def now() -> int:
     """A number between the calls noted before and those noted later."""
     return next(_numbers)
+
+
+def running_now() -> Any:
+    """The tool that is running, or None."""
+    return _running.get()
+
+
+def carrying(fn: Callable[..., Any], context: contextvars.Context) -> Callable[..., Any]:
+    """``fn``, run in ``context`` wherever it is called: in a thread that a
+    framework starts with no context of its own too. So the call it makes is
+    still noted for the one tool call it belongs to."""
+
+    @functools.wraps(fn)
+    def carried(*args: Any, **kwargs: Any) -> Any:
+        return context.run(fn, *args, **kwargs)
+
+    carried.__vouch_carried__ = fn  # type: ignore[attr-defined]
+    return carried
 
 
 @contextlib.contextmanager
@@ -641,8 +653,6 @@ def note(
     # In a thread that got no context, as AutoGen starts for a plain function,
     # nobody can say which call this is. A wrapper in a watched tool keeps it.
     apart = None if inside or own is None else own.facts.get("apart")
-    if not inside and own is not None and refusal is None:
-        _allowed_apart.append((now(), (own.facts.get("settings") or {}).get("signer")))
     if not inside and apart is None:
         return
     call = None

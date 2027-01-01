@@ -7511,6 +7511,20 @@
       ]
     },
     {
+      "id": "changelog-each-run-of-a-tool-keeps-its-own-answer",
+      "source": "CHANGELOG.md",
+      "text": "So when two calls of one tool run at the same time, in AutoGen too, an allowed one never lets out the answer of a refused one.",
+      "tests": [
+        "tests/test_job_card_concurrent_calls.py::test_a_refused_call_stays_held_back_beside_an_allowed_one_in_gather",
+        "tests/test_job_card_concurrent_calls.py::test_a_refused_call_stays_held_back_beside_an_allowed_one_in_threads",
+        "tests/test_job_card_concurrent_calls.py::test_calls_noted_while_a_tool_call_reads_them_are_no_error_of_ours",
+        "tests/test_job_card_tool_shapes.py::test_an_autogen_run_that_goes_on_to_another_tool_gives_its_answer"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-job-pass-2",
       "source": "CHANGELOG.md",
       "text": "Someone who copies the agent's key file has neither, so the guard refuses their calls.",

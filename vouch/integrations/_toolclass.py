@@ -9,6 +9,7 @@ again leaves the first tool as it is.
 """
 
 import collections
+import contextvars
 import functools
 import inspect
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Sequence, Tuple
@@ -102,8 +103,8 @@ def watch(tool: Any, entries: Iterable[str], package: str) -> Dict[str, Callable
     framework calls. Such a method usually goes on to the signed ``_run``. One
     that did the work itself is found out when it answers: no signed call was
     made, or it was refused. The log says so, and with a ``guard=`` the answer
-    is held back, unless another signed call was allowed. Empty for a tool that
-    runs the framework's way."""
+    is held back, unless another signed call of the same tool call was
+    allowed. Empty for a tool that runs the framework's way."""
     names = [name for name in entries if hasattr(tool, name)]
     yours = [name for name in names if not is_frameworks(tool, name, package)]
     if not yours:
@@ -127,9 +128,15 @@ def watch(tool: Any, entries: Iterable[str], package: str) -> Dict[str, Callable
     return out
 
 
-def watch_too(tool: Any, entries: Iterable[str], package: str) -> Any:
+_NONE: Mapping[str, property] = {}
+
+
+def watch_too(
+    tool: Any, entries: Iterable[str], package: str, carry: Mapping[str, property] = _NONE
+) -> Any:
     """``tool``, that ``sign_tools()`` leaves as it is because its function or
-    its ``_run`` is signed already, watched as :func:`watch` says."""
+    its ``_run`` is signed already, watched as :func:`watch` says. ``carry``
+    puts on it the :func:`carried` functions it keeps."""
     if _BASE not in type(tool).__dict__:
         methods = watch(tool, entries, package)
         if not methods and _signers_in(tool, _FUNCTIONS):
@@ -141,8 +148,33 @@ def watch_too(tool: Any, entries: Iterable[str], package: str) -> Any:
                 if hasattr(unsigned_class(tool), name)
             }
         if methods:
-            put_on_tool(tool, methods)
+            put_on_tool(tool, {**methods, **dict(carry)})
     return tool
+
+
+def carried(name: str) -> property:
+    """The plain function a tool keeps as ``name``. While the tool runs, it is
+    given with the context of the one call it runs for. A framework may run it
+    in a thread that gets no context of its own, as AutoGen does, and its call
+    is still noted for that tool call alone."""
+
+    def get(self: Any) -> Any:
+        try:
+            fn = vars(self)[name]
+        except KeyError:
+            raise AttributeError(name) from None
+        if (
+            _wrapped.running_now() is not self
+            or not callable(fn)
+            or inspect.iscoroutinefunction(fn)
+        ):
+            return fn
+        return _wrapped.carrying(fn, contextvars.copy_context())
+
+    def put(self: Any, value: Any) -> None:
+        vars(self)[name] = value
+
+    return property(get, put)
 
 
 def _without_tool(method: Callable[..., Any], _tool: Any, *args: Any, **kwargs: Any) -> Any:
@@ -293,6 +325,10 @@ def _refused(notes: Sequence[_wrapped.Came]) -> List[Exception]:
     return out
 
 
+def _signer_of(mark: _wrapped.Mark) -> Any:
+    return (mark.facts.get("settings") or {}).get("signer")
+
+
 def _check_signed(
     tool: Any, name: str, notes: List[_wrapped.Came], since: int, answer: Any
 ) -> None:
@@ -300,9 +336,10 @@ def _check_signed(
     made none, or its call was refused and the tool kept that to itself. The
     refusal of another tool it tried is that tool's own.
 
-    When a signed call was allowed beside the refused one, its work is done, and
-    the answer may be all that says so. That answer goes out, and the log has
-    the warning: an error in its place could have the work done twice.
+    When a signed call of this same tool call was allowed beside the refused
+    one, its work is done, and the answer may be all that says so. That answer
+    goes out, and the log has the warning: an error in its place could have the
+    work done twice.
 
     Raises:
       SigningRefusedError: no call was allowed, and a ``guard=`` was given to
@@ -312,23 +349,30 @@ def _check_signed(
     if not signing:
         return
     wrappers = [own.wrapper() for own in signing]
+    # Only what this call itself came to: its context holds no other call.
     calls = [one for one in notes if any(one.to is wrapper for wrapper in wrappers)]
     refusals = _refused(
         [one for one in calls if one.whose is None or _is_the_same(one.whose, tool)]
     )
-    apart = [one for own in signing for one in own.facts.get("apart", ()) if one.at > since]
-    allowed = any(one.refusal is None for one in (*calls, *apart))
-    # Work done by any signed call, that of another tool too, is not to be done again.
+    # Work this call did with a signed call of the same agent, of another tool
+    # too, is not to be done again.
+    signers = [_signer_of(own) for own in signing]
+    allowed = any(one.refusal is None for one in calls)
     done = allowed or any(
-        one.refusal is None and _wrapped.own_mark(one.to, _wrapped.SIGNED) is not None
+        one.refusal is None
+        and (mark := _wrapped.own_mark(one.to, _wrapped.SIGNED)) is not None
+        and any(_wrapped.same_agent(_signer_of(mark), signer) for signer in signers)
         for one in notes
     )
-    # With no context, a refusal may be that of another call at the same time.
-    if not refusals:
+    if not calls:
+        # This call's signed call ran with no context, so it was not seen here.
+        # Such a call cannot be told apart from another one at the same time:
+        # its refusal may be this call's, and holds the answer back, and its
+        # allowed call may be another's, and never lets an answer out.
+        apart = [
+            one for own in signing for one in list(own.facts.get("apart", ())) if one.at > since
+        ]
         refusals = _refused(sorted(apart, key=lambda one: one.at))
-        if refusals and not done:
-            signers = [(own.facts.get("settings") or {}).get("signer") for own in signing]
-            done = any(_wrapped.allowed_apart(since, signer) for signer in signers)
     if refusals:
         if _tells(answer, refusals, beside=done):
             return
