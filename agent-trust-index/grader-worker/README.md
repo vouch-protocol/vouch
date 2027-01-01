@@ -110,7 +110,7 @@ same way:
 Anything past a limit gets a grade with the reason, for example
 `DID document is larger than 32 KB` or
 `DID document has more than 8 verification methods`. It is never an error.
-A key is decoded and imported once per grade, however many checks read it.
+A running grader remembers up to 64 keys it has already read, so a key is decoded and imported once, however many checks read it.
 
 One grade makes at most 35 requests, DNS lookups included.
 
