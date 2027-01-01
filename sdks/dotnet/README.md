@@ -52,13 +52,13 @@ var helper = AgentIdentity.Create();   // the agent you give work to
 string signed = boss.Sign("read", "crm", "customers/7");
 Console.WriteLine(boss.Verify(signed));   // True
 
-// give the helper part of your permission; the helper signs under it
-string grant = boss.Delegate(helper.Did, "read", "crm", "customers");
+// give the helper part of your permission; the helper signs under it. Its line
+// holds its DID and its ML-DSA key, so nobody has to pin that key
+string grant = boss.Delegate(helper.AgentLine(), "read", "crm", "customers");
 string underGrant = helper.Sign("read", "crm", "customers/7",
     new SignOptions { ParentCredential = grant });
 
-// check it, naming who may start the chain; the helper's ML-DSA key is pinned first
-boss.Trust(helper.Did, helper.PublicKeyB64, helper.MldsaPublicKeyB64);
+// check it, naming who may start the chain
 VerifyOutcome outcome = boss.VerifyWithOptions(underGrant,
     new AgentVerifyOptions { TrustedRoot = new[] { boss.Did }, ExpectedResource = "customers/7" });
 Console.WriteLine(outcome.Valid ? "yes" : outcome.Reason);
@@ -115,7 +115,7 @@ Console.WriteLine(d.Allowed ? "go ahead" : d.Help);   // Help says what to do ne
 - `gate.Run(credential, call, () => ReadCustomer(7))` runs your function only on a yes, and throws `RefusedException` otherwise. `RunAsync` does the same for an async function.
 - `gate.CheckToolCall(paramsJson, resource: "customers/{id}")` checks an MCP `tools/call`. Run the tool with the `Arguments` it gives back: those are what was checked. Hand over the tool's schema as `inputSchema` when it has defaults.
 - To accept callers who hold a grant from you, name yourself as the root: `new Rules(target: "crm", trustedRoot: boss.Did)`, and pin your ML-DSA key and theirs with `TrustKey`.
-- `TrustKey(did, ed25519Multikey, mldsaMultikey)` pins a DID's keys, or `TrustKey(identity)` for an identity you hold. The guard needs a did:key signer's ML-DSA key pinned to check its post-quantum proof. A DID's keys are pinned once.
+- `TrustKey(did, ed25519Multikey, mldsaMultikey)` pins a DID's keys, or `TrustKey(identity)` for an identity you hold. The guard needs a did:key signer's ML-DSA key pinned to check its post-quantum proof. An agent you gave a grant to needs no pin when the grant names its key: `boss.Delegate(helper.AgentLine(), ...)`. A DID's keys are pinned once.
 - Used credentials are remembered in this process. When several servers take the same calls, give them one shared `IReplayStore` in `GuardOptions`.
 - The guard can also check a revocation list (`RevocationRegistry`), authority epochs (`AuthorityEpochs`), the calling workload (`SpiffeBindings`), agent cards (`CheckAgentCard`), OpenAI tool calls (`CheckOpenAIToolCall`) and Hasura requests (`HasuraWebhook`), and hand each decision to your tracer (`GuardOptions.OnSpan`). A card that lists the Vouch Protocol A2A extension (`Guard.A2AExtensionUri`) has its credential in that entry: see [the guide](https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md).
 
@@ -158,6 +158,7 @@ new HttpRoute("charge") { Amount = "body:total" };
 
 A few things to know:
 
+- Many servers stop a header at 8 KB, and a credential can be larger. So a request with a JSON body can carry it there, as `{"vouchProtocol": {"credential": {...}}, ...}`, with `livePass` and `sessionProof` beside it (new in 5.1.0). The credential then names the URL and `#sha256:` with the SHA-256 of the other members in canonical form (RFC 8785). A request that uses the body and a header is refused. On a route with its own `Resource` or with `BindBody` off, the signature does not cover the body, so the guard does not look in it, and `LookedInBody` in the answer is false: use nothing from `vouchProtocol` there. Set `BodyCredential = true` to take a credential from the body there too. The guard then refuses a body it cannot read whole as JSON.
 - `Target` is the path and query as the client sent them, with the whole path: `RawTarget` in ASP.NET Core. A router that takes a prefix off, such as `/admin`, still counts: a credential for `/x` does not open `/admin/x`.
 - `path:total` is a path parameter in `Parameters`, and `body:total` is a member of the JSON body. Write the place your handler reads. Plain `total` works too, and the guard then looks in the path, then in the JSON body, or in the query on a `GET`. When it reads the amount outside the path, it logs once what to write. For the query, write `query:total`. In the handler, take the amount with `[FromRoute]`, `[FromBody]` or `[FromQuery]`, so that no other place can say another one. A request that also says the amount somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused.
 - Beside an amount in the URL, a body the guard cannot look into, such as an upload, is refused. Set `BodyHasNoAmount = true` when the handler never takes the amount from the body.
@@ -204,7 +205,7 @@ var store = new MemoryJobStore();     // where the calls are counted
 
 string card = owner.JobCard("Look up 20 customers", new JobCardOptions
 {
-    To = agent.Did,
+    To = agent.AgentLine(),
     Tools = """[{"name":"crm_lookup","arguments":["customer_id"]}]""",
     Target = "acme-dev",
     Store = store,
@@ -217,7 +218,7 @@ var gate = new Guard(Policy.Load(), new GuardOptions { JobStore = store });   //
 - `Approve` gets the card as plain text and as JSON, and returns true on yes. Without it nothing is signed. `Suggest` lets your own model propose the card, and the Vouch Protocol core still puts back anything it loosens.
 - The agent signs each call under the card with `ParentCredential = card`, for the resource `Job.CallResource(cardId, argumentsJson)`. `gate.CheckToolCall` finds that resource by itself. With `gate.Check`, give the call its `Arguments` too.
 - Helpers and calls in one line each. `agent.Helper(new[] { "crm_lookup" }, new HelperOptions { ParentCredential = card })` makes a helper with a grant for just those tools, under the card. `helper.SignCall("crm_lookup", """{"customer_id":"C1"}""")` signs one call and gives back the request to send, `{action, arguments, credential}`. On the server, `gate.CheckCall(request)` decides it; run the tool with `decision.Arguments`. What else came with the call, such as the live pass, goes in `new CheckCallOptions { LivePass = pass }`. The agent keeps the card it was given once, and a helper keeps its own chain, so later helpers and calls need no `ParentCredential`. Every call counts against the card's limits with the whole family's.
-- A helper's grant and its calls carry the Ed25519 proof alone by default. A helper is made while the job runs, so no guard can pin its ML-DSA key. The guard lets these calls through under its default policy when it pins the card's owner with both keys in `trust.keys`, and the card itself still needs both proofs. Set `PostQuantum = true` in `HelperOptions` or `SignCallOptions` for an agent whose ML-DSA key the guard pins: a pinned key always needs its proof.
+- A helper's grant and its calls carry both signatures, Ed25519 and ML-DSA. A helper gets both keys when it is made, and its grant names them. The job card names the lead's keys when you make it for `agent.AgentLine()`. So a guard has to know one thing: the owner's two keys, in `trust.keys`. A card for a DID alone, or a helper made with 5.0.0, names no second key: when the guard pins the owner with both keys, it checks that agent's Ed25519 signature, and the log names the agent. When the owner is not pinned this way, the guard refuses the call. To take one signature for every call, set `requirePostQuantum` to false in the policy's `credential`, make the card for the DID alone, and set `PostQuantum = false` in `HelperOptions` and `SignCallOptions`.
 - `agent.IssueReplica(action, target, resource)` gives back `(AgentIdentity Replica, string Grant)`. The replica remembers its grant, so it signs with no `ParentCredential`. Made by a helper, it works under the same card and may make helpers there, never another copy.
 - `MemoryJobStore` counts in this process. `FileJobStore(storeId, folder, create: true)` counts in a folder that every guard on this computer shares. Left out, `JobCard` makes a `FileJobStore` under `~/.vouch/jobs` (or `$VOUCH_DIR/jobs`) and keeps the card there.
 - `store.Read()` shows the counts and the calls that wait for you. Sign your yes to one of them with `owner.SignJobApproval(card, request)` and keep it with `store.Approve(n, approval, card)`. `owner.SignJobStop(card)` signs a stop of that card for `store.Stop(stop, card)`, and `store.Stop()` stops everything counted there.
@@ -242,7 +243,7 @@ string customer = await tools["crm_lookup"]("""{"customer_id":"C1"}""");
 
 `helper.CallAsync(session, "crm_lookup", arguments)` does the same for a tool on a guarded MCP server.
 
-A call the card does not allow, or outside the helper's own grant, is not signed and does not run. Each call carries both signatures, Ed25519 and ML-DSA. A helper made with a new key while the job runs signs with Ed25519 alone, unless you set `PostQuantum = true`. `PostQuantum = false` signs with Ed25519 alone. A grant you pass in (`ParentCredential`) is used first, then the one the helper holds, then the one `VOUCH_GRANT` names. With `Guard`, the guard checks and counts each call before the function runs. Leave it out when the tool's server has a guard of its own, or the call is counted twice. A tool with a guard inside another one with a guard: the same guard checks and counts the call once, and two different guards both check it, so the tool runs only when both say yes. Guards that share a job store count the call once, and guards with a store each count it in each.
+A call the card does not allow, or outside the helper's own grant, is not signed and does not run. Each call carries both signatures, Ed25519 and ML-DSA. A helper's do too: its grant names its ML-DSA key. `PostQuantum = false` signs with Ed25519 alone. A grant you pass in (`ParentCredential`) is used first, then the one the helper holds, then the one `VOUCH_GRANT` names. With `Guard`, the guard checks and counts each call before the function runs. Leave it out when the tool's server has a guard of its own, or the call is counted twice. A tool with a guard inside another one with a guard: the same guard checks and counts the call once, and two different guards both check it, so the tool runs only when both say yes. Guards that share a job store count the call once, and guards with a store each count it in each.
 
 A card counted at a vitals service (`countedAt.vitals`) needs a live session. Start it at that service, and each MCP call under the card sends its job pass and session proof by itself, and so does a wrapped tool with a `Guard`: `helper.StartHeartbeatsAt("http://127.0.0.1:8088")`. `JobPass` and `SessionProof` give the two for a call you send yourself. New in 5.1.0.
 
@@ -487,14 +488,14 @@ var helper = AgentIdentity.Create();
 string payment = boss.Sign("pay", "billing", "invoices/42",
     new SignOptions { Amount = 25, ValidSeconds = 60 });
 
-// give a helper part of your permission; the helper signs under it
-string grant = boss.Delegate(helper.Did, "read", "crm", "customers",
+// give a helper part of your permission; the helper signs under it. Its line
+// holds its DID and its ML-DSA key, so nobody has to pin that key
+string grant = boss.Delegate(helper.AgentLine(), "read", "crm", "customers",
     new DelegateOptions { ValidSeconds = 600 });
 string underGrant = helper.Sign("read", "crm", "customers/7",
     new SignOptions { ParentCredential = grant });
 
-// check it, naming who may start the chain; the helper's ML-DSA key is pinned first
-boss.Trust(helper.Did, helper.PublicKeyB64, helper.MldsaPublicKeyB64);
+// check it, naming who may start the chain
 VerifyOutcome outcome = boss.VerifyWithOptions(underGrant,
     new AgentVerifyOptions { TrustedRoot = new[] { boss.Did }, ExpectedResource = "customers/7" });
 
@@ -889,11 +890,11 @@ var helper = AgentIdentity.Create();
 
 var limited = new Rules(target: "crm", trustedRoot: boss.Did,
         sections: new JsonObject { ["credential"] = new JsonObject { ["maxGrantLifetime"] = "1h" } })
-    .TrustKey(boss).TrustKey(helper)
+    .TrustKey(boss)
     .Allow("read", resource: "customers/**", except: new[] { "customers/vip/**" });
 var door = new Guard(limited);
 
-string shortGrant = boss.Delegate(helper.Did, "read", "crm", "customers",
+string shortGrant = boss.Delegate(helper.AgentLine(), "read", "crm", "customers",
     new DelegateOptions { ValidSeconds = 600 });
 
 foreach (string name in new[] { "customers/7", "customers/vip/1" })

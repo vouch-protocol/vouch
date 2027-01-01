@@ -154,8 +154,9 @@ class JobToolsTest {
     }
 
     @Test
-    void bothSignaturesWhenAskedForAndWithNoCard() {
-        assertEquals(2, proofs(run(helper("crm_lookup"), "crm_lookup", customer("C1"), options().postQuantum(true))));
+    void bothSignaturesUnlessToldOneAndWithNoCard() {
+        assertEquals(2, proofs(run(helper("crm_lookup"), "crm_lookup", customer("C1"), options())));
+        assertEquals(1, proofs(run(helper("crm_lookup"), "crm_lookup", customer("C1"), options().postQuantum(false))));
         String ordinary = run(owner, "crm_lookup", "{\"id\":\"r/1\"}", options());
         assertEquals(2, proofs(ordinary));
         assertEquals("agent:tool-call", intent(ordinary).get("target"));
@@ -223,8 +224,8 @@ class JobToolsTest {
         // The target comes from the card, so nobody has to say it.
         for (String id : List.of("C1", "C2", "C3")) helper.call(session.apply("crm_lookup"), "crm_lookup", customer(id));
         assertEquals(List.of("allowed", "allowed", "job_full"), codes);
-        helper.call(session.apply("crm_lookup"), "crm_lookup", customer("C1"), null, null, true);
-        assertEquals(List.of(1, 1, 1, 2), signatures);
+        helper.call(session.apply("crm_lookup"), "crm_lookup", customer("C1"), null, null, false);
+        assertEquals(List.of(2, 2, 2, 1), signatures);
         assertThrows(CallNotSentException.class,
                 () -> helper.call(session.apply("send_email"), "send_email", customer("C1")));
         assertEquals(4, codes.size());

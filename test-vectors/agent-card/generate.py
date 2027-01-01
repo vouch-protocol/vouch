@@ -934,7 +934,8 @@ def signed_twice(party: Any, document: Dict[str, Any], key: Dict[str, str]) -> D
 
 def two_signature_cases(keys: Dict[str, Dict[str, str]]) -> List[Dict[str, Any]]:
     """A card under a grant from a trusted root, each with both signatures. The
-    server needs both keys of the root and of the agent."""
+    server needs both keys of the root. It needs both keys of the agent too, or
+    a grant that names the second one."""
     kept = {case["name"]: case["card"] for case in _stored().get("cases", [])}
     out: List[Dict[str, Any]] = []
     add = adder(out)
@@ -942,26 +943,32 @@ def two_signature_cases(keys: Dict[str, Dict[str, str]]) -> List[Dict[str, Any]]
     def pin(name: str) -> Dict[str, str]:
         return {"ed25519": WITH_TWO[name].multikey, "mldsa": keys[name]["publicKey"]}
 
-    def card(name: str) -> str:
-        """The card in vector.json, when it is there."""
+    def card(name: str, names: Optional[str]) -> str:
+        """The card in vector.json, when it is there. Its grant gives the ML-DSA
+        key of ``names`` as the agent's."""
         if name in kept:
             return kept[name]
         page = declaring(CARD)
         wants = {"action": "operate", "target": OWN, "resource": "a2a:agent-card"}
-        given = kit.credential(COMPANY, {**wants, "delegatee": AGENT.did}, seconds=30 * 86400)
+        to: Dict[str, Any] = {"delegatee": AGENT.did}
+        if names:
+            to["delegateeKeys"] = {"mldsa": keys[names]["publicKey"]}
+        given = kit.credential(COMPANY, {**wants, **to}, seconds=30 * 86400)
         given = signed_twice(COMPANY, given, keys["company"])
         wants = intent_for(page)
         made = kit.credential(AGENT, wants, seconds=86400, subject=kit.under([given], wants))
         return kit.compact(holding(page, signed_twice(AGENT, made, keys["agent"])))
 
     root = {COMPANY.did: pin("company")}
-    for name, pins in (
-        ("both keys of the agent are pinned", {AGENT.did: pin("agent")}),
-        ("nothing says its second key", {}),
+    for name, pins, names in (
+        ("both keys of the agent are pinned", {AGENT.did: pin("agent")}, None),
+        ("nothing says its second key", {}, None),
+        ("the grant names its second key", {}, "agent"),
+        ("the grant names another key", {}, "company"),
     ):
         name = f"both signatures under a grant: {name}"
         trust = {"roots": [COMPANY.did], "keys": {**root, **pins}}
-        add(name, card(name), trust, sections={"credential": ...})
+        add(name, card(name, names), trust, sections={"credential": ...})
     return out
 
 

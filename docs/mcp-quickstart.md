@@ -59,7 +59,7 @@ It prints the line that adds the server to Codex, the line for Claude Code, and 
 }
 ```
 
-A did:key names only one of the signer's two public keys, so `trust.keys` pins both. The `ed25519` value is the text after `did:key:`, and the signer prints the other with `vouch whoami --mldsa-key`.
+A did:key names only one of the signer's two public keys, so `trust.keys` pins both. The `ed25519` value is the text after `did:key:`, and the signer prints the other with `vouch whoami --mldsa-key`. From 5.1.0 on you can pin the company alone: a grant made with `vouch delegate --to agent.txt`, where `agent.txt` is what the agent's `vouch whoami --keys` prints, names the agent's keys for you.
 
 Two more settings are worth knowing. An `except` list on a rule keeps part of what it allows closed, such as `{"action": "read", "resource": "reports/**", "except": ["reports/private/**"]}`. And `"credential": {"maxGrantLifetime": "30d"}` caps how long a grant may last. A refusal says why in its `reason`, and often what to do next in `help`.
 

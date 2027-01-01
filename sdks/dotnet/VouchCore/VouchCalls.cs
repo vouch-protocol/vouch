@@ -78,7 +78,7 @@ public sealed class CallOptions
     /// <summary>The grant, or grant chain, to sign under, as JSON. Left out, it is the one the agent holds (a helper's), else the one VOUCH_GRANT names.</summary>
     public string? ParentCredential { get; init; }
 
-    /// <summary>Each call carries both proofs, Ed25519 and ML-DSA. False signs with the Ed25519 key alone, as an identity whose key is held elsewhere must. Left out, so does a call under a job card by an agent <see cref="AgentIdentity.Helper"/> made.</summary>
+    /// <summary>Each call carries both proofs, Ed25519 and ML-DSA. False signs with the Ed25519 key alone, as an identity whose key is held elsewhere must.</summary>
     public bool PostQuantum { get => PostQuantumChosen ?? true; init => PostQuantumChosen = value; }
 
     // What the caller set, or null when it is left to the core.
@@ -153,7 +153,7 @@ public partial class AgentIdentity
                 {
                     ["fn"] = "toolCall", ["tool"] = tool, ["listed"] = listed, ["seen"] = session.Seen,
                     ["target"] = options.Target, ["parentCredential"] = grant.Parent?.DeepClone(),
-                    ["postQuantum"] = options.PostQuantumChosen, ["helper"] = _isHelper,
+                    ["postQuantum"] = options.PostQuantumChosen,
                 };
                 try { answer = CoreRule(Splice(request, "arguments", arguments)); }
                 catch (VouchException e) { throw NotSent("an argument has no JSON form (" + e.Message + ")"); }
@@ -274,7 +274,7 @@ public sealed class SignToolsOptions
 
     public int? ValidSeconds { get; init; }
 
-    /// <summary>Each call carries both proofs, Ed25519 and ML-DSA. False signs with the Ed25519 key alone, as an identity whose key is held elsewhere must. Left out, so does a call under a job card by an agent <see cref="AgentIdentity.Helper"/> made.</summary>
+    /// <summary>Each call carries both proofs, Ed25519 and ML-DSA. False signs with the Ed25519 key alone, as an identity whose key is held elsewhere must.</summary>
     public bool PostQuantum { get => PostQuantumChosen ?? true; init => PostQuantumChosen = value; }
 
     // What the caller set, or null when it is left to the core.
@@ -332,7 +332,7 @@ public static partial class VouchTools
                 ["fn"] = "functionCall", ["name"] = name, ["target"] = options.Target, ["resource"] = options.Resource,
                 ["amount"] = options.Amount, ["parentCredential"] = parent?.DeepClone(),
                 ["grantFromEnvironment"] = fromEnvironment, ["validSeconds"] = options.ValidSeconds,
-                ["postQuantum"] = options.PostQuantumChosen, ["helper"] = agent._isHelper, ["guard"] = options.Guard is not null,
+                ["postQuantum"] = options.PostQuantumChosen, ["guard"] = options.Guard is not null,
             };
             answer = AgentIdentity.CoreRule(AgentIdentity.Splice(request, "arguments", arguments));
         }

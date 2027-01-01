@@ -23,6 +23,9 @@ import (
 
 // EnrollDeviceOptions configures EnrollDevice.
 type EnrollDeviceOptions struct {
+	// DeviceDID is the device's DID. Give the line `vouch whoami --keys`
+	// prints on the device instead (AgentIdentity.AgentLine), and the grant
+	// names its post-quantum key too.
 	DeviceDID       string
 	Action          string
 	Target          string
@@ -44,10 +47,12 @@ func EnrollDevice(root *Signer, opts EnrollDeviceOptions) (map[string]any, error
 		return nil, err
 	}
 	intent := map[string]any{
-		"action":    opts.Action,
-		"target":    opts.Target,
-		"resource":  opts.Resource,
-		"delegatee": opts.DeviceDID,
+		"action":   opts.Action,
+		"target":   opts.Target,
+		"resource": opts.Resource,
+	}
+	if err := NameDelegatee(intent, opts.DeviceDID); err != nil {
+		return nil, err
 	}
 	return root.Sign(SignOptions{
 		Intent:          intent,
@@ -149,7 +154,9 @@ type VerifyDelegatedChainOptions struct {
 	// MLDSAKeys pins the ML-DSA public keys (of any level) of the chain's
 	// issuers, by DID. A did:key names only the Ed25519 key, so a
 	// post-quantum proof is checked with the key pinned here. A pinned key
-	// always requires its proof, even with RequirePostQuantum false.
+	// always requires its proof, even with RequirePostQuantum false. A grant
+	// may name its delegatee's key (delegateeKeys), and then the root's is the
+	// only one to pin: Leaf.KeyNamedBy says whose grant named the leaf's key.
 	MLDSAKeys map[string]sign.PublicKey
 
 	// RequirePostQuantum says whether every credential of the chain must
@@ -303,6 +310,8 @@ func VerifyDelegatedChain(
 		RootDID *string        `json:"rootDid"`
 		Limit   string         `json:"limit"`
 		Code    string         `json:"code"`
+
+		KeyNamedBy string `json:"keyNamedBy"`
 	}
 	if err := json.Unmarshal(answer, &result); err != nil {
 		return fleetRefusal(err.Error())
@@ -310,6 +319,8 @@ func VerifyDelegatedChain(
 	var leaf *CredentialPassport
 	if result.Leaf != nil {
 		leaf = passportOf(credentials[len(credentials)-1])
+		// Who named the leaf's key, when it is known from a grant alone.
+		leaf.KeyNamedBy = result.KeyNamedBy
 	}
 	if !result.OK {
 		reason := "the chain did not verify"

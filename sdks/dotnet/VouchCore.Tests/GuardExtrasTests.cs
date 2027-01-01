@@ -71,9 +71,13 @@ public partial class GuardVectorTests
             ["rules"] = JsonNode.Parse("""[{"did":"*","allow":[{"action":"operate","target":"*","resource":"a2a:agent-card"}]}]"""),
         }.ToJsonString()), new GuardOptions { Log = _ => { } });
         Guard peer = Trusting(new JsonObject { ["keys"] = PinnedKeys.Node(agent) });
-        Guard rooted = Trusting(new JsonObject { ["keys"] = PinnedKeys.Node(agent, company), ["roots"] = new JsonArray(company.Did) });
+        Guard rooted = Trusting(new JsonObject { ["keys"] = PinnedKeys.Node(company), ["roots"] = new JsonArray(company.Did) });
         const string url = "https://agents.acme.example/a2a";
-        var under = new AgentCardOptions { ParentCredential = company.Delegate(agent.Did, "operate", url, "a2a:agent-card") };
+        // The grant names the agent's second key, so the guard knows the company alone.
+        var under = new AgentCardOptions { ParentCredential = company.Delegate(agent.AgentLine(), "operate", url, "a2a:agent-card") };
+        string anotherKey = agent.Did + company.AgentLine().Substring(company.Did.Length);
+        var another = new AgentCardOptions { ParentCredential = company.Delegate(anotherKey, "operate", url, "a2a:agent-card") };
+        Assert.Contains("key", Assert.Throws<VouchException>(() => agent.SignAgentCard("{\"url\":\"" + url + "\"}", another)).Message);
         var declares = new JsonObject
         {
             ["url"] = url,

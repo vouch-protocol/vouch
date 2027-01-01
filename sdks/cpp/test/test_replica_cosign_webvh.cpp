@@ -94,9 +94,8 @@ static void replica_api() {
   const std::string action = copy.sign("read", "crm", "customers/7", under);
   vouch::AgentVerifyOptions roots;
   roots.trusted_root = {parent.did()};
-  // The copy's DID names only its Ed25519 key: its ML-DSA key is pinned.
-  CHECK(!parent.verify(action, roots).valid);
-  parent.trust(copy.did(), copy.public_key_b64(), copy.mldsa_public_key_b64());
+  // The grant names the copy's ML-DSA key, so nobody has to pin it.
+  CHECK(intent.at("delegateeKeys").at("mldsa").is_text());
   const vouch::VerifyOutcome outcome = parent.verify(action, roots);
   CHECK(outcome.valid);
   if (!outcome.valid) std::printf("  replica action: %s\n", outcome.reason.c_str());

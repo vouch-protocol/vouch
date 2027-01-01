@@ -84,6 +84,9 @@ export function sessionVars(roles: RoleMapping, passport: Obj): Record<string, s
     session['X-Hasura-Vouch-Delegation-Depth'] = String(chain.length);
     session['X-Hasura-Vouch-Root-Issuer'] = chain[0].issuer;
   }
+  // A row rule on X-Hasura-User-Id can ask for a caller whose keys this server
+  // knows itself: this variable is then absent.
+  if (typeof passport.keyNamedBy === 'string') session['X-Hasura-Vouch-Key-Named-By'] = passport.keyNamedBy;
   const intent = passport.intent;
   if (intent && Object.keys(intent as Obj).length > 0) {
     const text = pyJsonDumps(intent, { sortKeys: true });
@@ -172,6 +175,8 @@ export class HasuraWebhook {
       resource: this.resource,
       transport: 'hasura',
       logResource: this.resource,
+      // A role for one DID is for that agent alone.
+      callersByName: Object.keys(this.roles.didRoles ?? {}),
     });
     if (!decision.allowed) return [false, { error: decision.reason as string }];
     const passport = decision.passport!;

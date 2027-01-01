@@ -83,13 +83,13 @@ final class JobVitalsTests: XCTestCase {
         private let home: URL
         var url = "", did = "", storeId = ""
 
-        init(repo: URL, owner: String) throws {
+        init(repo: URL, owner: String, bothSignatures: Bool) throws {
             home = FileManager.default.temporaryDirectory.appendingPathComponent("vouch-vitals-swift-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
             process.executableURL = URL(fileURLWithPath: JobVitalsTests.python)
             process.arguments = JobVitalsTests.pythonArguments + [
                 repo.appendingPathComponent(JobVitalsTests.helper).path, owner,
-            ]
+            ] + (bothSignatures ? ["--both-signatures"] : [])
             var env = ProcessInfo.processInfo.environment
             env["PYTHONPATH"] = repo.path
             env["HOME"] = home.path
@@ -143,9 +143,16 @@ final class JobVitalsTests: XCTestCase {
             try VitalsJobStore(url: vitals.url, vitals: did ?? vitals.did, storeId: storeId ?? vitals.storeId)
         }
 
+        /// `root` is a trusted owner's agent line. When it names the owner's ML-DSA key, the guard
+        /// pins that key and asks for both signatures, as by default.
         func server(_ store: JobStore, root: String? = nil) throws -> Guard {
+            let line = (root ?? owner.did).split(separator: "=", maxSplits: 1).map(String.init)
+            let did = line[0]
+            let both = line.count == 2
+            let keys =
+                both ? ",\"keys\":{\"\(did)\":{\"ed25519\":\"\(did.dropFirst("did:key:".count))\",\"mldsa\":\"\(line[1])\"}}" : ""
             let policy = """
-                {"version":1,"target":"acme-dev","trust":{"roots":["\(root ?? owner.did)"]},"credential":{"requirePostQuantum":false},"checks":{"revocation":false},
+                {"version":1,"target":"acme-dev","trust":{"roots":["\(did)"]\(keys)},"credential":{"requirePostQuantum":\(both)},"checks":{"revocation":false},
                  "rules":[{"did":"*","allow":[{"action":"*","resource":"**"}]}]}
                 """
             return try Guard(
@@ -205,11 +212,11 @@ final class JobVitalsTests: XCTestCase {
         try AgentIdentity.create(postQuantumSuite: "")
     }
 
-    private func family() throws -> Family {
+    private func family(bothSignatures: Bool = false) throws -> Family {
         let repo = try needPython()
         let owner = try ed25519Alone()
         let agent = try ed25519Alone()
-        let service = try PythonVitals(repo: repo, owner: owner.did)
+        let service = try PythonVitals(repo: repo, owner: owner.did, bothSignatures: bothSignatures)
         vitals = service
         let card = try JobGuardTests.issue(owner, agent.did, JobVitalsTests.body, storeId: service.storeId)
         let resource = try XCTUnwrap(JsonReader.read(card)["credentialSubject"]?["intent"]?["resource"]?.string)
@@ -268,13 +275,14 @@ final class JobVitalsTests: XCTestCase {
     /// session proof of the agent's heartbeats: an MCP call, and a signed tool
     /// with a guard. Without them the guard refuses it.
     func testACallUnderAVitalsCardCarriesItsJobPassAndSessionProof() throws {
-        let f = try family()
+        let f = try family(bothSignatures: true)  // both signatures on everything, as by default
+        let agent = try AgentIdentity.create()
         let made = try f.vitals.send(
-            .object([Json.Member("op", .string("vitalsCard")), Json.Member("agent", .string(f.agent.did))]))
+            .object([Json.Member("op", .string("vitalsCard")), Json.Member("agent", .string(try agent.agentLine()))]))
         let url = try XCTUnwrap(made["url"]?.string)
         let did = try XCTUnwrap(made["vitals"]?.string)
         let gate = try f.server(VitalsJobStore(url: url, vitals: did, storeId: did), root: made["owner"]?.string)
-        let helper = try f.agent.helper(
+        let helper = try agent.helper(
             ["run_tests"], options: HelperOptions(parentCredential: try XCTUnwrap(made["card"]).text))
         var code = ""
         let session = McpSession(

@@ -145,7 +145,9 @@ func jobRefusal(step map[string]any) GuardDecision {
 		reason = jobReason(code)
 	}
 	detail, _ := decision["detail"].(string)
-	return GuardDecision{Reason: reason, Detail: detail, Code: code}
+	// Why the counter gave no answer: for the owner's log alone.
+	note, _ := decision["note"].(string)
+	return GuardDecision{Reason: reason, Detail: detail, Code: code, Note: note}
 }
 
 // jobReason is the core's words for a job refusal code.

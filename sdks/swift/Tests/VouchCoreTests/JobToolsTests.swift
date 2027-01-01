@@ -202,10 +202,12 @@ final class JobToolsTests: XCTestCase {
         XCTAssertEqual(decision.detail, "intent.resource does not match these arguments")
     }
 
-    func testBothSignaturesWhenAskedForAndWithNoCard() throws {
+    func testBothSignaturesUnlessToldOneAndWithNoCard() throws {
         let job = try family()
-        let both = try run(job.helper("crm_lookup"), "crm_lookup", customer("C1"), SignToolsOptions(postQuantum: true))
+        let both = try run(job.helper("crm_lookup"), "crm_lookup", customer("C1"))
         XCTAssertEqual(try proofs(both), 2)
+        let one = try run(job.helper("crm_lookup"), "crm_lookup", customer("C1"), SignToolsOptions(postQuantum: false))
+        XCTAssertEqual(try proofs(one), 1)
         let ordinary = try run(job.owner, "crm_lookup", #"{"id":"r/1"}"#)
         XCTAssertEqual(try proofs(ordinary), 2)
         XCTAssertEqual(try intent(ordinary, "target"), "agent:tool-call")
@@ -287,8 +289,8 @@ final class JobToolsTests: XCTestCase {
             _ = try helper.call(session("crm_lookup"), "crm_lookup", arguments: customer(id))
         }
         XCTAssertEqual(codes, ["allowed", "allowed", "job_full"])
-        _ = try helper.call(session("crm_lookup"), "crm_lookup", arguments: customer("C1"), postQuantum: true)
-        XCTAssertEqual(signatures, [1, 1, 1, 2])
+        _ = try helper.call(session("crm_lookup"), "crm_lookup", arguments: customer("C1"), postQuantum: false)
+        XCTAssertEqual(signatures, [2, 2, 2, 1])
         XCTAssertThrowsError(try helper.call(session("send_email"), "send_email", arguments: customer("C1"))) {
             XCTAssertTrue($0 is CallNotSent, "\($0)")
         }

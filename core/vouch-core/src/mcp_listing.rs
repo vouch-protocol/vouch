@@ -400,7 +400,7 @@ fn defaults(properties: Option<&Map<String, Value>>) -> Map<String, Value> {
 ///
 /// `{"fn": "toolCall", "seen": text | null, "tool": text, "arguments": {...} |
 /// null, "target": text | null, "parentCredential"?: grant or grant chain,
-/// "listed"?: bool, "postQuantum"?: bool | null, "helper"?: bool}` to one of:
+/// "listed"?: bool, "postQuantum"?: bool | null}` to one of:
 ///
 /// - `{"list": true}`: `seen` holds nothing for the tool. Read the listing
 ///   with `readListing`, then ask again with `"listed": true`.
@@ -431,7 +431,6 @@ pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
             "parentCredential",
             "listed",
             "postQuantum",
-            "helper",
         ],
     )?;
     let tool = tool_name(members)?;
@@ -452,7 +451,7 @@ pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
     };
     let seen = Seen::read(members.get("seen"))?;
     let parent = members.get("parentCredential").filter(|v| !v.is_null());
-    let post_quantum = chosen_post_quantum(members, parent)?;
+    let post_quantum = chosen_post_quantum(members)?;
     let not_sent = format!("{tool} was not sent");
 
     let target = match target {
@@ -701,7 +700,7 @@ fn field_text(value: &Value, field: &str) -> core::result::Result<String, String
 /// template | null, "resource": template | null, "amount": argument name |
 /// null, "defaults"?: {...}, "parentCredential"?: grant or grant chain,
 /// "grantFromEnvironment"?: bool, "validSeconds"?: number, "postQuantum"?:
-/// bool | null, "helper"?: bool, "guard"?: bool}` to `{"sign": {"action", "target", "resource",
+/// bool | null, "guard"?: bool}` to `{"sign": {"action", "target", "resource",
 /// "amount"?, "parentCredential"?, "validSeconds"?}, "arguments": {...},
 /// "postQuantum"?: bool}` or `{"refusal": text}`.
 ///
@@ -741,7 +740,6 @@ pub(crate) fn function_call_json(request: &Value) -> Result<Value> {
             "grantFromEnvironment",
             "validSeconds",
             "postQuantum",
-            "helper",
             "guard",
         ],
     )?;
@@ -782,7 +780,7 @@ pub(crate) fn function_call_json(request: &Value) -> Result<Value> {
         Some(_) => return Err(bad("\"validSeconds\" must be a number")),
     };
     let parent = members.get("parentCredential").filter(|v| !v.is_null());
-    let post_quantum = chosen_post_quantum(members, parent)?;
+    let post_quantum = chosen_post_quantum(members)?;
     if guarded && job_card_id(parent).is_none() {
         let text = format!(
             "{name} was not run: the guard checks calls under a job card, and this call is under none"
@@ -1051,21 +1049,12 @@ fn under_card(
 }
 
 /// Whether a call is signed with the post-quantum keys too, when the request
-/// asks: what the caller chose, and for null yes. With `helper`, the signer was
-/// made while the job runs, so a guard does not have its ML-DSA key, and its
-/// calls under the card carry the Ed25519 proof alone.
-fn chosen_post_quantum(
-    members: &Map<String, Value>,
-    parent: Option<&Value>,
-) -> Result<Option<bool>> {
-    let helper = match members.get("helper") {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(helper)) => *helper,
-        Some(_) => return Err(bad("\"helper\" must be true or false")),
-    };
+/// asks: what the caller chose, and for null yes. A helper made while the job
+/// runs signs with both too: its grant names its ML-DSA key.
+fn chosen_post_quantum(members: &Map<String, Value>) -> Result<Option<bool>> {
     match members.get("postQuantum") {
         None => Ok(None),
-        Some(Value::Null) => Ok(Some(!helper || job_card_id(parent).is_none())),
+        Some(Value::Null) => Ok(Some(true)),
         Some(Value::Bool(chosen)) => Ok(Some(*chosen)),
         Some(_) => Err(bad("\"postQuantum\" must be true, false or null")),
     }

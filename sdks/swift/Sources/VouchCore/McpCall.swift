@@ -73,8 +73,7 @@ public struct SignToolsOptions {
     public var onSigned: ((String, String) -> Void)?
     /// Sign each call with the post-quantum keys too. Default: true. False
     /// signs with the Ed25519 key alone, as an identity with no ML-DSA key, or
-    /// one whose key is held elsewhere, must. Left out, so does a call under a
-    /// job card by an agent `helper` made.
+    /// one whose key is held elsewhere, must.
     public var postQuantum: Bool {
         get { postQuantumChosen ?? true }
         set { postQuantumChosen = newValue }
@@ -247,7 +246,6 @@ extension AgentIdentity {
                 Json.Member("fn", .string("toolCall")), Json.Member("tool", .string(tool)),
                 Json.Member("arguments", sentArguments), Json.Member("listed", .bool(listed)),
                 Json.Member("postQuantum", postQuantum.map { .bool($0) } ?? .null),
-                Json.Member("helper", .bool(isHelper)),
             ]
             request += optional("seen", session.seen) + optional("target", target)
             if let parent = grant.parent { request.append(Json.Member("parentCredential", parent)) }
@@ -346,7 +344,6 @@ extension AgentIdentity {
                 Json.Member("arguments", given),
                 Json.Member("grantFromEnvironment", .bool(grant.parent != nil && !grant.named)),
                 Json.Member("postQuantum", options.postQuantumChosen.map { .bool($0) } ?? .null),
-                Json.Member("helper", .bool(isHelper)),
                 Json.Member("guard", .bool(options.guard != nil)),
             ]
             request += optional("target", options.target) + optional("resource", options.resource)

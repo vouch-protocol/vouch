@@ -773,6 +773,11 @@ class Signer:
                     parent_credential, key_resolver or self._grant_key_resolver, documents
                 )
             )
+            if getattr(self, "_mldsa_public", None) is not None:
+                # A grant that names another key for this signer is no use to
+                # it: said here, before any server has to refuse the call.
+                own = multikey.encode_mldsa_public(self._mldsa_public)
+                request["mldsaKeys"] = {**request.get("mldsaKeys", {}), self.did: own}
         if credential_id:
             request["credentialId"] = credential_id
         if credential_status is not None:

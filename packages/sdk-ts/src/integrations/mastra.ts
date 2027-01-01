@@ -8,7 +8,7 @@
  * With an `AgentIdentity` or a `Signer` as the signer, that credential
  * carries two proofs, Ed25519 and ML-DSA. Pass a helper made with
  * `agent.helper()` as the signer, and each call is signed under the job card
- * it holds, with the Ed25519 proof alone. Under a grant (`parentCredential`), a call
+ * it holds. Under a grant (`parentCredential`), a call
  * outside the grant, over its `maxSpend`, under an expired grant, or that
  * cannot be signed for any other reason does not run: the model gets the
  * refusal as the tool's result and the run goes on.

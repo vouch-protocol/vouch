@@ -55,6 +55,12 @@ public sealed record Call(string Action, string Resource)
     public IReadOnlyList<byte[]>? PeerCertificate { get; init; }
 
     /// <summary>
+    /// The DIDs your own code gives something to, outside the policy (a role for one DID, say).
+    /// The guard checks a call by one of them as it does one by a DID its policy names.
+    /// </summary>
+    public IReadOnlyCollection<string>? CallersByName { get; init; }
+
+    /// <summary>
     /// The call's arguments, as the text of a JSON object, for a call under a job card:
     /// the card's lines read them, and the counter counts them. Such a call signs
     /// <see cref="Job.CallResource"/> of these arguments, so give that as <see cref="Resource"/>.
@@ -83,6 +89,12 @@ public sealed record Call(string Action, string Resource)
         if (peer is not null) writer.WriteText("peerSpiffeId", peer);
         if (SpiffeBinding is not null) writer.WriteJson("spiffeBinding", SpiffeBinding);
         if (PeerRead) writer.WriteBoolean("peerRead", true);
+        if (CallersByName is { Count: > 0 })
+        {
+            writer.WriteStartArray("callersByName");
+            foreach (string did in CallersByName) writer.WriteStringValue(did);
+            writer.WriteEndArray();
+        }
         writer.WriteEndObject();
     }
 }
@@ -601,6 +613,7 @@ public sealed partial class Guard : IDisposable
                 SpiffeBinding = options?.SpiffeBinding,
                 PeerRead = options?.PeerRead ?? false,
                 PeerCertificate = options?.PeerCertificate,
+                CallersByName = options?.CallersByName,
             };
             credential = LimitRules.Obj(read["credential"]).ToJsonString(TrustNative.Writing);
             jobArguments = LimitRules.Obj(call["arguments"]);
@@ -1368,6 +1381,11 @@ public sealed partial class Guard : IDisposable
                 try
                 {
                     found[name] = fetch(name, livePass);
+                }
+                catch (Exception e) when (e.GetBaseException() is SafeFetchException { Unusable: true } && (kind.Name is "documents" or "logs"))
+                {
+                    // The server answered with no document or log: the core refuses an empty one.
+                    found[name] = kind.Name == "logs" ? new JsonObject { ["text"] = "", ["seen"] = _seen.Get(name) } : "";
                 }
                 catch (Exception)
                 {

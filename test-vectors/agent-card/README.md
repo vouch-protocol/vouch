@@ -93,8 +93,9 @@ top, and the digest leaves out only that.
 The last cases in `cases` are cards with both signatures, Ed25519 and ML-DSA, under a
 grant with both, and a policy with the real defaults. `mldsa` holds the ML-DSA-44 keys
 they were made with. The server pins the company's two keys, and it needs the agent's
-two as well: from `trust.keys`, or from the DID document of a `did:web`. A `did:key`
-names only the Ed25519 one, so without a pin the card is refused.
+two as well: from `trust.keys`, from the DID document of a `did:web`, or from the grant.
+A `did:key` names only the Ed25519 one, so the card is refused when neither a pin nor
+the grant gives the other. It is refused too when the grant names another key.
 
 ## digests
 

@@ -137,7 +137,12 @@ class HasuraWebhook:
         lines = headers.items() if hasattr(headers, "items") else headers
         given = [v for name, v in lines if isinstance(name, str) and name.lower() == self.header]
         return joined_value(given), Call(
-            ACTION, self.resource, transport="hasura", log_resource=self.resource
+            ACTION,
+            self.resource,
+            transport="hasura",
+            log_resource=self.resource,
+            # A role for one DID is for that agent alone.
+            callers_by_name=tuple(self.roles.did_roles),
         )
 
     def _session_vars(self, passport: Any) -> Dict[str, str]:
@@ -147,6 +152,10 @@ class HasuraWebhook:
         if passport.delegation_chain:
             session["X-Hasura-Vouch-Delegation-Depth"] = str(len(passport.delegation_chain))
             session["X-Hasura-Vouch-Root-Issuer"] = passport.delegation_chain[0].issuer
+        if passport.key_named_by is not None:
+            # A row rule on X-Hasura-User-Id can ask for a caller whose keys
+            # this server knows itself: this variable is then absent.
+            session["X-Hasura-Vouch-Key-Named-By"] = passport.key_named_by
         if passport.intent:
             digest = hashlib.sha256(
                 json.dumps(passport.intent, sort_keys=True).encode()
@@ -171,8 +180,17 @@ class HasuraWebhook:
         return config.default_role
 
 
+#: The most the webhook app reads of a POST: the client's headers and its query.
+_MAX_POST_BYTES = 4 * 1024 * 1024
+
+
 def create_webhook_app(guard: Optional[Guard] = None, **kwargs: Any) -> Any:
-    """A Flask app serving the webhook at ``GET /auth`` (and ``/health``).
+    """A Flask app serving the webhook at ``/auth`` (and ``/health``).
+
+    It takes both of Hasura's webhook modes. With ``GET`` the client's headers
+    come as headers. With ``POST`` (``HASURA_GRAPHQL_AUTH_HOOK_MODE=POST``) they
+    come in the JSON body, as ``{"headers": {...}}``, so this server's own limit
+    on a header does not matter.
 
     Args:
       guard: the guard; by default ``Guard()``, which reads the policy file.
@@ -187,9 +205,19 @@ def create_webhook_app(guard: Optional[Guard] = None, **kwargs: Any) -> Any:
     webhook = HasuraWebhook(guard, **kwargs)
     app = Flask(__name__)
 
-    @app.route("/auth", methods=["GET"])
+    app.config["MAX_CONTENT_LENGTH"] = _MAX_POST_BYTES
+
+    @app.route("/auth", methods=["GET", "POST"])
     def auth() -> Any:
-        ok, result = webhook.authenticate(request.headers)
+        headers: Any = request.headers
+        if request.method == "POST":
+            # Hasura's own request: the client's headers are in its body, and
+            # nowhere else.
+            sent = request.get_json(silent=True)
+            headers = sent.get("headers") if isinstance(sent, dict) else None
+            if not isinstance(headers, dict):
+                headers = {}
+        ok, result = webhook.authenticate(headers)
         return jsonify(result), (200 if ok else 401)
 
     @app.route("/health", methods=["GET"])

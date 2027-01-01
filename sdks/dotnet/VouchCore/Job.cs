@@ -26,7 +26,7 @@ namespace VouchProtocol.Core;
 /// var store = new MemoryJobStore();
 /// string card = owner.JobCard("Look up 20 customers", new JobCardOptions
 /// {
-///     To = agent.Did, Tools = """[{"name":"crm_lookup","arguments":["customer_id"]}]""",
+///     To = agent.AgentLine(), Tools = """[{"name":"crm_lookup","arguments":["customer_id"]}]""",
 ///     Target = "acme-dev", Store = store, Approve = (screen, body) => ShowAndAsk(screen),
 /// });
 /// string resource = Job.CallResource(cardId, """{"customer_id":"C1"}""");
@@ -100,6 +100,31 @@ public static class Job
     /// </example>
     public static string? PassContext(string credentialJson)
         => Ask("job.passContext", ("credential", LimitRules.Object(credentialJson, "credential")))["job"]?.ToJsonString(TrustNative.Writing);
+
+    /// <summary>
+    /// The post-quantum keys of the vitals service that a job card is counted at, as JSON:
+    /// <c>{"vitals", "keys", "namedBy"}</c>, or <c>{"problem": "job_vitals_key_mismatch"}</c> when
+    /// the card names another key than the one you gave. Then refuse the call.
+    /// </summary>
+    /// <remarks>
+    /// Give it a card that you have verified. A key you give stands first. A key the card names
+    /// counts only when its owner signed the card with an ML-DSA key you already had. Take no key
+    /// for the service from anywhere else: not from a pass, not from its own answers.
+    /// </remarks>
+    /// <param name="cardJson">The verified job card.</param>
+    /// <param name="ownerMldsaPublicKey">The ML-DSA key you have for the card's owner, as a Multikey, or null.</param>
+    /// <param name="givenJson">The keys you have for the service itself, as JSON
+    /// (<c>{"mldsa", "slhdsa128"}</c>, one or both), or null.</param>
+    /// <example>
+    /// <code>
+    /// string keys = Job.VitalsKeys(card, ownerKey);
+    /// </code>
+    /// </example>
+    public static string VitalsKeys(string cardJson, string? ownerMldsaPublicKey = null, string? givenJson = null)
+        => Ask("job.vitalsKeys",
+            ("card", LimitRules.Object(cardJson, "card")),
+            ("ownerMldsaPublicKey", ownerMldsaPublicKey),
+            ("given", givenJson is null ? null : LimitRules.Object(givenJson, "given"))).ToJsonString(TrustNative.Writing);
 
     /// <summary>
     /// The session proof of the signed call credential, by the session key with
@@ -726,7 +751,11 @@ public sealed class FileJobStore : IJobStore
 /// </summary>
 public sealed class JobCardOptions
 {
-    /// <summary>The DID of the agent the card is for.</summary>
+    /// <summary>
+    /// The line of the agent the card is for (<see cref="AgentIdentity.AgentLine"/>). The card then
+    /// names its ML-DSA key, so no guard has to pin it. A DID alone works too: a guard must then
+    /// have that key.
+    /// </summary>
     public string? To { get; init; }
 
     /// <summary>
@@ -799,7 +828,7 @@ public partial class AgentIdentity
     /// var store = new MemoryJobStore();
     /// string card = owner.JobCard("Look up 20 customers", new JobCardOptions
     /// {
-    ///     To = agent.Did, Tools = """[{"name":"crm_lookup","arguments":["customer_id"]}]""",
+    ///     To = agent.AgentLine(), Tools = """[{"name":"crm_lookup","arguments":["customer_id"]}]""",
     ///     Target = "acme-dev", Store = store,
     ///     Approve = (screen, body) => { Console.WriteLine(screen); return true; },
     /// });

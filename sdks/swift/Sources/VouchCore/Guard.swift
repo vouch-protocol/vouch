@@ -36,6 +36,10 @@ public struct Call: Sendable {
     /// their hash as the resource (``Job/callResource(cardId:arguments:)``). Give
     /// that resource as the call's resource.
     public var arguments: String?
+    /// The DIDs your own code gives something to, outside the policy (a role for
+    /// one DID, say). The guard checks a call by one of them as it does one by a
+    /// DID its policy names.
+    public var callersByName: [String]
     /// What other guards of the same tool did a moment ago with this call's
     /// very credential, in the stores this guard has too: marked it used, and
     /// counted the call. That is no second use, and every other check is made
@@ -45,7 +49,8 @@ public struct Call: Sendable {
     public init(
         _ action: String, _ resource: String, target: String? = nil, tier: String? = nil, amount: Double? = nil,
         livePass: String? = nil, consume: Bool = true, peerSpiffeId: String? = nil, spiffeBinding: String? = nil,
-        peerCertificate: [Data]? = nil, arguments: String? = nil, sessionProof: String? = nil
+        peerCertificate: [Data]? = nil, arguments: String? = nil, sessionProof: String? = nil,
+        callersByName: [String] = []
     ) {
         self.action = action
         self.resource = resource
@@ -59,6 +64,7 @@ public struct Call: Sendable {
         self.peerCertificate = peerCertificate
         self.arguments = arguments
         self.sessionProof = sessionProof
+        self.callersByName = callersByName
     }
 }
 
@@ -384,10 +390,15 @@ public final class Guard: @unchecked Sendable {
         _ epochs: ((String) throws -> [String: Int]?)? = nil, _ versions: SeenVersions = .shared
     ) -> [Source] {
         var sources: [Source] = []
-        if let fetch = fetchDocument { sources.append(("documents", { did, _ in .text(try fetch(did)) })) }
+        // An answer that came and is no document or log goes to the core as an
+        // empty one, which it refuses. Only a fetch that failed is null.
+        func answered(_ fetch: Fetch, _ did: String) throws -> String? {
+            do { return try fetch(did) } catch let error as SafeFetchError where error.unusable { return "" }
+        }
+        if let fetch = fetchDocument { sources.append(("documents", { did, _ in .text(try answered(fetch, did)) })) }
         if let fetch = fetchDidLog {
             sources.append(("logs", { did, _ in
-                guard let log = try fetch(did) else { return .null }
+                guard let log = try answered(fetch, did) else { return .null }
                 let seen = Json.text(versions.version(of: did))
                 return .object([Json.Member("text", .string(log)), Json.Member("seen", seen)])
             }))
@@ -655,6 +666,9 @@ public final class Guard: @unchecked Sendable {
             ] {
                 if let value = value { members.append(Json.Member(name, try JsonReader.read(value))) }
             }
+            if !call.callersByName.isEmpty {
+                members.append(Json.Member("callersByName", .array(call.callersByName.map(Json.string))))
+            }
             members.append(Json.Member("consume", .bool(call.consume)))
             sent = .object(members)
             let arguments = try call.arguments.map(JsonReader.read)
@@ -754,23 +768,25 @@ public final class Guard: @unchecked Sendable {
     ///
     /// What else came with the call goes beside the request, as in ``Call``:
     /// the guard's target, the freshness tier, what the call really spends,
-    /// the live pass, the caller's mTLS workload and its SPIFFE binding. Under
+    /// the live pass, the caller's mTLS workload and its SPIFFE binding, and the
+    /// DIDs your own code gives something to. Under
     /// a card counted at a vitals service, the live pass is the job pass, and
     /// the session proof comes with it. The action, the resource and the
     /// arguments come only from the request.
     public func checkCall(
         _ request: String, target: String? = nil, tier: String? = nil, amount: Double? = nil,
         livePass: String? = nil, sessionProof: String? = nil, peerSpiffeId: String? = nil,
-        spiffeBinding: String? = nil, peerCertificate: [Data]? = nil
+        spiffeBinding: String? = nil, peerCertificate: [Data]? = nil, callersByName: [String] = []
     ) -> Decision {
         checkCall(
             request,
             Call(
                 "", "", target: target, tier: tier, amount: amount, livePass: livePass, peerSpiffeId: peerSpiffeId,
-                spiffeBinding: spiffeBinding, peerCertificate: peerCertificate, sessionProof: sessionProof))
+                spiffeBinding: spiffeBinding, peerCertificate: peerCertificate, sessionProof: sessionProof,
+                callersByName: callersByName))
     }
 
-    /// ``checkCall(_:target:tier:amount:livePass:sessionProof:peerSpiffeId:spiffeBinding:peerCertificate:)``
+    /// ``checkCall(_:target:tier:amount:livePass:sessionProof:peerSpiffeId:spiffeBinding:peerCertificate:callersByName:)``
     /// for a call that `guards`, others of the same tool, let through a moment ago
     /// with this very credential.
     func checkCall(

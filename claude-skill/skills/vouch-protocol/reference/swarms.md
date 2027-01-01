@@ -146,17 +146,16 @@ A helper is a fresh identity and a grant with fewer actions:
 
 ```python
 helper = AgentIdentity(persist=False)
-grant = agent.delegate(to=helper.did, action=["crm_lookup"], parent_credential=[card],
-                       post_quantum=False)
+grant = agent.delegate(to=helper, action=["crm_lookup"], parent_credential=[card])
 ```
 
-Helpers work under the default policy. `helper` and `sign_call` (TypeScript `helper` and `signCall`) sign with Ed25519 alone by default, because a helper is made while the job runs and no guard can pin its ML-DSA key.
+A helper has two keys, Ed25519 and ML-DSA, and signs each call with both. Its grant names both keys, because you gave `delegate` the helper itself (`to=helper`). `helper` and `sign_call` (TypeScript `helper` and `signCall`) do all of this for you.
 
-The only setup is your pin. Pin the owner with both keys in `trust.keys`: `{"ed25519": "z6Mk...", "mldsa": "u..."}`. A guard then takes a call with the Ed25519 signature alone only under a card whose owner is pinned this way, and only when the card names that same ML-DSA key. The card itself still needs both signatures, and so does every call outside such a card.
+The only setup is your pin. Pin the owner with both keys in `trust.keys`: `{"ed25519": "z6Mk...", "mldsa": "u..."}`. A guard reads the lead's keys from your job card and each helper's keys from its grant, so no server has to be told of a helper.
 
-From 5.1.0 (TypeScript SDK 6.1.0): A lead's tools, `call` and `delegate` sign with both keys. When any agent under the card, a lead or a helper, signs with both and the guard does not know its ML-DSA key, the guard checks its Ed25519 signature, and the log and the answer (`one_signature`, `oneSignature` in TypeScript) name that agent.
+A grant for a DID alone (`to=helper.did`), a card for a DID alone, or a helper made with 5.0.0 names no second key. When your guard pins the card's owner with both keys, it then checks that agent's Ed25519 signature. The log and the answer (`one_signature`, `oneSignature` in TypeScript) name the agent. Make the grant or the card again for the agent itself, and both signatures are checked. If the owner is not pinned with both keys, the guard refuses the call.
 
-`delegate` signs both by default. If your guards still run 5.0.0, pass `post_quantum=False` (TypeScript `postQuantum: false`) on a grant you write for a helper by hand, as above. An agent whose own ML-DSA key the guard pins passes `post_quantum=True` to `sign_call`, because a pinned key always needs its signature.
+Once a grant, a card or your policy names an agent's second key, each of its calls needs both signatures. To take one signature for every call, set `"credential": {"requirePostQuantum": false}` in the policy, name the DID alone, and pass `post_quantum=False` (TypeScript `postQuantum: false`) to each call that signs.
 
 If a call fails because your policy has no ML-DSA key for a `did:key` it trusts, the guard's log line says so and shows the `trust.keys` entry to add. The caller is not told.
 
@@ -229,7 +228,7 @@ Python:
 ```python
 card = owner.job_card(
     "Look up 20 customers and email Asha",
-    to=agent.did, tools=[crm_lookup, send_email], target="acme-dev",
+    to=agent, tools=[crm_lookup, send_email], target="acme-dev",
     approve=lambda screen, body: show_and_ask(screen),
 )
 ```
@@ -238,7 +237,7 @@ TypeScript:
 
 ```ts
 const card = await owner.jobCard('Look up 20 customers', {
-  to: agent.did,
+  to: agent,
   tools: [{ name: 'crm_lookup', arguments: ['customer_id'] }],
   target: 'acme-dev',
   store,
@@ -259,8 +258,8 @@ from vouch.policy import Rules
 owner, lead, helper = (AgentIdentity(persist=False) for _ in range(3))
 store = MemoryJobStore()  # the counter for this job
 
-# The only setup: pin the owner with both keys. Calls under this owner's card
-# may then carry the Ed25519 signature alone. The card still needs both.
+# The only setup: pin the owner with both keys. The card names the lead's
+# keys, and the lead's grant names the helper's.
 rules = Rules(target="acme-dev", roots=[owner.did]).trust_key(
     owner.did, owner.signer.get_public_key_multikey(),
     owner.signer.public_key_mldsa_multikey())
@@ -277,15 +276,12 @@ def crm_lookup(customer_id: str) -> str:
     return lookup(customer_id=customer_id, credential=current_credential())
 
 
-card = owner.job_card("Look up 2 customers", to=lead.did, tools=[crm_lookup],
+card = owner.job_card("Look up 2 customers", to=lead, tools=[crm_lookup],
                       target="acme-dev", approve=lambda screen, body: True, store=store)
 
-grant = lead.delegate(to=helper.did, action=["crm_lookup"], parent_credential=[card],
-                      post_quantum=False)
-[by_lead] = sign_tools([crm_lookup], signer=lead.signer, parent_credential=[card],
-                       post_quantum=False)
-[by_helper] = sign_tools([crm_lookup], signer=helper.signer, parent_credential=[card, grant],
-                         post_quantum=False)
+grant = lead.delegate(to=helper, action=["crm_lookup"], parent_credential=[card])
+[by_lead] = sign_tools([crm_lookup], signer=lead.signer, parent_credential=[card])
+[by_helper] = sign_tools([crm_lookup], signer=helper.signer, parent_credential=[card, grant])
 
 for tool, customer in [(by_lead, "C1"), (by_helper, "C2"), (by_helper, "C3")]:
     try:

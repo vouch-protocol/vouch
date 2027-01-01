@@ -1116,7 +1116,6 @@ fn a_call_under_a_job_card_matches_the_shared_vector() {
             let mut request = json!({
                 "arguments": case["arguments"], "target": vector["target"],
                 "postQuantum": case["postQuantum"],
-                "helper": case["helper"],
                 "parentCredential": vector["grants"][case["grant"].as_str().unwrap()],
             });
             for (name, value) in fields.as_object().unwrap() {

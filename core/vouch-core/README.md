@@ -47,8 +47,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(reader.verify(&credential).valid);
 
     // 3. Hand on a permission: the helper may read customers, nothing else.
+    //    Its line holds its DID and its ML-DSA key, so nobody pins that key.
     let helper = AgentIdentity::create()?;
-    let grant = boss.delegate(helper.did(), "read_customer", "crm", "customers")?;
+    let grant = boss.delegate(&helper.agent_line()?, "read_customer", "crm", "customers")?;
     let helper_credential = helper.sign_with(
         "read_customer",
         "crm",
@@ -57,10 +58,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
 
     // 4. Guard a call: the server trusts the boss, so it accepts the helper.
-    //    The policy pins the ML-DSA key of each did:key that signs.
+    //    The policy pins the boss's ML-DSA key, and no other.
     let policy = json!({"version": 1, "target": "crm", "trust": {
         "roots": [boss.did()],
-        "keys": {boss.did(): pins(&boss)?, helper.did(): pins(&helper)?},
+        "keys": {boss.did(): pins(&boss)?},
     }});
     let rules = Rules::from_json(&policy.to_string())?;
     let gate = Guard::new(rules.allow("read_customer", "customers/**")?)?;
@@ -103,7 +104,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Grants may last one hour at most here.
     let policy = json!({"version": 1, "target": "crm",
         "trust": {"roots": [boss.did()],
-                  "keys": {boss.did(): pins(&boss)?, helper.did(): pins(&helper)?}},
+                  "keys": {boss.did(): pins(&boss)?}},
         "credential": {"maxGrantLifetime": "1h"}});
     let options = RuleOptions { except: &["customers/vip/**"], ..Default::default() };
     let rules = Rules::from_json(&policy.to_string())?
@@ -112,7 +113,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // A grant for one day is longer than this server accepts.
     let long = boss.delegate_with(
-        helper.did(),
+        &helper.agent_line()?,
         "read_customer",
         "crm",
         "customers",
@@ -131,7 +132,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("{:?}: {:?}", no.reason, no.detail);
 
     // A short grant passes, except for what the rule leaves out.
-    let short = boss.delegate(helper.did(), "read_customer", "crm", "customers")?;
+    let short = boss.delegate(&helper.agent_line()?, "read_customer", "crm", "customers")?;
     let call = Call::new("read_customer", "customers/7");
     assert!(gate.check(&signed("customers/7", &short)?, &call).allowed);
     let vip = Call::new("read_customer", "customers/vip/1");
@@ -542,6 +543,17 @@ charge.amount = Some("body:total");
 
 A few things to know:
 
+- Many servers stop a header at 8 KB, and a credential can be larger. So a
+  request with a JSON body can carry it there, as `{"vouchProtocol":
+  {"credential": {...}}, ...}`, with `livePass` and `sessionProof` beside it
+  (new in 5.1.0). The credential then names the URL and `#sha256:` with the
+  SHA-256 of the other members in canonical form (RFC 8785). A request that
+  uses the body and a header is refused.
+- On a route with its own `resource` or with `bind_body` off, the signature does
+  not cover the body. So the guard does not look in it, and `looked_in_body` in
+  the answer is false: use nothing from `vouchProtocol` there. Set
+  `body_credential = true` to take a credential from the body there too. The
+  guard then refuses a body it cannot read whole as JSON.
 - `target` is the whole path the client asked for. In a nested axum router, take
   it from `OriginalUri`. A credential for `/x` does not open `/admin/x`.
 - `path:total` is a path parameter in `route.params`, and `body:total` is a
@@ -628,7 +640,7 @@ fn look_up_one(lead: &AgentIdentity, card: &str, guard: &Guard) -> Result<Value,
 
 `helper.call(&mut session, "crm_lookup", arguments)` does the same for a tool on a guarded MCP server.
 
-A call the card does not allow, or outside the helper's own grant, is not signed and does not run. Each call carries both signatures, Ed25519 and ML-DSA. A helper made with a new key while the job runs signs with Ed25519 alone, unless you set `post_quantum_under_card: true`. `post_quantum: false` signs with Ed25519 alone. A grant you pass in (`parent_credential`) is used first, then the one the helper holds, then the one `VOUCH_GRANT` names. With `guard`, the guard checks and counts each call before the function runs. Leave it out when the tool's server has a guard of its own, or the call is counted twice. A tool with a guard inside another one with a guard: the same guard checks and counts the call once, and two different guards both check it, so the tool runs only when both say yes. Guards that share a job store count the call once, and guards with a store each count it in each. This holds for a call made on the same thread. A tool that calls another one on a new thread makes a new call, which is counted again.
+A call the card does not allow, or outside the helper's own grant, is not signed and does not run. Each call carries both signatures, Ed25519 and ML-DSA. A helper's do too: its grant names its ML-DSA key. `post_quantum: false` signs with Ed25519 alone. A grant you pass in (`parent_credential`) is used first, then the one the helper holds, then the one `VOUCH_GRANT` names. With `guard`, the guard checks and counts each call before the function runs. Leave it out when the tool's server has a guard of its own, or the call is counted twice. A tool with a guard inside another one with a guard: the same guard checks and counts the call once, and two different guards both check it, so the tool runs only when both say yes. Guards that share a job store count the call once, and guards with a store each count it in each. This holds for a call made on the same thread. A tool that calls another one on a new thread makes a new call, which is counted again.
 
 A card counted at a vitals service (`countedAt.vitals`) needs a live session. Start it at that service, and each MCP call under the card sends its job pass and session proof by itself, and so does a wrapped tool with a `guard`: `helper.start_heartbeats_at("http://127.0.0.1:8088", Default::default())?`. `job_pass` and `session_proof` give the two for a call you send yourself. New in 5.1.0.
 

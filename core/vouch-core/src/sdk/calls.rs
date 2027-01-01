@@ -179,13 +179,8 @@ pub struct CallOptions<'a> {
     pub parent_credential: Option<&'a str>,
     /// Sign each call with the identity's post-quantum key too. On by
     /// default; `false` signs with the Ed25519 key alone, for a key held
-    /// elsewhere or a server that opted out. For a helper, see
-    /// `post_quantum_under_card`.
+    /// elsewhere or a server that opted out.
     pub post_quantum: bool,
-    /// An agent made by [`AgentIdentity::helper`] signs its calls under the
-    /// job card with the Ed25519 key alone. `true` signs them with both, for a
-    /// guard that pins its ML-DSA key. New in 5.1.0.
-    pub post_quantum_under_card: bool,
 }
 
 impl Default for CallOptions<'_> {
@@ -194,18 +189,7 @@ impl Default for CallOptions<'_> {
             target: None,
             parent_credential: None,
             post_quantum: true,
-            post_quantum_under_card: false,
         }
-    }
-}
-
-/// What the caller chose for the core's `postQuantum`: null when the options
-/// leave it to the core.
-fn chosen(post_quantum: bool, under_card: bool) -> Value {
-    match (post_quantum, under_card) {
-        (false, _) => json!(false),
-        (true, true) => json!(true),
-        (true, false) => Value::Null,
     }
 }
 
@@ -298,8 +282,7 @@ impl AgentIdentity {
             let answer = rule(json!({
                 "fn": "toolCall", "seen": session.seen, "tool": tool, "arguments": given,
                 "target": options.target, "parentCredential": parent, "listed": listed,
-                "postQuantum": chosen(options.post_quantum, options.post_quantum_under_card),
-                "helper": self.is_helper,
+                "postQuantum": options.post_quantum,
             }))
             .map_err(not_sent)?;
             if let Some(why) = answer["refusal"].as_str() {
@@ -439,11 +422,8 @@ pub struct SignToolsOptions<'a> {
     /// Called with each credential before the function runs.
     pub on_signed: Option<&'a dyn Fn(&str)>,
     /// Sign each call with the identity's post-quantum key too. On by
-    /// default; `false` signs with the Ed25519 key alone. For a helper, see
-    /// `post_quantum_under_card`.
+    /// default; `false` signs with the Ed25519 key alone.
     pub post_quantum: bool,
-    /// As for [`CallOptions::post_quantum_under_card`]. New in 5.1.0.
-    pub post_quantum_under_card: bool,
     /// A guard that checks each call under a job card right here, after it is
     /// signed and before the function runs, so the card's limits hold for a
     /// function in this process. Leave it out when a server with its own guard
@@ -461,7 +441,6 @@ impl Default for SignToolsOptions<'_> {
             valid_seconds: None,
             on_signed: None,
             post_quantum: true,
-            post_quantum_under_card: false,
             guard: None,
         }
     }
@@ -552,9 +531,7 @@ impl SignedTool<'_> {
             "amount": self.options.amount, "parentCredential": parent,
             "grantFromEnvironment": from_environment,
             "validSeconds": self.options.valid_seconds,
-            "postQuantum":
-                chosen(self.options.post_quantum, self.options.post_quantum_under_card),
-            "helper": self.agent.is_helper,
+            "postQuantum": self.options.post_quantum,
             "guard": self.options.guard.is_some(),
         }))
         .map_err(cannot)?;

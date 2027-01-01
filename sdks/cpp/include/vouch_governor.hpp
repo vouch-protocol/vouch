@@ -448,7 +448,11 @@ class TaskGrantGuard {
       if (refusal) return guard_detail::GuardAccess::named(std::move(*refusal), first);
       return std::nullopt;
     };
-    Decision decision = guard_detail::GuardAccess::check(guard_, credential, Call(tool, resource), last);
+    // A task grant counts for who signed it, so the guard checks the governor
+    // with a key it knows, wherever in the chain it stands.
+    Call call(tool, resource);
+    call.callers_by_name = {governor_did_};
+    Decision decision = guard_detail::GuardAccess::check(guard_, credential, call, last);
     if (decision.allowed()) guard_detail::GuardAccess::set_tool(decision, tool, arguments_json);
     return decision;
   }

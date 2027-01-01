@@ -214,11 +214,19 @@ final class GuardExtrasTests: XCTestCase {
         }
         let peer = try trusting("\"keys\":\(try PinnedKeys.text(agent))")
         let rooted = try trusting(
-            "\"keys\":\(try PinnedKeys.text(agent, company)),\"roots\":[\"\(company.did)\"]")
+            "\"keys\":\(try PinnedKeys.text(company)),\"roots\":[\"\(company.did)\"]")
         let url = "https://agents.acme.example/a2a"
         let under = AgentCardOptions(
             parentCredential: try company.delegate(
-                to: agent.did, action: "operate", target: url, resource: "a2a:agent-card"))
+                // The grant names the agent's second key, so the guard knows the company alone.
+                to: agent.agentLine(), action: "operate", target: url, resource: "a2a:agent-card"))
+        let anotherKey = agent.did + String(try company.agentLine().dropFirst(company.did.count))
+        let another = AgentCardOptions(
+            parentCredential: try company.delegate(
+                to: anotherKey, action: "operate", target: url, resource: "a2a:agent-card"))
+        XCTAssertThrowsError(try agent.signAgentCard("{\"url\":\"\(url)\"}", options: another)) {
+            XCTAssertTrue(said($0).contains("key"), said($0))
+        }
         let declares = "{\"url\":\"\(url)\",\"capabilities\":{\"extensions\":[{\"uri\":\"\(Guard.a2aExtensionURI)\"}]}}"
         for card in ["{\"url\":\"\(url)\"}", declares] {
             let both = [

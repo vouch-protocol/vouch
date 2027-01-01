@@ -45,8 +45,12 @@ func newJobFamily(t *testing.T, prompt string, withStore bool, extra ...map[stri
 	if err != nil {
 		t.Fatal(err)
 	}
+	line, err := agent.AgentLine()
+	if err != nil {
+		t.Fatal(err)
+	}
 	card, err := owner.JobCard(prompt, signer.JobCardOptions{
-		To: agent.DID(), Tools: jobTools, Target: guardTarget, Store: store,
+		To: line, Tools: jobTools, Target: guardTarget, Store: store,
 		Approve: func(string, map[string]any) bool { return true },
 	})
 	if err != nil {

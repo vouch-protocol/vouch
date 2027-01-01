@@ -781,6 +781,19 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 			return
 		}
 	}
+	// A grant may name its agent by the line of "vouch whoami --keys". It is
+	// read here, so the revoked list, the consent question and the grant all
+	// have the agent's DID.
+	if to, ok := intent["delegatee"].(string); ok && strings.Contains(to, "=") {
+		if _, both := intent["delegateeKeys"]; both {
+			h.refuse(w, r, http.StatusBadRequest, "delegatee is an agent's line, which holds its keys already: leave delegateeKeys out")
+			return
+		}
+		if err := signer.NameDelegatee(intent, to); err != nil {
+			h.refuse(w, r, http.StatusBadRequest, "delegatee: "+err.Error())
+			return
+		}
+	}
 	// The whole action: a refused line digests all of it, as the guards do.
 	info.action = intent["action"].(string)
 	parent, hasParent, parentProblem := parentOf(top)

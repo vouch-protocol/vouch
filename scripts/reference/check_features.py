@@ -330,7 +330,9 @@ def made_tests(listed: Dict[str, Any], found: Dict[str, Names]) -> Dict[str, str
     for name in _used_names(listed, "swift"):
         if _method(name) in on_any_type:
             name = name.partition("(")[0].rpartition(".")[0]
-        swift.append(f"        _ = {name}" + ".self" * ("(" not in name))
+        # A method that takes nothing is named without "()", which would call it.
+        named = name[:-2] if name.endswith("()") else name + ".self" * ("(" not in name)
+        swift.append(f"        _ = {named}")
     swift += ["    }", "}", ""]
     return {
         "core/vouch-core/tests/feature_names.rs": "\n".join(rust),

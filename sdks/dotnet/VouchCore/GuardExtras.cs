@@ -355,6 +355,9 @@ public sealed class HasuraWebhook
                 }
                 w.WriteEndArray();
                 w.WriteText("resource", _resource);
+                // The DIDs that have a role here: the guard then takes no key for
+                // one of them that only a grant further down names.
+                w.WriteJson("roles", _roles);
                 if (Header is not null) w.WriteText("header", Header);
             })));
             Decision decision = _guard.DecideHasura(read.GetProperty("credential").GetString(), read.GetProperty("call"));

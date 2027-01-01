@@ -36,7 +36,7 @@ public static class Telemetry
         {
             var intent = new JsonObject();
             if (action is not null) intent["action"] = credential is null ? "<action>" : action;
-            if (delegatee is not null) intent["delegatee"] = credential is null ? "<did>" : delegatee;
+            if (delegatee is not null) intent["delegatee"] = credential is null ? "<did>" : delegatee.Split('=')[0]; // an agent's line holds its keys after the =
             var request = new JsonObject { ["fn"] = "span", ["kind"] = "sign", ["did"] = did, ["intent"] = intent };
             if (credential is not null)
             {

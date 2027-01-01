@@ -134,7 +134,7 @@ def test_a_deactivated_issuer_is_refused(served):
     outcome = Verifier(allow_did_resolution=True).check_vouch_credential(
         _signer(log.did).sign(intent=INTENT)
     )
-    assert (outcome.valid, outcome.reason) == (False, REASON_NO_KEY)
+    assert (outcome.valid, outcome.reason) == (False, "did_deactivated")
 
 
 def test_a_log_that_fails_anywhere_gives_no_key(served):

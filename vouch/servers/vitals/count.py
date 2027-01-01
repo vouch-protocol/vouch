@@ -402,17 +402,20 @@ class VitalsCounter:
         holds them: ``{did: {"ed25519": "z...", "mldsa": "u..."}}``. An
         owner pinned with an ML-DSA key must sign its cards, yeses, stops
         and reads with that key too. Calls are counted only under the cards
-        of an owner pinned this way: see below. An owner with no pin has its
-        reads, yeses and stops checked under the ML-DSA key its card names.
+        of an owner pinned this way: see below. The word of an owner
+        with no pin is checked under the keys its DID document lists, and a
+        did:key owner with no pin is refused: an ML-DSA key its own card
+        names never counts.
 
-    A helper's calls are counted with their Ed25519 proof alone, since helpers made at run time have no ML-DSA key anyone could
-    pin. The counter's guard keeps the post-quantum default and lets such a
-    call through only under a card whose owner is pinned with both keys,
-    and only when the card names that same ML-DSA key. A call under the
-    card of an owner with no ML-DSA pin is refused: pin it with
-    ``vouch vitals --mldsa-key DID=KEY``. When an agent signs with both
-    keys and its ML-DSA key is not known, its Ed25519 proof is checked, and
-    the log names it.
+    The agents' own calls and grants carry both proofs, Ed25519 and ML-DSA.
+    Only the owner's key is pinned: the card names the ML-DSA key of the
+    agent it is for, and each grant below it the key of its helper. An agent
+    whose key is named that way needs both proofs. When nothing here names
+    an agent's ML-DSA key, as under a card made for its DID alone, its
+    Ed25519 proof is checked, and the log says so. That holds only under a
+    card whose owner is pinned with both keys, and only when the card names
+    that same ML-DSA key. A call under the card of an owner with no ML-DSA
+    pin is refused: pin it with ``vouch vitals --mldsa-key DID=KEY``.
 
     The logs in ``families_file`` and ``pauses_file`` are signed with both of
     ``signer``'s keys. ``post_quantum_logs=False`` uses the Ed25519 key alone.
@@ -516,11 +519,9 @@ class VitalsCounter:
         every action, under a card from a trusted owner.
 
         The post-quantum default stays on. The card carries both proofs,
-        checked under the owner's pinned keys. The agent's own call and
-        grants are taken with Ed25519 alone only because the guard lets
-        such a call through under a card whose owner is pinned with both
-        keys, when the card names that same ML-DSA key. A card from an
-        owner with no ML-DSA pin counts nothing."""
+        checked under the owner's pinned keys, and so do the agent's grants
+        and its call, checked under the keys the card and those grants name.
+        A card from an owner with no ML-DSA pin counts nothing."""
         from vouch.policy import Rules
 
         credential: Dict[str, Any] = {}

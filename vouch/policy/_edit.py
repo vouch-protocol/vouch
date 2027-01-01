@@ -243,12 +243,19 @@ def _change(value: str, file: str, personal: bool, add: bool, confirmed: bool) -
     return RootChange(root, file, True, affected, anyone)
 
 
-def pin_mldsa_keys(file: str, pins: Mapping[str, str]) -> List[str]:
-    """Pin each ML-DSA public key in ``pins`` (did:key DID to its "u"
-    Multikey) in ``trust.keys`` of the policy in ``file``, beside the Ed25519
-    key the did:key names. A did:key names its Ed25519 key alone, so its
-    post-quantum proof is checked with the key pinned here. Returns the DIDs
-    whose pin is new or changed. Call it inside :func:`one_at_a_time`.
+def pin_entry(did: str, keys: Mapping[str, str]) -> Dict[str, str]:
+    """The ``trust.keys`` entry of a did:key with its post-quantum keys
+    (``{"mldsa", "slhdsa128"}``)."""
+    return {"ed25519": did[len("did:key:") :], **keys}
+
+
+def pin_keys(file: str, pins: Mapping[str, Mapping[str, str]]) -> List[str]:
+    """Pin the post-quantum public keys in ``pins`` (did:key DID to its
+    ``{"mldsa", "slhdsa128"}`` Multikeys) in ``trust.keys`` of the policy in
+    ``file``, beside the Ed25519 key the did:key names. A did:key names its
+    Ed25519 key alone, so its other proofs are checked with the keys pinned
+    here. Returns the DIDs whose pin is new or changed. Call it inside
+    :func:`one_at_a_time`.
 
     Pinning a key lets nobody new call: with trusted roots, the DID still
     needs a grant from a root. So a DID other than a root is pinned only when
@@ -275,7 +282,7 @@ def pin_mldsa_keys(file: str, pins: Mapping[str, str]) -> List[str]:
     trust: Dict[str, Any] = document["trust"]
     written: Dict[str, Any] = trust.setdefault("keys", {})
     changed: List[str] = []
-    for did, key in pins.items():
+    for did, keys in pins.items():
         if not did.startswith("did:key:"):
             raise PolicyError(
                 f"{did} is not a did:key: a did:web or did:webvh lists its ML-DSA key in its "
@@ -286,12 +293,12 @@ def pin_mldsa_keys(file: str, pins: Mapping[str, str]) -> List[str]:
                 f"pinning a key for {did} would let it call on its own, because {file} trusts "
                 "no root. Trust a root first: vouch trust DID"
             )
-        ed25519 = did[len("did:key:") :]
+        own = pin_entry(did, keys)
         entry = written.get(did)
         old = entry if isinstance(entry, dict) else {"ed25519": entry}
-        if old.get("ed25519") not in (None, ed25519):
+        if old.get("ed25519") not in (None, own["ed25519"]):
             raise PolicyError(f"{file} pins another Ed25519 key for {did}. Fix it by hand")
-        new = {**old, "ed25519": ed25519, "mldsa": key}
+        new = {**old, **own}
         if new != entry:
             written[did] = new
             changed.append(did)

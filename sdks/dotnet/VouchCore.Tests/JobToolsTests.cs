@@ -122,9 +122,10 @@ public sealed class JobToolsTests : IDisposable
     }
 
     [Fact]
-    public async Task BothSignaturesWhenAskedForAndWithNoCard()
+    public async Task BothSignaturesUnlessToldOneAndWithNoCard()
     {
-        Assert.Equal(2, Proofs(await Run(Helper("crm_lookup"), "crm_lookup", Customer("C1"), new SignToolsOptions { PostQuantum = true })));
+        Assert.Equal(2, Proofs(await Run(Helper("crm_lookup"), "crm_lookup", Customer("C1"))));
+        Assert.Equal(1, Proofs(await Run(Helper("crm_lookup"), "crm_lookup", Customer("C1"), new SignToolsOptions { PostQuantum = false })));
         JsonNode ordinary = await Run(_owner, "crm_lookup", "{\"id\":\"r/1\"}");
         Assert.Equal(2, Proofs(ordinary));
         Assert.Equal("agent:tool-call", Intent(ordinary)["target"]!.GetValue<string>());
@@ -194,9 +195,9 @@ public sealed class JobToolsTests : IDisposable
         // The target comes from the card, so nobody has to say it.
         foreach (string id in new[] { "C1", "C2", "C3" }) await helper.CallAsync(Session("crm_lookup"), "crm_lookup", Customer(id));
         Assert.Equal(new[] { "allowed", "allowed", "job_full" }, codes);
-        Assert.Equal(1, Proofs(last!));
-        await helper.CallAsync(Session("crm_lookup"), "crm_lookup", Customer("C1"), new CallOptions { PostQuantum = true });
         Assert.Equal(2, Proofs(last!));
+        await helper.CallAsync(Session("crm_lookup"), "crm_lookup", Customer("C1"), new CallOptions { PostQuantum = false });
+        Assert.Equal(1, Proofs(last!));
         codes.Clear();
         await Assert.ThrowsAsync<CallNotSentException>(() => helper.CallAsync(Session("send_email"), "send_email", Customer("C1")));
         Assert.Empty(codes);

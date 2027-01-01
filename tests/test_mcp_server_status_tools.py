@@ -225,7 +225,7 @@ def test_a_whole_chain_shares_one_time_limit(handed_on, monkeypatch):
     notary._amend_policy(trust={"roots": [handed_on.boss]}, network={"fetchBudget": "5s"})
     left = []
 
-    def outcome(credential, *, start, budget):
+    def outcome(credential, *, start, budget, **how):
         left.append(budget)
         clock[0] += 3
         return verifier.VerifyOutcome(False, None, "status_unavailable")

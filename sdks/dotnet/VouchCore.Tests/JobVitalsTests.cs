@@ -69,7 +69,7 @@ public sealed class JobVitalsTests : IDisposable
         private readonly string _home = Directory.CreateTempSubdirectory("vouch-vitals-net-").FullName;
         internal readonly string Url, Vitals, StoreId;
 
-        internal PythonVitals(string owner)
+        internal PythonVitals(string owner, bool bothSignatures)
         {
             var start = new ProcessStartInfo(Python)
             {
@@ -77,6 +77,7 @@ public sealed class JobVitalsTests : IDisposable
             };
             start.ArgumentList.Add(Path.Combine(Repo, "packages", "sdk-ts", "tests", "helpers", "vitals_counter.py"));
             start.ArgumentList.Add(owner);
+            if (bothSignatures) start.ArgumentList.Add("--both-signatures");
             start.Environment["PYTHONPATH"] = Repo;
             start.Environment["HOME"] = _home;
             start.Environment["VOUCH_DIR"] = Path.Combine(_home, ".vouch");
@@ -135,10 +136,15 @@ public sealed class JobVitalsTests : IDisposable
         internal VitalsJobStore Store(string? vitals = null, string? storeId = null)
             => new(Vitals.Url, vitals ?? Vitals.Vitals, storeId ?? Vitals.StoreId);
 
+        // ``owner`` is a trusted owner's agent line. When it names the owner's ML-DSA key, the
+        // guard pins that key and asks for both signatures, as by default.
         internal Guard Server(IJobStore store, string? owner = null)
         {
-            Policy policy = Policy.FromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + (owner ?? Owner.Did) + "\"]},"
-                + "\"checks\":{\"revocation\":false},\"credential\":{\"requirePostQuantum\":false},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
+            string[] line = (owner ?? Owner.Did).Split('=', 2);
+            bool both = line.Length == 2;
+            string keys = both ? ",\"keys\":{\"" + line[0] + "\":{\"ed25519\":\"" + line[0]["did:key:".Length..] + "\",\"mldsa\":\"" + line[1] + "\"}}" : "";
+            Policy policy = Policy.FromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + line[0] + "\"]" + keys + "},"
+                + "\"checks\":{\"revocation\":false},\"credential\":{\"requirePostQuantum\":" + (both ? "true" : "false") + "},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
             return new Guard(policy, new GuardOptions { ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, Log = _ => { }, JobStore = store });
         }
 
@@ -176,7 +182,7 @@ public sealed class JobVitalsTests : IDisposable
         internal void Op(string what) => Vitals.Send(new JsonObject { ["op"] = what });
     }
 
-    private Family NewFamily() => new(owner => _vitals = new PythonVitals(owner));
+    private Family NewFamily(bool bothSignatures = false) => new(owner => _vitals = new PythonVitals(owner, bothSignatures));
 
     [Fact]
     public void KeepsOneLimitOneUseAndOneStopAcrossDotNetAndPythonGuards()
@@ -322,11 +328,12 @@ public sealed class JobVitalsTests : IDisposable
     public async Task ACallUnderAVitalsCardCarriesItsJobPassAndSessionProof()
     {
         if (!CanRun()) return;
-        Family f = NewFamily();
-        JsonObject made = f.Vitals.Send(new JsonObject { ["op"] = "vitalsCard", ["agent"] = f.Agent.Did });
+        Family f = NewFamily(bothSignatures: true); // both signatures on everything, as by default
+        AgentIdentity agent = AgentIdentity.Create();
+        JsonObject made = f.Vitals.Send(new JsonObject { ["op"] = "vitalsCard", ["agent"] = agent.AgentLine() });
         string url = made["url"]!.GetValue<string>(), vitals = made["vitals"]!.GetValue<string>();
         Guard guard = f.Server(new VitalsJobStore(url, vitals, vitals), made["owner"]!.GetValue<string>());
-        AgentIdentity helper = f.Agent.Helper(new[] { "run_tests" }, new HelperOptions { ParentCredential = made["card"]!.ToJsonString() });
+        AgentIdentity helper = agent.Helper(new[] { "run_tests" }, new HelperOptions { ParentCredential = made["card"]!.ToJsonString() });
         string? code = null;
         var session = new McpSession(
             _ => Task.FromResult("{\"tools\":[{\"name\":\"run_tests\",\"inputSchema\":{\"type\":\"object\"},"

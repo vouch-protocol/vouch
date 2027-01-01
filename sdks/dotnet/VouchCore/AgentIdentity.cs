@@ -232,9 +232,6 @@ public sealed partial class AgentIdentity
     // parent credential is given.
     private JsonArray? _held;
 
-    // True for an identity Helper made while the job runs.
-    internal bool _isHelper;
-
     /// <summary>
     /// The identity this computer saved, the one <c>vouch init</c> made: the key
     /// VOUCH_KEY names, else the identity <paramref name="did"/> (or VOUCH_DID)
@@ -344,10 +341,24 @@ public sealed partial class AgentIdentity
         var keys = (JsonObject)_extra.DeepClone();
         keys["did"] = _did;
         keys["ed25519Seed"] = _seedB64;
-        // The core takes the key in standard base64, whatever form it was given in.
-        string standard = _publicB64.Replace('-', '+').Replace('_', '/');
-        keys["ed25519PublicKey"] = standard.PadRight(standard.Length + (4 - standard.Length % 4) % 4, '=');
+        keys["ed25519PublicKey"] = StandardPublicB64();
         return keys;
+    }
+
+    // The keys without their secrets, as the core takes them.
+    private JsonObject PublicKeys()
+    {
+        var keys = new JsonObject { ["did"] = _did, ["ed25519PublicKey"] = StandardPublicB64() };
+        foreach (string name in new[] { "mldsaPublicKey", "slhdsa128PublicKey" })
+            if (_extra[name] is JsonNode value) keys[name] = value.DeepClone();
+        return keys;
+    }
+
+    // The core takes the key in standard base64, whatever form it was given in.
+    private string StandardPublicB64()
+    {
+        string standard = _publicB64.Replace('-', '+').Replace('_', '/');
+        return standard.PadRight(standard.Length + (4 - standard.Length % 4) % 4, '=');
     }
 
     private static JsonObject Intent(string action, string target, string resource)
@@ -362,10 +373,15 @@ public sealed partial class AgentIdentity
     }
 
     /// <summary>
-    /// Give another agent (<paramref name="to"/>, its DID) a permission: this
-    /// action, at this service, on this and what is under it. Returns the grant,
-    /// or under VOUCH_GRANT or the chain this identity holds (<see cref="Helper"/>) the whole chain, ready to hand on.
+    /// Give another agent a permission: this action, at this service, on this
+    /// and what is under it. Returns the grant, or under VOUCH_GRANT or the
+    /// chain this identity holds (<see cref="Helper"/>) the whole chain, ready to hand on.
     /// </summary>
+    /// <param name="to">The agent's line (<see cref="AgentLine"/>). The grant then names its post-quantum key, and a server that trusts you takes the agent's calls with nothing more to set up. A DID alone works too: a server must then have the agent's ML-DSA key in its policy.</param>
+    /// <param name="action">What the agent may do.</param>
+    /// <param name="target">At which service.</param>
+    /// <param name="resource">On what, and what is under it.</param>
+    /// <param name="options">A spending cap, a lifetime, or the grant to pass on part of.</param>
     public string Delegate(string to, string action, string target, string resource, DelegateOptions? options = null)
     {
         options ??= new DelegateOptions();
@@ -544,9 +560,6 @@ public sealed partial class AgentIdentity
     {
         try
         {
-            var own = new JsonObject { ["did"] = _did, ["ed25519PublicKey"] = _publicB64 };
-            foreach (string name in new[] { "mldsaPublicKey", "slhdsa128PublicKey" })
-                if (_extra[name] is JsonNode value) own[name] = value.DeepClone();
             var trusted = new JsonObject();
             lock (_lock)
             {
@@ -563,7 +576,7 @@ public sealed partial class AgentIdentity
                 ["fn"] = "verifyStep",
                 ["credential"] = credentialJson,
                 ["now"] = Iso(DateTimeOffset.UtcNow),
-                ["own"] = own,
+                ["own"] = PublicKeys(),
                 ["trusted"] = trusted,
                 ["checkStatus"] = true,
                 ["requirePostQuantum"] = options.RequirePostQuantum,
@@ -666,6 +679,14 @@ public sealed partial class AgentIdentity
 
     /// <summary>This identity's ML-DSA public key, base64, for a verifier to pin with <see cref="Trust"/>. Null when it holds none.</summary>
     public string? MldsaPublicKeyB64 => _extra["mldsaPublicKey"] is JsonValue value ? value.GetValue<string>() : null;
+
+    /// <summary>
+    /// The line this agent hands to whoever gives it permission: its DID and, for a did:key, every
+    /// post-quantum key it signs with, as public text (<c>did:key:z6Mk...=uZg...</c>).
+    /// <c>vouch whoami --keys</c> prints the same line. Give it to <see cref="Delegate"/>, and a
+    /// server that trusts the owner needs to be told nothing about this agent.
+    /// </summary>
+    public string AgentLine() => Text(Rules(new JsonObject { ["fn"] = "agentLine", ["keys"] = PublicKeys() }), "line");
 
     /// <summary>The raw seed, for same-assembly ergonomic layers (e.g. VouchFleet).</summary>
     internal string SeedB64 => _seedB64;
@@ -790,6 +811,8 @@ public sealed partial class AgentIdentity
             ["mldsaKeys"] = mldsaKeys,
             ["requirePostQuantum"] = requirePostQuantum,
             ["requireTrustedIssuer"] = true,
+            // No policy names anybody beside the trusted keys above.
+            ["callersByName"] = new JsonArray(),
             ["checkStatus"] = status.StatusLists is not null,
         };
         // The lists go in as the text the caller gave, the same way as in the

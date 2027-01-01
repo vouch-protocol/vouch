@@ -121,7 +121,7 @@ lead = AgentIdentity(persist=False)
 # Leaving store= unset creates a durable FileJobStore on disk under $VOUCH_DIR/jobs.
 card = owner.job_card(
     "Triage customers",
-    to=lead.did,
+    to=lead,
     tools=[
         {"name": "look_up_customer", "arguments": ["customer_id"]},
         {"name": "send_email", "arguments": ["to", "body"]},

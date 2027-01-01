@@ -14,9 +14,9 @@ use super::calls::{
     sign_tools, CallError, CallOptions, McpSession, SignToolsOptions, SignedTool, Tool,
 };
 use super::{
-    protocol_time, AgentIdentity, CheckCallOptions, Decision, DelegateOptions, Guard, GuardOptions,
-    HelperOptions, JobStore, MemoryJobStore, MemoryReplayStore, Policy, ReplicaOptions,
-    SignCallOptions, SignOptions, SpiffeBindings, ToolOptions,
+    protocol_time, AgentCardOptions, AgentIdentity, CheckCallOptions, Decision, DelegateOptions,
+    Guard, GuardOptions, HelperOptions, JobStore, MemoryJobStore, MemoryReplayStore, Policy,
+    ReplicaOptions, SignCallOptions, SignOptions, SpiffeBindings, ToolOptions,
 };
 use crate::multikey::{encode_ed25519_public, encode_mldsa_public};
 
@@ -229,15 +229,17 @@ fn a_changed_argument_is_refused() {
 }
 
 #[test]
-fn both_signatures_when_asked_for_and_with_no_card() {
+fn both_signatures_unless_told_one_and_with_no_card() {
     let job = job();
     let helper = job.helper(&["look_up"]);
     let one = json!({"customer": "C1"});
-    let both = SignToolsOptions {
-        post_quantum_under_card: true,
+    let both = signed(&helper, by_default(), "look_up", &one).unwrap();
+    assert_eq!(proofs(&both), 2);
+    let alone = SignToolsOptions {
+        post_quantum: false,
         ..by_default()
     };
-    assert_eq!(proofs(&signed(&helper, both, "look_up", &one).unwrap()), 2);
+    assert_eq!(proofs(&signed(&helper, alone, "look_up", &one).unwrap()), 1);
     let ordinary = signed(&job.owner, by_default(), "look_up", &json!({"id": "r/1"})).unwrap();
     assert_eq!(proofs(&ordinary), 2);
     assert_eq!(intent(&ordinary)["target"], "agent:tool-call");
@@ -370,13 +372,13 @@ fn a_helpers_mcp_call_is_signed_under_its_card() {
     // The target comes from the card, so nobody has to say it.
     let (codes, sent) = called(&job, &helper, &plain, "look_up", &["C1", "C2", "C3"]);
     assert_eq!(codes, ["allowed", "allowed", "job_full"]);
-    assert_eq!(proofs(&sent.unwrap()[0]), 1);
-    let both = CallOptions {
-        post_quantum_under_card: true,
+    assert_eq!(proofs(&sent.unwrap()[0]), 2);
+    let alone = CallOptions {
+        post_quantum: false,
         ..Default::default()
     };
-    let (_, sent) = called(&job, &helper, &both, "look_up", &["C1"]);
-    assert_eq!(proofs(&sent.unwrap()[0]), 2);
+    let (_, sent) = called(&job, &helper, &alone, "look_up", &["C1"]);
+    assert_eq!(proofs(&sent.unwrap()[0]), 1);
     let (codes, sent) = called(&job, &helper, &plain, "send_email", &["C1"]);
     assert!(codes.is_empty());
     assert!(sent.unwrap_err().contains("was not sent"));
@@ -749,18 +751,24 @@ fn a_replica_signs_under_a_card_or_the_grant_given() {
     signed(&replica, under, "delete", &id).unwrap_err();
 
     let job = job();
-    let options = ReplicaOptions {
-        post_quantum: false,
-        ..Default::default()
-    };
     let on_card = format!("job:{}", job.card_id());
-    let (replica, _) = job
-        .helper(&["look_up"])
-        .issue_replica("look_up", TARGET, &on_card, options)
-        .unwrap();
     let one = json!({"customer": "C1"});
+    let copy = |post_quantum: bool| {
+        let options = ReplicaOptions {
+            post_quantum,
+            ..Default::default()
+        };
+        let helper = job.helper(&["look_up"]);
+        let made = helper.issue_replica("look_up", TARGET, &on_card, options);
+        made.unwrap().0
+    };
+    let replica = copy(true);
     let call = signed(&replica, by_default(), "look_up", &one).unwrap();
     assert!(job.check("look_up", &one, &call).allowed);
+    // The helper's own grant names its second key, so a grant it signs with
+    // one signature is refused.
+    let call = signed(&copy(false), by_default(), "look_up", &one).unwrap();
+    assert!(!job.check("look_up", &one, &call).allowed);
     signed(&replica, by_default(), "deploy", &id).unwrap_err();
 }
 
@@ -1204,4 +1212,41 @@ fn a_call_under_a_pinned_card_is_checked_against_its_workload() {
         assert_eq!(decision.allowed, detail.is_none(), "{decision:?}");
         assert_eq!(decision.detail.as_deref(), detail, "{decision:?}");
     }
+}
+
+/// A card signed under a grant to the agent's own line: the guard knows the
+/// owner alone. A grant that names another key signs no card.
+#[test]
+fn an_agent_card_under_a_grant_that_names_its_key() {
+    let owner = AgentIdentity::create().unwrap();
+    let agent = AgentIdentity::create().unwrap();
+    let ed25519 = encode_ed25519_public(&owner.public_key()).unwrap();
+    let mldsa = encode_mldsa_public(&owner.mldsa_public_key().unwrap()).unwrap();
+    let policy = json!({
+        "version": 1, "target": TARGET,
+        "trust": {"roots": [owner.did()], "keys": {owner.did(): {"ed25519": ed25519, "mldsa": mldsa}}},
+        "checks": {"revocation": false},
+        "rules": [{"did": "*", "allow": [{"action": "operate", "target": "*", "resource": "a2a:agent-card"}]}],
+    });
+    let guard = Guard::new(Policy::from_json(&policy.to_string()).unwrap()).unwrap();
+    let url = "https://agents.acme.example/a2a";
+    let card = json!({ "name": "Billing", "url": url }).to_string();
+    let signed = |to: &str| {
+        let grant = owner
+            .delegate(to, "operate", url, "a2a:agent-card")
+            .unwrap();
+        let options = AgentCardOptions {
+            parent_credential: Some(&grant),
+            ..Default::default()
+        };
+        agent.sign_agent_card_with(&card, options)
+    };
+    let allowed = |signed: &str| guard.check_agent_card(signed, false).allowed;
+    assert!(allowed(&signed(&agent.agent_line().unwrap()).unwrap()));
+    assert!(!allowed(&signed(agent.did()).unwrap()));
+    assert!(!allowed(&agent.sign_agent_card(&card).unwrap()));
+    let other = owner.agent_line().unwrap();
+    let keys = other.split_once('=').unwrap().1;
+    let why = signed(&format!("{}={keys}", agent.did())).unwrap_err();
+    assert!(why.to_string().contains("key"), "{why}");
 }

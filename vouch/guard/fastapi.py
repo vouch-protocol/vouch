@@ -12,10 +12,33 @@
     async def charge(passport = Depends(route_guard(action="charge"))):
         return {"agent": passport.issuer}
 
-The credential comes in the ``Vouch-Credential`` header only (a LivePass
+The credential comes in the ``Vouch-Credential`` header (a LivePass
 in ``Vouch-Live-Pass``, and the session proof of a call under a card counted
-at a vitals service in ``Vouch-Session-Proof``), and a request that sends two credentials there
-is refused. The call binds to the action (default: the
+at a vitals service in ``Vouch-Session-Proof``), and a request that sends two
+credentials there is refused. Many web servers take no header over 8 or 16 KB,
+and a call under a job card is larger than 8 KB. So a ``POST``, ``PUT``,
+``PATCH`` or ``DELETE`` with a JSON body may carry all three there instead, as
+objects in one member at the top::
+
+    {"vouchProtocol": {"credential": {...}, "livePass": {...}, "sessionProof": {...}},
+     "amount": 5}
+
+The credential then signs the body without that member, in its canonical form
+(give :func:`vouch.guard.http_resource` the body as a dict). The route's code
+gets the body as it was sent, with that member in it. The whole body may be
+``credential.maxBytes`` long. A request with ``vouchProtocol`` in its body and
+one of the three headers too is refused.
+
+On a route with ``resource=`` or ``bind_body=False`` the signature does not
+cover the body, and the guard does not look in it: only the headers count, and
+nobody has checked a ``vouchProtocol`` member in the body. The answer of
+:meth:`RouteGuard.check_request` says so (``looked_in_body`` is False). Write
+``body_credential=True`` to take a credential from the body there too. The
+guard then reads every body to its end, and refuses one that is not plain JSON
+or is over the limit, a body sent with a ``GET``, and a request that uses both
+places.
+
+The call binds to the action (default: the
 endpoint function's name) and the resource: by default the method and the
 request URL (``METHOD scheme://host/path`` plus ``?query``), and for ``POST``,
 ``PUT`` and ``PATCH``, and ``DELETE`` with a body, the body too
@@ -83,8 +106,10 @@ import logging
 import re
 from concurrent.futures import Future
 from concurrent.futures import TimeoutError as FutureTimeout
-from typing import Any, Callable, Optional, Set, Tuple, Union
+from copy import copy
+from typing import Any, Callable, Dict, Optional, Set, Tuple, Union
 
+from vouch import _corecall
 from vouch._template import (
     TemplateError,
     check_resource,
@@ -124,6 +149,9 @@ from vouch.guard._resource import (
     DETAIL_BODY_TYPE,
     DETAIL_METHOD_HEADER,
     DETAIL_TARGET,
+    DETAIL_BODY_NOT_JSON,
+    DETAIL_BODY_NOT_READ,
+    DETAIL_TWO_PLACES,
     DETAIL_TOO_MANY,
     DETAIL_UNSIGNED_BODY,
     SESSION_PROOF_HEADER,
@@ -280,6 +308,7 @@ class RouteGuard:
         bind_body: bool = True,
         amount: Optional[str] = None,
         body_has_no_amount: bool = False,
+        body_credential: bool = False,
     ) -> Callable[..., Any]:
         """A dependency: the verified passport, or an ``HTTPException``.
 
@@ -315,6 +344,10 @@ class RouteGuard:
         amount is a member at the top of the body, not one inside another. One
         that a function in ``Depends()`` changes counts as the request says it.
 
+        ``body_credential=True`` takes a credential from the JSON body on a
+        route with ``resource`` or ``bind_body=False`` too, as any other route
+        does. Such a route refuses a body that is not plain JSON. New in 5.1.0.
+
         A route that takes a form or an upload needs ``resource`` or
         ``bind_body=False``: FastAPI has read the body before the guard runs.
 
@@ -331,7 +364,7 @@ class RouteGuard:
 
         async def dependency(request: Request) -> Any:
             decision, spends = await self._check(
-                request, action, resource, bind_body, amount, body_has_no_amount
+                request, action, resource, bind_body, amount, body_has_no_amount, body_credential
             )
             if not decision.allowed:
                 if spends is not None and spends.problem is not None:
@@ -354,8 +387,12 @@ class RouteGuard:
         bind_body: bool = True,
         amount: Optional[str] = None,
         body_has_no_amount: bool = False,
+        body_credential: bool = False,
     ) -> Decision:
         """Decide one request (for a plain Starlette or ASGI app).
+
+        ``looked_in_body`` in the answer says whether the guard looked for a
+        credential in the body. See ``body_credential`` in :meth:`__call__`.
 
         ``amount`` says where the amount is: ``"path:total"``, ``"body:total"``
         or ``"query:total"``. A plain name is a path parameter, or else a member
@@ -368,7 +405,7 @@ class RouteGuard:
             names something the route does not read, or reads in two places.
         """
         checked = await self._check(
-            request, action, resource, bind_body, amount, body_has_no_amount
+            request, action, resource, bind_body, amount, body_has_no_amount, body_credential
         )
         return checked[0]
 
@@ -380,6 +417,7 @@ class RouteGuard:
         bind_body: bool,
         amount: Optional[str],
         body_has_no_amount: bool,
+        body_credential: bool,
     ) -> Tuple[Decision, Optional[Reading]]:
         """The decision on one request, and how its amount was read."""
         name = action or _endpoint_name(request)
@@ -408,7 +446,7 @@ class RouteGuard:
         if amount is not None and too_many_parts(request.scope.get("query_string") or b""):
             return early(Decision(False, REASON_INVALID_RESOURCE, DETAIL_TOO_MANY))
         if (
-            ((resource is None and bind_body) or may_hold_one)
+            ((resource is None and bind_body) or may_hold_one or body_credential)
             and not in_body
             and await _has_body(request)
         ):
@@ -426,8 +464,41 @@ class RouteGuard:
         )
         if resource is None and bind_body and in_body and _body_is_gone(request):
             self._say_gone(name)
+        signs_body = resource is None and bind_body and in_body
+        rest: Optional[bytes] = None
+        # Where the signature does not cover the body, it may be an upload of
+        # any size, which the route reads for itself. So there the guard looks
+        # only when the route says so, and then at the whole body.
+        whole = in_body and body_credential and not signs_body
+        if in_body and not signs_body and not whole and credential is None:
+            return early(Decision(False, REASON_NO_CREDENTIAL, DETAIL_BODY_NOT_READ))
+        if whole and _body_is_gone(request):
+            return early(Decision(False, REASON_INVALID_RESOURCE, DETAIL_BODY_MISSING))
+        looks = whole or (signs_body and not _body_is_gone(request))
+        if looks:
+            try:
+                sent_body = await _body(request, limit)
+            except TooLarge:
+                return early(Decision(False, REASON_BODY_TOO_LARGE))
+            if whole and not sent_body and carries_body(request):
+                return early(Decision(False, REASON_INVALID_RESOURCE, DETAIL_BODY_MISSING))
+            packed = request.headers.get("content-encoding", "").strip(" \t").lower()
+            if whole and packed not in ("", "identity"):
+                return early(Decision(False, REASON_NOT_READABLE, DETAIL_BODY_NOT_JSON))
+            found = _body_proofs(sent_body, whole)
+            if found.get("problem") is not None:
+                return early(Decision(False, REASON_NOT_READABLE, found["problem"]))
+            proofs = found["proofs"]
+            if proofs is not None:
+                names = (self.header, self.live_pass_header, SESSION_PROOF_HEADER)
+                if any(name in request.headers for name in names):
+                    return early(Decision(False, REASON_NOT_READABLE, DETAIL_TWO_PLACES))
+                credential = proofs.get("credential")
+                live_pass, session_proof = proofs.get("livePass"), proofs.get("sessionProof")
+                rest = found["rest"].encode("utf-8")
         try:
-            value, error = await self._resource(request, url, resource, bind_body, limit), None
+            value = await self._resource(request, url, resource, bind_body, limit, rest)
+            error = None
         except TooLarge:
             return early(Decision(False, REASON_BODY_TOO_LARGE))
         except Exception as exc:  # noqa: BLE001 - refused as not canonical
@@ -472,7 +543,8 @@ class RouteGuard:
                 else None
             ),
         )
-        decision = await self.guard.acheck(credential, call)
+        decision = copy(await self.guard.acheck(credential, call))
+        object.__setattr__(decision, "looked_in_body", looks)
         if spends is not None and spends.unsaid:
             self._say_unsaid(name, spends.unsaid)
         if spends is not None and spends.looked:
@@ -589,11 +661,18 @@ class RouteGuard:
             )
 
     async def _resource(
-        self, request: Request, url: str, resource: ResourceSpec, bind_body: bool, limit: int
+        self,
+        request: Request,
+        url: str,
+        resource: ResourceSpec,
+        bind_body: bool,
+        limit: int,
+        rest: Optional[bytes] = None,
     ) -> str:
         """What the credential must name. By default the method and ``url``,
         the request's address as :func:`request_url` reads it, and the body
-        for the methods that bind one."""
+        for the methods that bind one. ``rest`` is the body without the proofs
+        it carried."""
         if isinstance(resource, str):
             if not field_names(resource):
                 return resource
@@ -614,7 +693,9 @@ class RouteGuard:
             return value
         if not bind_body or request.method.upper() not in BODY_BOUND_METHODS:
             return f"{request.method.upper()} {url}"
-        return http_resource(request.method, url, await _body(request, limit))
+        if rest is None:
+            rest = await _body(request, limit)
+        return http_resource(request.method, url, rest)
 
 
 async def _has_body(request: Request) -> bool:
@@ -687,6 +768,20 @@ async def _body(request: Request, limit: int) -> bytes:
     if len(body) > limit:
         raise TooLarge()
     return body
+
+
+def _body_proofs(body: bytes, whole: bool) -> Dict[str, Any]:
+    """The proofs a request body carries, and the text its signature covers:
+    the core's ``bodyProofs``. ``{"proofs": None}`` when it carries none. With
+    ``whole``, a body that is not JSON is a problem."""
+    # The core skips such a body too. This saves handing it over.
+    if not whole and b"vouchProtocol" not in body and b"\\u" not in body:
+        return {"proofs": None}
+    try:
+        text = body.decode("utf-8")
+    except UnicodeDecodeError:
+        return {"problem": DETAIL_BODY_NOT_JSON} if whole else {"proofs": None}
+    return _corecall.call("policy_rules", {"fn": "bodyProofs", "body": text, "whole": whole})
 
 
 def _url_reads_as_routed(request: Request) -> bool:

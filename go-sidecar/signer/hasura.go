@@ -94,6 +94,11 @@ func (m RoleMapping) SessionVariables(passport *CredentialPassport) map[string]s
 		out["X-Hasura-Vouch-Delegation-Depth"] = strconv.Itoa(len(chain))
 		out["X-Hasura-Vouch-Root-Issuer"] = chain[0].Issuer
 	}
+	// A row rule on X-Hasura-User-Id can ask for a caller whose keys this
+	// server knows itself: this variable is then absent.
+	if passport.KeyNamedBy != "" {
+		out["X-Hasura-Vouch-Key-Named-By"] = passport.KeyNamedBy
+	}
 	if len(passport.Intent) > 0 {
 		var text strings.Builder
 		pythonDumps(&text, passport.Intent)
@@ -160,8 +165,14 @@ func (h *HasuraWebhook) Authenticate(headers http.Header) (bool, map[string]stri
 	if len(lines) > 0 {
 		credential = strings.Join(lines, ", ")
 	}
+	// A role for one DID is for that agent alone.
+	named := make([]string, 0, len(h.opts.Roles.DIDRoles))
+	for did := range h.opts.Roles.DIDRoles {
+		named = append(named, did)
+	}
 	decision := h.guard.Check(credential, GuardCall{
 		Action: HasuraAction, Resource: h.opts.Resource, Transport: "hasura", logResource: h.opts.Resource,
+		CallersByName: named,
 	})
 	if !decision.Allowed {
 		return false, map[string]string{"error": decision.Reason}

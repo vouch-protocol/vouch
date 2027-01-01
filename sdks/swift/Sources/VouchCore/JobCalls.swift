@@ -11,14 +11,14 @@ public struct HelperOptions {
     /// helper under, as JSON. Left out, it is the chain this identity was made
     /// with, else the grant VOUCH_GRANT names.
     public var parentCredential: String?
-    /// Sign the helper's grant with both keys, Ed25519 and ML-DSA. Off by
-    /// default: a helper is made while the job runs, so no guard can pin its
-    /// ML-DSA key. Its calls are let through with Ed25519 alone only under a
-    /// card whose owner the guard pins with both keys. Turn it on for an agent
-    /// whose ML-DSA key the guard pins.
+    /// Sign the helper's grant with both keys, Ed25519 and ML-DSA (the
+    /// default). The grant names the helper's own ML-DSA key, so no guard has
+    /// to be told of it. False signs the grant with Ed25519 alone and names no
+    /// key. Such a helper's calls need false too, and a guard whose policy sets
+    /// `requirePostQuantum` to false.
     public var postQuantum: Bool
 
-    public init(parentCredential: String? = nil, postQuantum: Bool = false) {
+    public init(parentCredential: String? = nil, postQuantum: Bool = true) {
         self.parentCredential = parentCredential
         self.postQuantum = postQuantum
     }
@@ -30,12 +30,12 @@ public struct SignCallOptions {
     public var target: String?
     /// As for ``HelperOptions/parentCredential``.
     public var parentCredential: String?
-    /// Sign the call with both keys, Ed25519 and ML-DSA. Off by default, as
-    /// for ``HelperOptions/postQuantum``. Turn it on for an agent whose ML-DSA
-    /// key the guard pins: a pinned key always needs its proof.
+    /// Sign the call with both keys, Ed25519 and ML-DSA (the default). False
+    /// signs with the Ed25519 key alone, for a guard whose policy sets
+    /// `requirePostQuantum` to false and a card or grant that names no key.
     public var postQuantum: Bool
 
-    public init(target: String? = nil, parentCredential: String? = nil, postQuantum: Bool = false) {
+    public init(target: String? = nil, parentCredential: String? = nil, postQuantum: Bool = true) {
         self.target = target
         self.parentCredential = parentCredential
         self.postQuantum = postQuantum
@@ -80,16 +80,16 @@ public extension AgentIdentity {
         where names.last.map({ !$0.utf8.elementsEqual(name.utf8) }) ?? true {
             names.append(name)
         }
-        var made = try AgentIdentity.create()
+        let made = try AgentIdentity.create()
+        let to = try options.postQuantum ? made.agentLine() : made.did
         let what: [String: Any] = [
             "action": names, "target": try AgentIdentity.plain(own["target"]),
-            "resource": try AgentIdentity.plain(own["resource"]), "delegatee": made.did,
+            "resource": try AgentIdentity.plain(own["resource"]), "delegatee": to,
         ]
         let grant = try self.made(
             what, validSeconds: nil, reputationScore: nil, parentCredential: chain.text,
             postQuantum: options.postQuantum)
         made.held = try AgentIdentity.chained(chain, grant)
-        made.isHelper = true
         if !(options.parentCredential ?? "").isEmpty { keepChain(chain) }
         return made
     }
@@ -97,7 +97,7 @@ public extension AgentIdentity {
     /// Sign one tool call under the job card this agent holds. `arguments` is
     /// the tool's arguments, one JSON object. What comes back is the signed
     /// call, `{"action", "arguments", "credential"}` as JSON text: send it to
-    /// the tool's server, which checks it with ``Guard/checkCall(_:target:tier:amount:livePass:sessionProof:peerSpiffeId:spiffeBinding:peerCertificate:)`` and runs
+    /// the tool's server, which checks it with ``Guard/checkCall(_:target:tier:amount:livePass:sessionProof:peerSpiffeId:spiffeBinding:peerCertificate:callersByName:)`` and runs
     /// the tool with exactly these arguments.
     ///
     /// An agent that held no chain keeps the card given here as

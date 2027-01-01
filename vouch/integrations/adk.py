@@ -410,7 +410,7 @@ class VouchIntegrator:
             valid_seconds: How long each call's credential stays valid.
             post_quantum: True signs each call with both proofs, Ed25519 and
                 ML-DSA, False with the Ed25519 key alone. Default: both
-                proofs, or Ed25519 alone for a helper under its job card.
+                proofs.
             guard: A ``vouch.Guard`` that checks each call under a job card
                 here, after it is signed and before the tool runs. A call it
                 refuses is logged as one that did not run. Leave it out when
@@ -796,7 +796,7 @@ class VouchIntegrator:
                 parent_credential=parent_credential,
                 valid_seconds=signing.get("valid_seconds"),
                 extra=extra,
-                **proofs_for(signing.get("post_quantum"), parent_credential, signer),
+                **proofs_for(signing.get("post_quantum")),
             )
         except Exception as e:  # noqa: BLE001 - any signing failure refuses the call
             hint = (

@@ -57,7 +57,7 @@ pip install "vouch-protocol[hasura]"
 }
 ```
 
-`webhook.py` puts one guard over that policy and serves it at `GET /auth`:
+`webhook.py` puts one guard over that policy and serves it at `/auth`:
 
 ```python
 from vouch.guard.hasura import create_webhook_app
@@ -76,8 +76,17 @@ Agents sign for the action `hasura.request`, the policy's `target`, and the Grap
 
 ```yaml
 HASURA_GRAPHQL_AUTH_HOOK: http://localhost:3000/auth
-HASURA_GRAPHQL_AUTH_HOOK_MODE: GET
+HASURA_GRAPHQL_AUTH_HOOK_MODE: POST
 ```
+
+With `POST`, Hasura hands the client's headers to the webhook in a JSON body, so
+a large credential fits whatever header limit the webhook's server has. `GET`
+works too.
+
+A credential can be larger than 8 KB, for example under a job card. Hasura takes
+1 MB of headers, but a proxy in front of it may stop at 8 KB. In nginx, set
+`large_client_header_buffers 4 64k;`. The limits of other servers are in
+[the size guide](../../docs/hybrid-pq-implementation-guide.md#how-big-a-call-is-and-where-it-has-to-fit).
 
 ---
 

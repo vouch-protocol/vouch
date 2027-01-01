@@ -89,6 +89,7 @@ pub mod data_integrity;
 pub mod decision;
 #[cfg(feature = "std")]
 pub mod decision_record;
+pub mod delegatee_keys;
 pub mod delegation;
 #[cfg(feature = "std")]
 pub mod deliberation;
@@ -151,6 +152,8 @@ mod history_files;
 mod host_letters;
 #[cfg(feature = "std")]
 pub mod http_answer;
+#[cfg(feature = "std")]
+pub mod http_body;
 #[cfg(feature = "std")]
 mod http_call;
 pub mod hybrid;

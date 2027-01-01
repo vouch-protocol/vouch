@@ -1456,6 +1456,10 @@ impl Standing {
                     .unwrap_or("it is not a policy")
             ))
         })?;
+        let did = match m.get("agentDid").and_then(Value::as_str) {
+            Some(line) if line.contains('=') => Some(crate::delegatee_keys::read_line(line)?.0),
+            _ => None,
+        };
         let text_of = |key: &str| -> Result<Option<String>> {
             match m.get(key) {
                 None | Some(Value::Null) => Ok(None),
@@ -1467,7 +1471,10 @@ impl Standing {
         };
         let target = text_of("target")?.or_else(|| policy.target.clone());
         Ok(Some(Standing {
-            did: text_of("agentDid")?,
+            did: match did {
+                Some(did) => Some(did),
+                None => text_of("agentDid")?,
+            },
             target,
             policy,
         }))

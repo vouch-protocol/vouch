@@ -62,8 +62,6 @@ pub struct AgentIdentity {
     /// two use it, and any call that is one for the card. Whatever else this
     /// identity signs stays as it was.
     pub(super) kept_card: std::sync::Mutex<Option<Value>>,
-    /// Made by [`AgentIdentity::helper`] while the job runs.
-    pub(super) is_helper: bool,
 }
 
 /// A function that signs for a key that never enters this program: it gets
@@ -421,7 +419,6 @@ impl AgentIdentity {
             store: default_replay_store(),
             held: std::sync::Mutex::new(None),
             kept_card: std::sync::Mutex::new(None),
-            is_helper: false,
         }
     }
 
@@ -503,7 +500,7 @@ impl AgentIdentity {
     ///
     /// // The helper may pay from this one account, at most 50 each time.
     /// let grant = boss.delegate_with(
-    ///     helper.did(), "pay", "bank", "accounts/7",
+    ///     &helper.agent_line()?, "pay", "bank", "accounts/7",
     ///     DelegateOptions { max_spend: Some(50.0), ..Default::default() },
     /// )?;
     /// let pay = |amount| helper.sign_with(
@@ -579,9 +576,32 @@ impl AgentIdentity {
         Ok(Some(answer["parentCredential"].take()).filter(|v| !v.is_null()))
     }
 
+    /// The line this agent hands to whoever gives it permission: its DID and,
+    /// for a `did:key`, every post-quantum key it signs with, as public text
+    /// (`did:key:z6Mk...=uZg...`). `vouch whoami --keys` prints the same line.
+    /// Give it to [`Self::delegate`] as `to`, and a server that trusts the
+    /// owner needs to be told nothing about this agent.
+    pub fn agent_line(&self) -> Result<String> {
+        let held = |name: &str| -> Result<Option<Vec<u8>>> {
+            let text = self.post_quantum.get(name).and_then(Value::as_str);
+            text.map(|text| Ok(identity::decode_b64(text, name)?.to_vec()))
+                .transpose()
+        };
+        crate::delegatee_keys::write_line(
+            &self.did,
+            held("mldsaPublicKey")?.as_deref(),
+            held("slhdsa128PublicKey")?.as_deref(),
+        )
+    }
+
     /// Give another agent a permission: `to` may do this action, at this
     /// service, on this and what is under it. What comes back is a grant. Hand
     /// it over, and `to` signs with it as its `parent_credential`.
+    ///
+    /// `to` is the agent's line ([`Self::agent_line`]). The grant then names
+    /// its post-quantum key, and a server that trusts you takes the agent's
+    /// calls with nothing more to set up. A DID alone works too: a server must
+    /// then have the agent's ML-DSA key in its policy.
     ///
     /// ```
     /// use vouch_core::sdk::{AgentIdentity, SignOptions};
@@ -589,7 +609,7 @@ impl AgentIdentity {
     /// # fn main() -> vouch_core::Result<()> {
     /// let boss = AgentIdentity::create()?;
     /// let helper = AgentIdentity::create()?;
-    /// let grant = boss.delegate(helper.did(), "read_customer", "crm", "customers")?;
+    /// let grant = boss.delegate(&helper.agent_line()?, "read_customer", "crm", "customers")?;
     ///
     /// let under = || SignOptions { parent_credential: Some(&grant), ..Default::default() };
     /// assert!(helper.sign_with("read_customer", "crm", "customers/7", under()).is_ok());
@@ -659,7 +679,21 @@ impl AgentIdentity {
         post_quantum: bool,
         credential_status: Option<Value>,
     ) -> Result<String> {
-        let said = telemetry::enabled().then(|| intent.clone());
+        let mut plain = intent.clone();
+        if let Value::Object(members) = &mut plain {
+            crate::delegatee_keys::split_delegatee(members)?;
+        }
+        // The rule that signs with both keys reads an agent's line itself.
+        let intent = match post_quantum {
+            true => intent,
+            false => plain.clone(),
+        };
+        let said = telemetry::enabled().then_some(plain);
+        let mut mldsa = BTreeMap::new();
+        if let (Some(_), Some(own)) = (&parent_credential, self.mldsa_public_key()) {
+            // A grant that names another key for this agent is no use to it.
+            mldsa.insert(self.did.clone(), own);
+        }
         let request = IssueRequest {
             issuer_did: self.did.clone(),
             intent,
@@ -669,6 +703,7 @@ impl AgentIdentity {
             credential_status,
             known_keys: KnownGrantKeys {
                 ed25519: self.keys(),
+                mldsa,
                 ..Default::default()
             },
             ..Default::default()
@@ -999,6 +1034,8 @@ impl AgentIdentity {
             "trustedKeys": keys,
             "mldsaKeys": mldsa_keys,
             "requireTrustedIssuer": true,
+            // No policy names anybody beside the trusted keys above.
+            "callersByName": [],
         }));
         let Ok(answer) = answer else {
             return VerifyOutcome::refused(NOT_VERIFIED);

@@ -4,9 +4,16 @@
  *   const decision = await checkRequest(guard, request, { action: 'charge' });
  *   if (!decision.allowed) return refusalResponse(decision, 'charge');
  *
- * The credential comes in the `Vouch-Credential` header only. A `Request` joins
- * the lines of a header into one text, and two credentials joined are not a
- * credential, so a request that sends two credentials is refused. The call binds
+ * The credential comes in the `Vouch-Credential` header, or in a JSON body as
+ * `vouchProtocol.credential`, where no header limit applies. A request that uses
+ * both places is refused. With `resource` or `bindBody: false` the signature does
+ * not cover the body, and the guard does not look in it: only the headers count,
+ * nobody has checked a `vouchProtocol` member in the body, and
+ * `decision.lookedInBody` is false. `bodyCredential: true` takes a credential
+ * from the body there too, and then refuses a body that is not plain JSON.
+ * A `Request` joins the lines of a header into one text,
+ * and two credentials joined are not a credential, so a request that sends two
+ * credentials is refused. The call binds
  * to the action and, by default, the method and the request URL
  * (`METHOD <url>`); for POST, PUT and PATCH, and DELETE with a body, the body
  * too (`METHOD <url>#sha256:<hex>`, see `httpResource`). `bindBody: false` leaves
@@ -71,8 +78,10 @@
  *   });
  */
 
+import { ruleCall } from '../core';
 import {
   BODY_BOUND_METHODS,
+  BODY_MEMBER,
   DETAIL_STORE_UNAVAILABLE,
   DETAIL_TOO_LARGE,
   REASON_BODY_TOO_LARGE,
@@ -81,6 +90,7 @@ import {
   REASON_BUSY_ISSUER,
   REASON_GRANT_STATUS_UNAVAILABLE,
   REASON_NOT_READABLE,
+  REASON_NO_CREDENTIAL,
   REASON_STATUS_UNAVAILABLE,
   STAR_FROM_FUNCTION,
   httpResource,
@@ -136,6 +146,13 @@ export interface CheckRequestOptions {
   /** The route's parameters, for a `resource` template: `c.req.param()` in Hono, `req.params` in Express. */
   params?: Record<string, unknown>;
   bindBody?: boolean;
+  /**
+   * Whether a route with `resource` or `bindBody: false` takes a credential from
+   * the JSON body too, as any other route does. The guard then reads every body
+   * to its end, and refuses one that is not plain JSON or is over the limit, a
+   * body sent with a GET, and a request that uses both places. New in 6.1.0.
+   */
+  bodyCredential?: boolean;
   /**
    * What the request spends, so that a spending cap (`maxSpend`) in the
    * caller's grant holds for it. `total` is the route parameter of that name in
@@ -788,6 +805,33 @@ function sayUnsigned(action: string): void {
   );
 }
 
+const DETAIL_TWO_PLACES =
+  'the request carries vouchProtocol in its body and a Vouch Protocol header too: send one of them';
+
+const DETAIL_BODY_NOT_JSON =
+  'this route also takes a credential from the body, so the body must be plain JSON in UTF-8';
+const DETAIL_BODY_NOT_READ = 'the guard does not look for a credential in the body on this route';
+
+/** The core's `bodyProofs`: what a body carries, and the text its signature covers. */
+interface BodyProofs {
+  proofs?: { credential?: Record<string, unknown>; livePass?: unknown; sessionProof?: unknown } | null;
+  rest?: string;
+  problem?: string;
+}
+
+/** With `whole`, a body that is not JSON is a problem. */
+function bodyProofs(body: Uint8Array, whole: boolean): BodyProofs {
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(body);
+  } catch {
+    return whole ? { problem: DETAIL_BODY_NOT_JSON } : { proofs: null };
+  }
+  // The core skips such a body too. This saves handing it over.
+  if (!whole && !text.includes(BODY_MEMBER) && !text.includes('\\u')) return { proofs: null };
+  return ruleCall<BodyProofs>('policyRules', { fn: 'bodyProofs', body: text, whole });
+}
+
 const FIXED = new Set<string>();
 
 /** Tell the owner, once for each route, that its template names none of the route's parameters. */
@@ -875,8 +919,11 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
       return early({ allowed: false, reason: REASON_INVALID_RESOURCE, detail: DETAIL_UNSIGNED_BODY });
     }
   }
+  if (options.bodyCredential && !inBody && (announcesBody(request) || (await bodyArrives(request)))) {
+    return early({ allowed: false, reason: REASON_INVALID_RESOURCE, detail: DETAIL_UNSIGNED_BODY });
+  }
   const limit = guard.policy.credential.maxBytes;
-  const credential = request.headers.get(options.header ?? 'Vouch-Credential') ?? undefined;
+  let credential: string | Record<string, unknown> | undefined = request.headers.get(options.header ?? 'Vouch-Credential') ?? undefined;
   if (credential !== undefined && new TextEncoder().encode(credential).length > limit) {
     return early({ allowed: false, reason: REASON_NOT_READABLE, detail: DETAIL_TOO_LARGE });
   }
@@ -888,8 +935,44 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
       return undefined;
     }
   };
-  const livePass = jsonHeader(request.headers.get(options.livePassHeader ?? 'Vouch-Live-Pass'));
-  const sessionProof = jsonHeader(request.headers.get(SESSION_PROOF_HEADER));
+  let livePass = jsonHeader(request.headers.get(options.livePassHeader ?? 'Vouch-Live-Pass'));
+  let sessionProof = jsonHeader(request.headers.get(SESSION_PROOF_HEADER));
+  const signsBody = options.resource === undefined && options.bindBody !== false && inBody;
+  let rest: Uint8Array | undefined;
+  // Where the signature does not cover the body, it may be an upload of any size, which the route reads for itself.
+  // So there the guard looks only when the route says so, and then at the whole body.
+  const whole = inBody && options.bodyCredential === true && !signsBody;
+  if (inBody && !signsBody && !whole && credential === undefined) {
+    return early({ allowed: false, reason: REASON_NO_CREDENTIAL, detail: DETAIL_BODY_NOT_READ });
+  }
+  if (whole) {
+    unread(request, options.action);
+    if (request.body === null && announcesBody(request)) return early({ ...BODY_MISSING });
+  }
+  if ((signsBody || whole) && request.body !== null) {
+    if (Number(request.headers.get('content-length') ?? '0') > limit) {
+      return early({ allowed: false, reason: REASON_BODY_TOO_LARGE });
+    }
+    let sent: Uint8Array | undefined;
+    try {
+      sent = await bodyUpTo(request, limit);
+    } catch {
+      return early({ ...BODY_MISSING }); // it broke off before its end
+    }
+    if (sent === undefined) return early({ allowed: false, reason: REASON_BODY_TOO_LARGE });
+    if (whole && sent.length === 0 && announcesBody(request)) return early({ ...BODY_MISSING });
+    if (whole && packed(request)) return early({ allowed: false, reason: REASON_NOT_READABLE, detail: DETAIL_BODY_NOT_JSON });
+    const found = bodyProofs(sent, whole);
+    if (found.problem !== undefined) return early({ allowed: false, reason: REASON_NOT_READABLE, detail: found.problem });
+    if (found.proofs) {
+      const names = [options.header ?? 'Vouch-Credential', options.livePassHeader ?? 'Vouch-Live-Pass', SESSION_PROOF_HEADER];
+      if (names.some((name) => request.headers.has(name))) {
+        return early({ allowed: false, reason: REASON_NOT_READABLE, detail: DETAIL_TWO_PLACES });
+      }
+      ({ credential, livePass, sessionProof } = found.proofs);
+      rest = new TextEncoder().encode(found.rest ?? '');
+    }
+  }
   let resource = '';
   let resourceError: string | undefined;
   try {
@@ -915,7 +998,7 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
         if (request.body === null && announcesBody(request)) return early({ ...BODY_MISSING });
         const declared = Number(request.headers.get('content-length') ?? '0');
         if (declared > limit) return early({ allowed: false, reason: REASON_BODY_TOO_LARGE });
-        const body = await bodyUpTo(request, limit);
+        const body = rest ?? (await bodyUpTo(request, limit));
         if (body === undefined) return early({ allowed: false, reason: REASON_BODY_TOO_LARGE });
         if (body.length === 0 && announcesBody(request)) return early({ ...BODY_MISSING });
         resource = httpResource(request.method, base, body);
@@ -942,7 +1025,7 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
     throw new TypeError('peerCertificate.peer must be a PeerSpiffe');
   }
   if (options.peerCertificate && !guard.checksWorkspace) throw new TypeError(NO_WORKSPACE_CHECK);
-  return guard.check(credential, {
+  const decision = await guard.check(credential, {
     action: options.action,
     resource,
     transport: 'http',
@@ -955,4 +1038,7 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
       ? options.peerCertificate.peer.tryFromSocket(options.peerCertificate.socket)
       : undefined,
   });
+  // A hidden key, as `code` is.
+  Object.defineProperty(decision, 'lookedInBody', { value: signsBody || whole, enumerable: false, configurable: true });
+  return decision;
 }

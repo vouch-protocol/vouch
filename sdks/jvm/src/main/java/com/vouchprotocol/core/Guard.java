@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -326,6 +327,7 @@ public final class Guard {
         private String peerSpiffeId;
         private String spiffeBinding;
         private List<byte[]> peerCertificate;
+        private Collection<String> callersByName;
 
         /** As {@link Call#target(String)}. */
         public CheckCallOptions target(String value) {
@@ -385,6 +387,12 @@ public final class Guard {
             return this;
         }
 
+        /** As {@link Call#callersByName(Collection)}. */
+        public CheckCallOptions callersByName(Collection<String> dids) {
+            callersByName = dids;
+            return this;
+        }
+
         Call onto(Call call) {
             if (target != null) call.target(target);
             if (tier != null) call.tier(tier);
@@ -395,6 +403,7 @@ public final class Guard {
             if (peerSpiffeId != null) call.peerSpiffeId(peerSpiffeId);
             if (spiffeBinding != null) call.spiffeBinding(spiffeBinding);
             if (peerCertificate != null) call.peerCertificate(peerCertificate);
+            if (callersByName != null) call.callersByName(callersByName);
             return call;
         }
     }
@@ -1453,9 +1462,21 @@ public final class Guard {
                     got.put(what, from.get(what, livePass));
                 } catch (Exception e) {
                     // No answer: it stays null, and the core decides, as in Rust, Swift and .NET.
+                    // But a server that answered with no document or log did answer: the core
+                    // refuses an empty one.
+                    boolean ofDid = kind.getKey().equals("documents") || kind.getKey().equals("logs");
+                    if (ofDid && unusable(e)) got.put(what, "");
                 }
             }
         }
+    }
+
+    /** Whether a safe fetch said that the server sent no document or log. */
+    private static boolean unusable(Throwable e) {
+        for (int i = 0; e != null && i < 8; i++, e = e.getCause()) {
+            if (e instanceof VouchFetch.SafeFetchException) return ((VouchFetch.SafeFetchException) e).unusable;
+        }
+        return false;
     }
 
     /** The answers so far. A log goes with the newest version of it that was seen, as it is known now. */

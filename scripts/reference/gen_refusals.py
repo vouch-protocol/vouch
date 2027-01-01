@@ -41,6 +41,7 @@ VECTOR_DIRS = ("verify-decision", "delegation-chain", "delegation-attenuation", 
 CORE_FILES = {
     "decision.rs": "verifier",
     "delegation.rs": "delegation",
+    "delegatee_keys.rs": "delegation",
     "grant_chain.rs": "delegation",
     "status_list.rs": "status",
     "live_pass.rs": "session",

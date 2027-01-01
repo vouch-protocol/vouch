@@ -85,6 +85,8 @@ def case(name, method="GET", target="/items", host="api.example", scheme="https"
         out["route"]["amount"] = more.pop("spends")
     if "bodyHasNoAmount" in more:
         out["route"]["bodyHasNoAmount"] = more.pop("bodyHasNoAmount")
+    if more.pop("bodyCredential", False):
+        out["route"]["bodyCredential"] = True
     for name in ("amount", "sent"):
         if name in more:
             out[name] = more.pop(name)
@@ -125,9 +127,156 @@ def in_body(name, target="/pay/bob", body='{"total":5}', kind=JSON, spends="tota
     return spending(name, spends, target=target, body=body, kind=kind, **more)
 
 
+HELD = '"vouchProtocol":{"credential":@credential@}'
+
+
+def held(name, body, rest=None, kind=JSON, credential="none", **more):
+    """A request that carries its credential in the body, where ``body`` says
+    ``@credential@``. The credential signs ``rest``, the other members."""
+    if "sign" not in more and "resource" not in more:
+        rest = body if rest is None else rest
+        method = more.get("method", "POST")
+        more["sign"] = http_resource(method, "https://api.example/items", rest.encode())
+    lines = [["Host", "api.example"], *(["Content-Type", k] for k in kind)]
+    more.setdefault("method", "POST")
+    return case(
+        name, body=body, credential=credential, headers=lines + more.pop("lines", []), **more
+    )
+
+
 ONLY_API = ["GET https://api.example/**", "POST https://api.example/**"]
 
 CASES = [
+    held("a credential in the body", '{%s,"b":1,"a":"é"}' % HELD, '{"a":"é","b":1}'),
+    held("a credential in a body that holds nothing else", "{%s}" % HELD, "{}", method="PUT"),
+    held("a credential in the body of a DELETE", "{%s}" % HELD, "{}", method="DELETE"),
+    held("a credential in a body of no type", '{"a":1,%s}' % HELD, '{"a":1}', kind=[]),
+    held("a credential in the body, for another body", '{"a":2,%s}' % HELD, '{"a":1}'),
+    held("a credential in the body and in a header", "{%s}" % HELD, "{}", credential="header"),
+    held(
+        "a credential in the body beside a live pass in a header",
+        "{%s}" % HELD,
+        "{}",
+        lines=[["Vouch-Live-Pass", "{}"]],
+    ),
+    held(
+        "a credential in the body beside an empty session proof in a header",
+        "{%s}" % HELD,
+        "{}",
+        lines=[["Vouch-Session-Proof", ""]],
+    ),
+    held("a body member with no credential in it", '{"vouchProtocol":{}}', "{}"),
+    held("a body member that is text", '{"vouchProtocol":"x"}', "{}"),
+    held(
+        "a body member with a name nobody knows",
+        '{"vouchProtocol":{"credential":@credential@,"more":{}}}',
+        "{}",
+    ),
+    held("a credential below the top of the body", '{"a":{%s}}' % HELD, '{"a":{}}'),
+    held("a name twice beside a credential in the body", '{"a":1,"a":2,%s}' % HELD, '{"a":2}'),
+    held("a number no two readers agree on", '{"a":%d,%s}' % (2**70, HELD), '{"a":%d}' % 2**70),
+    held("a body with a credential that breaks off", "{%s" % HELD, "{}"),
+    held("a credential in a body past the limit", '{"a":"%s",%s}' % ("x" * MAX_BYTES, HELD), "{}"),
+    held("a credential in a list", "[{%s}]" % HELD, "[{}]"),
+    # Where the signature does not cover the body, the guard looks in it only
+    # when the route says so, and then refuses a body it cannot read whole.
+    *(
+        held(
+            f"{name}, on a route with its own resource{' that looks there' if looks else ''}",
+            body,
+            resource="files",
+            sign="files",
+            bodyCredential=looks,
+            **more,
+        )
+        for looks in (False, True)
+        for name, body, more in (
+            ("a credential in the body", '{"a":1,%s}' % HELD, {}),
+            ("a credential in text", '{"a":1,%s}' % HELD, {"kind": ["text/plain"]}),
+            ("a credential in a body of no type", '{"a":1,%s}' % HELD, {"kind": []}),
+            ("a credential in the body and in a header", "{%s}" % HELD, {"credential": "header"}),
+            (
+                "a credential in text and in a header",
+                "{%s}" % HELD,
+                {"credential": "header", "kind": ["text/plain"]},
+            ),
+            (
+                "a credential in a body of no type and in a header",
+                "{%s}" % HELD,
+                {"credential": "header", "kind": []},
+            ),
+            (
+                "a credential in the body past the limit",
+                '{"a":"%s",%s}' % ("x" * MAX_BYTES, HELD),
+                {"credential": "header"},
+            ),
+            ("text", "a=1", {"credential": "header", "kind": ["text/plain"]}),
+            (
+                "a member of the body in other letters",
+                '{"VouchProtocol":{"credential":{}}}',
+                {"credential": "header"},
+            ),
+            (
+                "a packed body",
+                "{}",
+                {"credential": "header", "lines": [["Content-Encoding", "gzip"]]},
+            ),
+            ("JSON with no credential", '{"a":1,"a":2}', {"credential": "header"}),
+            ("a list", "[1]", {"credential": "header"}),
+            ("no body", None, {"credential": "header", "kind": []}),
+            (
+                "a body that never came",
+                None,
+                {"credential": "header", "lines": [["Content-Length", "7"]]},
+            ),
+        )
+    ),
+    *(
+        case(
+            f"a GET with no body, on a route that names its resource{more}",
+            resource="files",
+            sign="files",
+            bodyCredential=bool(more),
+        )
+        for more in ("", " and looks in the body")
+    ),
+    case(
+        "a GET with a body, on a route that names its resource and looks in the body",
+        resource="files",
+        sign="files",
+        body="{}",
+        bodyCredential=True,
+    ),
+    *(
+        held(
+            f"a credential in the body where the signature leaves the body out{more}",
+            '{"a":1,%s}' % HELD,
+            bindBody=False,
+            sign="POST https://api.example/items",
+            bodyCredential=bool(more),
+        )
+        for more in ("", ", on a route that looks there")
+    ),
+    held(
+        "a credential in the body of a route that looks there and signs the body",
+        '{"a":1,%s}' % HELD,
+        '{"a":1}',
+        bodyCredential=True,
+    ),
+    held(
+        "an amount beside a credential in the body",
+        '{"total":5,%s}' % HELD,
+        '{"total":5}',
+        spends="body:total",
+        amount=5,
+    ),
+    held(
+        "another amount beside a credential in the body",
+        '{"total":6,%s}' % HELD,
+        '{"total":6}',
+        spends="body:total",
+        amount=5,
+    ),
     case("a GET that is allowed"),
     case("a query is part of the address", target="/items?page=2"),
     case("a POST binds its body", method="POST", body='{"a":1}'),
@@ -1152,7 +1301,7 @@ async def decide(c):
     if c["credential"] in ("header", "long", "twice"):
         line = (b"vouch-credential", text.encode())
         scope["headers"] += [line] if c["credential"] != "twice" else [line, line]
-    body = (c["request"]["body"] or "").encode()
+    body = (c["request"]["body"] or "").replace("@credential@", text).encode()
     scope["path_params"] = dict(c["route"]["params"])
 
     decision = None
@@ -1174,6 +1323,7 @@ async def decide(c):
                 bind_body=c["route"]["bindBody"],
                 amount=c["route"].get("amount"),
                 body_has_no_amount=c["route"].get("bodyHasNoAmount", False),
+                body_credential=c["route"].get("bodyCredential", False),
             )
         except ClientDisconnect:
             return None
@@ -1190,6 +1340,8 @@ def generate():
             assert not expect["allowed"], c["name"]
         elif not d.allowed:
             expect.update(reason=d.reason, detail=d.detail, status=status_for(d))
+        else:
+            expect["lookedInBody"] = d.looked_in_body
         c["expect"] = expect
         out.append(c)
     return {

@@ -36,6 +36,11 @@ export const PATH: Part[] = [
         href: '/demos/delegation/',
       },
       {
+        title: 'Trust one company, check every helper',
+        line: 'An agent’s grant writes down its helper’s keys. The server knows the company alone, takes the helper’s call with both signatures, and refuses a forged one.',
+        href: '/demos/named-keys/',
+      },
+      {
         title: 'Stop at a spending limit',
         line: 'Pay 40, pay 50, and watch the next payment get refused at the daily limit.',
         href: '/demos/spending-limits/',

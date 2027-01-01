@@ -69,8 +69,7 @@ type CallOptions struct {
 	// PostQuantum says whether each call carries the post-quantum proof too.
 	// nil, the default, means yes: the Ed25519 proof plus the ML-DSA proof.
 	// An identity with no ML-DSA key then refuses and says how to add one.
-	// Bool(false) signs with the Ed25519 key alone, and so does nil for a call
-	// under a job card by an agent Helper made.
+	// Bool(false) signs with the Ed25519 key alone.
 	PostQuantum *bool
 }
 
@@ -264,7 +263,7 @@ func (a *AgentIdentity) Call(ctx context.Context, session *McpSession, tool stri
 	var answer map[string]json.RawMessage
 	for listed := false; ; listed = true {
 		request := map[string]any{"fn": "toolCall", "tool": tool, "arguments": json.RawMessage(given), "listed": listed,
-			"postQuantum": opts.PostQuantum, "helper": a.isHelper}
+			"postQuantum": opts.PostQuantum}
 		if session.seen != "" {
 			request["seen"] = session.seen
 		}

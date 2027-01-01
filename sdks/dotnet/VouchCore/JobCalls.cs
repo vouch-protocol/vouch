@@ -16,12 +16,12 @@ public sealed class HelperOptions
     public string? ParentCredential { get; init; }
 
     /// <summary>
-    /// Sign the helper's grant with both keys, Ed25519 and ML-DSA. Off by default: a helper is
-    /// made while the job runs, so no guard can pin its ML-DSA key. Its calls are let through with
-    /// Ed25519 alone only under a card whose owner the guard pins with both keys. Turn it on for an
-    /// agent whose ML-DSA key the guard pins.
+    /// Sign the helper's grant with both keys, Ed25519 and ML-DSA (the default). The grant names the
+    /// helper's own ML-DSA key, so no guard has to be told of it. False signs the grant with Ed25519
+    /// alone and names no key. Such a helper's calls need false too, and a guard whose policy sets
+    /// requirePostQuantum to false.
     /// </summary>
-    public bool PostQuantum { get; init; }
+    public bool PostQuantum { get; init; } = true;
 }
 
 /// <summary>What <see cref="AgentIdentity.SignCall"/> can also say.</summary>
@@ -34,11 +34,11 @@ public sealed class SignCallOptions
     public string? ParentCredential { get; init; }
 
     /// <summary>
-    /// Sign the call with both keys, Ed25519 and ML-DSA. Off by default, as for
-    /// <see cref="HelperOptions.PostQuantum"/>. Turn it on for an agent whose ML-DSA key the guard
-    /// pins: a pinned key always needs its proof.
+    /// Sign the call with both keys, Ed25519 and ML-DSA (the default). False signs with the Ed25519
+    /// key alone, for a guard whose policy sets requirePostQuantum to false and a card or grant that
+    /// names no key.
     /// </summary>
-    public bool PostQuantum { get; init; }
+    public bool PostQuantum { get; init; } = true;
 }
 
 /// <summary>
@@ -73,6 +73,9 @@ public sealed class CheckCallOptions
 
     /// <summary>Your server looked which workload calls, whatever it found.</summary>
     public bool PeerRead { get; init; }
+
+    /// <summary>The DIDs your own code gives something to, outside the policy, as <see cref="Call.CallersByName"/>.</summary>
+    public IReadOnlyCollection<string>? CallersByName { get; init; }
 }
 
 public partial class AgentIdentity
@@ -108,6 +111,7 @@ public partial class AgentIdentity
                 + "A helper is made under a job card (vouch job, or owner.JobCard(...))");
         JsonObject own = chain[chain.Count - 1]?["credentialSubject"]?["intent"] as JsonObject ?? new JsonObject();
         AgentIdentity made = AgentIdentity.Create();
+        bool both = options?.PostQuantum ?? true;
         var names = new JsonArray(actions.Distinct(StringComparer.Ordinal).OrderBy(a => a, StringComparer.Ordinal)
             .Select(a => (JsonNode?)JsonValue.Create(a)).ToArray());
         var sign = new JsonObject
@@ -115,11 +119,10 @@ public partial class AgentIdentity
             ["action"] = names,
             ["target"] = own["target"]?.DeepClone(),
             ["resource"] = own["resource"]?.DeepClone(),
-            ["delegatee"] = made.Did,
+            ["delegatee"] = both ? made.AgentLine() : made.Did,
         };
-        string grant = Made(sign, null, null, chain.ToJsonString(TrustNative.Writing), options?.PostQuantum ?? false);
+        string grant = Made(sign, null, null, chain.ToJsonString(TrustNative.Writing), both);
         made._held = GrantChain(chain, ParseGrant(grant));
-        made._isHelper = true;
         Keep(chain, options?.ParentCredential);
         return made;
     }
@@ -152,7 +155,8 @@ public partial class AgentIdentity
         }
         JsonObject intent = LimitRules.Obj(made["intent"]);
         string credential = Made(Intent(LimitRules.Text(intent["action"]), LimitRules.Text(intent["target"]),
-            LimitRules.Text(intent["resource"])), null, null, chain.ToJsonString(TrustNative.Writing), options?.PostQuantum ?? false);
+            LimitRules.Text(intent["resource"])), null, null, chain.ToJsonString(TrustNative.Writing),
+            options?.PostQuantum ?? true);
         string request = new JsonObject
         {
             ["action"] = action,

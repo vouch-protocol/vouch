@@ -32,12 +32,29 @@ Two pieces:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Set, Tuple, Union
+from typing import (
+    Any,
+    Callable,
+    Collection,
+    Dict,
+    Iterable,
+    List,
+    Mapping,
+    Optional,
+    Set,
+    Tuple,
+    Union,
+)
 
 from vouch import timefmt
 from vouch._help import _KeepsCode, code_for, grant_code_for
 from vouch.delegation.attenuation import capability_view, inherit, non_expansion
-from vouch.delegation.grants import presented_chain_problem
+from vouch.delegation.grants import (
+    delegatee_members,
+    note_named_keys,
+    presented_chain_problem,
+)
+from vouch.crypto.multikey import encode_mldsa_public, encode_slhdsa128_public
 from vouch.signer import Signer
 from vouch.verifier import (
     REASON_EXPIRED,
@@ -81,7 +98,8 @@ def enroll_device(
     Args:
       root: the root Signer or AgentIdentity (the durable user identity).
       device_did: the DID of the device's own key (for example a did:key the
-        device minted locally).
+        device minted locally). Give the line ``vouch whoami --keys`` prints on
+        the device instead, and the grant names its post-quantum key too.
       action / target / resource: the scope the device is allowed to act within.
       valid_seconds: how long the device grant is valid (default 1 day).
       reputation_score: optional self-reported score in [0, 100].
@@ -97,7 +115,7 @@ def enroll_device(
         "action": action,
         "target": target,
         "resource": resource,
-        "delegatee": device_did,
+        **delegatee_members(device_did),
     }
     return signer.sign(
         intent,
@@ -254,8 +272,9 @@ def verify_delegated_chain(
     Which signatures: each credential needs its Ed25519 signature and, by
     default, its ML-DSA signature too. The keys in ``trusted_root`` are
     Ed25519 keys. A did:key names only its Ed25519 key, so pin each issuer's
-    ML-DSA key with ``mldsa_key_resolver``. A did:web or did:webvh issuer can
-    publish it in its DID document instead.
+    ML-DSA key with ``mldsa_key_resolver``. A grant may name its delegatee's
+    key (``delegateeKeys``), and then the root's is the only one to pin. A
+    did:web or did:webvh issuer can publish it in its DID document instead.
 
     Each credential's issuer is read as the ``issuer`` string, the first
     entry of an issuer list, or an issuer object's string ``id``; anything
@@ -346,9 +365,11 @@ def _verify_delegated_chain(
     required: Iterable[Tuple[str, Optional[str]]] = (),
     replay_store: Optional[Any] = None,
     grants_only: bool = False,
+    callers_by_name: Collection[str] = (),
 ) -> FleetResult:
     """:func:`verify_delegated_chain`. ``options`` are those of
-    ``vouch.verify`` that every credential is checked with."""
+    ``vouch.verify`` that every credential is checked with, and
+    ``callers_by_name`` the callers a policy names one by one."""
     # Read once: a generator or other one-pass iterable is walked several
     # times below.
     try:
@@ -377,6 +398,26 @@ def _verify_delegated_chain(
         if did in root_keys and root_keys[did] is not KEY_FROM_DID:
             return root_keys[did]
         return also(did) if also is not None else None
+
+    # The post-quantum keys each verified grant names for the next signer. A
+    # key the caller gives for that signer stands first.
+    named: Dict[str, Dict[str, str]] = {}
+
+    def given_key(name: str, did: str) -> Any:
+        given = options.get(f"{name}_key_resolver")
+        return given(did) if given is not None else None
+
+    def key_or_named(name: str) -> Callable[[str], Any]:
+        def resolve(did: str) -> Any:
+            key = given_key(name, did)
+            return key if key is not None else named.get(did, {}).get(name)
+
+        return resolve
+
+    def by_name(did: str) -> bool:
+        """Whether the caller names ``did`` itself: as a root, by a key given
+        for it, or in its policy."""
+        return did in root_keys or did in callers_by_name or resolve_key(did) is not None
 
     passports: List[CredentialPassport] = []
     # For each credential, the last moment each status list its check used
@@ -415,7 +456,12 @@ def _verify_delegated_chain(
             outcome = verify(
                 cred,
                 public_key=key,
-                **{**options, "key_resolver": resolve_key},
+                **{
+                    **options,
+                    "key_resolver": resolve_key,
+                    "mldsa_key_resolver": key_or_named("mldsa"),
+                    "slhdsa128_key_resolver": key_or_named("slhdsa128"),
+                },
                 # A presented link carries no chain of its own: the fleet walk
                 # below binds it to its parent. Only an embedded chain is
                 # checked against the trusted roots here.
@@ -425,6 +471,7 @@ def _verify_delegated_chain(
                 require_pinned_did_key=False,
                 as_grant=is_grant,
                 _list_ends=ends,
+                _callers_by_name=tuple(callers_by_name),
                 # Say which credential needs its ML-DSA key.
                 _mldsa_key_error=True,
             )
@@ -450,6 +497,21 @@ def _verify_delegated_chain(
             return _refused(f"credential {index} ({passport.credential_id}) is revoked", _REVOKED)
         passports.append(passport)
         list_ends.append(ends)
+        if is_grant:
+            to = str((passport.intent or {}).get("delegatee"))
+            strict = options.get("require_post_quantum") is not False
+            noted = note_named_keys(
+                named,
+                cred,
+                given={did: _known_keys(given_key, did) for did in (passport.issuer, to)},
+                require_post_quantum=strict,
+                by_name=0 < index < len(credentials) - 1 and strict and by_name(to),
+            )
+            if isinstance(noted, str):
+                return FleetResult(
+                    ok=False, reason=f"credential {index}: {noted}", code=code_of(noted)
+                )
+            named = noted
 
     # Walk parent -> child links, comparing each child against its parent's
     # effective capability (dimensions a grant omits are inherited).
@@ -494,6 +556,12 @@ def _verify_delegated_chain(
         replay_reason = _ended(passports, list_ends, skew)
     if replay_reason is not None:
         return _refused(replay_reason, code_for(replay_reason))
+    by_grant = named.get(leaf.issuer)
+    two_proofs = isinstance(leaf.raw_credential.get("proof"), list)
+    if by_grant is not None and two_proofs and not _known_keys(given_key, leaf.issuer):
+        # As a guard's passport says it: who named the key, when the caller
+        # has it from a grant alone.
+        leaf.key_named_by = by_grant["by"]
     return FleetResult(ok=True, leaf=leaf, root_did=passports[0].issuer)
 
 
@@ -507,6 +575,19 @@ def _refused(reason: str, code: Optional[str]) -> FleetResult:
     here, never read back from the reason, so a long value in the reason
     cannot hide it."""
     return FleetResult(ok=False, reason=reason, code=code)
+
+
+def _known_keys(given_key: Callable[[str, str], Any], did: str) -> Dict[str, str]:
+    """The usable post-quantum keys the caller gives for ``did``, as Multikey
+    text."""
+    from vouch.verifier import _coerce_mldsa_public_key, _coerce_slhdsa128_public_key
+
+    mldsa = _coerce_mldsa_public_key(given_key("mldsa", did))
+    slhdsa128 = _coerce_slhdsa128_public_key(given_key("slhdsa128", did))
+    return {
+        **({} if mldsa is None else {"mldsa": encode_mldsa_public(mldsa)}),
+        **({} if slhdsa128 is None else {"slhdsa128": encode_slhdsa128_public(slhdsa128)}),
+    }
 
 
 def _ended(
