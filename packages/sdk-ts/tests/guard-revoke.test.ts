@@ -464,6 +464,20 @@ describe('two processes at once', () => {
     expect(Date.now() - started).toBeGreaterThanOrEqual(1_500);
   }, 30_000);
 
+  test.skipIf(process.platform === 'win32')('a lock dated a moment after now is young too', () => {
+    writePolicy({ revokedList: 'vouch-revoked.json' });
+    write(path.join(dir, 'vouch-revoked.json'), emptyList);
+    const gone = spawnSync(process.execPath, ['-e', '']).pid;
+    const lock = path.join(dir, '.vouch-revoked.lock');
+    write(lock, `${gone}@${place()}/1/none/0\n`);
+    // A file's time keeps a fraction of a millisecond that Date.now() drops.
+    const soon = new Date(Date.now() + 500);
+    fs.utimesSync(lock, soon, soon);
+    const started = Date.now();
+    expect(revoke('did:web:agent.example', { policy: policyFile }).changed).toBe(true);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(1_500);
+  }, 30_000);
+
   /** When this program started, as the lock file holds it. */
   const start = (): string => fs.readFileSync('/proc/self/stat', 'latin1').split(') ').pop()!.split(' ')[19];
 
