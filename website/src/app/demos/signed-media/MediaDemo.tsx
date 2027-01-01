@@ -36,8 +36,8 @@ function paint(canvas: HTMLCanvasElement) {
 
 type Signed = { signer: Identity; record: string };
 
-function check(core: Core, record: string, file: Uint8Array): Row {
-  const request = { fn: 'recordStep', record, canFetch: false, now: iso(new Date()) };
+function check(core: Core, record: string, file: Uint8Array, signer: Identity): Row {
+  const request = { fn: 'recordStep', record, mldsaPublicKey: signer.mldsa.multikey, canFetch: false, now: iso(new Date()) };
   let step = ask(core, 'mediaRules', request);
   if (step.next === 'need') {
     step = ask(core, 'mediaRules', { ...request, answers: { digests: { [step.digest]: digestOf(core, file) } } });
@@ -86,6 +86,8 @@ function Demo({ core, run }: { core: Core | null; run: (f: () => void) => () => 
             const { record } = ask(core, 'mediaRules', {
               fn: 'recordSign',
               seedB64: signer.seed_b64,
+              mldsaSecretKey: signer.mldsa.secret_b64,
+              mldsaPublicKey: signer.mldsa.public_b64,
               did: signer.did_key,
               displayName: 'Asha',
               claim: 'signed',
@@ -108,7 +110,7 @@ function Demo({ core, run }: { core: Core | null; run: (f: () => void) => () => 
           <Button
             disabled={!signed}
             onClick={run(() => {
-              if (core && signed && canvas.current) setRows([...rows, check(core, signed.record, fileOf(canvas.current))]);
+              if (core && signed && canvas.current) setRows([...rows, check(core, signed.record, fileOf(canvas.current), signed.signer)]);
             })}
           >
             Check the picture
@@ -119,7 +121,7 @@ function Demo({ core, run }: { core: Core | null; run: (f: () => void) => () => 
             onClick={run(() => {
               if (!core || !signed || !canvas.current) return;
               dot(1 + rows.length, 1);
-              setRows([...rows, check(core, signed.record, fileOf(canvas.current))]);
+              setRows([...rows, check(core, signed.record, fileOf(canvas.current), signed.signer)]);
             })}
           >
             Paint a dot, then check
@@ -130,7 +132,7 @@ function Demo({ core, run }: { core: Core | null; run: (f: () => void) => () => 
             onClick={run(() => {
               if (!core || !signed || !canvas.current) return;
               const forged = signed.record.replace('"Asha"', '"Mallory"');
-              setRows([...rows, { ...check(core, forged, fileOf(canvas.current)), what: 'the record, renamed to Mallory' }]);
+              setRows([...rows, { ...check(core, forged, fileOf(canvas.current), signed.signer), what: 'the record, renamed to Mallory' }]);
             })}
           >
             Change the name in the record
