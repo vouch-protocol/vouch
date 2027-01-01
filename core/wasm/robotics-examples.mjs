@@ -198,6 +198,7 @@ const perception = core.roboticsBuildPerception(ROBOT_SEED, JSON.stringify({
 
 // ---- emergency stop capability (EU AI Act Art. 14(4)(e)) ------------------
 const killswitch = core.roboticsBuildKillswitch(ASSESSOR_SEED, JSON.stringify({
+  ...ASSESSOR_PQ,
   issuerDid: ASSESSOR_DID,
   target: ROBOT_DID,
   reason: 'pre-deployment emergency stop drill',

@@ -473,6 +473,7 @@ jobs:
         run: |
           wasm-pack build --target web --release
           node smoke.mjs
+          node arg-types.mjs
 
   c:
     name: C bindings

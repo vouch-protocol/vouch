@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 
 import { budgetWords, runLimit } from '../_shared/limits';
 import { Button, Buttons, Card, Lab, Said, Step, Verdicts, type Row } from '../_shared/Steps';
-import { KEY_CALLS, ask, iso, newIdentity, short, signOne, type Core, type Identity } from '../_shared/wasm';
+import { KEY_CALLS, ask, iso, newIdentity, short, signBoth, type Core, type Identity } from '../_shared/wasm';
 
 /**
  * A budget credential as `budget.build` makes it, signed by the owner, and
@@ -26,7 +26,7 @@ function begin(core: Core): World {
     daily: '100',
     now,
   });
-  return { owner, agent, budget: signOne(core, credential, owner, now), store: new Map() };
+  return { owner, agent, budget: JSON.stringify(signBoth(core, credential, owner, now)), store: new Map() };
 }
 
 function pay(core: Core, world: World, amount: string, currency = 'USD', budget = world.budget) {
@@ -34,6 +34,7 @@ function pay(core: Core, world: World, amount: string, currency = 'USD', budget 
     fn: 'budget.spend',
     credential: budget,
     publicKey: world.owner.multikey,
+    mldsaPublicKey: world.owner.mldsa.multikey,
     agentDid: world.agent.did_key,
     now: iso(new Date()),
     payment: { amount, currency },
@@ -126,7 +127,7 @@ export default function SpendingDemo() {
     <Lab
       heading="One budget, counted payment by payment"
       note="Three steps · budget credentials"
-      needs={[...KEY_CALLS, 'attachProof', 'limitsRules']}
+      needs={[...KEY_CALLS, 'signDual', 'limitsRules']}
     >
       {(core, run) => <Demo core={core} run={run} />}
     </Lab>

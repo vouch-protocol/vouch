@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The browser build checks the type of every argument, as the native SDKs do.** A flag must be `true`, `false` or left out, and a count or a tier must be a whole number. Anything else is refused with the same words the other languages use. For example, `reasoningVerifyIntentFreshness` refuses `"critical"` as the tier with `tier must be a whole number`, and `thresholdGenerateKey(70000, 3)` says which counts it takes.
 - **A task grant's call is used up only when the call is allowed, in every language.** Before, a call refused at the last step still used up one of the grant's calls, so the owner got fewer calls than they gave. Now the call is counted after every other check. This holds in every language: Python, TypeScript, Go, Rust, C++, .NET, Java and Swift.
 
 ## [5.1.0] - 2027-01-01
