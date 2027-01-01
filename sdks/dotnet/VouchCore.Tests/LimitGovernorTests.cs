@@ -160,6 +160,81 @@ public class LimitGovernorTests
         Assert.False(Governor.VerifyDecisionRecord(proven.Replace("req-1", "req-2"), governor.Did, mldsaPublicKey: mldsa).Ok);
     }
 
+    // The vector's transfer grant of two calls, checked by a tool whose guard
+    // keeps its marks in store, and a way to sign a fresh call.
+    private (TaskGrantGuard Check, Func<string> Sign, string Arguments) TransferTool(IReplayStore store)
+    {
+        JsonElement c = _v.GetProperty("compile").GetProperty("request");
+        AgentIdentity owner = Person("owner"), governor = Person("governor"), worker = Person("worker");
+        _now = Time(c.GetProperty("now"));
+        string tools = c.GetProperty("tools").GetRawText();
+        TaskPlan plan = Governor.CompileTask(governor, new TaskRequest(tools, c.GetProperty("assignment").GetRawText(),
+            c.GetProperty("standing").GetString()!, worker.Did, "bank-tool") { ValidSeconds = 600, Now = _now });
+        string anchors = _v.GetProperty("signing").GetProperty("call").GetProperty("anchors").GetRawText();
+        const string arguments = """{"to_account":"LANDLORD-7","amount":1200}""";
+        string Sign() => Governor.SignGovernedCall(worker, plan.Grants["transfer"], "transfer", arguments,
+            "bank-tool", anchors, new GovernedCallOptions { Now = _now }).Credential;
+        var guard = new Guard(Governor.ToolPolicy(owner.Did, "bank-tool",
+            new Dictionary<string, string> { ["send_email"] = "routine", ["transfer"] = "routine" }, Pins), new GuardOptions
+        {
+            Clock = () => _now,
+            Audit = Audit.Off,
+            Log = _ => { },
+            ReplayStore = store,
+        });
+        return (new TaskGrantGuard(guard, governor.Did), Sign, arguments);
+    }
+
+    // The replay key the guard marks for a credential.
+    private static string ReplayKeyOf(string credential)
+    {
+        JsonNode read = JsonNode.Parse(credential)!;
+        string issuer = read["issuer"] is JsonObject named ? named["id"]!.GetValue<string>() : read["issuer"]!.GetValue<string>();
+        JsonNode proof = read["proof"] is JsonArray proofs
+            ? proofs.Single(p => p!["cryptosuite"]!.GetValue<string>() == "eddsa-jcs-2022")!
+            : read["proof"]!;
+        return Vouch.ReplayKey(issuer, proof["proofValue"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void ACallRefusedAfterTheGrantRuleTakesNoCall()
+    {
+        var store = new MemoryReplayStore();
+        var (check, sign, arguments) = TransferTool(store);
+        // This credential was used already, elsewhere on the same store: the
+        // guard's mark refuses it, after the grant's rule said yes.
+        string used = sign();
+        Assert.True(store.CheckAndMark(ReplayKeyOf(used), _now.AddHours(1), _now));
+        Decision refused = check.Check(used, "transfer", arguments);
+        Assert.False(refused.Allowed);
+        Assert.Equal(GuardReason.AlreadyUsed, refused.Reason);
+        // A credential that does not verify is refused too.
+        JsonNode wrong = JsonNode.Parse(sign())!;
+        wrong["credentialSubject"]!["intent"]!["target"] = "other-tool";
+        Assert.False(check.Check(wrong.ToJsonString(), "transfer", arguments).Allowed);
+        // The grant still has both of its calls.
+        int left = 0;
+        while (left < 100 && check.Check(sign(), "transfer", arguments).Allowed) left++;
+        Assert.Equal(2, left);
+    }
+
+    [Fact]
+    public void ManyCallsAtOnceNeverRunPastTheGrant()
+    {
+        var (check, sign, arguments) = TransferTool(new MemoryReplayStore());
+        string[] credentials = Enumerable.Range(0, 24).Select(_ => sign()).ToArray();
+        int allowed = 0;
+        using var start = new System.Threading.Barrier(credentials.Length);
+        var threads = credentials.Select(credential => new System.Threading.Thread(() =>
+        {
+            start.SignalAndWait();
+            if (check.Check(credential, "transfer", arguments).Allowed) System.Threading.Interlocked.Increment(ref allowed);
+        })).ToList();
+        foreach (var thread in threads) thread.Start();
+        foreach (var thread in threads) thread.Join();
+        Assert.Equal(2, allowed);
+    }
+
     [Fact]
     public void ACancelledEpochIsRefusedAtTheTool()
     {

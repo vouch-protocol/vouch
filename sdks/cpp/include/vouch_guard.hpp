@@ -2198,9 +2198,13 @@ class Guard {
   // A check that runs after every other one passed and before the credential
   // is marked used. A decision refuses. It can never allow.
   using LastCheck = std::function<std::optional<Decision>(const Decision&)>;
+  // What a call uses up, such as one of a task grant's calls, taken as the
+  // very last step of a call every other check let through: after the mark and
+  // every late check. A call refused earlier takes nothing. A decision refuses.
+  using TakeLast = std::function<std::optional<Decision>()>;
 
   Decision checked(const std::string& credential, const Call& call, const Amount& amount,
-                   const LastCheck* last = nullptr) const {
+                   const LastCheck* last = nullptr, const TakeLast* take = nullptr) const {
     Json named = Json::object();
     try {
       named.set("action", Json::text(call.action));
@@ -2230,8 +2234,22 @@ class Guard {
           return Decision::refused(REASON_MISMATCH, DETAIL_NOT_CANONICAL, "the arguments are not JSON");
         }
       }
-      return ask(input_of(Json::text_or_null(credential), asked), call.consume, amount, last, arguments);
+      return take_last(ask(input_of(Json::text_or_null(credential), asked), call.consume, amount, last, arguments),
+                       take);
     });
+  }
+
+  // Run `take` on a call that is allowed, as the last step before the yes. A
+  // trail that cannot take the entry refuses first, so it takes nothing.
+  Decision take_last(Decision out, const TakeLast* take) const {
+    if (!out.allowed_ || take == nullptr) return out;
+    if (!audit_ready()) return audit_not_ready();
+    std::optional<Decision> refusal = (*take)();
+    if (!refusal) return out;
+    refusal->allowed_ = false;
+    refusal->issuer_ = out.issuer_;
+    refusal->passport_ = out.passport_;
+    return *refusal;
   }
 
   // Whether the workload comes from a certificate, so that an ID your code

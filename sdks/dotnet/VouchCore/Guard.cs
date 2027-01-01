@@ -705,8 +705,10 @@ public sealed partial class Guard : IDisposable
     /// <summary>
     /// <see cref="Check"/> with one more rule of this SDK's own, asked when the guard would allow and
     /// before the credential is marked used. It gives the refusal, or null to go on.
+    /// <paramref name="take"/>, when given, runs after that: see <see cref="TakeLast"/>.
     /// </summary>
-    internal Decision CheckHooked(string? credential, Call call, JsonElement arguments, Func<Decision, Decision?> last)
+    internal Decision CheckHooked(string? credential, Call call, JsonElement arguments, Func<Decision, Decision?> last,
+        Func<Decision, Decision?>? take = null)
         => Answer("function", call.Action, call.Tier, () =>
         {
             // A call under a job card signs the hash of its arguments, under the card's resource.
@@ -714,9 +716,23 @@ public sealed partial class Guard : IDisposable
             if (job is not null && Job.ResourceOf(Job.ClaimedResource(credential), job) is string resource) call = call with { Resource = resource };
             // The certificate is read once, so every round decides on the same workload.
             string? peer = PeerOf(call);
-            return Decide(Input(credential, w => call.Write(w, peer)), call.LivePass, call.Consume, arguments, last: last, job: job,
-                signed: new(credential, call.LivePass, call.SessionProof));
+            return TakeLast(Decide(Input(credential, w => call.Write(w, peer)), call.LivePass, call.Consume, arguments, last: last, job: job,
+                signed: new(credential, call.LivePass, call.SessionProof)), take);
         }, Plain(call));
+
+    /// <summary>
+    /// What a call uses up, such as one of a task grant's calls, is taken as the very last step of
+    /// a call every other check let through: after the mark and every late check. A call refused
+    /// earlier takes nothing. <paramref name="take"/> is handed the yes and gives the refusal, or
+    /// null to go on. A trail that cannot take the entry refuses first, so it takes nothing.
+    /// </summary>
+    private Decision TakeLast(Decision decision, Func<Decision, Decision?>? take)
+    {
+        if (take is null || !decision.Allowed) return decision;
+        if (!AuditReady()) return Decision.AuditNotWritten(null);
+        if (take(decision) is not { } refusal) return decision;
+        return refusal.Allowed ? throw new JsonException("a refusal that allows") : refusal;
+    }
 
     /// <summary>Record and log a refusal made before the guard was asked.</summary>
     internal Decision RefuseCall(Call call, Decision refusal)

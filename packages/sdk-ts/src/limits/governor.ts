@@ -689,7 +689,8 @@ export class TaskGrantGuard {
 
   /**
    * Decide one call. `args` are the tool's arguments alone. A call refused here
-   * is not marked used and uses none of the grant's calls.
+   * uses none of the grant's calls, and one refused before the guard marks its
+   * credential used can be sent again.
    */
   async check(credential: Json | string, tool: string, args: Json | string): Promise<TaskDecision> {
     let text: string;
@@ -708,19 +709,42 @@ export class TaskGrantGuard {
       return recordRefusal(this.guard, answered(first.answer), { action: tool, resource: '' });
     }
     const call: Call = { action: tool, resource: first.resource, logArgs: first.logArgs as string | undefined };
+    // The grant's rule is asked in the guard's last check, and one of its
+    // calls is taken in the guard's take, after the credential is marked used
+    // and checked again: a call refused at any step takes no call.
+    let counting: Json | undefined;
+    let taken = false;
     const decision: TaskDecision = await this.guard.checked(text, call, {
       then: async (allowed) => {
-        const refusal = await this.refusal(text, tool, argumentsText);
-        if (refusal) refusal.issuer = allowed.issuer;
+        const said = await this.refusal(text, tool, argumentsText);
+        if ('step' in said) {
+          counting = said.step;
+          return undefined;
+        }
+        said.refusal.issuer = allowed.issuer;
+        return said.refusal;
+      },
+      take: async () => {
+        if (counting === undefined) return unavailable('the core gave no answer');
+        const refusal = await this.count(counting);
+        taken = refusal === undefined;
         return refusal;
       },
     });
+    if (decision.allowed && !taken) {
+      // Never a yes that did not take one of the grant's calls.
+      return { ...unavailable('the core gave no answer'), issuer: decision.issuer };
+    }
     if (decision.allowed) decision.arguments = given;
     return decision;
   }
 
-  /** What the task grant says of a call the guard would allow. Nothing when it may run, and then it is counted. */
-  private async refusal(credential: string, tool: string, args: string): Promise<Decision | undefined> {
+  /**
+   * What the task grant says of a call the guard would allow: a refusal, or the
+   * core's counting step when it may run. The step is counted later, in the
+   * guard's take.
+   */
+  private async refusal(credential: string, tool: string, args: string): Promise<{ refusal: Decision } | { step: Json }> {
     const { governorDid, maxTaskSeconds, amounts, epochs } = this.options;
     let step: Json;
     try {
@@ -738,7 +762,7 @@ export class TaskGrantGuard {
       };
       step = limitsCall<Json>(request);
       if (step.next === 'epochs') {
-        if (!epochs) return unavailable('the core gave no answer');
+        if (!epochs) return { refusal: unavailable('the core gave no answer') };
         const known: Json = Object.create(null);
         for (const did of step.dids as string[]) {
           try {
@@ -750,11 +774,11 @@ export class TaskGrantGuard {
         step = limitsCall<Json>({ ...request, epochs: known });
       }
     } catch {
-      return { allowed: false, reason: REASON_DID_NOT_VERIFY, detail: DETAIL_FAILED };
+      return { refusal: { allowed: false, reason: REASON_DID_NOT_VERIFY, detail: DETAIL_FAILED } };
     }
-    if (step.next === 'done') return answered(step.answer);
-    if (step.next !== 'mark') return unavailable('the core gave no answer');
-    return this.count(step);
+    if (step.next === 'done') return { refusal: answered(step.answer) };
+    if (step.next !== 'mark') return { refusal: unavailable('the core gave no answer') };
+    return { step };
   }
 
   /** Note the credential, then use one of the grant's calls. */

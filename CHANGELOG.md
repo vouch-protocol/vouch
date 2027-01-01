@@ -102,6 +102,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A task grant's call is used up only when the call is allowed, in every language.** Before, a call turned away at the last step, such as one sent twice, still used up one of the grant's calls, so the owner got fewer calls than they gave. Now the call is counted after every other check. This holds in Python, TypeScript, Rust, C++, .NET, Java and Swift.
 - **Wrappers build every core request from parsed values.** C++, Java, .NET, Swift and Go now check that each piece of JSON you pass, such as a credential or a signer, is exactly one JSON object before it goes to the core. Text that is not is refused with a message that names it, such as `credentialJson must be a JSON object`.
 - **Two sidecars can share one heartbeat folder.** A sidecar that starts no longer removes the files another sidecar is writing there.
 - **A task grant's call is counted only when the call is allowed.** In the Go sidecar, a call refused at the last step, such as one sent twice, no longer uses one of the grant's calls.

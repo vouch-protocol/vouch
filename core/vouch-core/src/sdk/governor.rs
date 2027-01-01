@@ -18,6 +18,7 @@
 //!
 //! New in 5.0.0.
 
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -272,7 +273,7 @@ impl<'a> InputLevels<'a> {
         };
         let decision = self
             .guard
-            .check_hooked(&as_text(&step["credential"]), &call, &judge);
+            .check_hooked(&as_text(&step["credential"]), &call, &judge, None);
         Ok(json!({
             "allowed": decision.allowed, "reason": decision.reason,
             "detail": decision.detail, "issuer": decision.issuer,
@@ -478,7 +479,8 @@ impl TaskGrantGuard {
 
     /// Decide one call. `arguments` is the JSON text of the tool's arguments
     /// alone. Run the tool with the arguments of the decision. A call refused
-    /// here is not marked used and uses none of the grant's calls.
+    /// here uses none of the grant's calls, and one refused before the guard
+    /// marks its credential used can be sent again.
     pub fn check(&self, credential: &str, tool: &str, arguments: &str) -> Decision {
         let first = rule(&json!({
             "fn": "governor.task", "tool": tool, "arguments": arguments,
@@ -494,26 +496,62 @@ impl TaskGrantGuard {
             };
             return self.guard.refuse_call(&Call::new(tool, ""), refusal);
         };
+        // The grant's rule is asked in the guard's last check, and one of its
+        // calls is taken in the guard's take, after the credential is marked
+        // used and checked again: a call refused at any step takes no call.
+        let parsed = RefCell::new(None);
+        let counting = RefCell::new(None);
+        let taken = Cell::new(false);
         let last = |decision: &Decision| {
-            let refusal = self.refusal(credential, tool, arguments);
-            refusal.map(|mut refusal| {
-                refusal.issuer = decision.issuer.clone();
-                refusal
-            })
+            match crate::authority_state::parse_json_no_duplicates(arguments) {
+                Ok(value) => *parsed.borrow_mut() = Some(value),
+                Err(_) => return Some(Decision::denied(REASON_MISMATCH, None, None)),
+            }
+            match self.refusal(credential, tool, arguments) {
+                Ok(step) => {
+                    *counting.borrow_mut() = Some(step);
+                    None
+                }
+                Err(mut refusal) => {
+                    refusal.issuer = decision.issuer.clone();
+                    Some(refusal)
+                }
+            }
         };
-        let mut decision = self
-            .guard
-            .check_hooked(credential, &Call::new(tool, resource), &last);
+        let take = || {
+            let step = counting.borrow_mut().take();
+            let Some(step) = step else {
+                return Some(unavailable(NO_ANSWER));
+            };
+            let refusal = self.count(&step, self.guard.timing().2);
+            taken.set(refusal.is_none());
+            refusal
+        };
+        let mut decision =
+            self.guard
+                .check_hooked(credential, &Call::new(tool, resource), &last, Some(&take));
+        if decision.allowed && !taken.get() {
+            // Never a yes that did not take one of the grant's calls.
+            let mut refusal = unavailable(NO_ANSWER);
+            refusal.issuer = decision.issuer;
+            return refusal;
+        }
         if decision.allowed {
-            decision.arguments = crate::authority_state::parse_json_no_duplicates(arguments).ok();
+            decision.arguments = parsed.into_inner();
         }
         decision
     }
 
-    /// What the task grant says of a call the guard would allow. `None` when
-    /// it may run, and then it is counted.
-    fn refusal(&self, credential: &str, tool: &str, arguments: &str) -> Option<Decision> {
-        let (now, skew, store) = self.guard.timing();
+    /// What the task grant says of a call the guard would allow: a refusal,
+    /// or the core's counting step when it may run. The step is counted
+    /// later, in the guard's take.
+    fn refusal(
+        &self,
+        credential: &str,
+        tool: &str,
+        arguments: &str,
+    ) -> std::result::Result<Value, Decision> {
+        let (now, skew, _) = self.guard.timing();
         let mut request = json!({
             "fn": "governor.task", "tool": tool, "arguments": arguments,
             "credential": credential, "governor": self.governor_did,
@@ -521,7 +559,7 @@ impl TaskGrantGuard {
         });
         match time_text(Some(now)) {
             Ok(now) => request["now"] = json!(now),
-            Err(_) => return Some(unavailable("clock")),
+            Err(_) => return Err(unavailable("clock")),
         }
         if let Some(seconds) = self.max_task_seconds {
             request["maxTaskSeconds"] = json!(seconds);
@@ -532,7 +570,7 @@ impl TaskGrantGuard {
         let step = match self.asked(&mut request) {
             Ok(step) => step,
             Err(_) => {
-                return Some(Decision::denied(
+                return Err(Decision::denied(
                     REASON_DID_NOT_VERIFY,
                     Some(DETAIL_FAILED),
                     None,
@@ -540,9 +578,9 @@ impl TaskGrantGuard {
             }
         };
         match step["next"].as_str() {
-            Some("done") => Some(answered(&step["answer"])),
-            Some("mark") => self.count(&step, store),
-            _ => Some(unavailable(NO_ANSWER)),
+            Some("done") => Err(answered(&step["answer"])),
+            Some("mark") => Ok(step),
+            _ => Err(unavailable(NO_ANSWER)),
         }
     }
 
@@ -952,7 +990,7 @@ pub fn append_decision_record(trail: &mut AuditTrail, record: &Value) -> Result<
 mod tests {
     use super::*;
     use crate::sdk::limits::MemoryLimitStore;
-    use crate::sdk::{AgentIdentity, Audit, GuardOptions, MemoryReplayStore};
+    use crate::sdk::{AgentIdentity, Audit, GuardOptions, MemoryReplayStore, ReplayStore};
 
     fn vector() -> Value {
         serde_json::from_str(include_str!(
@@ -1098,6 +1136,158 @@ mod tests {
             used += 1;
             assert!(used < 100);
         }
+    }
+
+    /// The vector's transfer grant of two calls, checked by a tool whose
+    /// guard keeps its marks in `store`, and a way to sign a fresh call.
+    fn transfer_tool(
+        store: Arc<dyn ReplayStore>,
+    ) -> (TaskGrantGuard, impl Fn() -> String + Sync, &'static str) {
+        let v = vector();
+        let c = &v["compile"];
+        let now_text = c["request"]["now"].as_str().unwrap().to_string();
+        let now = Arc::new(Mutex::new(at(&now_text)));
+        let (governor, worker) = (person(&v, "governor"), person(&v, "worker"));
+        let mut request = c["request"].clone();
+        request.as_object_mut().unwrap().remove("governor");
+        request.as_object_mut().unwrap().remove("now");
+        let plan = compile_task(&governor, &request, Some(at(&now_text))).unwrap();
+        let tools = json!({"send_email": "routine", "transfer": "routine"});
+        let policy = tool_policy(&json!({
+            "owner": person(&v, "owner").did(), "target": "bank-tool", "tools": tools,
+            "keys": v["pins"],
+        }))
+        .unwrap();
+        let options = options(&now).replay_store(store);
+        let check = TaskGrantGuard::new(
+            Guard::with_options(policy, options).unwrap(),
+            governor.did(),
+        );
+        let anchors = v["signing"]["call"]["anchors"].clone();
+        let grant = plan.grants["transfer"].clone();
+        let arguments = r#"{"to_account": "LANDLORD-7", "amount": 1200}"#;
+        let sign = move || {
+            let options = CallOptions {
+                now: Some(at(&now_text)),
+                ..CallOptions::default()
+            };
+            sign_governed_call(
+                &worker,
+                &grant,
+                "transfer",
+                arguments,
+                "bank-tool",
+                &anchors,
+                options,
+            )
+            .unwrap()
+            .credential
+            .to_string()
+        };
+        (check, sign, arguments)
+    }
+
+    /// The replay key the guard marks for `credential`.
+    fn replay_key_of(credential: &str) -> String {
+        let credential: Value = serde_json::from_str(credential).unwrap();
+        let issuer = credential["issuer"]["id"]
+            .as_str()
+            .or(credential["issuer"].as_str())
+            .unwrap();
+        let proofs = match &credential["proof"] {
+            Value::Array(proofs) => proofs.clone(),
+            proof => vec![proof.clone()],
+        };
+        let proof = proofs
+            .iter()
+            .find(|p| p["cryptosuite"] == "eddsa-jcs-2022")
+            .unwrap();
+        crate::credentials::replay_key(issuer, proof["proofValue"].as_str().unwrap()).unwrap()
+    }
+
+    /// The calls a tool still lets through, one fresh credential each.
+    fn calls_left(check: &TaskGrantGuard, sign: &dyn Fn() -> String, arguments: &str) -> usize {
+        let mut left = 0;
+        while check.check(&sign(), "transfer", arguments).allowed {
+            left += 1;
+            assert!(left < 100);
+        }
+        left
+    }
+
+    #[test]
+    fn a_call_refused_after_the_grant_rule_takes_no_call() {
+        let store = Arc::new(MemoryReplayStore::new());
+        let (check, sign, arguments) = transfer_tool(store.clone());
+        // This credential was used already, elsewhere on the same store: the
+        // guard's mark refuses it, after the grant's rule said yes.
+        let used = sign();
+        let far = super::super::seconds(SystemTime::now()) + 3600.0;
+        assert!(store
+            .check_and_mark(&replay_key_of(&used), far, 0.0)
+            .unwrap());
+        let refused = check.check(&used, "transfer", arguments);
+        assert!(!refused.allowed, "{refused:?}");
+        assert_eq!(
+            refused.reason.as_deref(),
+            Some(crate::guard::REASON_ALREADY_USED)
+        );
+        // A credential that does not verify is refused too.
+        let mut wrong: Value = serde_json::from_str(&sign()).unwrap();
+        wrong["credentialSubject"]["intent"]["target"] = json!("other-tool");
+        assert!(
+            !check
+                .check(&wrong.to_string(), "transfer", arguments)
+                .allowed
+        );
+        // The grant still has both of its calls.
+        assert_eq!(calls_left(&check, &sign, arguments), 2);
+    }
+
+    #[test]
+    fn a_call_the_replay_store_cannot_mark_takes_no_call() {
+        // A store that cannot mark the guard's key of one credential, and
+        // marks every other key.
+        struct Fails(MemoryReplayStore, Mutex<String>);
+        impl ReplayStore for Fails {
+            fn check_and_mark(
+                &self,
+                key: &str,
+                until: f64,
+                now: f64,
+            ) -> std::result::Result<bool, BoxError> {
+                if *held(&self.1) == key {
+                    return Err("the store is down".into());
+                }
+                self.0.check_and_mark(key, until, now)
+            }
+        }
+        let store = Arc::new(Fails(MemoryReplayStore::new(), Mutex::new(String::new())));
+        let (check, sign, arguments) = transfer_tool(store.clone());
+        let failing = sign();
+        *held(&store.1) = replay_key_of(&failing);
+        assert!(!check.check(&failing, "transfer", arguments).allowed);
+        assert_eq!(calls_left(&check, &sign, arguments), 2);
+    }
+
+    #[test]
+    fn many_calls_at_once_never_run_past_the_grant() {
+        let (check, sign, arguments) = transfer_tool(Arc::new(MemoryReplayStore::new()));
+        let credentials: Vec<String> = (0..24).map(|_| sign()).collect();
+        let allowed = AtomicU64::new(0);
+        let start = std::sync::Barrier::new(credentials.len());
+        std::thread::scope(|scope| {
+            for credential in &credentials {
+                let (check, allowed, start) = (&check, &allowed, &start);
+                scope.spawn(move || {
+                    start.wait();
+                    if check.check(credential, "transfer", arguments).allowed {
+                        allowed.fetch_add(1, Ordering::SeqCst);
+                    }
+                });
+            }
+        });
+        assert_eq!(allowed.load(Ordering::SeqCst), 2);
     }
 
     #[test]

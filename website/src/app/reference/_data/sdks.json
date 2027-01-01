@@ -888,7 +888,7 @@
         {
           "name": "TaskGrantGuard",
           "kind": "class",
-          "summary": "The check at the tool, for calls made under task grants (new in 5.0.0). A call refused here is not marked used and takes none of the grant's calls.",
+          "summary": "The check at the tool, for calls made under task grants (new in 5.0.0). A call refused here uses none of the grant's calls, and one refused before the guard marks its credential used can be sent again.",
           "members": [
             {
               "signature": "public TaskGrantGuard(Guard guard, string governorDid)",
@@ -10870,7 +10870,7 @@
         {
           "name": "TaskGrantGuard",
           "kind": "class",
-          "summary": "The check at the tool, for calls made under task grants (new in 5.0.0). A call refused here is not marked used and takes none of the grant's calls.",
+          "summary": "The check at the tool, for calls made under task grants (new in 5.0.0). A call refused here uses none of the grant's calls, and one refused before the guard marks its credential used can be sent again.",
           "members": [
             {
               "signature": "public interface EpochSource",
@@ -13646,7 +13646,7 @@
             },
             {
               "signature": "public func check(_ credential: String?, tool: String, arguments: String, livePass: String? = nil) -> Decision",
-              "summary": "Decide one call. `arguments` is the JSON of the tool's arguments alone. Run the tool with the arguments of the decision. A call refused here is not marked used and uses none of the grant's calls."
+              "summary": "Decide one call. `arguments` is the JSON of the tool's arguments alone. Run the tool with the arguments of the decision. A call refused here uses none of the grant's calls, and one refused before the guard marks its credential used can be sent again."
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/Governor.swift"

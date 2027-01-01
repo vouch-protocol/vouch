@@ -948,21 +948,26 @@ class Guard:
         *,
         single_use: bool = False,
         then: Optional[Callable[[Decision, Optional[str]], Optional[Decision]]] = None,
+        take: Optional[Callable[[], Optional[Decision]]] = None,
     ) -> Decision:
         """:meth:`check`, for an adapter that has more to check.
 
         ``then`` runs on the would-be ALLOW after every check of the guard
         and before the credential is marked used; a decision it returns is
-        the answer instead. ``single_use`` marks a ``consume=False`` call's
-        credential used once ``then`` passed, and holds it to the single-use
-        lifetime cap. Either way one decision is logged: the final one.
+        the answer instead. ``take`` runs last, on a call every other check
+        let through, after the mark and the late checks: it takes what the
+        call uses up, such as one of a task grant's calls, so a call refused
+        earlier takes nothing; a decision it returns is the answer instead.
+        ``single_use`` marks a ``consume=False`` call's credential used once
+        ``then`` passed, and holds it to the single-use lifetime cap. Either
+        way one decision is logged: the final one.
         """
         from vouch import telemetry
 
         if not telemetry.enabled():
-            return self._check(credential, call, single_use=single_use, then=then)
+            return self._check(credential, call, single_use=single_use, then=then, take=take)
         with telemetry.operation("vouch.guard", "guard", **_span_start(call)) as op:
-            decision = self._check(credential, call, single_use=single_use, then=then)
+            decision = self._check(credential, call, single_use=single_use, then=then, take=take)
             _span_decision(op, decision, call)
             return decision
 
@@ -973,9 +978,10 @@ class Guard:
         *,
         single_use: bool = False,
         then: Optional[Callable[[Decision, Optional[str]], Optional[Decision]]] = None,
+        take: Optional[Callable[[], Optional[Decision]]] = None,
     ) -> Decision:
         try:
-            decision = self._decide(credential, call, single_use=single_use, then=then)
+            decision = self._decide(credential, call, single_use=single_use, then=then, take=take)
         except Exception as exc:  # noqa: BLE001 - a guard failure is a refusal
             decision = _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, note=type(exc).__name__)
         if not decision.allowed and decision.code in _PASS_GONE:
@@ -1093,6 +1099,7 @@ class Guard:
         *,
         single_use: bool = False,
         then: Optional[Callable[[Decision, Optional[str]], Optional[Decision]]] = None,
+        take: Optional[Callable[[], Optional[Decision]]] = None,
     ) -> Decision:
         p = self._policy
         target = call.target if call.target is not None else p.target
@@ -1473,6 +1480,16 @@ class Guard:
             )
         if refusal is not None:
             return _with(refusal, issuer=printable, passport=passport)
+        if take is not None:
+            # What the call uses up is taken last, once the trail can take its
+            # entry: a call refused at any step before takes nothing.
+            if not self._audit_ready():
+                if spend:
+                    self._unmark(credential)
+                return _deny(REASON_AUDIT_NOT_WRITTEN, note="audit_not_written")
+            refusal = take()
+            if refusal is not None:
+                return _with(refusal, issuer=printable, passport=passport)
 
         # 10. Allow. The warning names the action, so it waits for an allowed call.
         if call.amount is None:

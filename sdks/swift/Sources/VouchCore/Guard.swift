@@ -634,7 +634,7 @@ public final class Guard: @unchecked Sendable {
     }
 
     private func checked(
-        _ credential: String?, _ call: Call, amount: (() -> Double?)?, last: LastCheck? = nil
+        _ credential: String?, _ call: Call, amount: (() -> Double?)?, last: LastCheck? = nil, take: TakeLast? = nil
     ) -> Decision {
         var sent = Json.null
         let seen = [Json.Member("action", .string(call.action)), Json.Member("resource", .string(call.resource))]
@@ -658,10 +658,20 @@ public final class Guard: @unchecked Sendable {
             members.append(Json.Member("consume", .bool(call.consume)))
             sent = .object(members)
             let arguments = try call.arguments.map(JsonReader.read)
-            return try decide(
-                credential, sent, amount: amount, last: last, arguments: arguments, before: call.before)
+            return try takeLast(
+                decide(credential, sent, amount: amount, last: last, arguments: arguments, before: call.before), take)
         }
         return spanned("function", sent) { decision }
+    }
+
+    /// Run `take` on a call that is allowed, as the last step before the yes. A
+    /// trail that cannot take the entry refuses first, so it takes nothing.
+    private func takeLast(_ answer: (Decision, line: String), _ take: TakeLast?) throws -> (Decision, line: String) {
+        guard answer.0.allowed, let take = take else { return answer }
+        if !auditReady() { return Guard.auditNotReady() }
+        guard let refusal = try take(answer.0) else { return answer }
+        guard !refusal.allowed else { throw GuardFailure.badAnswer }
+        return (refusal, Guard.failureLine(refusal))
     }
 
     /// Puts the decision on a span. A span never changes a decision.
@@ -1358,6 +1368,12 @@ public final class Guard: @unchecked Sendable {
 /// credential is marked used. It gives a refusal, or nil.
 typealias LastCheck = (Decision) throws -> Decision?
 
+/// What a call uses up, such as one of a task grant's calls, taken as the very
+/// last step of a call every other check let through: after the mark and every
+/// late check. A call refused earlier takes nothing. It is given the would-be
+/// yes, and gives a refusal, or nil.
+typealias TakeLast = (Decision) throws -> Decision?
+
 extension Decision {
     /// A refusal in the words given. It can never be a yes.
     static func refused(_ answer: Json, issuer: String?, passport: String? = nil) throws -> Decision {
@@ -1381,6 +1397,13 @@ extension Guard {
     /// ``check(_:_:)`` with one more check before the credential is marked used.
     func check(_ credential: String?, _ call: Call, last: LastCheck) -> Decision {
         withoutActuallyEscaping(last) { checked(credential, call, amount: nil, last: $0) }
+    }
+
+    /// The same, with what the call uses up taken last of all: see ``TakeLast``.
+    func check(_ credential: String?, _ call: Call, last: LastCheck, take: TakeLast) -> Decision {
+        withoutActuallyEscaping(last) { last in
+            withoutActuallyEscaping(take) { checked(credential, call, amount: nil, last: last, take: $0) }
+        }
     }
 
     /// Records and logs a refusal of a call that never reached the checks.
