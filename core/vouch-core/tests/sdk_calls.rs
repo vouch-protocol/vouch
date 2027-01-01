@@ -98,6 +98,7 @@ fn call_matches_the_shared_vectors() {
                 target: call["target"].as_str(),
                 parent_credential: parent.as_deref(),
                 post_quantum: false,
+                ..Default::default()
             };
             if options.target == Some("") {
                 continue;

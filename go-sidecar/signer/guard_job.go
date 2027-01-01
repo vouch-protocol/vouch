@@ -65,9 +65,13 @@ func (g *Guard) jobStep(text []byte, call GuardCall, target string, spend bool, 
 	if arguments == nil {
 		arguments = map[string]any{}
 	}
+	asked := map[string]any{"action": call.Action, "target": target, "resource": call.Resource, "arguments": arguments}
+	if call.takes != nil || call.takesAny {
+		asked["takes"], asked["takesAny"] = call.takes, call.takesAny
+	}
 	request := map[string]any{
 		"credential": json.RawMessage(text),
-		"call":       map[string]any{"action": call.Action, "target": target, "resource": call.Resource, "arguments": arguments},
+		"call":       asked,
 		"storeId":    storeID,
 		"consume":    spend,
 		"done":       done,

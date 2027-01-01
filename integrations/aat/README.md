@@ -36,21 +36,41 @@ From the repository root (no `tenuo` installation needed):
 python3 -m pytest integrations/aat/tests/test_aat02_jws.py -v
 ```
 
-To verify all 229 official IETF AAT `-02` JWS vectors locally:
+The tests run all 229 official IETF AAT `-02` JWS vectors from the copy in
+[`vectors/`](vectors/) (Apache-2.0, from the Tenuo repository; see
+[`vectors/NOTICE.md`](vectors/NOTICE.md)). To write the results file again:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/tenuo-ai/tenuo/main/tests/vectors/aat-jws-vectors.json -o /tmp/aat-jws-vectors.json
+gunzip -c integrations/aat/vectors/aat-jws-vectors.json.gz > /tmp/aat-jws-vectors.json
 python3 integrations/aat/run_aat02_vectors.py \
   --suite /tmp/aat-jws-vectors.json \
   --output integrations/aat/results/aat-02-results.json
 ```
 
-Or run them inside pytest:
+A proof of possession (PoP) is accepted once. `AatVouchBridge` refuses a
+replayed PoP by default (`VerificationPolicy.track_pop_jti` is on). It keeps
+each PoP's `jti` only while that PoP could still be accepted, up to 100,000 at
+once (`PopReplayStore(max_entries=...)`), 10,000 for all the tokens made
+from one root token (`max_per_tree=...`) and 1,000 for one holder key
+(`max_per_holder=...`); when that many are still live, it refuses a new PoP
+rather than forget one. So one worker that sends PoPs as fast as it can is
+refused on its own, and a delegator that hands tokens to many fresh keys
+never gets past its root token's share.
 
-```bash
-AAT_JWS_VECTORS_PATH=/tmp/aat-jws-vectors.json \
-  python3 -m pytest integrations/aat/tests/test_aat02_jws.py -v
-```
+A bridge pins one root token, so all its workers share that root's share. With
+the default 30-second PoP window, 10,000 PoPs is about 330 calls a second for
+one root. A busier job raises it: `AatVouchBridge(..., replay_store=PopReplayStore(max_per_tree=50_000))`.
+When a share is full, the call is refused with `aat_pop_share_full`. That is
+no replay: the reason says which share is full and which setting raises it,
+and a new PoP goes through within about two PoP windows (about a minute), as
+the older ones expire. A replayed PoP is refused with `aat_step_7i`. To call `verify_presentation`
+yourself, pass `replay_store=PopReplayStore()`: with no store, every call is
+refused at step 7i.
+
+The store lives in the program's memory. A restart, or a second worker
+process, starts with an empty one, so a PoP used before could be accepted once
+more there. Share one by giving every bridge the same `PopReplayStore` in one
+process, or by sending all calls through one process that holds it.
 
 ## Quick example: AAT `-02` + Vouch Protocol shared allowance and stop
 

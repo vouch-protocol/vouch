@@ -1324,6 +1324,116 @@ pub fn call_intent(
     }))
 }
 
+/// The card id when `parent` (a grant, or a chain with the root first) is a
+/// job card or a grant under one: its resource is `job:<card id>`.
+#[cfg(feature = "std")]
+pub fn held_card_id(parent: &Value) -> Option<&str> {
+    crate::nesting::deep_guard!(None; parent);
+    let held = match parent {
+        Value::Array(chain) => chain.last()?,
+        grant => grant,
+    };
+    let intent = held.get("credentialSubject")?.get("intent")?;
+    let id = intent
+        .get("resource")?
+        .as_str()?
+        .strip_prefix(RESOURCE_PREFIX)?;
+    (!id.is_empty() && !id.contains('/')).then_some(id)
+}
+
+/// Whether a call is one for the job card a lead keeps after it was given the
+/// card once: any other call it signs as it would without a card. `call` names
+/// the `resource` it is signed for, which is then on the card, or a tool's
+/// `action`, which the card names, with its `target` when the caller gave one.
+#[cfg(feature = "std")]
+pub fn for_kept_card(card: &Value, call: &Value) -> bool {
+    crate::nesting::deep_guard!(false; card, call);
+    let Some(id) = held_card_id(card) else {
+        return false;
+    };
+    if let Some(resource) = call["resource"].as_str() {
+        let named = resource.strip_prefix(RESOURCE_PREFIX);
+        return named.and_then(|r| r.split('/').next()) == Some(id);
+    }
+    let held = match card {
+        Value::Array(chain) => chain.last().unwrap_or(&Value::Null),
+        grant => grant,
+    };
+    let granted = &held["credentialSubject"]["intent"];
+    let action = &call["action"];
+    let named = match &granted["action"] {
+        Value::Array(actions) => actions.contains(action),
+        one => action.is_string() && one == action,
+    };
+    let target = call["target"].as_str().filter(|t| !t.is_empty());
+    named && target.map_or(true, |t| granted["target"] == t)
+}
+
+#[cfg(feature = "std")]
+fn for_kept_card_json(request: &Value) -> Result<Value> {
+    let m = object(request, &["fn", "card", "action", "target", "resource"])?;
+    let card = m.get("card").unwrap_or(&Value::Null);
+    Ok(json!({ "forCard": for_kept_card(card, request) }))
+}
+
+/// What a call signed under `parent` acts on when that is a job card or a
+/// grant under one: [`call_resource`] of its arguments, whatever a template or
+/// a server says. None for any other grant. Every wrapper that signs a call
+/// asks here, through `functionCall` and `toolCall`.
+///
+/// When the card itself is at hand, the guard's job step runs first, so a call
+/// the card does not allow is refused before it is signed. The agent's own
+/// grant is checked as the call is signed. `takes` is what is known of the
+/// arguments the tool takes: see [`Takes`].
+#[cfg(feature = "std")]
+pub fn card_resource(
+    parent: &Value,
+    action: &str,
+    target: &Value,
+    arguments: &Value,
+    takes: Takes,
+) -> Result<Option<String>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); parent, target, arguments);
+    let Some(card_id) = held_card_id(parent) else {
+        return Ok(None);
+    };
+    let resource = call_resource(card_id, arguments)?;
+    let chain = match parent {
+        Value::Array(chain) => chain.as_slice(),
+        grant => core::slice::from_ref(grant),
+    };
+    if chain.first().and_then(job_of).is_none() {
+        // The card is not at hand, only a grant under it.
+        let given = arguments_object(arguments)?;
+        return match not_taken(&[], action, given, takes) {
+            Some(why) => Err(bad(format!("{}: {why}", reason_for(CODE_OUTSIDE)))),
+            None => Ok(Some(resource)),
+        };
+    }
+    let links: Vec<Value> = chain
+        .iter()
+        .map(|grant| json!({ "parentCredential": grant }))
+        .collect();
+    let intent = json!({"action": action, "target": target, "resource": resource});
+    let made = json!({
+        "issuer": "did:example:signer",
+        "credentialSubject": {"intent": intent, "delegationChain": links},
+    });
+    let mut call = intent;
+    call["arguments"] = arguments.clone();
+    call["takes"] = json!(takes.listed);
+    call["takesAny"] = json!(takes.any);
+    let checked = check(&made, Some(chain), &call, None).map_err(|e| {
+        let reason = reason_for(CODE_OUTSIDE);
+        bad(format!("{reason}: the job card could not be checked: {e}"))
+    })?;
+    let refused = &checked["refusal"];
+    match (refused["reason"].as_str(), refused["detail"].as_str()) {
+        (Some(reason), detail) => Err(bad(format!("{reason}: {}", detail.unwrap_or_default()))),
+        _ => Ok(Some(resource)),
+    }
+}
+
 fn quoted_list(items: &[&str]) -> String {
     match items {
         [] => "no target".into(),
@@ -1634,9 +1744,56 @@ fn refusal(code: &str, detail: impl Into<String>) -> Value {
     })
 }
 
+/// What is known of the arguments a tool takes. Nothing by default, and then a
+/// call is not held to them.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Takes<'a> {
+    /// The names the tool lists.
+    pub listed: Option<&'a [String]>,
+    /// The tool takes arguments it does not list too, or does not say.
+    pub any: bool,
+}
+
+/// The refusal of a call that sends an argument its tool may not read, or
+/// None. A tool that takes any argument does not say what it does with one it
+/// does not list, so when the card's lines for the action go by an argument, a
+/// call that sends one is refused. For a tool that names no argument at all, a
+/// call may send the arguments those lines name. Mirrors `_not_taken` in
+/// vouch/guard/_engine.py.
+fn not_taken(
+    lines: &[Line],
+    action: &str,
+    sent: &Map<String, Value>,
+    takes: Takes,
+) -> Option<&'static str> {
+    let listed = match takes.listed {
+        None if !takes.any => return None,
+        names => names.unwrap_or_default(),
+    };
+    if sent.keys().all(|name| listed.contains(name)) {
+        return None;
+    }
+    if !takes.any {
+        return Some("the call has an argument this tool does not take");
+    }
+    let mut named: Vec<&String> = Vec::new();
+    for line in lines.iter().filter(|line| line.action == action) {
+        named.extend(line.wheres.iter().map(|(name, _)| name));
+        if let Kind::Different { argument, .. } | Kind::Total { argument, .. } = &line.kind {
+            named.push(argument);
+        }
+    }
+    let on_the_line = || sent.keys().all(|name| named.contains(&name));
+    let fits = named.is_empty() || (listed.is_empty() && on_the_line());
+    (!fits)
+        .then_some("this tool takes any argument, and the call has one that the tool does not list")
+}
+
 /// The guard's job step. `credential` is the verified call credential;
 /// `chain` (optional) its grants, root first, when the host holds them apart
-/// from the credential. `call` is `{action, target, resource, arguments}`.
+/// from the credential. `call` is `{action, target, resource, arguments,
+/// takes?, takesAny?}`; the last two are what is known of the arguments the
+/// tool takes ([`Takes`]).
 /// `storeId` is the store this guard counts in, or null on the signer's side.
 ///
 /// Answers `{kind: "not_a_job" | "free" | "limited" | "ask" | "refused"}`;
@@ -1650,7 +1807,34 @@ pub fn check(
     store_id: Option<&str>,
 ) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, chain, call);
-    let call = object(call, &["action", "target", "resource", "arguments"])?;
+    let call = object(
+        call,
+        &[
+            "action",
+            "target",
+            "resource",
+            "arguments",
+            "takes",
+            "takesAny",
+        ],
+    )?;
+    let listed: Option<Vec<String>> = match call.get("takes").filter(|v| !v.is_null()) {
+        None => None,
+        Some(names) => Some(
+            names
+                .as_array()
+                .and_then(|names| names.iter().map(|n| n.as_str().map(String::from)).collect())
+                .ok_or_else(|| bad("\"call.takes\" must be a list of argument names"))?,
+        ),
+    };
+    let tool = Takes {
+        listed: listed.as_deref(),
+        any: match call.get("takesAny") {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(any)) => *any,
+            Some(_) => return Err(bad("\"call.takesAny\" must be true or false")),
+        },
+    };
     let action = call
         .get("action")
         .and_then(Value::as_str)
@@ -1828,10 +2012,12 @@ pub fn check(
         }
         out
     };
+    // Last, for a call the card's lines let through.
+    let unread = || not_taken(&card.lines, action, members, tool);
     let lines: Vec<&Line> = if !asks.is_empty() { asks } else { limited };
     if lines.is_empty() {
         if free {
-            return Ok(base("free"));
+            return Ok(unread().map_or_else(|| base("free"), |why| refusal(CODE_OUTSIDE, why)));
         }
         let why =
             first_miss.unwrap_or_else(|| format!("the action '{action}' is not on the job card"));
@@ -1845,6 +2031,9 @@ pub fn check(
                 "this guard counts in another store than the one the job card names",
             ));
         }
+    }
+    if let Some(why) = unread() {
+        return Ok(refusal(CODE_OUTSIDE, why));
     }
     let mut takes: Vec<Value> = lines
         .iter()
@@ -2241,7 +2430,7 @@ pub fn answer(check: &Value, taken: &Value) -> Result<Value> {
 // The JSON entry
 // ---------------------------------------------------------------------------
 
-type JobRule = fn(&Value) -> Result<Value>;
+pub(crate) type JobRule = fn(&Value) -> Result<Value>;
 
 fn rules_table() -> Vec<(&'static str, JobRule)> {
     #[allow(unused_mut)]
@@ -2290,6 +2479,8 @@ fn rules_table() -> Vec<(&'static str, JobRule)> {
     #[cfg(feature = "std")]
     table.push(("job.passBuild", crate::job_pass_issue::pass_build_json));
     #[cfg(feature = "std")]
+    table.push(("job.forKeptCard", for_kept_card_json));
+    #[cfg(feature = "std")]
     table.extend_from_slice(&[
         ("job.suggest", crate::job_suggest::suggest as JobRule),
         ("job.review", crate::job_suggest::review),
@@ -2326,6 +2517,8 @@ fn rules_table() -> Vec<(&'static str, JobRule)> {
         "job.passBuild",
         crate::job_pass_issue::pass_build_json as JobRule,
     ));
+    #[cfg(feature = "std")]
+    table.extend_from_slice(crate::job_pass_agent::RULES);
     #[cfg(feature = "revoked-file")]
     table.extend_from_slice(crate::job_store::RULES);
     table

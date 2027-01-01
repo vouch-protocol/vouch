@@ -60,6 +60,19 @@ public final class HeartbeatSession {
         return Heartbeats.ask("fn", "agentStep", "agent", state, "event", event);
     }
 
+    /**
+     * Package-private: give a session that opens under a job card its key,
+     * before its first heartbeat is built. {@code last} is the last key; gives
+     * back the session's.
+     */
+    @SuppressWarnings("unchecked")
+    synchronized Map<String, Object> keyFor(Object card, Map<String, Object> last) {
+        Map<String, Object> made = Job.ask("job.sessionKeyFor", "agent", state, "card", card, "last", last);
+        if (!(made.get("event") instanceof Map)) return last;
+        keepStep((Map<String, Object>) made.get("event"));
+        return (Map<String, Object>) made.get("key");
+    }
+
     private Map<String, Object> keepStep(Map<String, Object> event) {
         Map<String, Object> out = step(event);
         state = (String) out.get("agent");
@@ -110,9 +123,16 @@ public final class HeartbeatSession {
 
     /** The next heartbeat, signed, as JSON. Send it to the vitals service. */
     public synchronized String build() {
+        return build(false);
+    }
+
+    /** Package-private: with {@code end}, the session's last heartbeat. */
+    synchronized String build(boolean end) {
         CanaryChain.Step next = chain.peek();
-        String heartbeat = finish(step(TrustNative.map("type", "build", "now", Heartbeats.now(),
-                "commitment", next.commitment(), "reveal", next.reveal())));
+        Map<String, Object> event = TrustNative.map("type", "build", "now", Heartbeats.now(),
+                "commitment", next.commitment(), "reveal", next.reveal());
+        if (end) event.put("end", true);
+        String heartbeat = finish(step(event));
         chain.keep(next.fresh());
         return heartbeat;
     }

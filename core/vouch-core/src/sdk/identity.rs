@@ -56,9 +56,14 @@ pub struct AgentIdentity {
     trusted_mldsa: BTreeMap<String, Vec<u8>>,
     store: Arc<dyn ReplayStore>,
     /// The grant chain this identity works under (root first), when it was
-    /// made by [`AgentIdentity::helper`] or as a replica, or was given its
-    /// job card once.
+    /// made by [`AgentIdentity::helper`] or as a replica.
     pub(super) held: std::sync::Mutex<Option<Value>>,
+    /// The job card given once to `helper` or `sign_call` (root first). Those
+    /// two use it, and any call that is one for the card. Whatever else this
+    /// identity signs stays as it was.
+    pub(super) kept_card: std::sync::Mutex<Option<Value>>,
+    /// Made by [`AgentIdentity::helper`] while the job runs.
+    pub(super) is_helper: bool,
 }
 
 /// A function that signs for a key that never enters this program: it gets
@@ -82,7 +87,8 @@ pub struct SignOptions<'a> {
     /// How long the credential lasts, in place of the identity's own default.
     pub valid_seconds: Option<i64>,
     /// The grant you sign under: a grant, or a chain from [`grant_chain`].
-    /// Left out, it is the grant `VOUCH_GRANT` names, when there is one.
+    /// Left out, it is the grant this identity holds (a helper's), else the
+    /// one `VOUCH_GRANT` names, when there is one.
     pub parent_credential: Option<&'a str>,
     /// Add a post-quantum proof for each post-quantum key the identity holds.
     /// On by default; `false` signs with the Ed25519 key alone. It never
@@ -388,6 +394,8 @@ impl AgentIdentity {
             trusted_mldsa: BTreeMap::new(),
             store: default_replay_store(),
             held: std::sync::Mutex::new(None),
+            kept_card: std::sync::Mutex::new(None),
+            is_helper: false,
         }
     }
 
@@ -487,12 +495,14 @@ impl AgentIdentity {
         if let Some(amount) = options.amount {
             intent["amount"] = spend(amount, "amount")?;
         }
-        let parent = self.parent_of(options.parent_credential)?;
+        let parent = self.parent_of(options.parent_credential, resource)?;
         self.issue(intent, options.valid_seconds, parent, options.post_quantum)
     }
 
-    /// The grant to sign under: the one given, else the one `VOUCH_GRANT` names.
-    pub(super) fn parent_of(&self, given: Option<&str>) -> Result<Option<Value>> {
+    /// The grant to sign under: the one given, else the job card or grant under
+    /// one this identity was made with (a helper's), else the card it keeps when `resource` is on that,
+    /// else the one `VOUCH_GRANT` names.
+    pub(super) fn parent_of(&self, given: Option<&str>, resource: &str) -> Result<Option<Value>> {
         if let Some(grant) = given {
             // A grant is a credential or a chain: `null` is no grant, and is
             // refused rather than read as "no parent".
@@ -503,6 +513,10 @@ impl AgentIdentity {
                 ));
             }
             return Ok(Some(grant));
+        }
+        let own = self.held_card();
+        if let Some(own) = own.or_else(|| self.kept_for(&json!({ "resource": resource }))) {
+            return Ok(Some(own));
         }
         let mut answer = store(json!({"fn": "grant", "did": self.did}))?;
         Ok(Some(answer["parentCredential"].take()).filter(|v| !v.is_null()))
@@ -549,15 +563,15 @@ impl AgentIdentity {
             intent["policy"] = json!({"maxSpend": spend(most, "max_spend")?});
         }
         let under_operator = options.parent_credential.is_none();
-        let parent = self.parent_of(options.parent_credential)?;
+        let parent = self.parent_of(options.parent_credential, resource)?;
         let made = self.issue(
             intent,
             options.valid_seconds,
             parent.clone(),
             options.post_quantum,
         )?;
-        // Under VOUCH_GRANT the caller never held the grant above, so the
-        // whole chain comes back.
+        // Under VOUCH_GRANT, or the chain this identity holds, the caller did
+        // not name the grant above, so the whole chain comes back.
         match parent.filter(|_| under_operator) {
             Some(parent) => Ok(Value::Array(crate::grant_chain::grant_chain(
                 &parent,

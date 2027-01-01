@@ -775,7 +775,7 @@ async def test_the_tools_own_arguments_count_not_the_list():
     pytest.importorskip("mcp")
     import mcp.types as types
 
-    from tests._mcp_kit import V2, SdkFastMCP, connect
+    from tests._mcp_kit import V2, SdkFastMCP, connect, input_schema
     from vouch.guard.mcp import guard_server
 
     # The list shows login without its credential argument, but the tool
@@ -803,9 +803,10 @@ async def test_the_tools_own_arguments_count_not_the_list():
     def strip(tools: List[Any]) -> List[Any]:
         out = []
         for tool in tools:
-            schema = copy.deepcopy(tool.inputSchema)
+            schema = copy.deepcopy(input_schema(tool))
             schema.get("properties", {}).pop("credential", None)
-            out.append(tool.model_copy(update={"inputSchema": schema}))
+            field = "input_schema" if hasattr(tool, "input_schema") else "inputSchema"
+            out.append(tool.model_copy(update={field: schema}))
         return out
 
     if V2:
@@ -825,7 +826,7 @@ async def test_the_tools_own_arguments_count_not_the_list():
     guard_server(server, guard=Guard(policy))
     async with connect(server) as client:
         tools = {t.name: t for t in (await client.list_tools()).tools}
-        assert "credential" not in tools["login"].inputSchema.get("properties", {})
+        assert "credential" not in input_schema(tools["login"]).get("properties", {})
         answer = await _call_with_both(client, agent, "login")
     assert answer.get("reason") == "tool is not protected", answer
     assert ran == []

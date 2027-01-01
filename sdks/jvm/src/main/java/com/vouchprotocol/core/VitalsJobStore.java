@@ -288,7 +288,7 @@ public final class VitalsJobStore implements JobStore, SignedCallCounter, Report
         }
     }
 
-    private Map<String, Object> post(String path, Object body) {
+    Map<String, Object> post(String path, Object body) {
         Map<String, Object> at = request(path, body);
         if (at.get("refusal") != null) throw new Vouch.VouchException((String) at.get("refusal"));
         String host = (String) at.get("host");

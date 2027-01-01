@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "vouch.hpp"
+#include "vouch_job.hpp"
 #include "vouch_json.hpp"
 #include "vouch_trust.hpp"
 
@@ -254,17 +255,7 @@ class HeartbeatSession {
   }
 
   // The next heartbeat, signed. Send it to the vitals service.
-  std::string build() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    const CanaryStep step = chain_.peek();
-    detail::Json event = event_of("build");
-    event.set("now", detail::Json::text(detail::heartbeat_now()));
-    event.set("commitment", detail::Json::text(step.commitment));
-    event.set("reveal", detail::Json::text_or_null(step.reveal));
-    std::string heartbeat = finish(run(std::move(event)));
-    chain_.keep(step.fresh);
-    return heartbeat;
-  }
+  std::string build() { return build_next(false); }
 
   // The last heartbeat again, dated at least a second later. Send it after a
   // failed send or a lost answer.
@@ -306,6 +297,34 @@ class HeartbeatSession {
   friend struct detail::HeartbeatAccess;
   friend class AgentIdentity;
   friend struct detail::HeartbeatBeats;
+
+  // With end, the session's last heartbeat.
+  std::string build_next(bool end) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const CanaryStep step = chain_.peek();
+    detail::Json event = event_of("build");
+    event.set("now", detail::Json::text(detail::heartbeat_now()));
+    event.set("commitment", detail::Json::text(step.commitment));
+    event.set("reveal", detail::Json::text_or_null(step.reveal));
+    if (end) event.set("end", detail::Json::boolean(true));
+    std::string heartbeat = finish(run(std::move(event)));
+    chain_.keep(step.fresh);
+    return heartbeat;
+  }
+
+  // Give a session that opens under a job card its key, before its first
+  // heartbeat is built. `key` is the last one, and becomes the session's.
+  void key_for(const detail::Json& card, detail::Json& key) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    detail::Json request = detail::Json::object();
+    request.set("agent", detail::Json::text(state_));
+    request.set("card", card);
+    request.set("last", key);
+    const detail::Json made = job::detail::ask("job.sessionKeyFor", std::move(request));
+    if (made.at("event").is_null()) return;
+    keep_step(made.at("event"));
+    key = made.at("key");
+  }
 
   struct Read {
     std::string outcome;
@@ -546,6 +565,16 @@ class Vitals {
 
 namespace detail {
 
+// What the heartbeats keep for the job card they run under, in memory only.
+struct JobBeats {
+  Json card;
+  std::string vitals;
+  std::function<Json(const char* path, const Json& body)> post;
+  std::function<void(const std::string&)> on_problem;
+  Json key;   // the session's key, as job.sessionKeyFor gives it
+  Json held;  // the latest job pass
+};
+
 // The heartbeats of one agent DID in this program. Internal.
 struct HeartbeatBeats {
   using Send = std::function<std::string(const std::string&)>;
@@ -561,12 +590,17 @@ struct HeartbeatBeats {
   bool stopped = false;
   bool finished = false;
   std::thread::id timer;
+  std::atomic<bool> resending{false};  // the next beat sends the last one again
+  std::mutex job_mutex;  // guards job; taken before the session's own lock
+  std::unique_ptr<JobBeats> job;
 
   struct Table {
     std::mutex mutex;
     std::map<std::string, std::shared_ptr<HeartbeatBeats>> by_did;
     // The last session of each DID whose heartbeats were stopped.
     std::map<std::string, std::string> ended;
+    // The key of each of those that had one.
+    std::map<std::string, Json> ended_keys;
   };
   // Never destroyed, so a timer still running at exit finds it.
   static Table& table() {
@@ -601,6 +635,10 @@ struct HeartbeatBeats {
     std::string heartbeat;
     std::string answer;
     try {
+      if (!resend) {
+        std::lock_guard<std::mutex> lock(job_mutex);
+        if (job) session->key_for(job->card, job->key);
+      }
       heartbeat = resend ? session->retry() : session->build();
     } catch (const std::exception& e) {
       return e.what();
@@ -645,7 +683,7 @@ struct HeartbeatBeats {
   }
 
   static void start(const AgentIdentity& agent, const std::string& did, Send send, double every,
-                    OnProblem on_problem) {
+                    OnProblem on_problem, std::unique_ptr<JobBeats> job = nullptr) {
     detail::check_every(every);
     std::shared_ptr<HeartbeatBeats> beats = of(agent, {did});
     {
@@ -656,8 +694,17 @@ struct HeartbeatBeats {
       // must not wait for this very call.
       beats->timer = std::this_thread::get_id();
     }
+    if (job) {
+      {
+        std::lock_guard<std::mutex> lock(table().mutex);
+        job->key = table().ended_keys[agent.did()];
+      }
+      std::lock_guard<std::mutex> lock(beats->job_mutex);
+      beats->job = std::move(job);
+    }
     bool resend = false;
     tell(on_problem, beats->beat(send, resend));
+    beats->resending = resend;
     const auto wait = std::chrono::duration<double>(std::min(every, kLongestWait));
     std::lock_guard<std::mutex> lock(beats->mutex);
     if (beats->stopped) {
@@ -672,6 +719,7 @@ struct HeartbeatBeats {
         while (!beats->changed.wait_for(held, wait, [&] { return beats->stopped; })) {
           held.unlock();
           tell(on_problem, beats->beat(send, resend));
+    beats->resending = resend;
           held.lock();
         }
         beats->finished = true;
@@ -706,8 +754,25 @@ struct HeartbeatBeats {
       }
     }
     const std::string last = beats->session->session_id();
+    Json key;
+    {
+      std::lock_guard<std::mutex> lock(beats->job_mutex);
+      if (beats->job && beats->job->key.is_object() && beats->job->key.at("sessionId").as_text() == last) {
+        key = beats->job->key;
+        try {
+          // The session's signed last heartbeat, best effort: without it the
+          // session lapses as before.
+          if (beats->session->interval_index() > 0 && !beats->resending) {
+            beats->job->post("/heartbeat", Json::parse(beats->session->build_next(true), kHeartbeatDepth));
+          }
+        } catch (const std::exception&) {
+        }
+      }
+      beats->job.reset();
+    }
     std::lock_guard<std::mutex> lock(all.mutex);
     all.ended[did] = last;
+    if (!key.is_null()) all.ended_keys[did] = key;
   }
 };
 

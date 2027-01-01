@@ -238,7 +238,7 @@ func TestRequiredPostQuantumSuitesAskPostQuantumOfTheBinding(t *testing.T) {
 		{[]string{"mldsa44-jcs-2024"}, true},
 	} {
 		p := GuardPolicy{RequireSuites: tc.suites}
-		if got := p.postQuantumRequired("did:web:agent.example"); got != tc.required {
+		if got := p.postQuantumRequired("did:web:agent.example", false); got != tc.required {
 			t.Errorf("suites %v: post-quantum required = %v, want %v", tc.suites, got, tc.required)
 		}
 	}

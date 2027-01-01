@@ -508,6 +508,27 @@ Guards on several servers count one card at the vitals service it names (`vouch 
 
 When the owner's key has an ML-DSA part, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44, and the guard checks both.
 
+### A helper with wrapped tools (new in 5.1.0)
+
+Wrap your own functions once with `VouchTools.signTools`, and give it the helper. Each call is signed under the card the helper holds, and says exactly which arguments it is for:
+
+```swift
+var options = SignToolsOptions()
+options.guard = gate
+let tools = VouchTools.signTools(
+    helper, ["crm_lookup": { arguments, credential in try lookUp(arguments) }],  // your function
+    options: options)
+let customer = try tools["crm_lookup"]!(#"{"customer_id":"C1"}"#)
+```
+
+`helper.call(session, "crm_lookup", arguments: arguments)` does the same for a tool on a guarded MCP server.
+
+A call the card does not allow, or outside the helper's own grant, is not signed and does not run. Each call carries both signatures, Ed25519 and ML-DSA. A helper made with a new key while the job runs signs with Ed25519 alone, unless you set `postQuantum: true`. `postQuantum: false` signs with Ed25519 alone. A grant you pass in (`parentCredential`) is used first, then the one the helper holds, then the one `VOUCH_GRANT` names. With `guard`, the guard checks and counts each call before the function runs. Leave it out when the tool's server has a guard of its own, or the call is counted twice. A tool with a guard inside another one with a guard: the same guard checks and counts the call once, and two different guards both check it, so the tool runs only when both say yes. Guards that share a job store count the call once, and guards with a store each count it in each. This holds for a call made on the same thread. A tool that calls another one on a new thread makes a new call, which is counted again.
+
+A card counted at a vitals service (`countedAt.vitals`) needs a live session. Start it at that service, and each MCP call under the card sends its job pass and session proof by itself, and so does a wrapped tool with a `guard`: `try helper.startHeartbeats(at: "http://127.0.0.1:8088")`. `jobPass` and `sessionProof` give the two for a call you send yourself. New in 5.1.0.
+
+The tool runs with exactly the arguments that were signed. When a server lists what a tool takes, a call with an argument the tool does not take is refused. When the card's line goes by an argument, a tool that takes any argument gets only the ones it lists. One that lists none gets the ones that line names. A function you give a `guard` here is such a tool. A lead keeps the job card it made a helper under, and signs everything under it. A call outside the card does not run. To sign an ordinary call, load the lead again and use that one: it holds no card. A replica's tools sign under the replica's grant, and a call outside that grant does not run. Handing on a part of the card (`delegate`) gives back the whole chain, for the other agent to sign with. When a call the guard counted then fails, the error or the log says that it still counts.
+
 ### More checks on a guard (new in 5.0.0)
 
 Each is a function of yours, or a store you fill. A function that throws
