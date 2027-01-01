@@ -49,6 +49,7 @@
 #include <vector>
 
 #include "vouch_fetch.hpp"
+#include "vouch_heartbeat.hpp"
 #include "vouch_job.hpp"
 
 namespace vouch {
@@ -199,6 +200,9 @@ class VitalsJobStore : public JobStore, public SignedCallCounter, public ReportT
     throw VouchError("approve the request at the vitals service: vouch job approve <n> --vitals <url> --card <card file>");
   }
 
+  // One POST to the vitals service, for this package.
+  vouch::detail::Json send(const char* path, const vouch::detail::Json& body) const { return post(path, body); }
+
  private:
   // Nothing came back in time: down, slow or cut off. Only such a request
   // is sent once more.
@@ -315,6 +319,121 @@ class VitalsJobStore : public JobStore, public SignedCallCounter, public ReportT
 };
 
 }  // namespace job
+
+// What AgentIdentity::start_heartbeats_at can also say. New in 5.1.0.
+struct HeartbeatsAtOptions {
+  std::string card;   // the job card, as JSON; empty: the one the agent holds
+  double every = 60;  // seconds
+  std::function<void(const std::string&)> on_problem;  // hears each refusal or failed send
+  Network network;    // an https address needs Network::tls
+};
+
+namespace detail {
+
+struct JobPassAccess {
+  static std::string ask(const AgentIdentity& agent, JobBeats& job, const std::string& session_id) {
+    const auto rule = [](const char* fn, std::initializer_list<std::pair<const char*, Json>> members) {
+      Json request = Json::object();
+      for (const auto& [name, value] : members) request.set(name, value);
+      return vouch::job::detail::ask(fn, std::move(request));
+    };
+    const Json asked = rule("job.passAsk", {{"agent", Json::text(agent.did())},
+                                            {"sessionId", Json::text(session_id)},
+                                            {"key", job.key},
+                                            {"card", job.card},
+                                            {"held", job.held},
+                                            {"vitals", Json::text(job.vitals)},
+                                            {"now", Json::text(heartbeat_now())}});
+    const Json* input = asked.find("signingInput");
+    if (input == nullptr) return asked.at("jobPass").is_object() ? asked.at("jobPass").dump() : std::string();
+    const Json sent = rule("job.passSend", {{"request", asked.at("request")},
+                                            {"signature", Json::text(HeartbeatAccess::sign(agent, input->as_text()))},
+                                            {"card", job.card}});
+    const Json answer = job.post("/job-pass", sent.at("body"));
+    const Json pass =
+        rule("job.passTake",
+             {{"answer", answer}, {"agent", Json::text(agent.did())}, {"key", job.key}, {"card", job.card}})
+            .at("jobPass");
+    if (!pass.is_object()) {
+      const std::vector<std::string> reasons = text_list(answer.find("reasons"));
+      throw VouchError(reasons.empty() ? "its answer holds no pass for this agent" : reasons.front());
+    }
+    job.held = pass;
+    return pass.dump();
+  }
+
+  // The card the agent works under: the first grant of the chain it holds.
+  static Json card_of(const AgentIdentity& agent, const std::string& given) {
+    return agent.held_chain(given).as_list().front();
+  }
+
+  // Nothing for a call under no card that a vitals service counts, and for an
+  // agent whose heartbeats do not run under one.
+  static std::pair<std::string, std::string> passes(const AgentIdentity& agent, const std::string& credential) {
+    if (!HeartbeatBeats::find(agent.did()) || vouch::job::job_pass_context(credential).empty()) return {};
+    return {agent.job_pass(), agent.session_proof(credential)};
+  }
+};
+
+}  // namespace detail
+
+inline void AgentIdentity::start_heartbeats_at(const std::string& url) const {
+  start_heartbeats_at(url, HeartbeatsAtOptions());
+}
+
+inline void AgentIdentity::start_heartbeats_at(const std::string& url, const HeartbeatsAtOptions& options) const {
+  auto beats = std::make_unique<detail::JobBeats>();
+  beats->card = detail::JobPassAccess::card_of(*this, options.card);
+  const std::string context = vouch::job::job_pass_context(beats->card.dump());
+  if (context.empty()) {
+    throw IdentityError("the job card is not counted at a vitals service (countedAt.vitals)");
+  }
+  const std::string vitals = detail::Json::parse(context).at("vitals").as_text();
+  const auto store = std::make_shared<const job::VitalsJobStore>(url, vitals, vitals, std::string(),
+                                                                 std::chrono::seconds(10), options.network);
+  beats->vitals = vitals;
+  beats->on_problem = options.on_problem;
+  beats->post = [store](const char* path, const detail::Json& body) { return store->send(path, body); };
+  const auto send = [store](const std::string& heartbeat) {
+    return store->send("/heartbeat", detail::Json::parse(heartbeat, detail::kHeartbeatDepth)).dump();
+  };
+  detail::HeartbeatBeats::start(*this, vitals, send, options.every, options.on_problem, std::move(beats));
+  detail::call_passes() = &detail::JobPassAccess::passes;
+}
+
+inline std::string AgentIdentity::job_pass() const {
+  const std::shared_ptr<detail::HeartbeatBeats> beats = detail::HeartbeatBeats::find(did_);
+  if (!beats) return std::string();
+  std::string problem;
+  std::function<void(const std::string&)> on_problem;
+  {
+    std::lock_guard<std::mutex> lock(beats->job_mutex);
+    if (!beats->job || !beats->job->key.is_object()) return std::string();
+    try {
+      return detail::JobPassAccess::ask(*this, *beats->job, beats->session->session_id());
+    } catch (const std::exception& e) {
+      problem = std::string("the vitals service gave no job pass: ") + e.what();
+      on_problem = beats->job->on_problem;
+    }
+  }
+  detail::HeartbeatBeats::tell(on_problem, problem);
+  return std::string();
+}
+
+inline std::string AgentIdentity::session_proof(const std::string& credential) const {
+  const std::shared_ptr<detail::HeartbeatBeats> beats = detail::HeartbeatBeats::find(did_);
+  if (!beats) return std::string();
+  detail::Json request = detail::Json::object();
+  {
+    std::lock_guard<std::mutex> lock(beats->job_mutex);
+    if (!beats->job || !beats->job->key.is_object()) return std::string();
+    request.set("sessionSeed", beats->job->key.at("sessionSeed"));
+  }
+  request.set("call", job::detail::parsed(credential, "the credential"));
+  request.set("created", detail::Json::text(detail::heartbeat_now()));
+  return job::detail::ask("job.sessionProofBuild", std::move(request)).at("sessionProof").dump();
+}
+
 }  // namespace vouch
 
 #endif  // VOUCH_JOB_VITALS_HPP

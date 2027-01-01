@@ -32,6 +32,12 @@
             <h2>API Documentation</h2>
                 <ul class="memberlist">
             <li>
+                    <a class="variable" href="#A2A_EXTENSION_URI">A2A_EXTENSION_URI</a>
+            </li>
+            <li>
+                    <a class="variable" href="#VOUCH_CARD_FIELD">VOUCH_CARD_FIELD</a>
+            </li>
+            <li>
                     <a class="function" href="#sign_agent_card">sign_agent_card</a>
             </li>
     </ul>
@@ -60,19 +66,48 @@ agent, optionally through a delegation chain to an accountable human or org.</p>
 
 <p>A2A standardized how agents discover and talk to each other via Agent Cards.
 It does not, on its own, prove who stands behind an agent. This module adds
-that proof as an optional, additive field on the card. The receiving side
-checks it with <code><a href="../guard/a2a.html#check_agent_card">vouch.guard.a2a.check_agent_card</a></code>.</p>
+that proof to the card. The receiving side checks it with
+<code><a href="../guard/a2a.html#check_agent_card">vouch.guard.a2a.check_agent_card</a></code>.</p>
+
+<p>A card that declares the A2A extension <code><a href="#A2A_EXTENSION_URI">A2A_EXTENSION_URI</a></code> carries the
+credential in the <code>params</code> of that declaration, as A2A asks of an extension
+(docs/interop/a2a-extension-v1.md). Any other card carries it as a member of
+its own, <code>vouchCredential</code>.</p>
 </div>
 
                 
                 
                 
             </section>
+                <section id="A2A_EXTENSION_URI">
+                    <div class="attr variable">
+            <span class="name">A2A_EXTENSION_URI</span>        =
+<span class="default_value">&#39;https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#A2A_EXTENSION_URI"></a>
+    
+    
+
+                </section>
+                <section id="VOUCH_CARD_FIELD">
+                    <div class="attr variable">
+            <span class="name">VOUCH_CARD_FIELD</span>        =
+<span class="default_value">&#39;vouchCredential&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VOUCH_CARD_FIELD"></a>
+    
+    
+
+                </section>
                 <section id="sign_agent_card">
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">sign_agent_card</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n"><a href="../../vouch.html#Signer">vouch.Signer</a></span>,</span><span class="param">	<span class="n">card</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">parent_credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">sign_agent_card</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n"><a href="../../vouch.html#Signer">vouch.Signer</a></span>,</span><span class="param">	<span class="n">card</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">parent_credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -80,10 +115,21 @@ checks it with <code><a href="../guard/a2a.html#check_agent_card">vouch.guard.a2
     
             <div class="docstring"><p>Return a copy of an A2A Agent Card with a Vouch Credential attached.</p>
 
+<p>Give it the <code>AgentCard</code> of A2A's own Python library (<code>a2a-sdk</code>), and it
+returns the JSON to serve. It signs the card just as that library serves
+it. Or give the card as a dict, or as its JSON text.</p>
+
 <p>The credential binds to the card's <code>url</code> (the stable agent identity; on
 an a2a-sdk 1.x card, the url of its first <code>supportedInterfaces</code> entry), and
 when <code>parent_credential</code> is supplied, extends a delegation chain so the
 agent's authority traces back to an accountable principal.</p>
+
+<p>When the card declares the A2A extension <code><a href="#A2A_EXTENSION_URI">A2A_EXTENSION_URI</a></code> in
+<code>capabilities.extensions</code>, the credential goes in the <code>params</code> of that
+declaration. An <code>AgentCard</code> has to declare it, because it has no other
+place for the credential. Sign a dict as it will be served. A2A's own
+<code>signatures</code> are made over the credential, so add them after this. Any
+that the card has are left out, because they no longer fit.</p>
 
 <p>Every address in the card where the agent is called (its <code>url</code>, the url
 of each interface, and the addresses in members A2A does not define) must
@@ -98,22 +144,26 @@ as it is, and whoever receives it lists that DID in its policy.</p>
 
 <ul>
 <li><strong>signer:</strong>  The operating agent or principal's Signer.</li>
-<li><strong>card:</strong>  An A2A Agent Card as a dict (name, url, version, capabilities, ...).</li>
+<li><strong>card:</strong>  An A2A Agent Card: an <code>AgentCard</code> of <code>a2a-sdk</code>, a dict (name,
+url, version, capabilities, ...), or its JSON text.</li>
 <li><strong>parent_credential:</strong>  Optional grant, or grant chain (a list of grants,
 root first), to sign under (delegation). Left out, it is signed
 under no grant: the one <code>VOUCH_GRANT</code> names is for tool calls.</li>
-<li><strong>post_quantum:</strong>  With True, sign with post-quantum signatures too
-(<code>Signer.sign_post_quantum()</code>): the credential carries a
-proof set, Ed25519 with ML-DSA-44, and SLH-DSA too when the
-signer holds that key. With False or left out, it carries one
-signature (Ed25519).</li>
-<li><strong>valid_seconds:</strong>  Optional validity window override.</li>
+<li><strong>post_quantum:</strong>  Left out, or True, the credential carries two
+signatures, Ed25519 and ML-DSA, and one with SLH-DSA too when the
+signer holds that key. With False it carries Ed25519 alone.</li>
+<li><strong>valid_seconds:</strong>  How long the credential lasts. Left out, 30 days for a
+card that declares the extension (the most a guard takes by
+default), and the signer's own default for any other card. A
+card that you replace still passes until its credential ends, so
+choose a shorter time when your addresses change often.</li>
 </ul>
 
 <h6 id="returns">Returns:</h6>
 
 <blockquote>
-  <p>A new card dict with a <code>vouchCredential</code> field. The input is not mutated.</p>
+  <p>A new card dict with the credential on it, as <code>vouchCredential</code>. The
+  input is not mutated.</p>
 </blockquote>
 
 <h6 id="raises">Raises:</h6>
@@ -121,7 +171,10 @@ signature (Ed25519).</li>
 <ul>
 <li><strong>ValueError:</strong>  an address in the card is not a plain https address, an
 interface's tenant is not one plain name, or an address does not
-belong to the signer. The message says which one, and what to do.</li>
+belong to the signer. Or the card declares the extension twice.
+Or the library of an <code>AgentCard</code> would serve another card than the
+one that was signed.
+The message says which one, and what to do.</li>
 </ul>
 </div>
 

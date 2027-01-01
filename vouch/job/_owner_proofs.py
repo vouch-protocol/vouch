@@ -17,25 +17,24 @@ def issuer_of(signed: Any) -> Optional[str]:
     return issuer if isinstance(issuer, str) and issuer else None
 
 
-def owner_pin(
-    owner: str, pins: Mapping[str, Mapping[str, str]], card: Any
-) -> Optional[Dict[str, str]]:
-    """The keys to check ``owner`` with: its pin, else, for a did:key owner,
-    its DID's key and the ML-DSA key its job card names. The card's own proofs
-    must hold under that key before it counts for anything
-    (:func:`proofs_hold`), and it never counts for lifting a freeze. None: the
-    owner's DID says which keys it has."""
-    from vouch.job._rules import job_of
-
+def owner_pin(owner: str, pins: Mapping[str, Mapping[str, str]]) -> Optional[Dict[str, str]]:
+    """The keys to check ``owner`` with: its pin, or None, and then the
+    owner's DID says which keys it has. An ML-DSA key the owner's own job
+    card names never counts: the card is signed with that key, so someone who
+    can forge the Ed25519 proof could name a key of their own."""
     pin = pins.get(owner)
-    if pin is not None:
-        return dict(pin)
-    if not owner.startswith("did:key:") or issuer_of(card) != owner:
-        return None
-    named = (job_of(card) or {}).get("mldsaPublicKey")
-    if not isinstance(named, str):
-        return None
-    return {"ed25519": owner[len("did:key:") :], "mldsa": named}
+    return None if pin is None else dict(pin)
+
+
+def pin_the_mldsa_key(owner: str) -> str:
+    """What to do when the word of ``owner``, a did:key with no ML-DSA key
+    pinned, is refused: the exact setting that pins it."""
+    return (
+        f"Vouch Protocol: the word of {owner} is refused, because no ML-DSA key is pinned for "
+        "it and a did:key holds only its Ed25519 key. A key its job card names does not "
+        "count. Pin the key that `vouch whoami --mldsa-key` prints for that owner: "
+        f"vouch vitals --mldsa-key {owner}=KEY, or the owner's pin in owner_keys of VitalsCounter"
+    )
 
 
 def proofs_hold(

@@ -23,7 +23,8 @@ import {
   verifyExport,
   verifyJustification,
 } from '../src';
-import { makeLock, releaseLock, takeTrailLock, trailLockIo } from '../src/trail-lock';
+import { nameAfter } from '../src/paths';
+import { makeLock, releaseLock, takeTrailLock, takeTrailTurn, trailLockIo, trailFileIo } from '../src/trail-lock';
 import { withRealDefaults } from './pq-defaults-helper';
 
 const DID = 'did:web:agent.example';
@@ -393,7 +394,7 @@ describe('audit trail, one writer at a time', () => {
     }
     fs.utimesSync(path.join(folder, 'audit.jsonl.lock.new.1.aa'), old, old);
     fs.utimesSync(path.join(folder, 'audit.jsonl.lock.stale.1.bb'), old, old);
-    takeTrailLock(file)();
+    takeTrailTurn(file)?.end();
     expect(fs.readdirSync(folder)).toEqual(['audit.jsonl.lock.new.2.cc']);
   });
 
@@ -427,8 +428,134 @@ describe('audit trail, one writer at a time', () => {
       fs.writeFileSync(path.join(folder, name), '1@x');
       fs.utimesSync(path.join(folder, name), old, old);
     }
-    takeTrailLock(file)();
+    takeTrailTurn(file)?.end();
     expect(fs.readdirSync(folder).sort()).toEqual([...kept].sort());
+  });
+
+  (process.platform === 'win32' ? it.skip : it)('a turn that was not ended gives the trail a new file', () => {
+    const file = tmp();
+    const trail = new AuditTrail(file);
+    trail.append({ action: 'a' });
+    fs.chmodSync(file, 0o640);
+    const slow = fs.openSync(file, 'a');
+    fs.writeFileSync(`${file}.lock.turn.7.aa`, '');
+    trail.append({ action: 'b' });
+    expect(fs.fstatSync(slow).ino).not.toBe(fs.statSync(file).ino);
+    expect(fs.statSync(file).mode & 0o777).toBe(0o640);
+    fs.writeSync(slow, 'late\n');
+    fs.closeSync(slow);
+    trail.append({ action: 'c' });
+    expect(AuditTrail.read(file).state.count).toBe(3);
+    expect(fs.readdirSync(path.dirname(file))).toEqual(['audit.jsonl']);
+  });
+
+  (process.platform === 'win32' ? it.skip : it)('a trail opened while a copy is made takes what the copy holds', () => {
+    const file = tmp();
+    const writer = new AuditTrail(file);
+    writer.append({ action: 'a' });
+    const copied = fs.readFileSync(file);
+    writer.append({ action: 'late' });
+    const copy = `${file}.lock.copy.7.aa`;
+    fs.writeFileSync(copy, copied, { mode: 0o600 });
+    const real = trailFileIo.scanned;
+    let reads = 0;
+    trailFileIo.scanned = () => {
+      reads += 1;
+      if (reads === 3) fs.renameSync(copy, file);
+    };
+    let trail: AuditTrail;
+    try {
+      trail = new AuditTrail(file);
+    } finally {
+      trailFileIo.scanned = real;
+    }
+    trail.append({ action: 'b' });
+    const lines = (AuditTrail.read(file).text as string).trim().split('\n');
+    expect(lines.map((line) => JSON.parse(line).action)).toEqual(['a', 'b']);
+  });
+
+  (process.platform === 'win32' ? describe.skip : describe)('a copy that took seconds', () => {
+    /** A trail opened with a line that a copy, still not in place, lacks. */
+    function opened(end = '') {
+      const file = tmp();
+      const writer = new AuditTrail(file);
+      writer.append({ action: 'a' });
+      const first = fs.readFileSync(file);
+      writer.append({ action: 'b' });
+      const copied = fs.readFileSync(file);
+      writer.append({ action: 'late' });
+      const copy = `${file}.lock.copy.7.aa`;
+      fs.writeFileSync(copy, copied, { mode: 0o600 });
+      fs.appendFileSync(file, end);
+      const trail = new AuditTrail(file);
+      expect(trail.state().count).toBe(3);
+      return { file, copy, trail, first };
+    }
+    const actions = (file: string) =>
+      (AuditTrail.read(file).text as string).trim().split('\n').map((line) => JSON.parse(line).action);
+
+    it('the writer goes on', () => {
+      const { file, copy, trail } = opened();
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000);
+      fs.renameSync(copy, file);
+      trail.append({ action: 'c' });
+      trail.append({ action: 'd' });
+      expect(actions(file)).toEqual(['a', 'b', 'c', 'd']);
+    });
+
+    it('empty lines at the end do not count', () => {
+      const { file, copy, trail } = opened('\n\n');
+      fs.renameSync(copy, file);
+      trail.append({ action: 'c' });
+      expect(actions(file)).toEqual(['a', 'b', 'c']);
+    });
+
+    it.each(['changed', 'missing', 'after the first append'])('a fork is refused: %s', (fork) => {
+      const { file, copy, trail, first } = opened();
+      const copied = fs.readFileSync(copy);
+      if (fork === 'after the first append') {
+        fs.renameSync(copy, file);
+        trail.append({ action: 'c' });
+        fs.writeFileSync(file, copied);
+      } else {
+        const other = `${file}.other`;
+        fs.writeFileSync(other, first, { mode: 0o600 });
+        if (fork === 'changed') new AuditTrail(other).append({ action: 'other' });
+        fs.rmSync(copy);
+        fs.renameSync(other, file);
+      }
+      const before = fs.readFileSync(file);
+      expect(() => trail.append({ action: 'e' })).toThrow(/does not verify.*open the trail again/);
+      expect(fs.readFileSync(file).equals(before)).toBe(true);
+    });
+  });
+
+  it('a lock that was taken away does not come back', () => {
+    const file = tmp();
+    const ended = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))']);
+    fs.writeFileSync(`${file}.lock`, `${ended.stdout.toString()}@${os.hostname()}`);
+    const live = `${process.ppid}@${os.hostname()}`;
+    const rename = ((from: fs.PathLike, to: fs.PathLike) => {
+      // Another writer cleared it and took the lock just before.
+      fs.writeFileSync(from, live);
+      fs.renameSync(from, to);
+    }) as typeof fs.renameSync;
+    withIo({ rename }, () => takeTrailTurn(file)?.end());
+    expect(fs.readdirSync(path.dirname(file))).toEqual([]);
+  });
+
+  it('the case of a name does not count on a Mac and on Windows', () => {
+    const real = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    try {
+      for (const [value, end] of [['darwin', '.AB'], ['win32', '.AB'], ['linux', undefined]]) {
+        Object.defineProperty(process, 'platform', { ...real, value });
+        expect(nameAfter('Limits.json.AB', 'limits.JSON')).toBe(end);
+        expect(nameAfter('limits.json.ab', 'limits.json')).toBe('.ab');
+        expect(nameAfter('limits.jso', 'limits.json')).toBe(undefined);
+      }
+    } finally {
+      Object.defineProperty(process, 'platform', real);
+    }
   });
 
   it('a release tries again, then names the lock it could not delete', () => {

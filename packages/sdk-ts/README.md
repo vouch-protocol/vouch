@@ -437,7 +437,17 @@ If your workloads already have SPIFFE identities, `SpiffeBindings` ties each age
 
 ### More things a guard can check
 
-- `checkAgentCard(guard, card)` checks the signed credential on an A2A Agent Card, and that every address in the card belongs to who signed it.
+- `checkAgentCard(guard, card)` checks the signed credential on an A2A Agent Card, and that every address in the card belongs to who signed it. A card that lists `A2A_EXTENSION_URI` in `capabilities.extensions` has its credential in that entry ([the guide](https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md)).
+- `agent.signAgentCard(card)` signs a card of your own:
+
+  ```ts
+  import { AgentIdentity } from '@vouch-protocol-official/sdk';
+
+  const agent = await AgentIdentity.create('agents.example.com', { persist: false });
+  const card = await agent.signAgentCard({ name: 'Billing agent', url: 'https://agents.example.com/a2a' });
+  // Serve it as it is at /.well-known/agent-card.json
+  ```
+
 - `checkToolCall(guard, toolCall, credential)` checks one tool call in the shape the OpenAI API gives it.
 - `new HasuraWebhook(guard, { resource }).authenticate(headers)` gives a Hasura role to a request whose credential passes.
 - `new Guard(policy, { revocationRegistry: new RevocationRegistry() })` refuses a DID that your own list, or the list its domain publishes, says is revoked.

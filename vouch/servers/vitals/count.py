@@ -34,7 +34,7 @@ from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from vouch.job._owner_proofs import owner_pin, proofs_hold
+from vouch.job._owner_proofs import owner_pin, pin_the_mldsa_key, proofs_hold
 from vouch.job._rules import now_text, rule
 from vouch.timefmt import parse_protocol_time
 from vouch.job.store import JobStore
@@ -531,19 +531,16 @@ class VitalsCounter:
             rules = rules.trust_key(did, pin["ed25519"], pin.get("mldsa"))
         return rules.allow("*", resource="job:*/*")
 
-    def owner_rules(self, card: Any, target: str, *, card_key: bool = True) -> Optional[Any]:
+    def owner_rules(self, card: Any, target: str) -> Optional[Any]:
         """The rules that take the card owner's own signed word at
         ``target`` (a read of the card's requests or family, an unfreeze),
         or None when the card is not one whose owner can be checked here.
 
         The owner's ML-DSA proof is checked under the owner's pinned keys,
-        else under the ML-DSA key the card names, once the card's own proofs
-        hold under that key. The post-quantum default stays on, so the word
-        of an owner with no ML-DSA key known either way, which carries the
-        Ed25519 proof alone, is refused. A known ML-DSA key always needs its
-        proof. ``card_key=False`` leaves out the key that only the card names:
-        a freeze is lifted under the owner's pinned keys, or the ones in its
-        DID document."""
+        else under the ones its DID document lists. An ML-DSA key the card
+        names for itself never counts. The post-quantum default stays on, so
+        the word of an owner with no ML-DSA key known is refused, and the log
+        says how to pin it. A known ML-DSA key always needs its proof."""
         from vouch.exceptions import PolicyError
         from vouch.policy import Rules
 
@@ -552,13 +549,15 @@ class VitalsCounter:
         owner = _issuer(card)
         if not isinstance(owner, str) or owner not in self._owners:
             return None
-        pin = owner_pin(owner, self._owner_keys, card if card_key else None)
+        pin = owner_pin(owner, self._owner_keys)
         try:
             rules = Rules(target=target, issuers=[owner])
             if pin is not None:
                 rules = rules.trust_key(owner, pin["ed25519"], pin.get("mldsa"))
             strict = rules.policy().credential.require_post_quantum
             if not proofs_hold(card, owner, pin, strict):
+                if strict and pin is None and owner.startswith("did:key:"):
+                    logger.warning(pin_the_mldsa_key(owner))
                 return None
         except (PolicyError, ValueError, TypeError):
             return None

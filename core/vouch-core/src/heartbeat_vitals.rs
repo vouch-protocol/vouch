@@ -881,7 +881,9 @@ fn head_condition(
     let since = match last {
         None => started,
         Some(last) => {
-            if overdue(s, Some(last), started) {
+            // The record may be up to an interval behind the last heartbeat.
+            let since_last = parse_ns(Some(last)).map(|t| seconds(started - t));
+            if since_last.is_none_or(|q| q >= s.lapse_seconds() + s.interval) {
                 return Some("lapsed");
             }
             parse_ns(Some(last)).unwrap_or(started).max(started)
@@ -1400,7 +1402,10 @@ impl VitalsService {
             if let Some(decision) = &decision {
                 let at = keeps.then(|| iso(now));
                 self.apply_lineage(&subject, key_mk.as_deref(), decision, at.as_deref(), now)?;
-            } else if keeps {
+            }
+            if keeps {
+                // Also the first heartbeat after a restart, which this vitals
+                // service takes up again with no change of head.
                 self.touch_head(&subject, &session_id, now);
             }
         }
@@ -1534,7 +1539,9 @@ impl VitalsService {
             .flatten()
             .find(|v| truthy(Some(v)));
         let age = parse_ns(last).map_or(f64::INFINITY, |t| seconds(now - t));
-        if age >= self.settings.lapse_seconds() / 3.0 {
+        // At most one journal line per agent per interval; a restart allows
+        // that much (`head_condition`).
+        if age >= self.settings.interval {
             self.lineage.touch_head(did, session_id, &iso(now));
         }
     }

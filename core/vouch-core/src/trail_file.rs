@@ -11,10 +11,16 @@
 //!
 //! A writer takes the same lock on the file as the Python writer (`flock` on
 //! Linux and macOS), and the lock file `<trail>.lock` that Python and Node
-//! take too, so programs in different languages can share one trail.
+//! take too, so programs in different languages can share one trail. What
+//! holds when a writer stops part way, or loses its lock, is at [`Turn`].
 //! Keep the trail on a local disk, in a folder only its writer can change: a
 //! network drive may ignore the lock, and only the last part of the path is
 //! checked for a link.
+//!
+//! When a trail is opened while a copy is being put in its place, its last line
+//! is not certain yet: the copy may lack it. Until this writer's first append,
+//! that one line may differ, and no other. Who can write to the folder could
+//! put a copy file there to cause this. A signed head is what proves the trail.
 
 use std::fs::{File, Metadata, OpenOptions, TryLockError};
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Seek, SeekFrom, Write};
@@ -99,7 +105,24 @@ fn open_json(request: &Value) -> Result<Value> {
     };
     let marks: Vec<u64> = head.iter().map(|h| h.count).collect();
 
-    let (scan, identity, seen, exists, tail) = match open_existing(&path, false)? {
+    let mut unsettled = false;
+    let read = read_settled(&path, |file| {
+        let meta = file
+            .metadata()
+            .map_err(|e| io_refusal("look at", &path, &e))?;
+        check_owned(&meta, &path)?;
+        let scan = scan(file, &marks, u64::MAX)?;
+        let tail = tail_of(file, scan.size, &path)?;
+        let after = file
+            .metadata()
+            .map_err(|e| io_refusal("look at", &path, &e))?;
+        let seen = match after.len() == scan.size {
+            true => fingerprint(&after),
+            false => None,
+        };
+        Ok((scan, identity(&after), seen, true, tail))
+    })?;
+    let (scan, identity, seen, exists, tail) = match read {
         None => (
             Scan::empty(marks.len()),
             None,
@@ -107,23 +130,9 @@ fn open_json(request: &Value) -> Result<Value> {
             false,
             LastLine::of(b""),
         ),
-        Some(file) => {
-            let held = Held::shared(&file)?;
-            let meta = file
-                .metadata()
-                .map_err(|e| io_refusal("look at", &path, &e))?;
-            check_writable(&meta, &path)?;
-            let scan = scan(&file, &marks, u64::MAX)?;
-            let tail = tail_of(&file, scan.size, &path)?;
-            let after = file
-                .metadata()
-                .map_err(|e| io_refusal("look at", &path, &e))?;
-            drop(held);
-            let seen = match after.len() == scan.size {
-                true => fingerprint(&after),
-                false => None,
-            };
-            (scan, identity(&after), seen, true, tail)
+        Some((read, settled)) => {
+            unsettled = !settled;
+            read
         }
     };
 
@@ -152,6 +161,13 @@ fn open_json(request: &Value) -> Result<Value> {
         }
     };
 
+    // The last line may be one that the copy lacks. What a signed head covers
+    // is not in doubt.
+    let mut opened = scan.chain.clone();
+    unsettled = unsettled && proven < scan.chain.count;
+    if unsettled {
+        opened = scan.before.clone();
+    }
     let tracked = Tracked {
         path,
         exists,
@@ -162,7 +178,8 @@ fn open_json(request: &Value) -> Result<Value> {
         last: LastLine::of(&scan.last),
         tail,
         chain: scan.chain.clone(),
-        opened: scan.chain.clone(),
+        opened,
+        unsettled,
     };
     Ok(json!({
         "file": tracked.to_text(),
@@ -173,12 +190,13 @@ fn open_json(request: &Value) -> Result<Value> {
 
 /// `{"file", "entry", "sync"?}` to `{"file", "line", "entryHash", "state"}`.
 ///
-/// In order: open without following a link (and make the file only if it was
-/// not there at open), lock, check it is a regular file with one link and
-/// this user as owner, check it is the file that was opened, check nothing
+/// In order: take a [`Turn`], open without following a link (and make the
+/// file only if it was not there at open), lock, check it is a regular file
+/// with one link and this user as owner, check nothing
 /// changed since this writer left it (or check only what other writers added
 /// after this writer's last line, or read it all again and find this writer's
-/// chain at its start), write one line, sync, and check the size. With
+/// chain at its start), write one line, sync, check the size, and check that
+/// the turn was this writer's to the end; else it takes another. With
 /// `"sync": false` the line is handed to the system without waiting for the
 /// disk: a power cut may then lose the last entries, never break the chain.
 /// The first time this writer writes to a file that was not there at open,
@@ -205,26 +223,74 @@ fn append_json(request: &Value) -> Result<Value> {
     // refused leaves nothing behind.
     build_line(&tracked.chain, entry)?;
 
-    let lock = LockFile::take(&tracked.path, sync)?;
-    let file = open_for_append(&tracked)?;
-    let held = Held::exclusive(&file)?;
-    // The file is new to this writer, and still empty or as another writer
-    // left it. Its folder entry is saved first, so a failure here leaves
-    // nothing of this entry behind, and the next try saves it again.
-    let written = match tracked.exists {
-        true => append_locked(&mut tracked, &file, entry, sync),
-        false => sync_folder(&tracked.path)
-            .and_then(|()| append_locked(&mut tracked, &file, entry, sync)),
+    let start = Instant::now();
+    let mut wrote = None;
+    let (line, entry_hash) = loop {
+        let mut next = tracked.clone();
+        if let Some(done) = append_in_turn(&mut next, entry, sync, &mut wrote)? {
+            tracked = next;
+            break done;
+        }
+        if start.elapsed() >= LOCK_WAIT {
+            let end = match wrote {
+                None => "Nothing was written. Try again",
+                Some(_) => {
+                    "This entry is not counted as recorded. Open the trail again to see \
+                     whether it is there"
+                }
+            };
+            return refuse(format!(
+                "other programs keep taking over the audit trail {}. {end}",
+                shown(&tracked.path)
+            ));
+        }
     };
-    drop(held);
-    drop(lock);
-    let (line, entry_hash) = written?;
     Ok(json!({
         "file": tracked.to_text(),
         "line": line,
         "entryHash": entry_hash,
         "state": audit_trail::state_json(&tracked.chain),
     }))
+}
+
+/// The line a writer wrote before it lost its turn.
+struct Wrote {
+    /// How many entries the trail holds with it.
+    count: u64,
+    line: String,
+    hash: String,
+}
+
+/// One turn at an append: the line and its hash, or None when another program
+/// took the turn over. `wrote` is what a turn that was lost had written: the
+/// next one looks for it before it writes.
+fn append_in_turn(
+    tracked: &mut Tracked,
+    entry: &Value,
+    sync: bool,
+    wrote: &mut Option<Wrote>,
+) -> Result<Option<(String, String)>> {
+    let Some(turn) = Turn::take(&tracked.path, sync)? else {
+        return Ok(None);
+    };
+    let written = (|| {
+        let file = open_for_append(tracked)?;
+        let _held = Held::exclusive(&file)?;
+        if turn.lost()? {
+            return Ok(None);
+        }
+        // The file is new to this writer, and still empty or as another writer
+        // left it. Its folder entry is saved first, so a failure here leaves
+        // nothing of this entry behind, and the next try saves it again.
+        if !tracked.exists {
+            sync_folder(&tracked.path)?;
+        }
+        append_locked(tracked, &file, entry, sync, wrote).map(Some)
+    })();
+    match turn.lost()? {
+        true => Ok(None),
+        false => written,
+    }
 }
 
 /// `{"path", "signedHead"?, "publicKey"?, "mldsaPublicKey"?,
@@ -243,16 +309,15 @@ fn read_json(request: &Value) -> Result<Value> {
     let members = object(request, &HEAD_MEMBERS)?;
     let path = path_member(members)?;
     let head = audit_trail::head_member(members)?;
-    let file = open_existing(&path, false)?.ok_or_else(|| {
+    let read = read_settled(&path, |file| {
+        read_trail(file, head.as_ref(), MAX_TRAIL_BYTES)
+    })?;
+    let ((check, text), _) = read.ok_or_else(|| {
         refused(format!(
             "there is no trail file at {path}",
             path = shown(&path)
         ))
     })?;
-    let held = Held::shared(&file)?;
-    let read = read_trail(&file, head.as_ref(), MAX_TRAIL_BYTES);
-    drop(held);
-    let (check, text) = read?;
     let left_out = matches!(text, Kept::LeftOut);
     let mut answer = audit_trail::check_answer(&check);
     answer["text"] = match (text, check.malformed_line) {
@@ -343,42 +408,65 @@ fn read_trail(
 fn truncate_torn_tail_json(request: &Value) -> Result<Value> {
     let members = object(request, &["fn", "path"])?;
     let path = path_member(members)?;
-    let file = open_existing(&path, true)?.ok_or_else(|| {
-        refused(format!(
-            "there is no trail file at {path}",
-            path = shown(&path)
-        ))
-    })?;
-    let _lock = LockFile::take(&path, true)?;
-    let held = Held::exclusive(&file)?;
+    // A file that is not there is refused before a lock is made next to it.
+    open_to_cut(&path)?;
+    let start = Instant::now();
+    let mut before = 0;
+    loop {
+        if let Some(turn) = Turn::take(&path, true)? {
+            let removed = cut_in_turn(&path, &turn);
+            if !turn.lost()? {
+                // What a turn that was lost took off may be off already.
+                let removed = removed?;
+                return Ok(json!({ "removed": if removed == 0 { before } else { removed } }));
+            }
+            before = removed.unwrap_or(before);
+        }
+        if start.elapsed() >= LOCK_WAIT {
+            return refuse(format!(
+                "other programs keep taking over the audit trail {}. Try again",
+                shown(&path)
+            ));
+        }
+    }
+}
+
+fn open_to_cut(path: &str) -> Result<File> {
+    open_existing(path, true)?
+        .ok_or_else(|| refused(format!("there is no trail file at {}", shown(path))))
+}
+
+/// The part of `truncateTornTail` done in a turn: how many bytes it took off.
+fn cut_in_turn(path: &str, turn: &Turn) -> Result<u64> {
+    let file = open_to_cut(path)?;
+    let _held = Held::exclusive(&file)?;
+    if turn.lost()? {
+        return Ok(0);
+    }
     let meta = file
         .metadata()
-        .map_err(|e| io_refusal("look at", &path, &e))?;
-    check_writable(&meta, &path)?;
+        .map_err(|e| io_refusal("look at", path, &e))?;
+    check_writable(&meta, path)?;
     let size = meta.len();
-    let (cut, fragment) = last_fragment(&file, size, &path)?;
+    let (cut, fragment) = last_fragment(&file, size, path)?;
     if fragment.is_empty() {
-        return Ok(json!({ "removed": 0 }));
+        return Ok(0);
     }
-    let removed = match judge_fragment(&fragment) {
-        Tail::Keep => 0,
+    match judge_fragment(&fragment) {
+        Tail::Keep => Ok(0),
         Tail::Remove => {
             check_before_cut(&file, cut, &fragment)?;
             file.set_len(cut)
                 .and_then(|()| file.sync_all())
-                .map_err(|e| io_refusal("cut", &path, &e))?;
-            size - cut
+                .map_err(|e| io_refusal("cut", path, &e))?;
+            Ok(size - cut)
         }
-        Tail::Unsure => {
-            return refuse(
-                "the last line of the trail file is whole text that this library cannot \
-                 read as an entry or as a cut line. Nothing was removed: look at the file \
-                 and fix it by hand",
-            )
-        }
-    };
-    drop(held);
-    Ok(json!({ "removed": removed }))
+        Tail::Unsure => refuse(
+            "the last line of the trail file is whole text that this library cannot \
+             read as an entry or as a cut line. Nothing was removed: look at the file \
+             and fix it by hand",
+        ),
+    }
 }
 
 /// How every line a writer writes begins.
@@ -457,6 +545,10 @@ struct Tracked {
     /// Where the chain stood at open. A file that no longer holds it was
     /// rewritten.
     opened: ChainState,
+    /// Whether a copy was still being put in the trail's place when the trail
+    /// was read at open. Then `opened` stands before the last line, and the
+    /// first append takes the file as it is after that line.
+    unsettled: bool,
 }
 
 /// The members of the `"file"` text, all of them required.
@@ -476,6 +568,7 @@ const FILE_TEXT_MEMBERS: &[&str] = &[
     "head",
     "openedCount",
     "openedHead",
+    "unsettled",
 ];
 
 impl Tracked {
@@ -496,6 +589,7 @@ impl Tracked {
             "head": self.chain.head,
             "openedCount": self.opened.count,
             "openedHead": self.opened.head,
+            "unsettled": self.unsettled,
         })
         .to_string()
     }
@@ -564,6 +658,7 @@ impl Tracked {
                 count: number("openedCount")?,
                 head: hash("openedHead")?,
             },
+            unsettled: flag("unsettled")?,
         };
         if !tracked.fits_together() {
             return Err(bad());
@@ -578,6 +673,7 @@ impl Tracked {
             && empty_is_genesis(&self.opened)
             && self.opened.count <= self.chain.count
             && (self.opened.count != self.chain.count || self.opened.head == self.chain.head)
+            && (!self.unsettled || self.opened.count + 1 == self.chain.count)
             && self.last.len <= self.size
             && self.tail.len == self.size.min(TAIL_BYTES)
             && self.last.len <= MAX_TRAIL_BYTES
@@ -666,12 +762,13 @@ fn open_for_append(tracked: &Tracked) -> Result<File> {
 }
 
 /// The part of an append done under the file's lock. On a yes, `tracked` is
-/// where the file now stands.
+/// where the file now stands. `wrote` is what a turn that was lost had written.
 fn append_locked(
     tracked: &mut Tracked,
     file: &File,
     entry: &Value,
     sync: bool,
+    wrote: &mut Option<Wrote>,
 ) -> Result<(String, String)> {
     let path = tracked.path.clone();
     let look = |file: &File| {
@@ -681,16 +778,19 @@ fn append_locked(
     let meta = look(file)?;
     check_writable(&meta, &path)?;
     let id = identity(&meta);
-    if tracked.exists && tracked.identity.is_some() && tracked.identity != id {
-        return refuse(format!(
-            "the trail file {path} was replaced: the path no longer names the file this \
-             writer opened",
-            path = shown(&path)
-        ));
+    if let Some(mine) = wrote {
+        // Is the line in the file that is there now?
+        let at = read_again(tracked, file, mine.count)?;
+        if at.as_deref() == Some(mine.hash.as_str()) {
+            tracked.exists = true;
+            tracked.identity = id;
+            tracked.seen = None;
+            return Ok((mine.line.clone(), mine.hash.clone()));
+        }
+    } else if !unchanged(tracked, file, &meta)? && !read_tail(tracked, file, &meta)? {
+        read_again(tracked, file, 0)?;
     }
-    if !unchanged(tracked, file, &meta)? && !read_tail(tracked, file, &meta)? {
-        read_again(tracked, file)?;
-    }
+    tracked.unsettled = false;
     if look(file)?.len() != tracked.size {
         return refuse(format!(
             "another program wrote to {path} without taking its lock, so nothing was written",
@@ -705,6 +805,11 @@ fn append_locked(
     }
     bytes.extend_from_slice(line.as_bytes());
     bytes.push(b'\n');
+    *wrote = Some(Wrote {
+        count: next.count,
+        line: line.clone(),
+        hash: next.head.clone(),
+    });
     write_and_sync(file, tracked.size, &bytes, &path, sync)?;
 
     let after = look(file)?;
@@ -774,21 +879,32 @@ fn is_last_entry(line: &[u8], chain: &ChainState) -> bool {
 /// Read the whole file again and take on what other writers added, but only
 /// when it still holds this writer's chain at its start: the entry at this
 /// writer's count carries this writer's head, and the head seen at open is
-/// still there. A file that was cut, rewritten or forked is refused.
-fn read_again(tracked: &mut Tracked, file: &File) -> Result<()> {
-    let mine = tracked.chain.count;
+/// still there. A file that was cut, rewritten or forked is refused. Gives the
+/// head the file has after `also` entries.
+///
+/// When the trail was opened while a copy was being put in its place, the last
+/// line read then may be missing from the copy: a writer that stood still wrote
+/// it late, and it was never counted as recorded. This writer has added nothing
+/// after it, so the file must hold every line before that one.
+fn read_again(tracked: &mut Tracked, file: &File, also: u64) -> Result<Option<String>> {
     let opened = tracked.opened.count;
-    let scan = scan(file, &[mine, opened], u64::MAX)?;
+    let must_hold = match tracked.unsettled {
+        true => tracked.opened.clone(),
+        false => tracked.chain.clone(),
+    };
+    let mine = must_hold.count;
+    let mut scan = scan(file, &[mine, opened, also], u64::MAX)?;
     if scan.chain.count < mine {
         return refuse(format!(
-            "the audit trail file was truncated: it holds {} entries, this writer holds {mine}",
+            "the audit trail file was truncated: it holds {} entries, this writer holds {mine}. \
+             {LOOK_FIRST}",
             scan.chain.count
         ));
     }
-    if mine > 0 && scan.at[0].as_deref() != Some(tracked.chain.head.as_str()) {
+    if mine > 0 && scan.at[0].as_deref() != Some(must_hold.head.as_str()) {
         return refuse(format!(
             "the audit trail file was rewritten or forked: entry {} no longer carries this \
-             writer's head hash",
+             writer's head hash. {LOOK_FIRST}",
             mine - 1
         ));
     }
@@ -800,8 +916,13 @@ fn read_again(tracked: &mut Tracked, file: &File) -> Result<()> {
     tracked.last = LastLine::of(&scan.last);
     tracked.tail = tail_of(file, scan.size, &tracked.path)?;
     tracked.chain = scan.chain;
-    Ok(())
+    tracked.unsettled = false;
+    Ok(scan.at[2].take())
 }
+
+/// What a person can do about a file that does not hold this writer's chain.
+const LOOK_FIRST: &str =
+    "Nothing was written. Look at the file, and open the trail again if it is the right one";
 
 /// Take on what other writers added after this writer's last line, checking
 /// only those bytes, when the file still ends where this writer left it: the
@@ -910,6 +1031,8 @@ fn write_and_sync(file: &File, size: u64, bytes: &[u8], path: &str, sync: bool) 
 /// What a pass over a file found.
 struct Scan {
     chain: ChainState,
+    /// Where the chain stood before the last entry read.
+    before: ChainState,
     /// How many bytes were read.
     size: u64,
     ends_newline: bool,
@@ -921,11 +1044,13 @@ struct Scan {
 
 impl Scan {
     fn empty(marks: usize) -> Self {
+        let start = ChainState {
+            count: 0,
+            head: audit_trail::GENESIS_HASH.into(),
+        };
         Scan {
-            chain: ChainState {
-                count: 0,
-                head: audit_trail::GENESIS_HASH.into(),
-            },
+            chain: start.clone(),
+            before: start,
             size: 0,
             ends_newline: true,
             last: Vec::new(),
@@ -1003,7 +1128,7 @@ fn scan_from(file: &File, from: u64, chain: ChainState, marks: &[u64], end: u64)
         if next.count != found.chain.count + 1 || !audit_trail::is_hash(&next.head) {
             return refuse("the trail rules gave back a chain state that does not follow");
         }
-        found.chain = next;
+        found.before = std::mem::replace(&mut found.chain, next);
         for (mark, at) in marks.iter().zip(found.at.iter_mut()) {
             if *mark == found.chain.count {
                 *at = Some(found.chain.head.clone());
@@ -1210,7 +1335,6 @@ impl LockFile {
     fn take(trail: &str, sync: bool) -> Result<Self> {
         let path = format!("{trail}.lock");
         let me = format!("{}@{}", std::process::id(), host_name());
-        sweep_leftovers(&path);
         let start = Instant::now();
         loop {
             match make_lock(&path, &me, sync) {
@@ -1231,6 +1355,223 @@ impl LockFile {
             std::thread::sleep(Duration::from_millis(20) + lock_pause());
         }
     }
+}
+
+/// One writer's turn at the trail: its lock, and a file next to it,
+/// `<trail>.lock.turn.<pid>.<hex>`, that is there for as long as the turn is.
+///
+/// Why the order of the steps matters. A lock says who may write, but it can go
+/// while its writer stands still: two writers may clear one old lock, or a
+/// person deletes it. So a writer does this:
+///
+/// 1. take the lock;
+/// 2. make its turn file;
+/// 3. look for the turn files of others. There is one only when another turn
+///    was not brought to its end. Then write a mark in it, delete the copy
+///    that turn was making (`.copy.` in place of `.turn.`), make a copy of the
+///    trail, move that over the trail, and only then delete the marked file;
+/// 4. open the trail, and see that its own turn file has no mark;
+/// 5. read, and write its line at the end;
+/// 6. see that its turn file has no mark. Only then is the line recorded;
+/// 7. delete its turn file, then its lock.
+///
+/// A writer that stood still finds its turn file marked or gone, whatever step
+/// it was at. What it still writes goes to the old file, which nobody reads any
+/// more, so it can add nothing to the trail and take nothing off. It takes
+/// another turn and looks first whether the copy has its line. A copy that is
+/// late cannot be moved over the trail, because it is gone.
+///
+/// A turn file is deleted only by its own writer, when it writes no more, or
+/// once the trail is a copy. So whoever looks finds every writer that may still
+/// have the trail open to write.
+/// A lock is never put back once it was taken away.
+struct Turn {
+    file: String,
+    copy: String,
+    /// Last, so it is let go after the turn file is deleted.
+    lock: LockFile,
+}
+
+impl Turn {
+    /// Take a turn. None when another program took it over.
+    fn take(trail: &str, sync: bool) -> Result<Option<Self>> {
+        let lock = LockFile::take(trail, sync)?;
+        let file = own_name(&lock.path, "turn");
+        create_lock_part(&file).map_err(|e| io_refusal("make the turn file of", trail, &e))?;
+        let copy = file.replacen(
+            &format!("{}.turn.", lock.path),
+            &format!("{}.copy.", lock.path),
+            1,
+        );
+        let turn = Turn { file, copy, lock };
+        let others = turn.others().map_err(|e| {
+            refused(format!(
+                "could not look through the folder of the trail file {} ({}). Nothing was written",
+                shown(trail),
+                e.kind()
+            ))
+        })?;
+        let Some((first, _)) = others.first() else {
+            return Ok(Some(turn));
+        };
+        match turn.replace_trail(trail, &others) {
+            Ok(true) => {}
+            Ok(false) => return Ok(None),
+            Err(e) if e.kind() == ErrorKind::NotFound || in_use(&e) || turn.lost()? => {
+                std::thread::sleep(Duration::from_millis(20));
+                return Ok(None);
+            }
+            Err(e) => return Err(unfinished(trail, first, &e)),
+        }
+        for (other, _) in &others {
+            let _ = std::fs::remove_file(other);
+        }
+        Ok(Some(turn))
+    }
+
+    /// Step 3, up to the move. False when this turn is lost.
+    fn replace_trail(
+        &self,
+        trail: &str,
+        others: &[(std::path::PathBuf, String)],
+    ) -> io::Result<bool> {
+        let gone = |e: io::Error| match e.kind() {
+            ErrorKind::NotFound => Ok(()),
+            _ => Err(e),
+        };
+        for (other, copy) in others {
+            let mut options = OpenOptions::new();
+            options.write(true);
+            no_follow(&mut options);
+            options
+                .open(other)
+                .and_then(|mut file| file.write_all(b"x"))
+                .or_else(gone)?;
+            std::fs::remove_file(copy).or_else(gone)?;
+        }
+        self.copy_over(trail)
+    }
+
+    /// Whether another program took this turn over.
+    fn lost(&self) -> Result<bool> {
+        match std::fs::symlink_metadata(&self.file) {
+            Ok(meta) => Ok(meta.len() > 0),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(true),
+            Err(e) => Err(io_refusal("look at the turn file of", &self.lock.path, &e)),
+        }
+    }
+
+    /// The turn files of others, each with the name of its copy. Deletes the
+    /// other files that writers left next to the lock, once they are a minute old.
+    fn others(&self) -> io::Result<Vec<(std::path::PathBuf, String)>> {
+        let lock = std::path::Path::new(&self.lock.path);
+        let folder = folder_of(lock);
+        let base = name_of(lock);
+        let mine = name_of(std::path::Path::new(&self.file));
+        let mut others = Vec::new();
+        for entry in std::fs::read_dir(folder)? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Some(end) = name_after(&name, &base) else {
+                continue;
+            };
+            if is_leftover_end(end, ".turn.") {
+                if name != mine {
+                    let copy = format!("{}{}", self.lock.path, end.replacen("turn", "copy", 1));
+                    others.push((entry.path(), copy));
+                }
+            } else if [".new.", ".stale.", ".copy."]
+                .iter()
+                .any(|kind| is_leftover_end(end, kind))
+            {
+                sweep(&entry.path());
+            }
+        }
+        Ok(others)
+    }
+
+    /// Copy the trail and move the copy over it, if there is a trail. False
+    /// when this turn is lost.
+    fn copy_over(&self, trail: &str) -> io::Result<bool> {
+        let refusal = |e: CoreError| io::Error::other(e.to_string());
+        let Some(mut from) = open_existing(trail, false).map_err(refusal)? else {
+            return Ok(true);
+        };
+        let meta = from.metadata()?;
+        let mut to = create_lock_part(&self.copy)?;
+        // Who takes this turn over marks it first, and then deletes the copy:
+        // one made after that is seen here, one made before is gone when it is
+        // moved.
+        if self.lost().map_err(refusal)? {
+            return Ok(false);
+        }
+        let mut last = [b'\n'];
+        let mut size = 0;
+        // A line that is being written at this moment is there in full soon.
+        for _ in 0..20 {
+            size += io::copy(&mut from, &mut to)?;
+            if size > 0 {
+                read_at(&from, size - 1, &mut last)?;
+            }
+            if last == [b'\n'] {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{fchown, MetadataExt};
+            if to.metadata()?.gid() != meta.gid() {
+                let _ = fchown(&to, None, Some(meta.gid()));
+            }
+        }
+        to.set_permissions(meta.permissions())?;
+        to.sync_all()?;
+        drop((from, to));
+        std::fs::rename(&self.copy, trail)?;
+        sync_folder(trail).map_err(refusal)?;
+        Ok(true)
+    }
+}
+
+fn unfinished(trail: &str, left: &std::path::Path, e: &io::Error) -> CoreError {
+    refused(format!(
+        "a program stopped while it wrote to the audit trail {}, and its turn could not \
+         be brought to an end ({}). Nothing was written. Try again; if this stays, and no \
+         program is writing the trail, delete {}",
+        shown(trail),
+        match e.kind() {
+            ErrorKind::Other => e.to_string(),
+            kind => kind.to_string(),
+        },
+        shown(left.to_string_lossy())
+    ))
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        for file in [&self.copy, &self.file] {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+}
+
+/// Whether a file could not be moved because a program has it open, which
+/// only Windows refuses.
+fn in_use(error: &io::Error) -> bool {
+    cfg!(windows) && matches!(error.raw_os_error(), Some(5 | 32))
+}
+
+fn folder_of(file: &std::path::Path) -> &std::path::Path {
+    match file.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => std::path::Path::new("."),
+    }
+}
+
+fn name_of(file: &std::path::Path) -> String {
+    let name = file.file_name().unwrap_or_default();
+    name.to_string_lossy().into_owned()
 }
 
 /// How long a release keeps trying to delete the lock.
@@ -1303,7 +1644,8 @@ fn make_lock(path: &str, me: &str, sync: bool) -> io::Result<bool> {
     let _ = std::fs::remove_file(&own);
     match linked {
         Ok(()) => return Ok(true),
-        Err(e) if busy(&e, path) => return Ok(false),
+        // Its own file is gone when it stood still for a minute: try again.
+        Err(e) if busy(&e, path) || e.kind() == ErrorKind::NotFound => return Ok(false),
         Err(e) if e.kind() == ErrorKind::PermissionDenied || no_links(&e) => {}
         Err(e) => return Err(e),
     }
@@ -1344,53 +1686,41 @@ fn no_links(error: &io::Error) -> bool {
     }
 }
 
-/// Delete this user's `<lock>.new.*` and `<lock>.stale.*` files left by a
-/// writer that stopped part way, once they are a minute old.
-fn sweep_leftovers(path: &str) {
-    let lock = std::path::Path::new(path);
-    let folder = match lock.parent() {
-        Some(p) if !p.as_os_str().is_empty() => p,
-        _ => std::path::Path::new("."),
-    };
-    let Some(base) = lock.file_name().and_then(|n| n.to_str()) else {
+/// Delete a file that is left of a lock, once it is a minute old and only
+/// when it is this user's.
+fn sweep(path: &std::path::Path) {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
         return;
     };
-    let Ok(entries) = std::fs::read_dir(folder) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else { continue };
-        if !name.strip_prefix(base).is_some_and(is_leftover_end) {
-            continue;
-        }
-        let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
-            continue;
-        };
-        if !meta.is_file() || !owned_by_me(&meta) {
-            continue;
-        }
-        let old = meta
-            .modified()
-            .ok()
-            .and_then(|m| m.elapsed().ok())
-            .is_some_and(|e| e >= ORPHAN_AGE);
-        if old {
-            let _ = std::fs::remove_file(entry.path());
-        }
+    let age = meta.modified().ok().and_then(|m| m.elapsed().ok());
+    if meta.is_file() && owned_by_me(&meta) && age.is_some_and(|age| age >= ORPHAN_AGE) {
+        let _ = std::fs::remove_file(path);
     }
 }
 
-/// Whether `end` is how writers end the names of their part-made and moved
-/// lock files: `.new.<pid>.<hex>` or `.stale.<pid>.<hex>`.
-fn is_leftover_end(end: &str) -> bool {
-    let Some(rest) = end
-        .strip_prefix(".new.")
-        .or_else(|| end.strip_prefix(".stale."))
-    else {
-        return false;
-    };
-    let Some((pid, tag)) = rest.split_once('.') else {
+/// What follows `name` in the file name `found`. On a Mac and on Windows
+/// `Limits.json` and `limits.json` are one file, so the case of `name` does
+/// not count there. What follows it is given as it is: the programs write it
+/// themselves, always in small letters, so a file whose random digits are
+/// capitals is not one of theirs and stays, on every system.
+pub(crate) fn name_after<'a>(found: &'a str, name: &str) -> Option<&'a str> {
+    match cfg!(any(windows, target_os = "macos")) {
+        true => after_any_case(found, name),
+        false => found.strip_prefix(name),
+    }
+}
+
+fn after_any_case<'a>(found: &'a str, name: &str) -> Option<&'a str> {
+    let whole = found.to_lowercase();
+    let end = whole.strip_prefix(&name.to_lowercase())?;
+    found.get(found.len().checked_sub(end.len())?..)
+}
+
+/// Whether `end` is how writers end the names of the files they make next to
+/// a lock: `<kind><pid>.<hex>`, where the kind is `.new.`, `.stale.` or
+/// `.turn.`.
+fn is_leftover_end(end: &str, kind: &str) -> bool {
+    let Some((pid, tag)) = end.strip_prefix(kind).and_then(|rest| rest.split_once('.')) else {
         return false;
     };
     !pid.is_empty()
@@ -1508,10 +1838,9 @@ fn lock_owner(text: &str) -> Option<(u32, &str)> {
 
 /// Clear a lock that names a program on this computer that has ended, and
 /// say whether it was cleared. The lock is moved to a name of its own first,
-/// and removed only if the moved file still holds the same text: a live
-/// writer's lock moved in between is put back, by a link that never replaces
-/// a lock that is there. A lock of another computer, or one this user cannot
-/// read, is refused at once. Ok(false) means wait. A
+/// so its name is free at once. It is never put back: when another writer took
+/// the lock in between, that writer's [`Turn`] is over, and it takes another.
+/// A lock of another computer, or one this user cannot read, is refused at once. Ok(false) means wait. A
 /// lock with no owner in it (a writer of a folder without links, part way
 /// through) is cleared only when it is a minute old.
 fn clear_stale_lock(path: &str) -> Result<bool> {
@@ -1540,13 +1869,8 @@ fn clear_stale_lock(path: &str) -> Result<bool> {
         // Gone already, or not ours to move (a shared folder): wait.
         return Ok(false);
     }
-    let same = lock_text(&moved).as_deref() == Some(text.as_str());
-    if !same {
-        // Another writer's live lock: put it back, unless a new one is there.
-        let _ = std::fs::hard_link(&moved, path);
-    }
     let _ = std::fs::remove_file(&moved);
-    Ok(same)
+    Ok(true)
 }
 
 #[cfg(unix)]
@@ -1714,11 +2038,79 @@ impl Drop for Held<'_> {
 /// anything else that is not a regular file is refused before it is opened,
 /// because opening a pipe can wait for ever. Where the system's flags are
 /// known, the open itself does not follow a link and does not wait, so a
-/// path swapped between the look and the open is refused too.
+/// path swapped between the look and the open is not followed either: it is
+/// looked at again.
 fn open_existing(path: &str, write: bool) -> Result<Option<File>> {
+    for _ in 0..OPEN_TRIES {
+        if let Some(opened) = open_once(path, write)? {
+            return Ok(opened);
+        }
+    }
+    refuse(format!(
+        "the audit trail path {path} changed while it was being opened; refusing it",
+        path = shown(path)
+    ))
+}
+
+/// How often a trail is read again while another program puts a copy in its
+/// place, and the pause before each.
+const READ_TRIES: usize = 100;
+const READ_PAUSE: Duration = Duration::from_millis(10);
+
+/// What `read` gives for the trail, or None when there is none, and whether no
+/// copy was being put in its place at the end. Reads again
+/// while another program puts a copy in the trail's place (see [`Turn`]). The
+/// file that was read may then hold a line that the copy lacks: one written
+/// late, by a writer that stood still.
+fn read_settled<T>(path: &str, read: impl Fn(&File) -> Result<T>) -> Result<Option<(T, bool)>> {
+    let mut left = READ_TRIES;
+    loop {
+        let Some(file) = open_existing(path, false)? else {
+            return Ok(None);
+        };
+        let held = Held::shared(&file)?;
+        let got = read(&file);
+        drop(held);
+        left -= 1;
+        let settled = !replaced(path, &file);
+        if settled || left == 0 {
+            return got.map(|got| Some((got, settled)));
+        }
+        std::thread::sleep(READ_PAUSE);
+    }
+}
+
+/// Whether another program is putting a copy in the trail's place, or has since
+/// `file` was opened. The order matters: a copy that is gone by the first look
+/// was moved over the trail, and the second look sees that.
+fn replaced(path: &str, file: &File) -> bool {
+    let trail = std::path::Path::new(path);
+    let lock = format!("{}.lock", name_of(trail));
+    let copied = std::fs::read_dir(folder_of(trail)).is_ok_and(|mut names| {
+        names.any(|entry| {
+            entry.is_ok_and(|entry| {
+                name_after(&entry.file_name().to_string_lossy(), &lock)
+                    .is_some_and(|end| is_leftover_end(end, ".copy."))
+            })
+        })
+    });
+    copied
+        || !matches!(
+            (std::fs::metadata(path), file.metadata()),
+            (Ok(now), Ok(read)) if same_file(&now, &read)
+        )
+}
+
+/// How often a file is opened again because the path named another one between
+/// the look and the open: a writer may move a copy over the trail (see
+/// [`Turn`]).
+const OPEN_TRIES: usize = 10;
+
+/// One try at [`open_existing`]: None when the path changed meanwhile.
+fn open_once(path: &str, write: bool) -> Result<Option<Option<File>>> {
     let before = match std::fs::symlink_metadata(path) {
         Ok(meta) => meta,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Some(None)),
         Err(e) => return Err(io_refusal("look at", path, &e)),
     };
     if before.file_type().is_symlink() {
@@ -1742,19 +2134,16 @@ fn open_existing(path: &str, write: bool) -> Result<Option<File>> {
     no_follow(&mut options);
     let file = match options.open(path) {
         Ok(file) => file,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Some(None)),
         Err(e) => return Err(io_refusal("open", path, &e)),
     };
     let after = file
         .metadata()
         .map_err(|e| io_refusal("look at", path, &e))?;
     if after.file_type().is_symlink() || !after.is_file() || !same_file(&before, &after) {
-        return refuse(format!(
-            "the audit trail path {path} changed while it was being opened; refusing it",
-            path = shown(path)
-        ));
+        return Ok(None);
     }
-    Ok(Some(file))
+    Ok(Some(Some(file)))
 }
 
 /// Make a new trail file, readable and writable by its owner only. None when
@@ -1774,7 +2163,7 @@ fn create_new(path: &str) -> Result<Option<File>> {
 /// Linux and macOS one link only, this user as its owner, and no write for the
 /// group or for others. Another name for the file, another owner or another
 /// user who may write could change it behind the writer's back.
-fn check_writable(meta: &Metadata, path: &str) -> Result<()> {
+fn check_owned(meta: &Metadata, path: &str) -> Result<()> {
     if !meta.is_file() {
         return refuse(format!(
             "the audit trail path {path} is not a regular file",
@@ -1784,7 +2173,7 @@ fn check_writable(meta: &Metadata, path: &str) -> Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        if meta.nlink() != 1 {
+        if meta.nlink() > 1 {
             return refuse(format!(
                 "the audit trail file {path} has more than one hard link; refusing it",
                 path = shown(path)
@@ -1803,6 +2192,20 @@ fn check_writable(meta: &Metadata, path: &str) -> Result<()> {
                 path = shown(path)
             ));
         }
+    }
+    Ok(())
+}
+
+/// [`check_owned`], and that the file still has a name: what is written to one
+/// that was deleted or replaced after it was opened is lost.
+fn check_writable(meta: &Metadata, path: &str) -> Result<()> {
+    check_owned(meta, path)?;
+    #[cfg(unix)]
+    if std::os::unix::fs::MetadataExt::nlink(meta) == 0 {
+        return refuse(format!(
+            "the audit trail file {path} was taken away while it was open, so nothing was written",
+            path = shown(path)
+        ));
     }
     Ok(())
 }
@@ -1993,6 +2396,25 @@ fn io_refusal(what: &str, path: &str, e: &io::Error) -> CoreError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_in_another_case_is_the_same_file_on_a_mac_and_on_windows() {
+        for (found, end) in [
+            ("limits.json.ab", Some(".ab")),
+            ("Limits.JSON.AB", Some(".AB")),
+            ("limits.json", Some("")),
+            ("limits.jso", None),
+        ] {
+            assert_eq!(after_any_case(found, "LIMITS.json"), end, "{found}");
+        }
+        assert_eq!(after_any_case("ÉTÉ.json.ab", "été.json"), Some(".ab"));
+        let one_file = cfg!(any(windows, target_os = "macos"));
+        assert_eq!(
+            name_after("Limits.json.ab", "limits.json").is_some(),
+            one_file
+        );
+        assert_eq!(name_after("limits.json.ab", "limits.json"), Some(".ab"));
+    }
 
     /// The open does not follow a link and does not wait on a pipe, in one
     /// step. This checks the flag values for this system.
@@ -2347,6 +2769,7 @@ mod tests {
                 count: 0,
                 head: audit_trail::GENESIS_HASH.into(),
             },
+            unsettled: false,
         };
         let text = tracked.to_text();
         let back = Tracked::from_text(&text).unwrap();

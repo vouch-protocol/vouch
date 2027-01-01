@@ -170,6 +170,8 @@ mod job_approval;
 mod job_count;
 pub mod job_counter;
 pub mod job_guard;
+#[cfg(feature = "std")]
+mod job_pass_agent;
 pub mod job_pass_issue;
 #[cfg(feature = "std")]
 mod job_pause;

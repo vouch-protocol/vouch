@@ -98,6 +98,16 @@ int openat64(int at, const char *path, int flags, ...) {
   step(path);
   return real(at, path, flags, mode);
 }
+int link(const char *from, const char *to) {
+  REAL(link);
+  step(to);
+  return real(from, to);
+}
+int linkat(int at, const char *from, int to_at, const char *to, int flags) {
+  REAL(linkat);
+  step(to);
+  return real(at, from, to_at, to, flags);
+}
 int unlink(const char *path) {
   REAL(unlink);
   step(path);

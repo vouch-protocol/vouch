@@ -139,8 +139,9 @@ index on startup (cached to `.index/`), and exposes:
   carries its signed credential in `metadata.vouchCredential`. Questions have
   the same 4000-character limit as `/chat`, and no action runs from here.
 - `GET /.well-known/did.json`: the agent's DID document.
-- `GET /.well-known/agent-card.json`: the agent's A2A agent card, signed at
-  sidecar startup with `sign_agent_card` and valid for 90 days. Set
+- `GET /.well-known/agent-card.json`: the agent's A2A agent card, signed by the
+  sidecar with `sign_agent_card` and valid for 30 days. The sidecar signs it
+  again when it is asked for and the credential is a day old. Set
   `VOUCH_A2A_URL` if the A2A endpoint is not
   `https://agent.vouch-protocol.com/a2a`.
 - `GET /healthz`: health probe (also checks the sidecar).

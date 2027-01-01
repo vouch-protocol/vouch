@@ -969,7 +969,7 @@ class FamilyWatch:
             return None, refused
         if not isinstance(read, dict) or _issuer(read) != _issuer(card):
             return None, (403, _no("not_the_owners_read"))
-        # The owner's keys: pinned, or the ML-DSA key its card names.
+        # The owner's keys: pinned, or the ones its DID document lists.
         rules = counter.owner_rules(card, counter.vitals)
         if rules is None:
             return None, (403, _no("not_the_owners_read"))

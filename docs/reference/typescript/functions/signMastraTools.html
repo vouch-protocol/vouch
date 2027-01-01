@@ -21,8 +21,9 @@ runs) is passed through, since nothing runs here.</p>
 <p>The target defaults to the granted target under a grant, else
 <code>'mastra:tool'</code>. The resource defaults to the JCS of the call's input,
 which a Vouch Protocol guard compares by default.</p>
-<p>Each call's credential carries one signature, Ed25519, when the signer is
-an <code>AgentIdentity</code> or a <code>Signer</code>.</p>
+<p>Each call's credential carries two proofs, Ed25519 and ML-DSA, when the
+signer is an <code>AgentIdentity</code> or a <code>Signer</code>, and the Ed25519 proof alone
+for a helper made with <code>agent.helper()</code> under its job card.</p>
 </div>
 <section class="tsd-panel">
 <h4>Type Parameters</h4>

@@ -155,7 +155,7 @@ export { safeFetchJson, safeFetchBytes, SafeFetchError } from './safe-fetch';
 export type { JsonFetcher, SafeFetchOptions } from './safe-fetch';
 export { isWeakEd25519Point, isStrictEd25519Signature } from './ed25519-strict';
 export { AgentIdentity } from './agent';
-export type { AgentCreateOptions, AgentVerifyOptions, SignedCall } from './agent';
+export type { AgentCardOptions, AgentCreateOptions, AgentVerifyOptions, SignedCall } from './agent';
 export { Credential } from './credential';
 // Help for refusals and errors: what to do next, in plain words. And the fixed
 // codes for a problem with a chain of grants and for a credential used twice.
@@ -188,6 +188,7 @@ export {
   callSpend,
   GRANT_EPOCH_KEY,
   checkAgentCard,
+  A2A_EXTENSION_URI,
   checkToolCall,
   HasuraWebhook,
 } from './guard/index';

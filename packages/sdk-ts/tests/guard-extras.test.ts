@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 import {
+  A2A_EXTENSION_URI,
   AgentIdentity,
   checkAgentCard,
   checkToolCall,
@@ -14,7 +15,6 @@ import {
   RevocationUnavailable,
   type GuardOptions,
 } from '../src';
-import { cardDigest } from '../src/guard/cards';
 
 beforeEach(() => void vi.spyOn(console, 'error').mockImplementation(() => {}));
 
@@ -134,12 +134,7 @@ describe('an amount asked for', () => {
 });
 
 describe('agent cards', () => {
-  const signed = async (card: Record<string, unknown>, agent: AgentIdentity) => ({
-    ...card,
-    vouchCredential: await agent.sign({
-      intent: { action: 'operate', target: card.url as string, resource: 'a2a:agent-card', cardDigest: cardDigest(card) },
-    }),
-  });
+  const signed = (card: object, agent: AgentIdentity) => agent.signAgentCard(card);
   const card = { name: 'Billing', url: 'https://agents.acme.example/a2a' };
 
   test('tampered, wrong key and replayed cards are refused; a refused one is not used up', async () => {
@@ -156,6 +151,49 @@ describe('agent cards', () => {
     for (const junk of [null, 'card', 7, []]) {
       expect((await checkAgentCard(guard, junk)).reason).toBe('credential not readable');
     }
+  });
+
+  test('a card is signed with and without the extension, and under a grant', async () => {
+    const [agent, company] = [await agentOf(), await agentOf()];
+    const guard = guardFor(agent.did!);
+    const declares = { ...card, capabilities: { extensions: [{ uri: A2A_EXTENSION_URI }] } };
+    for (const given of [card, declares]) {
+      const before = JSON.stringify(given);
+      const good = await agent.signAgentCard(given, { validSeconds: 60 });
+      expect((await checkAgentCard(guard, good)).allowed).toBe(true);
+      expect((await checkAgentCard(guard, { ...good, name: 'Other' })).allowed).toBe(false);
+      expect([JSON.stringify(given), 'vouchCredential' in good]).toEqual([before, given === card]);
+    }
+    const parentCredential = await company.delegate({
+      to: agent.did!,
+      action: 'operate',
+      target: card.url,
+      resource: 'a2a:agent-card',
+    });
+    const under = await agent.signAgentCard(card, { parentCredential });
+    const rooted = guardFor(company.did!, {}, { trust: { roots: [company.did] } });
+    expect((await checkAgentCard(rooted, under)).allowed).toBe(true);
+    const wider = { ...card, additionalInterfaces: [{ url: 'https://other.example/' }] };
+    await expect(agent.signAgentCard(wider, { parentCredential })).rejects.toThrow('https://other.example/');
+  });
+
+  test('the AgentCard of @a2a-js/sdk is signed as its server sends it', async (context) => {
+    // Where the library is installed. The name is the one that Mastra gives it.
+    const library = '@a2a-js/sdk-v1';
+    const a2a = await import(library).catch(() => undefined);
+    if (!a2a) return context.skip();
+    const agent = await agentOf();
+    const guard = guardFor(agent.did!);
+    const made = a2a.AgentCard.fromJSON({
+      name: 'Billing',
+      supportedInterfaces: [{ url: card.url, protocolBinding: 'JSONRPC', protocolVersion: '1.0' }],
+      capabilities: { streaming: false, extensions: [{ uri: A2A_EXTENSION_URI }] },
+      securitySchemes: { key: { apiKeySecurityScheme: { location: 'header', name: 'x-key' } } },
+    });
+    // Its server sends JSON.stringify of the card it is given.
+    const text = JSON.stringify(await agent.signAgentCard(made));
+    expect((await checkAgentCard(guard, text)).allowed).toBe(true);
+    expect((await checkAgentCard(guard, text.replace('Billing', 'Other'))).allowed).toBe(false);
   });
 
   test('a very deeply nested card is refused, not a crash', async () => {

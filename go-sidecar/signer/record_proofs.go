@@ -34,7 +34,9 @@ type RecordChecking struct {
 	// `vouch whoami --mldsa-key` prints it.
 	MLDSAPublicKey any
 	// RequirePostQuantum nil, the default, means true. Bool(false) reads a
-	// record with one signature, made with 5.0.0 or older.
+	// record with one signature, made with 5.0.0 or older. A second
+	// signature that is there must still hold under MLDSAPublicKey when it
+	// is given.
 	RequirePostQuantum *bool
 }
 

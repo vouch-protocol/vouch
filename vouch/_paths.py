@@ -8,7 +8,9 @@ the text alone too, and so do these.)
 """
 
 import os
+import sys
 from pathlib import Path
+from typing import Optional
 
 
 def path_as_written(path: str) -> str:
@@ -50,3 +52,18 @@ def path_as_found(path: str) -> str:
     if os.path.realpath(os.path.dirname(short) if name else short) == real:
         return short
     return os.path.join(real, name) if name else real
+
+
+def name_after(found: str, name: str) -> Optional[str]:
+    """What follows ``name`` in the file name ``found``, or None. On a Mac and
+    on Windows ``Limits.json`` and ``limits.json`` are one file, so the case of
+    ``name`` does not count there. What follows it is given as it is: the
+    programs write it themselves, always in small letters, so a file whose
+    random digits are capitals is not one of theirs and stays, on every system.
+    """
+    whole, start = found, name
+    if sys.platform in ("darwin", "win32"):
+        whole, start = found.lower(), name.lower()
+    if not whole.startswith(start):
+        return None
+    return found[len(found) - (len(whole) - len(start)) :]

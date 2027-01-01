@@ -45,6 +45,19 @@ public sealed class DelegateOptions
     public bool PostQuantum { get; init; } = true;
 }
 
+/// <summary>What <see cref="AgentIdentity.SignAgentCard"/> can also say.</summary>
+public sealed class AgentCardOptions
+{
+    /// <summary>The grant, or the grant chain, to sign under, as JSON. Left out, the card is signed under none: the one VOUCH_GRANT names is for calls.</summary>
+    public string? ParentCredential { get; init; }
+
+    /// <summary>How long the credential lasts. Left out, 30 days for a card that lists the extension (the most a guard takes by default), and the identity's own default for any other card.</summary>
+    public int? ValidSeconds { get; init; }
+
+    /// <summary>Sign the card with the post-quantum keys too. Default: true. False signs with the Ed25519 key alone.</summary>
+    public bool PostQuantum { get; init; } = true;
+}
+
 /// <summary>How <see cref="AgentIdentity.VerifyWithOptions"/> judges a credential.</summary>
 public sealed class AgentVerifyOptions
 {
@@ -215,8 +228,12 @@ public sealed partial class AgentIdentity
     private Func<byte[], byte[]>? _backend;
 
     // The grant chain this identity works under (root first), when it was made
-    // by Helper or as a replica: what it signs under when no parent credential is given.
+    // by Helper or as a replica, or was given its job card once: what it signs under when no
+    // parent credential is given.
     private JsonArray? _held;
+
+    // True for an identity Helper made while the job runs.
+    internal bool _isHelper;
 
     /// <summary>
     /// The identity this computer saved, the one <c>vouch init</c> made: the key
@@ -358,6 +375,36 @@ public sealed partial class AgentIdentity
         return Made(what, options.ValidSeconds, options.ReputationScore, options.ParentCredential, options.PostQuantum);
     }
 
+    /// <summary>
+    /// Sign an A2A Agent Card. <paramref name="card"/> is the card as JSON
+    /// text, as it will be served. What comes back is the card with this
+    /// identity's credential on it: in the extension
+    /// <see cref="Guard.A2AExtensionUri"/> when the card declares it, else as
+    /// its <c>vouchCredential</c>. Whoever receives it checks it with
+    /// <c>Guard.CheckAgentCard</c>.
+    /// </summary>
+    /// <exception cref="VouchException">An address in the card is not a plain https address, or does not belong to this identity. The message says which one, and what to do.</exception>
+    public string SignAgentCard(string card, AgentCardOptions? options = null)
+    {
+        options ??= new AgentCardOptions();
+        var request = new JsonObject { ["fn"] = "signCard", ["card"] = card, ["issuer"] = _did };
+        if (!string.IsNullOrEmpty(options.ParentCredential)) request["parentCredential"] = ParseGrant(options.ParentCredential!);
+        JsonNode asked;
+        try
+        {
+            asked = CardRule(request);
+        }
+        catch (VouchException e) when (e.Message.StartsWith("json error: ", StringComparison.Ordinal))
+        {
+            throw new VouchException(e.Message.Substring("json error: ".Length));
+        }
+        string credential = Made((JsonObject)asked["intent"]!.DeepClone(), options.ValidSeconds ?? asked["validSeconds"]?.GetValue<int>(), null, options.ParentCredential, options.PostQuantum, useHeld: false);
+        return CardRule(new JsonObject { ["fn"] = "signedCard", ["card"] = card, ["credential"] = ParseGrant(credential) })["card"]!.ToJsonString();
+    }
+
+    private static JsonNode CardRule(JsonObject request)
+        => JsonNode.Parse(GuardNative.GuardRules(System.Text.Encoding.UTF8.GetBytes(request.ToJsonString() + "\0")))!;
+
     // A whole number as a whole number, so the credential reads the same in every language.
     private static JsonNode Number(double value)
     {
@@ -392,14 +439,16 @@ public sealed partial class AgentIdentity
         }
     }
 
-    // Sign `sign` (the core's S): under the grant given or the one VOUCH_GRANT
-    // names, with this identity's key or with the function that holds it.
-    private string Made(JsonObject sign, int? validSeconds, int? reputationScore, string? parentCredential, bool postQuantum)
+    // Sign `sign` (the core's S): under the grant given, else the chain this
+    // identity holds, else the one VOUCH_GRANT names, with this identity's key
+    // or with the function that holds it. useHeld false: under the grant given
+    // or none, never one it holds or the one VOUCH_GRANT names.
+    private string Made(JsonObject sign, int? validSeconds, int? reputationScore, string? parentCredential, bool postQuantum, bool useHeld = true)
     {
         string? signed = null;
         try
         {
-            return signed = Signing(sign, validSeconds, reputationScore, parentCredential, postQuantum);
+            return signed = Signing(sign, validSeconds, reputationScore, parentCredential, postQuantum, useHeld);
         }
         finally
         {
@@ -410,7 +459,7 @@ public sealed partial class AgentIdentity
     private static string? Said(JsonObject sign, string name)
         => sign[name] is JsonValue value && value.TryGetValue(out string? text) ? text : null;
 
-    private string Signing(JsonObject sign, int? validSeconds, int? reputationScore, string? parentCredential, bool postQuantum)
+    private string Signing(JsonObject sign, int? validSeconds, int? reputationScore, string? parentCredential, bool postQuantum, bool useHeld)
     {
         sign["defaultValidSeconds"] = _defaultExpiry;
         if (validSeconds is int valid) sign["validSeconds"] = valid;
@@ -419,6 +468,7 @@ public sealed partial class AgentIdentity
         bool given = !string.IsNullOrEmpty(parentCredential);
         JsonNode? parent = given
             ? ParseGrant(parentCredential!)
+            : !useHeld ? null
             : _held?.DeepClone() ?? Store(new JsonObject { ["fn"] = "grant", ["did"] = _did })["parentCredential"]?.DeepClone();
         if (parent is not null) sign["parentCredential"] = parent.DeepClone();
         JsonNode credential;

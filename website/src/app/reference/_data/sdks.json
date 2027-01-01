@@ -144,7 +144,7 @@
             },
             {
               "signature": "public static string VerifyCapability(string paramsJson, Func<string, string?>? keyOf = null, Func<string, bool>? revoked = null)",
-              "summary": "May this chain of limited permissions do this action? The request is {\"chain\": [link text], \"context\": text, \"now\"?, \"clockSkewSeconds\"?, \"rootIssuer\"? | \"trustedRoot\"?, \"maxCaveats\"?}; the answer is {\"ok\", \"reason\"}. keyOf gives an issuer's keys: the JSON text {\"ed25519\": Multikey, \"mldsa\": Multikey}, or the Ed25519 Multikey alone for links with one signature, or null for none (a did:key then uses the key it holds). \"requirePostQuantum\": false reads links made with 5.0.0 or older. revoked says whether a link id or a DID is revoked; left out, nothing is. A lookup that throws refuses."
+              "summary": "May this chain of limited permissions do this action? The request is {\"chain\": [link text], \"context\": text, \"now\"?, \"clockSkewSeconds\"?, \"rootIssuer\"? | \"trustedRoot\"?, \"maxCaveats\"?}; the answer is {\"ok\", \"reason\"}. keyOf gives an issuer's key (a Multikey, or null for none: a did:key then uses the key it holds). revoked says whether a link id or a DID is revoked; left out, nothing is. A lookup that throws refuses."
             }
           ],
           "file": "sdks/dotnet/VouchCore/Accountability.cs"
@@ -155,9 +155,8 @@
           "summary": "A file where each line is chained to the one before, so a changed or missing line shows. Programs in every language can share one trail.",
           "members": [
             {
-              "signature": "public AuditTrail(string path, string? signedHead = null, string? publicKey = null, string? mldsaPublicKey = null, bool requirePostQuantum = true)",
-              "summary": "Open (a missing file is a new trail) and check every line. With a signed head and its signer's keys, the file must hold at least what the head covers. A head carries two signatures: give the signer's ML-DSA key (\"u\" Multikey) as mldsaPublicKey. requirePostQuantum false reads a head made with 5.0.0 or older. Both are new in 5.1.0.",
-              "newIn": "5.1.0"
+              "signature": "public AuditTrail(string path, string? signedHead = null, string? publicKey = null)",
+              "summary": "Open (a missing file is a new trail) and check every line. With a signed head and its signer's key, the file must hold at least what the head covers."
             },
             {
               "signature": "public string State",
@@ -172,9 +171,8 @@
               "summary": "Write one entry and return {\"line\", \"entryHash\", \"state\"}. The time is now unless given. An entry that is refused (a whole number past 64 bits, say) writes nothing."
             },
             {
-              "signature": "public string Verify(string? signedHead = null, string? publicKey = null, string? mldsaPublicKey = null, bool requirePostQuantum = true)",
-              "summary": "Read the file and check every line now.",
-              "newIn": "5.1.0"
+              "signature": "public string Verify(string? signedHead = null, string? publicKey = null)",
+              "summary": "Read the file and check every line now."
             },
             {
               "signature": "public string SignedHead(string signerJson)",
@@ -185,9 +183,8 @@
               "summary": "The whole trail as one signed document."
             },
             {
-              "signature": "public static string Read(string path, string? signedHead = null, string? publicKey = null, string? mldsaPublicKey = null, bool requirePostQuantum = true)",
-              "summary": "Check a trail you did not write: {\"ok\", \"reasons\", \"brokenAt\", \"state\", \"provenCount\", \"text\", ...}.",
-              "newIn": "5.1.0"
+              "signature": "public static string Read(string path, string? signedHead = null, string? publicKey = null)",
+              "summary": "Check a trail you did not write: {\"ok\", \"reasons\", \"brokenAt\", \"state\", \"provenCount\", \"text\", ...}."
             },
             {
               "signature": "public static string TruncateTornTail(string path)",
@@ -253,6 +250,27 @@
           "file": "sdks/dotnet/VouchCore/AgentIdentity.cs"
         },
         {
+          "name": "AgentCardOptions",
+          "kind": "class",
+          "summary": "What `AgentIdentity.SignAgentCard` can also say.",
+          "members": [
+            {
+              "signature": "public string? ParentCredential",
+              "summary": "The grant, or the grant chain, to sign under, as JSON. Left out, the card is signed under none: the one VOUCH_GRANT names is for calls."
+            },
+            {
+              "signature": "public int? ValidSeconds",
+              "summary": "How long the credential lasts. Left out, 30 days for a card that lists the extension (the most a guard takes by default), and the identity's own default for any other card."
+            },
+            {
+              "signature": "public bool PostQuantum",
+              "summary": "Sign the card with the post-quantum keys too. Default: true. False signs with the Ed25519 key alone."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/AgentIdentity.cs",
+          "newIn": "5.1.0"
+        },
+        {
           "name": "AgentVerifyOptions",
           "kind": "class",
           "summary": "How `AgentIdentity.VerifyWithOptions` judges a credential.",
@@ -312,6 +330,11 @@
             {
               "signature": "public string Delegate(string to, string action, string target, string resource, DelegateOptions? options = null)",
               "summary": "Give another agent (to, its DID) a permission: this action, at this service, on this and what is under it. Returns the grant, or under VOUCH_GRANT or the chain this identity holds (`Helper`) the whole chain, ready to hand on."
+            },
+            {
+              "signature": "public string SignAgentCard(string card, AgentCardOptions? options = null)",
+              "summary": "Sign an A2A Agent Card. card is the card as JSON text, as it will be served. What comes back is the card with this identity's credential on it: in the extension `Guard.A2AExtensionUri` when the card declares it, else as its vouchCredential. Whoever receives it checks it with Guard.CheckAgentCard.",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public VerifyOutcome VerifyWithOptions(string credentialJson, AgentVerifyOptions options)",
@@ -460,11 +483,6 @@
             {
               "signature": "public DateTimeOffset? Now",
               "summary": "When it starts. Left out: now."
-            },
-            {
-              "signature": "public bool PostQuantum",
-              "summary": "Sign with both keys, Ed25519 and ML-DSA (true by default, new in 5.1.0). An issuer with no ML-DSA key is refused: vouch init --add-post-quantum-key adds one. False signs with the Ed25519 key alone.",
-              "newIn": "5.1.0"
             }
           ],
           "file": "sdks/dotnet/VouchCore/Budgets.cs"
@@ -531,9 +549,8 @@
           "summary": "Holds payments to a budget credential, a signed limit on what an agent may spend (new in 5.0.0). The totals of the day and of the month belong to the issuer, the agent, the currency and the scopes, so a renewed budget carries them on. They are kept in the store, not in this object. A total the store cannot give is a refusal.\n\nTo spend, call `CheckAndRecord`: it checks and counts in one step. `CheckPayment` followed by `RecordPayment` leaves a race and is for dry runs.",
           "members": [
             {
-              "signature": "public BudgetVerifier(string credential, string publicKey, string agentDid, ILimitStore? store = null, string? issuerDid = null, string? mldsaPublicKey = null, bool requirePostQuantum = true)",
-              "summary": "A verifier for one budget.",
-              "newIn": "5.1.0"
+              "signature": "public BudgetVerifier(string credential, string publicKey, string agentDid, ILimitStore? store = null, string? issuerDid = null)",
+              "summary": "A verifier for one budget."
             },
             {
               "signature": "public BudgetVerdict CheckPayment(Payment payment)",
@@ -561,12 +578,11 @@
           "members": [
             {
               "signature": "public static string BuildBudgetCredential(AgentIdentity issuer, NewBudget budget)",
-              "summary": "A budget credential signed by the principal that grants it, as JSON text. It carries two signatures unless `NewBudget.PostQuantum` is false."
+              "summary": "A budget credential signed by the principal that grants it, as JSON text."
             },
             {
-              "signature": "public static BudgetVerdict VerifyMandateWithinBudget(string credential, string mandate, string budgetPublicKey, string agentDid, DateTimeOffset? now = null, string? scope = null, string? budgetMldsaPublicKey = null, bool requirePostQuantum = true)",
-              "summary": "Check one payment an outside mandate states against the budget's own limits. Nothing is read from a store and nothing is counted.",
-              "newIn": "5.1.0"
+              "signature": "public static BudgetVerdict VerifyMandateWithinBudget(string credential, string mandate, string budgetPublicKey, string agentDid, DateTimeOffset? now = null, string? scope = null)",
+              "summary": "Check one payment an outside mandate states against the budget's own limits. Nothing is read from a store and nothing is counted."
             }
           ],
           "file": "sdks/dotnet/VouchCore/Budgets.cs"
@@ -634,11 +650,6 @@
             {
               "signature": "public DateTimeOffset? Now",
               "summary": "When. Left out: now."
-            },
-            {
-              "signature": "public bool PostQuantum",
-              "summary": "Sign with both keys, Ed25519 and ML-DSA (true by default, new in 5.1.0). A signer with no ML-DSA key is refused: vouch init --add-post-quantum-key adds one. False signs with the Ed25519 key alone.",
-              "newIn": "5.1.0"
             }
           ],
           "file": "sdks/dotnet/VouchCore/Governor.cs"
@@ -683,11 +694,6 @@
             {
               "signature": "public DateTimeOffset? Now",
               "summary": "When. Left out: now."
-            },
-            {
-              "signature": "public bool PostQuantum",
-              "summary": "Sign with both keys, Ed25519 and ML-DSA (true by default, new in 5.1.0). A signer with no ML-DSA key is refused: vouch init --add-post-quantum-key adds one. False signs with the Ed25519 key alone.",
-              "newIn": "5.1.0"
             }
           ],
           "file": "sdks/dotnet/VouchCore/Governor.cs"
@@ -788,19 +794,16 @@
               "summary": "The resource that a credential for this content names."
             },
             {
-              "signature": "public static string SignOwnerRequest(AgentIdentity owner, JsonNode content, string governorDid, long validSeconds, DateTimeOffset? now = null, bool postQuantum = true)",
-              "summary": "The owner's credential for a request.",
-              "newIn": "5.1.0"
+              "signature": "public static string SignOwnerRequest(AgentIdentity owner, JsonNode content, string governorDid, long validSeconds, DateTimeOffset? now = null)",
+              "summary": "The owner's credential for a request."
             },
             {
-              "signature": "public static string PeerGrant(AgentIdentity owner, string peerDid, IReadOnlyList<string> scopes, string governorDid, long validSeconds, DateTimeOffset? now = null, bool postQuantum = true)",
-              "summary": "The owner's grant that lets a peer speak to the governor in these scopes.",
-              "newIn": "5.1.0"
+              "signature": "public static string PeerGrant(AgentIdentity owner, string peerDid, IReadOnlyList<string> scopes, string governorDid, long validSeconds, DateTimeOffset? now = null)",
+              "summary": "The owner's grant that lets a peer speak to the governor in these scopes."
             },
             {
-              "signature": "public static string SignPeerMessage(AgentIdentity peer, JsonNode content, string scope, string governorDid, string anchors, string? grant, long validSeconds, DateTimeOffset? now = null, bool postQuantum = true)",
-              "summary": "A peer's credential for one message, under its grant, saying what it read.",
-              "newIn": "5.1.0"
+              "signature": "public static string SignPeerMessage(AgentIdentity peer, JsonNode content, string scope, string governorDid, string anchors, string? grant, long validSeconds, DateTimeOffset? now = null)",
+              "summary": "A peer's credential for one message, under its grant, saying what it read."
             },
             {
               "signature": "public static TaskPlan CompileTask(AgentIdentity governor, TaskRequest task)",
@@ -819,14 +822,12 @@
               "summary": "The unsigned record of one decision."
             },
             {
-              "signature": "public static string SignDecisionRecord(string record, AgentIdentity governor, bool postQuantum = true)",
-              "summary": "The record signed by the governor, with both its keys unless postQuantum is false.",
-              "newIn": "5.1.0"
+              "signature": "public static string SignDecisionRecord(string record, AgentIdentity governor)",
+              "summary": "The record with the governor's proof."
             },
             {
-              "signature": "public static DecisionCheck VerifyDecisionRecord(string record, string governorDid, string? publicKey = null, string? mldsaPublicKey = null, bool requirePostQuantum = true)",
-              "summary": "Check a signed record.",
-              "newIn": "5.1.0"
+              "signature": "public static DecisionCheck VerifyDecisionRecord(string record, string governorDid, string? publicKey = null)",
+              "summary": "Check a signed record."
             }
           ],
           "file": "sdks/dotnet/VouchCore/Governor.cs"
@@ -905,9 +906,8 @@
           "summary": "The governor's side of each worker's epoch (new in 5.0.0): stored, published to every tool, and only then used. A cancel succeeds only when the tools confirm the new epoch. Give it a store that outlives the program, so a restart carries on.",
           "members": [
             {
-              "signature": "public IssuingEpochs(AgentIdentity governor, Func<string, IReadOnlyList<long>?> publish, ILimitStore? store = null, long? validSeconds = null, bool postQuantum = true)",
-              "summary": "",
-              "newIn": "5.1.0"
+              "signature": "public IssuingEpochs(AgentIdentity governor, Func<string, IReadOnlyList<long>?> publish, ILimitStore? store = null, long? validSeconds = null)",
+              "summary": ""
             },
             {
               "signature": "public long Start(string workerDid)",
@@ -1071,7 +1071,7 @@
             },
             {
               "signature": "public Func<string, string?, string?>? AuthoritySource",
-              "summary": "Gives what you know about the authority of a DID, as a JSON object, for a tier that checks it. It is handed the DID, and the live pass that came with the call as JSON, or null when none came. Say who said an epoch: {\"lastSeenEpoch\":{\"by\":{\"did:web:authority.example\":3}}}. What an authority on this server's own revoked list said does not count. A state given here carries two signatures: name each trusted authority with both keys, or set requirePostQuantum to false for states made with 5.0.0 or older."
+              "summary": "Gives what you know about the authority of a DID, as a JSON object, for a tier that checks it. It is handed the DID, and the live pass that came with the call as JSON, or null when none came. Say who said an epoch: {\"lastSeenEpoch\":{\"by\":{\"did:web:authority.example\":3}}}. What an authority on this server's own revoked list said does not count."
             },
             {
               "signature": "public Func<string, DateTimeOffset?>? LastPulse",
@@ -1186,6 +1186,11 @@
               "summary": "`Check` for a call whose amount only your tool can say. amount is asked once every other check passed, so a refused call asks for nothing. Null, or a throw, refuses the call. `Call.Amount` is not used."
             },
             {
+              "signature": "public const string A2AExtensionUri = \"https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md\"",
+              "summary": "The A2A extension of Vouch Protocol. An agent card that declares it holds its credential in the params of that declaration, and a signed call goes in the metadata of an A2A message under it.",
+              "newIn": "5.1.0"
+            },
+            {
               "signature": "public Decision CheckAgentCard(string card, bool singleUse = false)",
               "summary": "Whether the credential of an A2A agent card is good for the card. A card is shown to many, so its credential is not used up, unless singleUse is true."
             },
@@ -1285,9 +1290,8 @@
           "summary": "The highest authority epoch verified for each DID, from the AuthorityStates its trusted authorities publish. Give it to a guard as `GuardOptions.AuthorityEpochs`: each grant of a chain must then hold its delegate's current epoch.",
           "members": [
             {
-              "signature": "public AuthorityEpochs(string trustedJson, bool requirePostQuantum = true)",
-              "summary": "",
-              "newIn": "5.1.0"
+              "signature": "public AuthorityEpochs(string trustedJson)",
+              "summary": ""
             },
             {
               "signature": "public long Publish(string stateJson)",
@@ -2090,6 +2094,54 @@
             }
           ],
           "file": "sdks/dotnet/VouchCore/JobCalls.cs"
+        },
+        {
+          "name": "HeartbeatsAtOptions",
+          "kind": "class",
+          "summary": "What `AgentIdentity.StartHeartbeatsAt` can also say. New in 5.1.0.",
+          "members": [
+            {
+              "signature": "public string? Card",
+              "summary": "The job card, as JSON. Left out, it is the one the agent holds."
+            },
+            {
+              "signature": "public double Every",
+              "summary": "How often to send, in seconds."
+            },
+            {
+              "signature": "public Action<string>? OnProblem",
+              "summary": "Hears each refusal or failed send in plain words."
+            },
+            {
+              "signature": "public VouchNetwork? Network",
+              "summary": "How to reach the vitals service, when the usual way does not do."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/JobPass.cs",
+          "newIn": "5.1.0"
+        },
+        {
+          "name": "AgentIdentity",
+          "kind": "class",
+          "summary": "",
+          "members": [
+            {
+              "signature": "public void StartHeartbeatsAt(string url, HeartbeatsAtOptions? options = null)",
+              "summary": "Send heartbeats to the vitals service at url that counts the job card this agent works under, until `StopHeartbeats`. Its calls under the card then carry the job pass and session proof that service gives: `Call(McpSession, string, string, CallOptions)` and wrapped tools send them. The service is the one the card names (countedAt.vitals). New in 5.1.0.\n\n<example>\n\nAgentIdentity helper = lead.Helper(new[] { \"look_up\" }); helper.StartHeartbeatsAt(\"http://127.0.0.1:8088\");\n\n</example>",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public string? JobPass()",
+              "summary": "The job pass for the card of `StartHeartbeatsAt`, as JSON, or null. It is asked for when there is none or it has 10 seconds left or less, so this may wait for the vitals service. Send it with each call under the card, together with `SessionProof`. New in 5.1.0.",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public string? SessionProof(string credential)",
+              "summary": "The session proof of the signed call credential, by this agent's session key: what a call under a card counted at a vitals service needs beside its job pass. Null before `StartHeartbeatsAt`. New in 5.1.0.",
+              "newIn": "5.1.0"
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/JobPass.cs"
         },
         {
           "name": "ISignedCallCounter",
@@ -3433,89 +3485,75 @@
         {
           "name": "Reputation",
           "kind": "class",
-          "summary": "Signed reputation records (new in 5.0.0): receipts, disputes, signed scores and proofs of a score, and the decision whether a score is good enough. Records are JSON text.\n\nA record carries two signatures, Ed25519 and ML-DSA, and a check asks for both (new in 5.1.0). Give a check the signer's ML-DSA key as mldsaPublicKey, a \"u\" Multikey, from a place you trust. A builder's postQuantum: false signs with the Ed25519 key alone, and a check's requirePostQuantum: false reads records made with 5.0.0 or older.",
+          "summary": "Signed reputation records (new in 5.0.0): receipts, disputes, signed scores and proofs of a score, and the decision whether a score is good enough. Records are JSON text.",
           "members": [
             {
-              "signature": "public static string BuildStateReceipt(AgentIdentity issuer, string agent, string interactionId, string action, string result, bool? slaMet = null, bool postQuantum = true)",
-              "summary": "A receipt for one interaction.",
-              "newIn": "5.1.0"
+              "signature": "public static string BuildStateReceipt(AgentIdentity issuer, string agent, string interactionId, string action, string result, bool? slaMet = null)",
+              "summary": "A receipt for one interaction."
             },
             {
-              "signature": "public static string BuildPenaltyReceipt(AgentIdentity issuer, string agent, string interactionId, string penaltyKind, double? severity = null, string? dimension = null, bool postQuantum = true)",
-              "summary": "A receipt for a penalty.",
-              "newIn": "5.1.0"
+              "signature": "public static string BuildPenaltyReceipt(AgentIdentity issuer, string agent, string interactionId, string penaltyKind, double? severity = null, string? dimension = null)",
+              "summary": "A receipt for a penalty."
             },
             {
-              "signature": "public static RecordCheck VerifyStateReceipt(string receipt, string publicKey, string? mldsaPublicKey = null, bool requirePostQuantum = true)",
-              "summary": "",
-              "newIn": "5.1.0"
+              "signature": "public static RecordCheck VerifyStateReceipt(string receipt, string publicKey)",
+              "summary": ""
             },
             {
-              "signature": "public static RecordCheck VerifyPenaltyReceipt(string receipt, string publicKey, string? mldsaPublicKey = null, bool requirePostQuantum = true)",
-              "summary": "",
-              "newIn": "5.1.0"
+              "signature": "public static RecordCheck VerifyPenaltyReceipt(string receipt, string publicKey)",
+              "summary": ""
             },
             {
               "signature": "public static string ReceiptDigest(string receipt)",
               "summary": "The content digest of a receipt: its canonical form without the proof."
             },
             {
-              "signature": "public static string BuildDispute(AgentIdentity challenger, string receipt, string reason, bool postQuantum = true)",
-              "summary": "A signed dispute of a receipt.",
-              "newIn": "5.1.0"
+              "signature": "public static string BuildDispute(AgentIdentity challenger, string receipt, string reason)",
+              "summary": "A signed dispute of a receipt."
             },
             {
-              "signature": "public static string BuildDisputeResolution(AgentIdentity arbiter, string dispute, bool upheld, string? rationale = null, bool postQuantum = true)",
-              "summary": "An arbiter's signed answer to a dispute.",
-              "newIn": "5.1.0"
+              "signature": "public static string BuildDisputeResolution(AgentIdentity arbiter, string dispute, bool upheld, string? rationale = null)",
+              "summary": "An arbiter's signed answer to a dispute."
             },
             {
-              "signature": "public static RecordCheck VerifyDispute(string dispute, string publicKey, string? mldsaPublicKey = null, bool requirePostQuantum = true)",
-              "summary": "",
-              "newIn": "5.1.0"
+              "signature": "public static RecordCheck VerifyDispute(string dispute, string publicKey)",
+              "summary": ""
             },
             {
-              "signature": "public static RecordCheck VerifyDisputeResolution(string resolution, string publicKey, string? mldsaPublicKey = null, bool requirePostQuantum = true)",
-              "summary": "",
-              "newIn": "5.1.0"
+              "signature": "public static RecordCheck VerifyDisputeResolution(string resolution, string publicKey)",
+              "summary": ""
             },
             {
-              "signature": "public static string BuildReputationCredential(AgentIdentity issuer, string agent, string score, string? evidenceRoot = null, long? receiptCount = null, long? validSeconds = null, bool postQuantum = true)",
-              "summary": "A signed score at one moment.",
-              "newIn": "5.1.0"
+              "signature": "public static string BuildReputationCredential(AgentIdentity issuer, string agent, string score, string? evidenceRoot = null, long? receiptCount = null, long? validSeconds = null)",
+              "summary": "A signed score at one moment."
             },
             {
-              "signature": "public static RecordCheck VerifyReputationCredential(string credential, string publicKey, string? subject = null, DateTimeOffset? at = null, string? mldsaPublicKey = null, bool requirePostQuantum = true)",
-              "summary": "",
-              "newIn": "5.1.0"
+              "signature": "public static RecordCheck VerifyReputationCredential(string credential, string publicKey, string? subject = null, DateTimeOffset? at = null)",
+              "summary": ""
             },
             {
-              "signature": "public static string BuildReputationProof(AgentIdentity issuer, string agent, string score, string predicates, string? audience = null, string? evidenceRoot = null, long? validSeconds = null, bool postQuantum = true)",
-              "summary": "A proof of a score that says whether each predicate holds, and never the score.",
-              "newIn": "5.1.0"
+              "signature": "public static string BuildReputationProof(AgentIdentity issuer, string agent, string score, string predicates, string? audience = null, string? evidenceRoot = null, long? validSeconds = null)",
+              "summary": "A proof of a score that says whether each predicate holds, and never the score."
             },
             {
-              "signature": "public static RecordCheck VerifyReputationProof(string proof, string publicKey, string? subject = null, string? require = null, string? audience = null, DateTimeOffset? at = null, string? mldsaPublicKey = null, bool requirePostQuantum = true)",
-              "summary": "",
-              "newIn": "5.1.0"
+              "signature": "public static RecordCheck VerifyReputationProof(string proof, string publicKey, string? subject = null, string? require = null, string? audience = null, DateTimeOffset? at = null)",
+              "summary": ""
             },
             {
               "signature": "public static ReputationPolicy PolicyForStakes(string level)",
               "summary": "The usual policy for high, medium or low stakes."
             },
             {
-              "signature": "public static ReputationDecision EvaluateReputation(string snapshot, string publicKey, ReputationPolicy policy, string subject, DateTimeOffset? at = null, string? mldsaPublicKey = null, bool requirePostQuantum = true)",
-              "summary": "Judge a signed score.",
-              "newIn": "5.1.0"
+              "signature": "public static ReputationDecision EvaluateReputation(string snapshot, string publicKey, ReputationPolicy policy, string subject, DateTimeOffset? at = null)",
+              "summary": "Judge a signed score."
             },
             {
               "signature": "public static ReputationDecision EvaluateComputedScore(string computedScore, ReputationPolicy policy, string subject, DateTimeOffset? at = null)",
               "summary": "Judge a score you worked out yourself. Nothing signs it, so never fill it from what someone else sent."
             },
             {
-              "signature": "public static string AggregateReceipts(string agent, IEnumerable<string> receipts, IReadOnlyDictionary<string, string> publicKeys, DateTimeOffset? at = null, IReadOnlyDictionary<string, string>? mldsaPublicKeys = null, bool requirePostQuantum = true)",
-              "summary": "The score that a set of receipts gives: {\"score\", \"receiptCount\", \"evidenceRoot\", \"leftOut\"} as JSON text.",
-              "newIn": "5.1.0"
+              "signature": "public static string AggregateReceipts(string agent, IEnumerable<string> receipts, IReadOnlyDictionary<string, string> publicKeys, DateTimeOffset? at = null)",
+              "summary": "The score that a set of receipts gives: {\"score\", \"receiptCount\", \"evidenceRoot\", \"leftOut\"} as JSON text."
             },
             {
               "signature": "public static string ReputationPointer(string registry, string? record = null, string? subject = null, string? evidenceRoot = null)",
@@ -3602,9 +3640,8 @@
           "summary": "Verified receipts in memory, each counted once (new in 5.0.0).",
           "members": [
             {
-              "signature": "public ReputationLedger(Func<string, string?> keyOf, Func<string, string?>? mldsaKeyOf = null, bool requirePostQuantum = true)",
-              "summary": "",
-              "newIn": "5.1.0"
+              "signature": "public ReputationLedger(Func<string, string?> keyOf)",
+              "summary": ""
             },
             {
               "signature": "public bool Append(string receipt)",
@@ -3631,14 +3668,12 @@
               "summary": "Leave out the receipt with this content digest, see `Reputation.ReceiptDigest`."
             },
             {
-              "signature": "public bool ApplyResolution(string resolution, string arbiterPublicKey, string? mldsaPublicKey = null, bool requirePostQuantum = true)",
-              "summary": "Check an arbiter's resolution and, when it upholds the dispute, leave the receipt out. True when a receipt was left out.",
-              "newIn": "5.1.0"
+              "signature": "public bool ApplyResolution(string resolution, string arbiterPublicKey)",
+              "summary": "Check an arbiter's resolution and, when it upholds the dispute, leave the receipt out. True when a receipt was left out."
             },
             {
-              "signature": "public string Snapshot(AgentIdentity issuer, string agent, long? validSeconds = null, bool postQuantum = true)",
-              "summary": "A signed score of the agent as the ledger has it now.",
-              "newIn": "5.1.0"
+              "signature": "public string Snapshot(AgentIdentity issuer, string agent, long? validSeconds = null)",
+              "summary": "A signed score of the agent as the ledger has it now."
             }
           ],
           "file": "sdks/dotnet/VouchCore/Reputation.cs"
@@ -4027,7 +4062,7 @@
             },
             {
               "signature": "public JsonObject? SignedRecord()",
-              "summary": "The whole audit trail, signed by the robot (a VouchAuditTrailExport): two signatures, or the Ed25519 one alone when the guard runs with PostQuantum false."
+              "summary": "The whole audit trail, signed by the robot (a VouchAuditTrailExport)."
             },
             {
               "signature": "public static JsonObject RobotPeerMessage(string senderDid, byte[] senderSeed, byte[] mldsaSecretKey, byte[] mldsaPublicKey, string to, string text)",
@@ -4639,7 +4674,7 @@
             },
             {
               "signature": "public static string VerifyAuthorityStateBound(string credentialJson, string requestJson)",
-              "summary": "Verify an AuthorityState under its own issuer's key. requestJson is {trustedAuthorities?, publicKeyB64?, issuerDid?, nowIso, clockSkewSeconds?}: trustedAuthorities is {DID: {\"ed25519\": base64 key or null for a did:key, \"mldsa\": \"u\" Multikey}}; a key alone, or a list of did:key DIDs, names the Ed25519 key only. A state carries two signatures: with publicKeyB64 give \"mldsaPublicKey\" too, and \"requirePostQuantum\": false reads a state made with 5.0.0 or older. Returns JSON {valid, passport}."
+              "summary": "Verify an AuthorityState under its own issuer's key. requestJson is {trustedAuthorities?, publicKeyB64?, issuerDid?, nowIso, clockSkewSeconds?}: trustedAuthorities is {DID: base64 key, or null for a did:key} or a list of did:key DIDs. Returns JSON {valid, passport}."
             },
             {
               "signature": "public static string LivePassAuthority(string livePassJson)",
@@ -4647,7 +4682,7 @@
             },
             {
               "signature": "public static string CheckAttachedAuthorityState(string? stateJson, string requestJson)",
-              "summary": "Check the AuthorityState attached to a call (null for none) against requestJson {trustedAuthorities, livePass?, caller?, nowIso, clockSkewSeconds?, mldsaPublicKey?, requirePostQuantum?}, the trusted authorities with both keys as for `VerifyAuthorityStateBound`. Returns JSON {ok, reason, passport}; reasons authority_state_missing, authority_issuer_untrusted, authority_state_digest_mismatch."
+              "summary": "Check the AuthorityState attached to a call (null for none) against requestJson {trustedAuthorities, livePass?, caller?, nowIso, clockSkewSeconds?}. Returns JSON {ok, reason, passport}; reasons authority_state_missing, authority_issuer_untrusted, authority_state_digest_mismatch."
             },
             {
               "signature": "public static string VerifyEquivocationProof(string proofJson, string publicKey)",
@@ -4791,7 +4826,7 @@
             },
             {
               "signature": "public static string SignAuthorityState(string requestJson)",
-              "summary": "Build and sign an AuthorityState ({\"issuerDid\", \"credentialId\", \"authorityEpoch\", \"status\", \"validFrom\", \"validUntil\", \"subjectDid\"?, \"seed\" (base64), \"verificationMethod\", \"created\", \"mldsaSecretKey\", \"mldsaPublicKey\"}). It carries two signatures, Ed25519 and ML-DSA; \"postQuantum\": false signs with the Ed25519 key alone."
+              "summary": "Build and sign an AuthorityState ({\"issuerDid\", \"credentialId\", \"authorityEpoch\", \"status\", \"validFrom\", \"validUntil\", \"subjectDid\"?, \"seed\" (base64), \"verificationMethod\", \"created\"})."
             },
             {
               "signature": "public static string LivePassAuthorityProblem(string subjectJson)",
@@ -4911,11 +4946,11 @@
             },
             {
               "signature": "public string? ParentCredential",
-              "summary": "The grant, or grant chain, to sign under, as JSON. Left out, it is the one VOUCH_GRANT names."
+              "summary": "The grant, or grant chain, to sign under, as JSON. Left out, it is the one the agent holds (a helper's), else the one VOUCH_GRANT names."
             },
             {
               "signature": "public bool PostQuantum",
-              "summary": "Each call carries both proofs, Ed25519 and ML-DSA. False signs with the Ed25519 key alone, as an identity whose key is held elsewhere must."
+              "summary": "Each call carries both proofs, Ed25519 and ML-DSA. False signs with the Ed25519 key alone, as an identity whose key is held elsewhere must. Left out, so does a call under a job card by an agent `AgentIdentity.Helper` made."
             }
           ],
           "file": "sdks/dotnet/VouchCore/VouchCalls.cs"
@@ -4943,7 +4978,7 @@
             },
             {
               "signature": "public string? Resource",
-              "summary": "A template for the resource, such as \"invoices/{invoice_id}\". Left out, it is the first of the arguments resource, path, id, invoice_id, query and table that is not null, else the function's name."
+              "summary": "A template for the resource, such as \"invoices/{invoice_id}\". Left out, it is the first of the arguments resource, path, id, invoice_id, query and table that is not null, else the function's name. It is not used under a job card: a call there signs the hash of its own arguments."
             },
             {
               "signature": "public string? Amount",
@@ -4951,7 +4986,7 @@
             },
             {
               "signature": "public string? ParentCredential",
-              "summary": ""
+              "summary": "The grant, or grant chain, to sign under, as JSON. Left out, it is the one the agent holds (a helper's), else the one VOUCH_GRANT names. A call the job card does not allow does not run."
             },
             {
               "signature": "public int? ValidSeconds",
@@ -4959,11 +4994,16 @@
             },
             {
               "signature": "public bool PostQuantum",
-              "summary": "Each call carries both proofs, Ed25519 and ML-DSA. False signs with the Ed25519 key alone, as an identity whose key is held elsewhere must."
+              "summary": "Each call carries both proofs, Ed25519 and ML-DSA. False signs with the Ed25519 key alone, as an identity whose key is held elsewhere must. Left out, so does a call under a job card by an agent `AgentIdentity.Helper` made."
             },
             {
               "signature": "public Action<string, string>? OnSigned",
               "summary": "Called with each credential and tool name before the function runs."
+            },
+            {
+              "signature": "public Guard? Guard",
+              "summary": "A guard that checks each call under a job card right here, after it is signed and before the function runs, so the card's limits hold for a function in this process. Leave it out when a server with its own guard checks the call: it would be counted twice. New in 5.1.0.",
+              "newIn": "5.1.0"
             }
           ],
           "file": "sdks/dotnet/VouchCore/VouchCalls.cs"
@@ -5071,7 +5111,7 @@
         {
           "name": "VouchMedia",
           "kind": "class",
-          "summary": "Signed media, covenants, and who made what. A signed record carries two signatures, Ed25519 and ML-DSA: with \"seedB64\" give \"mldsaSecretKey\" and \"mldsaPublicKey\" (standard base64), or \"postQuantum\": false. A check asks for both: give the signer's \"mldsaPublicKey\" (\"u\" Multikey; attribution takes \"humanMldsaKey\" and \"aiMldsaKey\"), or \"requirePostQuantum\": false to read records made with 5.0.0 or older.",
+          "summary": "Signed media, covenants, and who made what.",
           "members": [
             {
               "signature": "public static string ComputeFileDigest(byte[] data)",
@@ -5309,7 +5349,7 @@
         {
           "name": "VouchTools",
           "kind": "class",
-          "summary": "Signed tools, checks for a set of tools, and the key scan. A signed tool carries two signatures. SignTool takes the signer's \"mldsaSecretKey\" and \"mldsaPublicKey\", or \"postQuantum\": false. CheckTool takes \"publishers\" as {DID: {\"ed25519\", \"mldsa\"}}, or \"requirePostQuantum\": false for records made with 5.0.0 or older.",
+          "summary": "Signed tools, checks for a set of tools, and the key scan.",
           "members": [
             {
               "signature": "public static JsonObject SignTool(JsonObject members)",
@@ -6171,8 +6211,8 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 1212,
-      "undocumented": 203
+      "memberCount": 1222,
+      "undocumented": 202
     },
     {
       "id": "jvm",
@@ -6186,7 +6226,7 @@
         {
           "name": "Accountability",
           "kind": "class",
-          "summary": "The audit trail's signed papers, the public log, outcomes and history.\n\n<p>Each method takes one JSON object as text and answers in JSON text. A member that is a signed record (\"commitment\", \"treeHead\" ...) is that record's JSON text, so no number in it changes on the way. A signer is {\"did\", \"verificationMethod\", \"created\", \"seed\", \"mldsaSecretKey\", \"mldsaPublicKey\"}, the keys in standard base64. A request that cannot be used, or a rule that refuses to sign, throws `Vouch.VouchException`.\n\n<p>Each record carries two signatures, Ed25519 and ML-DSA (new in 5.1.0). A signer with no ML-DSA key is refused (`vouch init --add-post-quantum-key` adds one); \"postQuantum\": false in the signer signs with the Ed25519 key alone. A check takes the signer's ML-DSA key as \"mldsaPublicKey\", a \"u\" Multikey (\"logMldsaPublicKey\" for a tree head, \"committerMldsaPublicKey\" beside a commitment); \"requirePostQuantum\": false reads records of 5.0.0, which have one signature.",
+          "summary": "The audit trail's signed papers, the public log, outcomes and history.\n\n<p>Each method takes one JSON object as text and answers in JSON text. A member that is a signed record (\"commitment\", \"treeHead\" ...) is that record's JSON text, so no number in it changes on the way. A signer is {\"did\", \"verificationMethod\", \"created\", \"seed\"}, the seed in standard base64. A request that cannot be used, or a rule that refuses to sign, throws `Vouch.VouchException`.",
           "members": [
             {
               "signature": "public static String verifyExport(String paramsJson)",
@@ -6281,6 +6321,11 @@
               "summary": "What `#delegate(String, String, String, String, DelegateOptions)` can also say."
             },
             {
+              "signature": "public static final class AgentCardOptions",
+              "summary": "What `#signAgentCard(String, AgentCardOptions)` can also say.",
+              "newIn": "5.1.0"
+            },
+            {
               "signature": "public static final class HelperOptions",
               "summary": "What `#helper(List, HelperOptions)` can also say."
             },
@@ -6298,15 +6343,15 @@
             },
             {
               "signature": "public final String call(McpSession session, String tool, String arguments)",
-              "summary": "Call `tool` on a guarded MCP server: sign exactly what the server publishes for it, then send it. `arguments` is a JSON object. What comes back is the result of tools/call; a refusal by the server comes back the same way. The call carries the Ed25519 proof and the post-quantum proof."
+              "summary": "Call `tool` on a guarded MCP server: sign exactly what the server publishes for it, then send it. `arguments` is a JSON object. What comes back is the result of tools/call; a refusal by the server comes back the same way. The call carries the Ed25519 proof and the post-quantum proof. Under a job card it carries the Ed25519 proof alone, as `signCall` signs it."
             },
             {
               "signature": "public final String call(McpSession session, String tool, String arguments, String target, String parentCredential)",
-              "summary": "`#call(McpSession, String, String)`, naming the target or the grant.\n\nfor the one your grant is for\n\nJSON, or null for the one VOUCH_GRANT names"
+              "summary": "`#call(McpSession, String, String)`, naming the target or the grant.\n\nfor the one your grant is for\n\nJSON, or null for the one this identity holds (a helper's), else the one VOUCH_GRANT names"
             },
             {
               "signature": "public final String call(McpSession session, String tool, String arguments, String target, String parentCredential, boolean postQuantum)",
-              "summary": "`#call(McpSession, String, String, String, String)`, with `postQuantum` false to sign with the Ed25519 key alone, as an identity with no ML-DSA key, or one whose key is held elsewhere, must."
+              "summary": "`#call(McpSession, String, String, String, String)`, with `postQuantum` false to sign with the Ed25519 key alone, as an identity with no ML-DSA key, or one whose key is held elsewhere, must. True signs with both, under a job card too."
             },
             {
               "signature": "public static AgentIdentity load()",
@@ -6361,6 +6406,31 @@
               "summary": "The same for a vitals service somewhere else: its DID, and your own `send`, which takes the heartbeat and gives back the service's answer, both as JSON."
             },
             {
+              "signature": "public final void startHeartbeatsAt(String url)",
+              "summary": "`#startHeartbeatsAt(String, HeartbeatsAtOptions)` every 60 seconds, under the card this agent holds.",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public final void startHeartbeatsAt(String url, HeartbeatsAtOptions options)",
+              "summary": "Send heartbeats to the vitals service at `url` that counts the job card this agent works under, until `#stopHeartbeats()`. Its calls under the card then carry the job pass and session proof that service gives: `call` and signed tools send them. The service is the one the card names (countedAt.vitals). New in 5.1.0.",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public static final class HeartbeatsAtOptions",
+              "summary": "What `#startHeartbeatsAt(String, HeartbeatsAtOptions)` can also say. New in 5.1.0.",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public final String jobPass()",
+              "summary": "The job pass for the card of `#startHeartbeatsAt(String)`, as JSON, or null. It is asked for when there is none or it has 10 seconds left or less, so this may wait for the vitals service. Send it with each call under the card, together with `#sessionProof(String)`. New in 5.1.0.",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public final String sessionProof(String credential)",
+              "summary": "The session proof of the signed call `credential`, by this agent's session key: what a call under a card counted at a vitals service needs beside its job pass. Null before `#startHeartbeatsAt(String)`. New in 5.1.0.",
+              "newIn": "5.1.0"
+            },
+            {
               "signature": "public final void stopHeartbeats()",
               "summary": "Stop the heartbeats. The next session follows the one that ended."
             },
@@ -6374,7 +6444,7 @@
             },
             {
               "signature": "public final String delegate(String to, String action, String target, String resource)",
-              "summary": "Give another agent (`to`, its DID) a permission: this action, at this service, on this and what is under it. Returns the grant, or under VOUCH_GRANT the whole chain, ready to hand on."
+              "summary": "Give another agent (`to`, its DID) a permission: this action, at this service, on this and what is under it. Returns the grant, or under VOUCH_GRANT or the chain this identity holds (`#helper`) the whole chain, ready to hand on."
             },
             {
               "signature": "public final String delegate(String to, String action, String target, String resource, DelegateOptions options)",
@@ -6395,6 +6465,16 @@
             {
               "signature": "public final String signJobStop(String cardJson)",
               "summary": "The owner's signed stop of a card, as this identity: a file every device that counts the card on its own honours (a counter's `stop` with it and the card), for the card's whole window. It stops that one card."
+            },
+            {
+              "signature": "public final String signAgentCard(String card, AgentCardOptions options)",
+              "summary": "Sign an A2A Agent Card. `card` is the card as JSON text, as it will be served. What comes back is the card with this identity's credential on it: in the extension `Guard#A2A_EXTENSION_URI` when the card declares it, else as its `vouchCredential`. Whoever receives it checks it with `Guard.checkAgentCard`.\n\naddress, or does not belong to this identity. The message says which one, and what to do.",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public final String signAgentCard(String card)",
+              "summary": "`#signAgentCard(String, AgentCardOptions)` with nothing more to say.",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public static final int DEFAULT_REPLICA_SECONDS = 86400",
@@ -6581,11 +6661,6 @@
               "summary": "Open, checking that the file holds at least what a signed head covers."
             },
             {
-              "signature": "public AuditTrail(String path, String signedHead, String publicKey, RecordChecking checking)",
-              "summary": "`#AuditTrail(String, String, String)`, checking both signatures of the signed head (new in 5.1.0). A head carries two signatures, Ed25519 and ML-DSA, so without the signer's ML-DSA key it is refused.",
-              "newIn": "5.1.0"
-            },
-            {
               "signature": "public synchronized String state()",
               "summary": "Where the chain stands: {\"count\", \"head\"}."
             },
@@ -6607,20 +6682,15 @@
             },
             {
               "signature": "public String signedHead(String signerJson)",
-              "summary": "The state, signed with both keys (the signer's \"mldsaSecretKey\" and \"mldsaPublicKey\", or \"postQuantum\": false): keep it apart from the trail, so a trail that was cut short shows."
+              "summary": "The state, signed: keep it apart from the trail, so a trail that was cut short shows."
             },
             {
               "signature": "public String signedExport(String signerJson)",
-              "summary": "The whole trail as one signed document, signed as `#signedHead` signs."
+              "summary": "The whole trail as one signed document."
             },
             {
               "signature": "public static String read(String path, String signedHead, String publicKey)",
               "summary": "Check a trail you did not write: {\"ok\", \"reasons\", \"brokenAt\", \"state\", \"text\", ...}."
-            },
-            {
-              "signature": "public static String read(String path, String signedHead, String publicKey, RecordChecking checking)",
-              "summary": "`#read(String, String, String)`, checking both signatures of the signed head (new in 5.1.0).",
-              "newIn": "5.1.0"
             },
             {
               "signature": "public static String truncateTornTail(String path)",
@@ -6632,7 +6702,7 @@
         {
           "name": "AuthorityEpochs",
           "kind": "class",
-          "summary": "The highest authority epoch verified for each DID, from the AuthorityStates its trusted authorities publish. Give it to a guard with `new Guard.Options().authorityEpochs(epochs)`: each grant of a chain must then hold its delegate's current epoch.\n\n<p>A state carries two signatures, Ed25519 and ML-DSA, and both are checked (new in 5.1.0): give each authority's ML-DSA key with `#AuthorityEpochs(Map, Map)`. The forms with no ML-DSA keys refuse every state that has two signatures.",
+          "summary": "The highest authority epoch verified for each DID, from the AuthorityStates its trusted authorities publish. Give it to a guard with `new Guard.Options().authorityEpochs(epochs)`: each grant of a chain must then hold its delegate's current epoch.",
           "members": [
             {
               "signature": "public AuthorityEpochs(Map<String, String> trusted)",
@@ -6645,16 +6715,6 @@
             {
               "signature": "public AuthorityEpochs(String... trustedDidKeys)",
               "summary": "Trust these authorities."
-            },
-            {
-              "signature": "public AuthorityEpochs(Map<String, String> trusted, Map<String, String> mldsaPublicKeys)",
-              "summary": "Trust these authorities, and check both signatures of their states (new in 5.1.0).",
-              "newIn": "5.1.0"
-            },
-            {
-              "signature": "public AuthorityEpochs(Map<String, String> trusted, Map<String, String> mldsaPublicKeys, boolean requirePostQuantum)",
-              "summary": "`#AuthorityEpochs(Map, Map)`, with `requirePostQuantum` false to read states of 5.0.0, which have one signature.",
-              "newIn": "5.1.0"
             },
             {
               "signature": "public long publish(String state)",
@@ -6713,11 +6773,6 @@
               "summary": "A verifier for one budget."
             },
             {
-              "signature": "public BudgetVerifier(String credential, String publicKey, String agentDid, LimitStore store, String issuerDid, RecordChecking checking)",
-              "summary": "`#BudgetVerifier(String, String, String, LimitStore, String)`, checking both signatures of the budget (new in 5.1.0). The shorter forms have no ML-DSA key, so they refuse a budget with two signatures.",
-              "newIn": "5.1.0"
-            },
-            {
               "signature": "public BudgetVerdict checkPayment(Payment payment)",
               "summary": "Check a payment and count nothing."
             },
@@ -6755,16 +6810,11 @@
             },
             {
               "signature": "public static BudgetVerdict verifyMandateWithinBudget(String credential, String mandate, String budgetPublicKey, String agentDid)",
-              "summary": "Check one payment an outside mandate states against the budget's own limits. Nothing is read from a store and nothing is counted.\n\n`payee`. Write amounts as text so they stay exact\n\n`#verifyMandateWithinBudget(String, String, String, String, Instant, String, RecordChecking)`"
+              "summary": "Check one payment an outside mandate states against the budget's own limits. Nothing is read from a store and nothing is counted.\n\n`payee`. Write amounts as text so they stay exact"
             },
             {
               "signature": "public static BudgetVerdict verifyMandateWithinBudget(String credential, String mandate, String budgetPublicKey, String agentDid, Instant now, String scope)",
               "summary": "`#verifyMandateWithinBudget(String, String, String, String)` at a time, for a scope."
-            },
-            {
-              "signature": "public static BudgetVerdict verifyMandateWithinBudget(String credential, String mandate, String budgetPublicKey, String agentDid, Instant now, String scope, RecordChecking checking)",
-              "summary": "`#verifyMandateWithinBudget(String, String, String, String, Instant, String)`, checking both signatures of the budget (new in 5.1.0).",
-              "newIn": "5.1.0"
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Budgets.java"
@@ -7096,7 +7146,7 @@
         {
           "name": "Governor",
           "kind": "class",
-          "summary": "The governor of one task (new in 5.0.0). A governor decides what a worker agent may do for one request, and hands it grants that hold only that: these tools, these arguments, this many calls. The pieces, in order:\n\n<ol> <li>`InputLevels` says which parts of a request may be acted on.</li> <li>`#compileTask` turns the task policy into signed grants.</li> <li>The worker signs each call with `#signGovernedCall`.</li> <li>The tool checks it with `TaskGrantGuard#check`.</li> <li>The governor records what it decided (`#buildDecisionRecord`).</li> </ol>\n\n`IssuingEpochs` ends a worker's tasks at once. Records and credentials are JSON text. Anything that cannot be decided is thrown, which means refuse.\n\n<p>Everything signed here carries two signatures, Ed25519 and ML-DSA (new in 5.1.0). A signer with no ML-DSA key is refused unless you pass `postQuantum` false.",
+          "summary": "The governor of one task (new in 5.0.0). A governor decides what a worker agent may do for one request, and hands it grants that hold only that: these tools, these arguments, this many calls. The pieces, in order:\n\n<ol> <li>`InputLevels` says which parts of a request may be acted on.</li> <li>`#compileTask` turns the task policy into signed grants.</li> <li>The worker signs each call with `#signGovernedCall`.</li> <li>The tool checks it with `TaskGrantGuard#check`.</li> <li>The governor records what it decided (`#buildDecisionRecord`).</li> </ol>\n\n`IssuingEpochs` ends a worker's tasks at once. Records and credentials are JSON text. Anything that cannot be decided is thrown, which means refuse.",
           "members": [
             {
               "signature": "public static Policy inputPolicy(String ownerDid, String governorDid, String maxLifetime, String keysJson)",
@@ -7116,30 +7166,15 @@
             },
             {
               "signature": "public static String signOwnerRequest(AgentIdentity owner, Object content, String governorDid, long validSeconds, Instant now)",
-              "summary": "The owner's credential for a request, signed with both keys, Ed25519 and ML-DSA."
-            },
-            {
-              "signature": "public static String signOwnerRequest(AgentIdentity owner, Object content, String governorDid, long validSeconds, Instant now, boolean postQuantum)",
-              "summary": "`#signOwnerRequest(AgentIdentity, Object, String, long, Instant)`, with `postQuantum` false to sign with the Ed25519 key alone (new in 5.1.0).",
-              "newIn": "5.1.0"
+              "summary": "The owner's credential for a request."
             },
             {
               "signature": "public static String peerGrant(AgentIdentity owner, String peerDid, List<String> scopes, String governorDid, long validSeconds, Instant now)",
               "summary": "The owner's grant that lets a peer speak to the governor in these scopes."
             },
             {
-              "signature": "public static String peerGrant(AgentIdentity owner, String peerDid, List<String> scopes, String governorDid, long validSeconds, Instant now, boolean postQuantum)",
-              "summary": "`#peerGrant(AgentIdentity, String, List, String, long, Instant)`, with `postQuantum` false to sign with the Ed25519 key alone (new in 5.1.0).",
-              "newIn": "5.1.0"
-            },
-            {
               "signature": "public static String signPeerMessage(AgentIdentity peer, Object content, String scope, String governorDid, String anchors, String grant, long validSeconds, Instant now)",
               "summary": "A peer's credential for one message, under its grant, saying what it read."
-            },
-            {
-              "signature": "public static String signPeerMessage(AgentIdentity peer, Object content, String scope, String governorDid, String anchors, String grant, long validSeconds, Instant now, boolean postQuantum)",
-              "summary": "`#signPeerMessage(AgentIdentity, Object, String, String, String, String, long, Instant)`, with `postQuantum` false to sign with the Ed25519 key alone (new in 5.1.0).",
-              "newIn": "5.1.0"
             },
             {
               "signature": "public static final class TaskRequest",
@@ -7175,12 +7210,7 @@
             },
             {
               "signature": "public static String signDecisionRecord(String record, AgentIdentity governor)",
-              "summary": "The record signed by the governor with both keys, Ed25519 and ML-DSA."
-            },
-            {
-              "signature": "public static String signDecisionRecord(String record, AgentIdentity governor, boolean postQuantum)",
-              "summary": "`#signDecisionRecord(String, AgentIdentity)`, with `postQuantum` false to sign with the Ed25519 key alone (new in 5.1.0).",
-              "newIn": "5.1.0"
+              "summary": "The record with the governor's proof."
             },
             {
               "signature": "public static final class DecisionCheck",
@@ -7188,12 +7218,7 @@
             },
             {
               "signature": "public static DecisionCheck verifyDecisionRecord(String record, String governorDid, String publicKey)",
-              "summary": "Check a signed record. It carries two signatures, so this form, with no ML-DSA key, refuses it as `mldsa_key_missing`: give the key with `#verifyDecisionRecord(String, String, String, RecordChecking)`."
-            },
-            {
-              "signature": "public static DecisionCheck verifyDecisionRecord(String record, String governorDid, String publicKey, RecordChecking checking)",
-              "summary": "Check a signed record and both its signatures (new in 5.1.0).",
-              "newIn": "5.1.0"
+              "summary": "Check a signed record."
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Governor.java"
@@ -7266,6 +7291,11 @@
             {
               "signature": "public Decision checkWithAmount(String credential, Call call, Supplier<Double> amount)",
               "summary": "`#check` for a call whose amount only your tool can say. The amount is asked once every other check passed, so a refused call asks for nothing. A null refuses the call, and `Call#amount` is not used."
+            },
+            {
+              "signature": "public static final String A2A_EXTENSION_URI = \"https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md\"",
+              "summary": "The A2A extension of Vouch Protocol. An agent card that declares it holds its credential in the `params` of that declaration, and a signed call goes in the `metadata` of an A2A message under it.",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public Decision checkAgentCard(String card, boolean singleUse)",
@@ -7738,11 +7768,6 @@
             {
               "signature": "public IssuingEpochs(AgentIdentity governor, Function<String, List<Long>> publish, LimitStore store, Long validSeconds)",
               "summary": "The epochs of one governor's workers.\n\none holds, see `Governor#publishTo`"
-            },
-            {
-              "signature": "public IssuingEpochs(AgentIdentity governor, Function<String, List<Long>> publish, LimitStore store, Long validSeconds, boolean postQuantum)",
-              "summary": "`#IssuingEpochs(AgentIdentity, Function, LimitStore, Long)`, with `postQuantum` false to sign each state with the Ed25519 key alone (new in 5.1.0). The states are otherwise signed with both keys, and the tools check them with both.",
-              "newIn": "5.1.0"
             },
             {
               "signature": "public synchronized long start(String workerDid)",
@@ -9488,7 +9513,7 @@
             },
             {
               "signature": "public static String buildCapability(String paramsJson)",
-              "summary": "one link of a permission with limits, signed with both keys (the signer's \"mldsaSecretKey\" and \"mldsaPublicKey\") unless \"postQuantum\" is false."
+              "summary": "one link of a permission with limits."
             },
             {
               "signature": "public static String evaluateCaveat(String paramsJson)",
@@ -9500,15 +9525,15 @@
             },
             {
               "signature": "public static String commitIntent(String paramsJson)",
-              "summary": "announce a big action, and start its waiting time. Signs with both keys, as `#buildCapability` does."
+              "summary": "announce a big action, and start its waiting time."
             },
             {
               "signature": "public static String verifyIntent(String paramsJson)",
-              "summary": "{\"credential\", \"publicKey\", \"mldsaPublicKey\"?, \"requirePostQuantum\"?}: is the announcement genuine? Both signatures are checked."
+              "summary": "{\"credential\", \"publicKey\"}: is the announcement genuine?"
             },
             {
               "signature": "public static String vetoIntent(String paramsJson)",
-              "summary": "stop an announced action. Signs with both keys."
+              "summary": "stop an announced action."
             },
             {
               "signature": "public static String execute(String paramsJson)",
@@ -9516,11 +9541,11 @@
             },
             {
               "signature": "public static String checkExecution(String paramsJson)",
-              "summary": "may the action run? {\"ok\", \"reason\"}. Each record's two signatures are checked: give \"executorMldsaPublicKey\", \"intentMldsaPublicKey\", \"escrowMldsaPublicKey\", \"logMldsaPublicKey\" and \"vetoMldsaPublicKeys\", or \"requirePostQuantum\": false. A witness of the announcement time is required unless \"requireWitness\" is false; \"minClass\" and \"minWaitSeconds\" are your own rule."
+              "summary": "may the action run? {\"ok\", \"reason\"}. A witness of the announcement time is required unless \"requireWitness\" is false; \"minClass\" and \"minWaitSeconds\" are your own rule."
             },
             {
               "signature": "public static String verifyCapability(String paramsJson, Function<String, String> keyOf, Predicate<String> revoked)",
-              "summary": "May this chain of limited permissions do this action? The request is {\"chain\": [link text], \"context\": text, \"now\"?, \"clockSkewSeconds\"?, \"rootIssuer\"? | \"trustedRoot\"?, \"maxCaveats\"?, \"requirePostQuantum\"?}; the answer is {\"ok\", \"reason\"}. A link carries two signatures, Ed25519 and ML-DSA, and both are checked; \"requirePostQuantum\": false reads links of 5.0.0, which have one.\n\n\"mldsa\": \"u\" Multikey}. One key alone (a Multikey or a JWK) or null serves only with the opt-out. May be null\n\nthrows refuses"
+              "summary": "May this chain of limited permissions do this action? The request is {\"chain\": [link text], \"context\": text, \"now\"?, \"clockSkewSeconds\"?, \"rootIssuer\"? | \"trustedRoot\"?, \"maxCaveats\"?}; the answer is {\"ok\", \"reason\"}.\n\nholds); may be null\n\nthrows refuses"
             },
             {
               "signature": "public static String verifyCapability(String paramsJson)",
@@ -9552,23 +9577,6 @@
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/RecordCheck.java"
-        },
-        {
-          "name": "RecordChecking",
-          "kind": "class",
-          "summary": "How a record's second signature is checked (new in 5.1.0). A signed record carries two signatures, Ed25519 and ML-DSA, and a check needs both. Give the signer's ML-DSA key from a place you trust, never from the record:\n\nA record with one signature is refused as `post_quantum_required`, and one with two signatures and no key given as `mldsa_key_missing`.",
-          "members": [
-            {
-              "signature": "public RecordChecking mldsaPublicKey(String mldsaPublicKey)",
-              "summary": "The signer's ML-DSA public key, a \"u\" Multikey, as `vouch whoami --mldsa-key` prints it."
-            },
-            {
-              "signature": "public RecordChecking requirePostQuantum(boolean requirePostQuantum)",
-              "summary": "Whether to ask for both signatures (default true). False checks the Ed25519 signature alone, to read records made with 5.0.0 or older."
-            }
-          ],
-          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/RecordChecking.java",
-          "newIn": "5.1.0"
         },
         {
           "name": "RefusedException",
@@ -9631,43 +9639,23 @@
         {
           "name": "Reputation",
           "kind": "class",
-          "summary": "Signed reputation records (new in 5.0.0): receipts, disputes, signed scores and proofs of a score, and the decision whether a score is good enough. Records are JSON text.\n\n<p>Each record is signed with both keys, Ed25519 and ML-DSA, and each check asks for both (new in 5.1.0). A builder's last `postQuantum` false signs with the Ed25519 key alone. A check takes the signer's ML-DSA key in a `RecordChecking`.",
+          "summary": "Signed reputation records (new in 5.0.0): receipts, disputes, signed scores and proofs of a score, and the decision whether a score is good enough. Records are JSON text.",
           "members": [
             {
               "signature": "public static String buildStateReceipt(AgentIdentity issuer, String agent, String interactionId, String action, String result, Boolean slaMet)",
               "summary": "A receipt for one interaction."
             },
             {
-              "signature": "public static String buildStateReceipt(AgentIdentity issuer, String agent, String interactionId, String action, String result, Boolean slaMet, boolean postQuantum)",
-              "summary": "`#buildStateReceipt(AgentIdentity, String, String, String, String, Boolean)`, with `postQuantum` false to sign with the Ed25519 key alone.",
-              "newIn": "5.1.0"
-            },
-            {
               "signature": "public static String buildPenaltyReceipt(AgentIdentity issuer, String agent, String interactionId, String penaltyKind, Double severity, String dimension)",
               "summary": "A receipt for a penalty."
-            },
-            {
-              "signature": "public static String buildPenaltyReceipt(AgentIdentity issuer, String agent, String interactionId, String penaltyKind, Double severity, String dimension, boolean postQuantum)",
-              "summary": "`#buildPenaltyReceipt(AgentIdentity, String, String, String, Double, String)`, with `postQuantum` false to sign with the Ed25519 key alone.",
-              "newIn": "5.1.0"
             },
             {
               "signature": "public static RecordCheck verifyStateReceipt(String receipt, String publicKey)",
               "summary": "What checking a state receipt finds."
             },
             {
-              "signature": "public static RecordCheck verifyStateReceipt(String receipt, String publicKey, RecordChecking checking)",
-              "summary": "`#verifyStateReceipt(String, String)`, checking both signatures.",
-              "newIn": "5.1.0"
-            },
-            {
               "signature": "public static RecordCheck verifyPenaltyReceipt(String receipt, String publicKey)",
               "summary": "What checking a penalty receipt finds."
-            },
-            {
-              "signature": "public static RecordCheck verifyPenaltyReceipt(String receipt, String publicKey, RecordChecking checking)",
-              "summary": "`#verifyPenaltyReceipt(String, String)`, checking both signatures.",
-              "newIn": "5.1.0"
             },
             {
               "signature": "public static String receiptDigest(String receipt)",
@@ -9678,72 +9666,32 @@
               "summary": "A signed dispute of a receipt."
             },
             {
-              "signature": "public static String buildDispute(AgentIdentity challenger, String receipt, String reason, boolean postQuantum)",
-              "summary": "`#buildDispute(AgentIdentity, String, String)`, with `postQuantum` false to sign with the Ed25519 key alone.",
-              "newIn": "5.1.0"
-            },
-            {
               "signature": "public static String buildDisputeResolution(AgentIdentity arbiter, String dispute, boolean upheld, String rationale)",
               "summary": "An arbiter's signed answer to a dispute."
-            },
-            {
-              "signature": "public static String buildDisputeResolution(AgentIdentity arbiter, String dispute, boolean upheld, String rationale, boolean postQuantum)",
-              "summary": "`#buildDisputeResolution(AgentIdentity, String, boolean, String)`, with `postQuantum` false to sign with the Ed25519 key alone.",
-              "newIn": "5.1.0"
             },
             {
               "signature": "public static RecordCheck verifyDispute(String dispute, String publicKey)",
               "summary": "What checking a dispute finds."
             },
             {
-              "signature": "public static RecordCheck verifyDispute(String dispute, String publicKey, RecordChecking checking)",
-              "summary": "`#verifyDispute(String, String)`, checking both signatures.",
-              "newIn": "5.1.0"
-            },
-            {
               "signature": "public static RecordCheck verifyDisputeResolution(String resolution, String publicKey)",
               "summary": "What checking a resolution finds."
-            },
-            {
-              "signature": "public static RecordCheck verifyDisputeResolution(String resolution, String publicKey, RecordChecking checking)",
-              "summary": "`#verifyDisputeResolution(String, String)`, checking both signatures.",
-              "newIn": "5.1.0"
             },
             {
               "signature": "public static String buildReputationCredential(AgentIdentity issuer, String agent, String score, String evidenceRoot, Long receiptCount, Long validSeconds)",
               "summary": "A signed score at one moment."
             },
             {
-              "signature": "public static String buildReputationCredential(AgentIdentity issuer, String agent, String score, String evidenceRoot, Long receiptCount, Long validSeconds, boolean postQuantum)",
-              "summary": "`#buildReputationCredential(AgentIdentity, String, String, String, Long, Long)`, with `postQuantum` false to sign with the Ed25519 key alone.",
-              "newIn": "5.1.0"
-            },
-            {
               "signature": "public static RecordCheck verifyReputationCredential(String credential, String publicKey, String subject, Instant at)",
               "summary": "What checking a signed score finds."
-            },
-            {
-              "signature": "public static RecordCheck verifyReputationCredential(String credential, String publicKey, String subject, Instant at, RecordChecking checking)",
-              "summary": "`#verifyReputationCredential(String, String, String, Instant)`, checking both signatures.",
-              "newIn": "5.1.0"
             },
             {
               "signature": "public static String buildReputationProof(AgentIdentity issuer, String agent, String score, String predicates, String audience, String evidenceRoot, Long validSeconds)",
               "summary": "A proof of a score that says whether each predicate holds, and never the score."
             },
             {
-              "signature": "public static String buildReputationProof(AgentIdentity issuer, String agent, String score, String predicates, String audience, String evidenceRoot, Long validSeconds, boolean postQuantum)",
-              "summary": "`#buildReputationProof(AgentIdentity, String, String, String, String, String, Long)`, with `postQuantum` false to sign with the Ed25519 key alone.",
-              "newIn": "5.1.0"
-            },
-            {
               "signature": "public static RecordCheck verifyReputationProof(String proof, String publicKey, String subject, String require, String audience, Instant at)",
               "summary": "What checking a proof of a score finds."
-            },
-            {
-              "signature": "public static RecordCheck verifyReputationProof(String proof, String publicKey, String subject, String require, String audience, Instant at, RecordChecking checking)",
-              "summary": "`#verifyReputationProof(String, String, String, String, String, Instant)`, checking both signatures.",
-              "newIn": "5.1.0"
             },
             {
               "signature": "public static ReputationPolicy policyForStakes(String level)",
@@ -9754,27 +9702,12 @@
               "summary": "Judge a signed score."
             },
             {
-              "signature": "public static ReputationDecision evaluateReputation(String snapshot, String publicKey, ReputationPolicy policy, String subject, Instant at, RecordChecking checking)",
-              "summary": "`#evaluateReputation(String, String, ReputationPolicy, String, Instant)`, checking both signatures of the score.",
-              "newIn": "5.1.0"
-            },
-            {
               "signature": "public static ReputationDecision evaluateComputedScore(String computedScore, ReputationPolicy policy, String subject, Instant at)",
               "summary": "Judge a score you worked out yourself. Nothing signs it, so never fill it from what someone else sent."
             },
             {
               "signature": "public static String aggregateReceipts(String agent, List<String> receipts, Map<String, String> publicKeys, Instant at)",
               "summary": "The score that a set of receipts gives."
-            },
-            {
-              "signature": "public static String aggregateReceipts(String agent, List<String> receipts, Map<String, String> publicKeys, Instant at, Map<String, String> mldsaPublicKeys)",
-              "summary": "`#aggregateReceipts(String, List, Map, Instant)`, checking both signatures of each receipt.",
-              "newIn": "5.1.0"
-            },
-            {
-              "signature": "public static String aggregateReceipts(String agent, List<String> receipts, Map<String, String> publicKeys, Instant at, Map<String, String> mldsaPublicKeys, boolean requirePostQuantum)",
-              "summary": "`#aggregateReceipts(String, List, Map, Instant, Map)`, with `requirePostQuantum` false to count receipts of 5.0.0, which have one signature.",
-              "newIn": "5.1.0"
             },
             {
               "signature": "public static String reputationPointer(String registry, String record, String subject, String evidenceRoot)",
@@ -9858,17 +9791,7 @@
           "members": [
             {
               "signature": "public ReputationLedger(Function<String, String> keyOf)",
-              "summary": "An empty ledger. Each receipt carries two signatures, so this form, with no look-up of ML-DSA keys, admits none: use `#ReputationLedger(Function, Function)`."
-            },
-            {
-              "signature": "public ReputationLedger(Function<String, String> keyOf, Function<String, String> mldsaKeyOf)",
-              "summary": "An empty ledger that checks both signatures (new in 5.1.0).",
-              "newIn": "5.1.0"
-            },
-            {
-              "signature": "public ReputationLedger(Function<String, String> keyOf, Function<String, String> mldsaKeyOf, boolean requirePostQuantum)",
-              "summary": "`#ReputationLedger(Function, Function)`, with `requirePostQuantum` false to admit records of 5.0.0, which have one signature.",
-              "newIn": "5.1.0"
+              "summary": "An empty ledger."
             },
             {
               "signature": "public synchronized boolean append(String receipt)",
@@ -9896,21 +9819,11 @@
             },
             {
               "signature": "public synchronized boolean applyResolution(String resolution, String arbiterPublicKey)",
-              "summary": "Check an arbiter's resolution and, when it upholds the dispute, leave the receipt out. The arbiter's ML-DSA key comes from the ledger's look-up."
-            },
-            {
-              "signature": "public synchronized boolean applyResolution(String resolution, String arbiterPublicKey, RecordChecking checking)",
-              "summary": "`#applyResolution(String, String)`, with the arbiter's ML-DSA key given here (new in 5.1.0).",
-              "newIn": "5.1.0"
+              "summary": "Check an arbiter's resolution and, when it upholds the dispute, leave the receipt out."
             },
             {
               "signature": "public synchronized String snapshot(AgentIdentity issuer, String agent, Long validSeconds)",
-              "summary": "A signed score of the agent as the ledger has it now, with both signatures."
-            },
-            {
-              "signature": "public synchronized String snapshot(AgentIdentity issuer, String agent, Long validSeconds, boolean postQuantum)",
-              "summary": "`#snapshot(AgentIdentity, String, Long)`, with `postQuantum` false to sign with the Ed25519 key alone (new in 5.1.0).",
-              "newIn": "5.1.0"
+              "summary": "A signed score of the agent as the ledger has it now."
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/ReputationLedger.java"
@@ -10266,7 +10179,7 @@
             },
             {
               "signature": "public Map<String, Object> signedRecord()",
-              "summary": "The whole audit trail, signed by the robot (a VouchAuditTrailExport). It carries the Ed25519 and the ML-DSA signature, as the robot's calls do, or the Ed25519 one alone with `postQuantum` false in the options."
+              "summary": "The whole audit trail, signed by the robot (a VouchAuditTrailExport)."
             },
             {
               "signature": "public static Map<String, Object> robotPeerMessage(String senderDid, byte[] senderSeed, byte[] mldsaSecretKey, byte[] mldsaPublicKey, String to, String text)",
@@ -11057,7 +10970,7 @@
             },
             {
               "signature": "public static String verifyAuthorityStateBound(String credentialJson, String requestJson)",
-              "summary": "Verify an AuthorityState under its own issuer's key. requestJson is {trustedAuthorities?, publicKeyB64?, issuerDid?, mldsaPublicKey?, requirePostQuantum?, nowIso, clockSkewSeconds?}: trustedAuthorities is {DID: base64 key, or null for a did:key, or both keys as {\"ed25519\": ..., \"mldsa\": \"u\" Multikey}} or a list of did:key DIDs. Both signatures are checked unless requirePostQuantum is false (states of 5.0.0). Returns JSON {valid, passport}."
+              "summary": "Verify an AuthorityState under its own issuer's key. requestJson is {trustedAuthorities?, publicKeyB64?, issuerDid?, nowIso, clockSkewSeconds?}: trustedAuthorities is {DID: base64 key, or null for a did:key} or a list of did:key DIDs. Returns JSON {valid, passport}."
             },
             {
               "signature": "public static String livePassAuthority(String livePassJson)",
@@ -11065,7 +10978,7 @@
             },
             {
               "signature": "public static String checkAttachedAuthorityState(String stateJson, String requestJson)",
-              "summary": "Check the AuthorityState attached to a call (null for none) against requestJson {trustedAuthorities, livePass?, caller?, mldsaPublicKey?, requirePostQuantum?, nowIso, clockSkewSeconds?}, with the same keys as `#verifyAuthorityStateBound`. Returns JSON {ok, reason, passport}; reasons authority_state_missing, authority_issuer_untrusted, authority_state_digest_mismatch."
+              "summary": "Check the AuthorityState attached to a call (null for none) against requestJson {trustedAuthorities, livePass?, caller?, nowIso, clockSkewSeconds?}. Returns JSON {ok, reason, passport}; reasons authority_state_missing, authority_issuer_untrusted, authority_state_digest_mismatch."
             },
             {
               "signature": "public static String verifyEquivocationProof(String proofJson, String publicKey)",
@@ -11209,7 +11122,7 @@
             },
             {
               "signature": "public static String signAuthorityState(String requestJson)",
-              "summary": "Build and sign an AuthorityState (seed base64) with both keys: the ML-DSA pair as mldsaSecretKey and mldsaPublicKey, or postQuantum false for the Ed25519 key alone."
+              "summary": "Build and sign an AuthorityState (seed base64)."
             },
             {
               "signature": "public static String livePassAuthorityProblem(String requestJson)",
@@ -11385,11 +11298,11 @@
             },
             {
               "signature": "public static Map<String, Object> signImageNative(byte[] data, byte[] seed, Map<String, ?> members)",
-              "summary": "Sign a file and get the record that goes beside it. `members` takes \"did\", \"displayName\" and, as you like, \"email\", \"claim\", \"exif\", \"parent\", \"credentialType\" and \"credentials\". The record carries two signatures: give the ML-DSA key as \"mldsaSecretKey\" and \"mldsaPublicKey\" (standard base64), or \"postQuantum\": false for the Ed25519 key alone."
+              "summary": "Sign a file and get the record that goes beside it. `members` takes \"did\", \"displayName\" and, as you like, \"email\", \"claim\", \"exif\", \"parent\", \"credentialType\" and \"credentials\"."
             },
             {
               "signature": "public static Map<String, Object> verifyImageNative(byte[] data, String record, Map<String, ?> members, MediaHost host)",
-              "summary": "Check the record that goes beside `data`. `members` takes \"publicKey\" to pin the signer's key, \"mldsaPublicKey\" (a \"u\" Multikey) for the second signature, \"requirePostQuantum\" false to read a record of 5.0.0, and \"minVersion\". The answer has \"valid\", \"reason\", \"did\", \"claimed\", \"keySource\" and \"warning\"."
+              "summary": "Check the record that goes beside `data`. `members` takes \"publicKey\" to pin the signer's key and \"minVersion\". The answer has \"valid\", \"reason\", \"did\", \"claimed\", \"keySource\" and \"warning\"."
             },
             {
               "signature": "public static Map<String, Object> verifyImageNative(byte[] data, String record)",
@@ -12665,11 +12578,11 @@
           "members": [
             {
               "signature": "public static Map<String, Object> signTool(Map<String, ?> members)",
-              "summary": "Sign a tool description with both keys: give the publisher's \"mldsaSecretKey\" and \"mldsaPublicKey\" beside its seed, or \"postQuantum\": false for the Ed25519 key alone."
+              "summary": ""
             },
             {
               "signature": "public static Map<String, Object> checkTool(Map<String, ?> members)",
-              "summary": "Check a signed tool. Both signatures are asked for: pin each publisher in \"publishers\" as {DID: {\"ed25519\": key, \"mldsa\": \"u\" Multikey}}. \"requirePostQuantum\": false reads a tool signed by 5.0.0."
+              "summary": ""
             },
             {
               "signature": "public static Map<String, Object> approveTool(Map<String, ?> members)",
@@ -12779,8 +12692,8 @@
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VouchTransport.java"
         }
       ],
-      "memberCount": 1415,
-      "undocumented": 123
+      "memberCount": 1391,
+      "undocumented": 125
     },
     {
       "id": "swift",
@@ -12938,7 +12851,7 @@
             },
             {
               "signature": "public static func verifyCapability(_ paramsJson: String, keyOf: ((String) throws -> String?)? = nil, revoked: ((String) throws -> Bool)? = nil) throws -> String",
-              "summary": "May this chain of limited permissions do this action? The request is {\"chain\": [link text], \"context\": text, \"now\"?, \"clockSkewSeconds\"?, \"rootIssuer\"? | \"trustedRoot\"?, \"maxCaveats\"?, \"requirePostQuantum\"?}; the answer is {\"ok\", \"reason\"}. A link carries two signatures and both are checked; \"requirePostQuantum\": false reads links of 5.0.0 or older. keyOf gives an issuer's keys as the JSON text {\"ed25519\": key, or null for a did:key, \"mldsa\": \"u\" Multikey}. One key alone (a Multikey or a JWK), or nil, serves only with the opt-out. revoked says whether a link id or a DID is revoked; left out, nothing is. A lookup that throws refuses."
+              "summary": "May this chain of limited permissions do this action? The request is {\"chain\": [link text], \"context\": text, \"now\"?, \"clockSkewSeconds\"?, \"rootIssuer\"? | \"trustedRoot\"?, \"maxCaveats\"?}; the answer is {\"ok\", \"reason\"}. keyOf gives an issuer's key (a Multikey, or nil for none: a did:key then uses the key it holds). revoked says whether a link id or a DID is revoked; left out, nothing is. A lookup that throws refuses."
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/Accountability.swift"
@@ -12953,31 +12866,28 @@
               "summary": "Where the chain stands: {\"count\", \"head\"}."
             },
             {
-              "signature": "public init(path: String, signedHead: String? = nil, publicKey: String? = nil, mldsaPublicKey: String? = nil, requirePostQuantum: Bool = true) throws",
-              "summary": "Open (a missing file is a new trail) and check every line. With a signed head and its signer's key, the file must hold at least what the head covers. A head carries two signatures and both are checked (new in 5.1.0): give `mldsaPublicKey`, the signer's ML-DSA key as a \"u\" Multikey, or `requirePostQuantum: false` for a head of 5.0.0 or older.",
-              "newIn": "5.1.0"
+              "signature": "public init(path: String, signedHead: String? = nil, publicKey: String? = nil) throws",
+              "summary": "Open (a missing file is a new trail) and check every line. With a signed head and its signer's key, the file must hold at least what the head covers."
             },
             {
               "signature": "public func append(_ action: String, actor: String? = nil, resource: String? = nil, decision: String? = nil, metadataJson: String? = nil, timestamp: String? = nil) throws -> String",
               "summary": "Write one entry and return {\"line\", \"entryHash\", \"state\"}. The time is now unless given. An entry that is refused (a whole number past 64 bits, say) writes nothing."
             },
             {
-              "signature": "public func verify(signedHead: String? = nil, publicKey: String? = nil, mldsaPublicKey: String? = nil, requirePostQuantum: Bool = true) throws -> String",
-              "summary": "Read the file and check every line now.",
-              "newIn": "5.1.0"
+              "signature": "public func verify(signedHead: String? = nil, publicKey: String? = nil) throws -> String",
+              "summary": "Read the file and check every line now."
             },
             {
               "signature": "public func signedHead(_ signerJson: String) throws -> String",
-              "summary": "The state, signed with both keys (the signer's \"mldsaSecretKey\" and \"mldsaPublicKey\", or \"postQuantum\": false): keep it apart from the trail, so a trail that was cut short shows."
+              "summary": "The state, signed: keep it apart from the trail, so a trail that was cut short shows."
             },
             {
               "signature": "public func signedExport(_ signerJson: String) throws -> String",
               "summary": "The whole trail as one signed document."
             },
             {
-              "signature": "public static func read(_ path: String, signedHead: String? = nil, publicKey: String? = nil, mldsaPublicKey: String? = nil, requirePostQuantum: Bool = true) throws -> String",
-              "summary": "Check a trail you did not write: {\"ok\", \"reasons\", \"brokenAt\", \"state\", \"text\", ...}.",
-              "newIn": "5.1.0"
+              "signature": "public static func read(_ path: String, signedHead: String? = nil, publicKey: String? = nil) throws -> String",
+              "summary": "Check a trail you did not write: {\"ok\", \"reasons\", \"brokenAt\", \"state\", \"text\", ...}."
             },
             {
               "signature": "public static func truncateTornTail(_ path: String) throws -> String",
@@ -13064,12 +12974,17 @@
               "summary": "Give another agent (`to`, its DID) a permission: this action, at this service, on this and what is under it. Returns the grant, or under VOUCH_GRANT or the chain this identity was made with the whole chain, ready to hand on."
             },
             {
+              "signature": "public func signAgentCard(_ card: String, options: AgentCardOptions = AgentCardOptions()) throws -> String",
+              "summary": "Sign an A2A Agent Card. `card` is the card as JSON text, as it will be served. What comes back is the card with this identity's credential on it: in the extension `Guard.a2aExtensionURI` when the card declares it, else as its `vouchCredential`. Whoever receives it checks it with `Guard.checkAgentCard`.\n\nThrows when an address in the card is not a plain https address, or does not belong to this identity. The error says which one, and what to do.",
+              "newIn": "5.1.0"
+            },
+            {
               "signature": "public func call(_ session: McpSession, _ tool: String, arguments: String = \"{}\", target: String? = nil, parentCredential: String? = nil) throws -> String",
-              "summary": "Call `tool` on a guarded MCP server: sign exactly what the server publishes for it, then send it. `arguments` is a JSON object. Returns the result of tools/call; a refusal by the server comes back the same way. A call that is not sent throws `CallNotSent`. The call carries the Ed25519 proof and the post-quantum proof."
+              "summary": "Call `tool` on a guarded MCP server: sign exactly what the server publishes for it, then send it. `arguments` is a JSON object. Returns the result of tools/call; a refusal by the server comes back the same way. A call that is not sent throws `CallNotSent`. The call carries the Ed25519 proof and the post-quantum proof. Under a job card it carries the Ed25519 proof alone, as `signCall` signs it. A grant given comes first, then the one this identity holds, then the one VOUCH_GRANT names."
             },
             {
               "signature": "public func call(_ session: McpSession, _ tool: String, arguments: String = \"{}\", target: String? = nil, parentCredential: String? = nil, postQuantum: Bool) throws -> String",
-              "summary": "`call(_:_:arguments:target:parentCredential:)`, with `postQuantum: false` to sign with the Ed25519 key alone, as an identity with no ML-DSA key, or one whose key is held elsewhere, must."
+              "summary": "`call(_:_:arguments:target:parentCredential:)`, with `postQuantum: false` to sign with the Ed25519 key alone, as an identity with no ML-DSA key, or one whose key is held elsewhere, must. True signs with both, under a job card too."
             },
             {
               "signature": "public func verify(_ credentialJson: String, options: AgentVerifyOptions) throws -> VerifyOutcome",
@@ -13113,6 +13028,31 @@
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/AgentIdentity.swift"
+        },
+        {
+          "name": "AgentCardOptions",
+          "kind": "struct",
+          "summary": "What `AgentIdentity/signAgentCard(_:options:)` can also say.",
+          "members": [
+            {
+              "signature": "public var parentCredential: String?",
+              "summary": "The grant, or the grant chain, to sign under, as JSON. Left out, the card is signed under none: the one VOUCH_GRANT names is for calls."
+            },
+            {
+              "signature": "public var validSeconds: Int64?",
+              "summary": "How long the credential lasts. Left out, 30 days for a card that lists the extension (the most a guard takes by default), and the identity's own default for any other card."
+            },
+            {
+              "signature": "public var postQuantum: Bool",
+              "summary": "Sign the card with the post-quantum keys too. True when left out. False signs with the Ed25519 key alone."
+            },
+            {
+              "signature": "public init(parentCredential: String? = nil, validSeconds: Int64? = nil, postQuantum: Bool = true)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/AgentIdentity.swift",
+          "newIn": "5.1.0"
         },
         {
           "name": "DelegateOptions",
@@ -13283,9 +13223,8 @@
           "summary": "Checks payments against one budget credential, and counts them.",
           "members": [
             {
-              "signature": "public init(_ credential: String, publicKey: String, agentDid: String, store: LimitStore? = nil, issuerDid: String? = nil, mldsaPublicKey: String? = nil, requirePostQuantum: Bool = true)",
-              "summary": "- Parameters: - credential: the budget, as JSON text. - publicKey: the issuer's key, as Multikey text or a JWK. - agentDid: the agent that pays. - store: where the totals are kept. The default is one store in memory that everything in this program shares. - issuerDid: the issuer you looked the key up for. A credential from any other is refused. - mldsaPublicKey: the issuer's ML-DSA key, a \"u\" Multikey. A budget carries two signatures and both are checked (new in 5.1.0). - requirePostQuantum: false reads a budget of 5.0.0 or older, which has one signature.",
-              "newIn": "5.1.0"
+              "signature": "public init(_ credential: String, publicKey: String, agentDid: String, store: LimitStore? = nil, issuerDid: String? = nil)",
+              "summary": "- Parameters: - credential: the budget, as JSON text. - publicKey: the issuer's key, as Multikey text or a JWK. - agentDid: the agent that pays. - store: where the totals are kept. The default is one store in memory that everything in this program shares. - issuerDid: the issuer you looked the key up for. A credential from any other is refused."
             },
             {
               "signature": "public func checkPayment(_ amount: LimitAmount, counterparty: String? = nil, currency: String? = nil, scope: String? = nil, now: Date? = nil) throws -> BudgetVerdict",
@@ -13505,9 +13444,8 @@
           "summary": "The governor's side of each worker's epoch: stored, published to every tool, and only then used. A cancel succeeds only when the tools confirm the new epoch. Give it a store that outlives the program, so a restart carries on.",
           "members": [
             {
-              "signature": "public init(_ governor: RecordSigner, publish: @escaping PublishEpoch, validSeconds: Int? = nil, store: LimitStore? = nil, postQuantum: Bool = true)",
-              "summary": "- Parameters: - publish: see `publishTo(_:vitals:)`. - validSeconds: how long each published state lasts, 300 when nil. - postQuantum: each state carries both signatures, Ed25519 and ML-DSA (new in 5.1.0). False signs with the Ed25519 key alone.",
-              "newIn": "5.1.0"
+              "signature": "public init(_ governor: RecordSigner, publish: @escaping PublishEpoch, validSeconds: Int? = nil, store: LimitStore? = nil)",
+              "summary": "- Parameters: - publish: see `publishTo(_:vitals:)`. - validSeconds: how long each published state lasts, 300 when nil."
             },
             {
               "signature": "public func start(_ workerDid: String) throws -> Int",
@@ -13810,6 +13748,11 @@
               "summary": "The same as `check`, for a call whose amount only your tool can say. `amount` is asked once every other check passed, so a refused call asks for nothing. Nil refuses the call, and `Call/amount` is not used."
             },
             {
+              "signature": "public static let a2aExtensionURI = \"https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md\"",
+              "summary": "The A2A extension of Vouch Protocol. An agent card that declares it holds its credential in the `params` of that declaration, and a signed call goes in the `metadata` of an A2A message under it.",
+              "newIn": "5.1.0"
+            },
+            {
               "signature": "public func checkAgentCard(_ card: String, singleUse: Bool = false) -> Decision",
               "summary": "Whether an A2A Agent Card's credential is good for the card. `card` is the text you received. A card is shown to many, so its credential is not used up, unless `singleUse` is true."
             },
@@ -13909,7 +13852,7 @@
         {
           "name": "AuthorityEpochs",
           "kind": "class",
-          "summary": "The highest authority epoch verified for each DID, from the AuthorityStates its trusted authorities publish. Give it to a guard with `Guard(policy, authorityEpochs: epochs)`: each grant of a chain must then hold its delegate's current epoch.\n\nA state carries two signatures, Ed25519 and ML-DSA, and both are checked (new in 5.1.0): give each authority's ML-DSA key, a \"u\" Multikey, as `mldsaPublicKeys`. `requirePostQuantum: false` reads states of 5.0.0 or older, which have one signature.",
+          "summary": "The highest authority epoch verified for each DID, from the AuthorityStates its trusted authorities publish. Give it to a guard with `Guard(policy, authorityEpochs: epochs)`: each grant of a chain must then hold its delegate's current epoch.",
           "members": [
             {
               "signature": "public func publish(_ state: String) throws -> Int",
@@ -14166,6 +14109,21 @@
             {
               "signature": "public func stopHeartbeats()",
               "summary": "Stop the heartbeats. The next session follows the one that ended."
+            },
+            {
+              "signature": "public func startHeartbeats(at url: String, card: String? = nil, every: Double = 60, network: VouchNetwork = VouchNetwork(), onProblem: ((String) -> Void)? = nil) throws",
+              "summary": "Send heartbeats to the vitals service at `url` that counts the job card this agent works under, until `stopHeartbeats()`. Its calls under the card then carry the job pass and session proof that service gives: `call` and signed tools send them. The service is the one the card names (countedAt.vitals). `card` is the job card, as JSON; left out, it is the one the agent holds. `onProblem` hears each refusal or failed send in plain words. New in 5.1.0.\n\nlet helper = try lead.helper([\"look_up\"]) try helper.startHeartbeats(at: \"http://127.0.0.1:8088\")",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public func jobPass() -> String?",
+              "summary": "The job pass for the card of `startHeartbeats(at:card:every:network:onProblem:)`, as JSON, or nil. It is asked for when there is none or it has 10 seconds left or less, so this may wait for the vitals service. Send it with each call under the card, together with `sessionProof(_:)`. New in 5.1.0.",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public func sessionProof(_ credential: String) throws -> String?",
+              "summary": "The session proof of the signed call `credential`, by this agent's session key: what a call under a card counted at a vitals service needs beside its job pass. Nil before `startHeartbeats(at:card:every:network:onProblem:)`. New in 5.1.0.",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public var livePass: String?",
@@ -14839,7 +14797,7 @@
             },
             {
               "signature": "public var resource: String?",
-              "summary": "A template for the resource. Left out, it is the first of the arguments resource, path, id, invoice_id, query and table that is not null, else the function's name."
+              "summary": "A template for the resource. Left out, it is the first of the arguments resource, path, id, invoice_id, query and table that is not null, else the function's name. It is not used under a job card: a call there signs the hash of its own arguments."
             },
             {
               "signature": "public var amount: String?",
@@ -14847,7 +14805,7 @@
             },
             {
               "signature": "public var parentCredential: String?",
-              "summary": ""
+              "summary": "The grant, or grant chain, to sign under, as JSON. Left out, it is the one the agent holds (a helper's), else the one VOUCH_GRANT names. A call the job card does not allow does not run."
             },
             {
               "signature": "public var validSeconds: Int?",
@@ -14859,11 +14817,17 @@
             },
             {
               "signature": "public var postQuantum: Bool",
-              "summary": "Sign each call with the post-quantum keys too. Default: true. False signs with the Ed25519 key alone, as an identity with no ML-DSA key, or one whose key is held elsewhere, must."
+              "summary": "Sign each call with the post-quantum keys too. Default: true. False signs with the Ed25519 key alone, as an identity with no ML-DSA key, or one whose key is held elsewhere, must. Left out, so does a call under a job card by an agent `helper` made."
             },
             {
-              "signature": "public init(target: String? = nil, resource: String? = nil, amount: String? = nil, parentCredential: String? = nil, validSeconds: Int? = nil, onSigned: ((String, String) -> Void)? = nil, postQuantum: Bool = true)",
-              "summary": ""
+              "signature": "public var `guard`: Guard?",
+              "summary": "A guard that checks each call under a job card right here, after it is signed and before the function runs, so the card's limits hold for a function in this process. Leave it out when a server with its own guard checks the call: it would be counted twice. New in 5.1.0.",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public init(target: String? = nil, resource: String? = nil, amount: String? = nil, parentCredential: String? = nil, validSeconds: Int? = nil, onSigned: ((String, String) -> Void)? = nil, postQuantum: Bool? = nil)",
+              "summary": "",
+              "newIn": "5.1.0"
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/McpCall.swift"
@@ -16063,9 +16027,8 @@
           "summary": "Verified receipts in memory, with the score worked out from them. Each signed receipt counts once.",
           "members": [
             {
-              "signature": "public init(resolver: @escaping Resolver, halfLifeDays: Double? = nil, baseline: Double? = nil, span: Double? = nil, typeWeights: [String: Double]? = nil, issuerWeights: [String: Double]? = nil, mldsaResolver: Resolver? = nil, requirePostQuantum: Bool = true)",
-              "summary": "Each receipt carries two signatures and both are checked (new in 5.1.0): `mldsaResolver` gives an issuer's ML-DSA key, a \"u\" Multikey. Without it the ledger takes no receipt, unless `requirePostQuantum` is false, which admits records of 5.0.0 or older.",
-              "newIn": "5.1.0"
+              "signature": "public init(resolver: @escaping Resolver, halfLifeDays: Double? = nil, baseline: Double? = nil, span: Double? = nil, typeWeights: [String: Double]? = nil, issuerWeights: [String: Double]? = nil)",
+              "summary": ""
             },
             {
               "signature": "public func append(_ receipt: String) throws -> Bool",
@@ -16096,14 +16059,12 @@
               "summary": "Drop the receipt with this `receiptDigest(_:)`."
             },
             {
-              "signature": "public func applyResolution(_ resolution: String, arbiterPublicKey: String, arbiterMldsaPublicKey: String? = nil) throws -> Bool",
-              "summary": "Check an arbiter's resolution and, when it is upheld, drop the disputed receipt. True when a receipt the ledger holds now was dropped. Throws `LimitRefused` when the resolution does not verify.\n\nBoth signatures are checked (new in 5.1.0). The arbiter's ML-DSA key comes from `arbiterMldsaPublicKey`, or from the ledger's look-up.",
-              "newIn": "5.1.0"
+              "signature": "public func applyResolution(_ resolution: String, arbiterPublicKey: String) throws -> Bool",
+              "summary": "Check an arbiter's resolution and, when it is upheld, drop the disputed receipt. True when a receipt the ledger holds now was dropped. Throws `LimitRefused` when the resolution does not verify."
             },
             {
-              "signature": "public func snapshot(_ signer: RecordSigner, agent: String, at: Date? = nil, validSeconds: Int? = nil, postQuantum: Bool = true) throws -> String",
-              "summary": "A signed snapshot of the agent's standing now.",
-              "newIn": "5.1.0"
+              "signature": "public func snapshot(_ signer: RecordSigner, agent: String, at: Date? = nil, validSeconds: Int? = nil) throws -> String",
+              "summary": "A signed snapshot of the agent's standing now."
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/Reputation.swift"
@@ -16447,7 +16408,7 @@
             },
             {
               "signature": "public func signedRecord() throws -> String",
-              "summary": "The whole audit trail, signed by the robot (a VouchAuditTrailExport, JSON), with both its keys. With `postQuantum` false in the options it is signed with the Ed25519 key alone."
+              "summary": "The whole audit trail, signed by the robot (a VouchAuditTrailExport, JSON)."
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/RobotTools.swift"
@@ -17382,7 +17343,7 @@
             },
             {
               "signature": "public static func signAuthorityState(_ requestJson: String) throws -> String",
-              "summary": "Build and sign an AuthorityState (the seed in the request is base64) with both keys: the ML-DSA pair as \"mldsaSecretKey\" and \"mldsaPublicKey\", or \"postQuantum\" false for the Ed25519 key alone. A check asks for both signatures unless its request has \"requirePostQuantum\": false."
+              "summary": "Build and sign an AuthorityState (the seed in the request is base64)."
             },
             {
               "signature": "public static func livePassAuthorityProblem(_ subjectJson: String) throws -> String?",
@@ -17437,11 +17398,11 @@
             },
             {
               "signature": "public static func signImageNative(_ data: Data, seed: Data, members: Members) throws -> Members",
-              "summary": "Sign a file and get the record that goes beside it. `members` takes \"did\", \"displayName\" and, as you like, \"email\", \"claim\", \"exif\", \"parent\", \"credentialType\" and \"credentials\". The record carries two signatures: give the ML-DSA key as \"mldsaSecretKey\" and \"mldsaPublicKey\" (standard base64), or \"postQuantum\": false for the Ed25519 key alone."
+              "summary": "Sign a file and get the record that goes beside it. `members` takes \"did\", \"displayName\" and, as you like, \"email\", \"claim\", \"exif\", \"parent\", \"credentialType\" and \"credentials\"."
             },
             {
               "signature": "public static func verifyImageNative(_ data: Data, record: String, members: Members = [:], host: MediaHost = MediaHost()) throws -> Members",
-              "summary": "Check the record that goes beside `data`. `members` takes \"publicKey\" to pin the signer's key, \"mldsaPublicKey\" (a \"u\" Multikey) for the second signature, \"requirePostQuantum\" false to read a record of 5.0.0, and \"minVersion\". The answer has \"valid\", \"reason\", \"did\", \"claimed\", \"keySource\" and \"warning\"."
+              "summary": "Check the record that goes beside `data`. `members` takes \"publicKey\" to pin the signer's key and \"minVersion\". The answer has \"valid\", \"reason\", \"did\", \"claimed\", \"keySource\" and \"warning\"."
             },
             {
               "signature": "public static func finishImageNative(_ m: Members) throws -> Members",
@@ -17668,11 +17629,11 @@
           "members": [
             {
               "signature": "public static func signTool(_ m: Members) throws -> Members",
-              "summary": "Sign a tool description with both keys: give the publisher's \"mldsaSecretKey\" and \"mldsaPublicKey\" beside its seed, or \"postQuantum\": false for the Ed25519 key alone."
+              "summary": ""
             },
             {
               "signature": "public static func checkTool(_ m: Members) throws -> Members",
-              "summary": "Check a signed tool. Both signatures are asked for: pin each publisher in \"publishers\" as {DID: {\"ed25519\": key, \"mldsa\": \"u\" Multikey}}. \"requirePostQuantum\": false reads a tool signed by 5.0.0 or older."
+              "summary": ""
             },
             {
               "signature": "public static func approveTool(_ m: Members) throws -> Members",
@@ -18526,8 +18487,8 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 1118,
-      "undocumented": 288
+      "memberCount": 1128,
+      "undocumented": 291
     }
   ],
   "released": {

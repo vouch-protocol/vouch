@@ -63,6 +63,12 @@ namespace vouch {
 // -- why a call was refused ------------------------------------------------------
 
 // Every reason a guard can give, the same text in every language.
+// The A2A extension of Vouch Protocol. An agent card that declares it holds its
+// credential in the params of that declaration, and a signed call goes in the
+// metadata of an A2A message under it.
+inline constexpr const char* A2A_EXTENSION_URI =
+    "https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md";
+
 inline constexpr const char* REASON_NO_CREDENTIAL = "no credential";
 inline constexpr const char* REASON_NOT_READABLE = "credential not readable";
 inline constexpr const char* REASON_BODY_TOO_LARGE = "request body too large";
@@ -2080,7 +2086,8 @@ class Guard {
     return checked(credential, without, amount ? amount : [] { return std::optional<double>(); });
   }
 
-  // Whether the credential of an A2A agent card is good for the card. `card` is
+  // Whether the credential of an A2A agent card is good for the card. A card that
+  // declares A2A_EXTENSION_URI holds it in the params of that declaration. `card` is
   // the text you received. A card is shown to many, so its credential is not
   // used up, unless `single_use` is true.
   Decision check_agent_card(const std::string& card, bool single_use = false) const {

@@ -122,7 +122,7 @@ fn value_text(value: &Value) -> Option<String> {
 /// Python's `\w` for text: `str.isalnum` or `_`. Rust's `is_alphanumeric`
 /// takes more (vowel signs and other marks), so the reference's own list is
 /// used.
-fn word(c: char) -> bool {
+pub(crate) fn word(c: char) -> bool {
     let c = u32::from(c);
     let at = WORD.partition_point(|&(_, last)| last < c);
     WORD.get(at).is_some_and(|&(first, _)| first <= c)

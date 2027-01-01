@@ -100,6 +100,18 @@
       ]
     },
     {
+      "id": "cl-aat-pop-share-full-code",
+      "source": "CHANGELOG.md",
+      "text": "**A full share says so.** When a share is full, the bridge refuses with `aat_pop_share_full`, not `aat_step_7i`.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_a_full_share_and_a_replay_are_told_apart",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_each_full_share_names_its_setting"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-grant-expired-says-when",
       "source": "CHANGELOG.md",
       "text": "**A grant that has ended now says when, and what to do.** For example: `Delegation refused: the parent grant has expired.",
@@ -264,6 +276,17 @@
       ]
     },
     {
+      "id": "cl-reputation-receipt-reason-python",
+      "source": "CHANGELOG.md",
+      "text": "**A refused reputation receipt says why in Python too.** `verify_state_receipt` and `verify_penalty_receipt` still unpack as `(ok, subject)`, and now also carry `.reason`, such as `reputation_post_quantum_required` or `reputation_mldsa_key_missing`, the same words Go and TypeScript use.",
+      "tests": [
+        "tests/test_receipts.py::test_a_refused_receipt_says_why_in_the_words_of_the_other_languages"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-refused-request-says-which-check-failed",
       "source": "CHANGELOG.md",
       "text": "**A refused request says which check failed.** Before, \"credential did not verify\" said only that the signature, the issuer binding or the time window failed.",
@@ -374,6 +397,21 @@
       "text": "**A saved status list must give its length as a whole number.** `StatusList.from_state_dict` now refuses a length written as `131072.0`, `true` or text, as every other language already did.",
       "tests": [
         "tests/test_status_list_strict.py::test_saved_state_length_must_be_a_whole_number"
+      ]
+    },
+    {
+      "id": "cl-vitals-second-service-same-folder-refused",
+      "source": "CHANGELOG.md",
+      "text": "**A second vitals service on the same folder now refuses to start, before it writes anything.** Two `vouch vitals` services on one `--data-dir` would write the same records, so one could undo the other's.",
+      "tests": [
+        "tests/test_vitals_one_owner.py::test_a_second_start_on_one_folder_is_refused_and_names_the_first",
+        "tests/test_vitals_one_owner.py::test_the_refusal_writes_nothing_and_leaves_the_first_services_files",
+        "tests/test_vitals_one_owner.py::test_after_the_first_is_killed_a_new_start_works",
+        "tests/test_vitals_one_owner.py::test_two_different_folders_both_start",
+        "tests/test_wave2_r2_liveness_datadir.py::test_a_second_vitals_process_on_one_data_dir_is_refused"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -612,6 +650,17 @@
       ]
     },
     {
+      "id": "cl-aat-verify-presentation-no-store-refused",
+      "source": "CHANGELOG.md",
+      "text": "**Give `verify_presentation` a proof memory.** If you call `integrations.aat.verify_presentation` yourself with no `replay_store`, every call is now refused at step 7i.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_verify_presentation_needs_a_store_to_track_replays"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-go-seed-only-identity-refuses-post-quantum",
       "source": "CHANGELOG.md",
       "text": "**Go: an identity opened from a seed with no post-quantum key says so.** `LoadAgentIdentity` with a seed and no saved post-quantum key now refuses a post-quantum signature with a clear message and the command that adds a key, `vouch init --add-post-quantum-key`.",
@@ -668,6 +717,21 @@
         "packages/sdk-ts/tests/vitals-session-default.test.ts::a policy built in code with no tiers still asks for a live pass",
         "go-sidecar/signer::TestGuardVitalsServiceAsksForALivePass",
         "go-sidecar/signer::TestATierLeftOutAsksForALivePassWhenVitalsAreNamed"
+      ]
+    },
+    {
+      "id": "cl-one-signature-enough-checks-second-present",
+      "source": "CHANGELOG.md",
+      "text": "**One signature enough still checks a second one that is there.** With `require_post_quantum=False` and the signer's ML-DSA key given, a record whose ML-DSA signature is broken, or made by another key, is refused.",
+      "tests": [
+        "tests/test_receipts.py::test_one_signature_enough_still_checks_an_ml_dsa_proof_that_is_there",
+        "tests/test_signed_log.py::test_one_signature_enough_still_checks_a_second_one_that_is_there",
+        "tests/test_record_proofs.py::test_the_check_of_each_record",
+        "core/vouch-core/src/record_proof.rs::an_ml_dsa_proof_that_is_there_must_hold_under_a_known_key"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -809,6 +873,19 @@
       "languages": [
         "python",
         "rust"
+      ]
+    },
+    {
+      "id": "cl-aat-pop-replay-refused-by-default",
+      "source": "CHANGELOG.md",
+      "text": "**The AAT bridge accepts each proof of possession once, by default.** Send the same signed proof twice and the second call is refused with `aat_step_7i`, before it uses any of the job's allowance.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_the_policy_tracks_pop_jti_by_default",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_the_bridge_refuses_a_replayed_pop_by_default",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_a_replay_is_refused_before_the_job_allowance_is_spent"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -1394,6 +1471,36 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-a2a-extension-signatures-shape",
+      "source": "CHANGELOG.md",
+      "text": "A card that lists the extension and has `signatures` A2A could not have written is refused.",
+      "tests": [
+        "tests/test_a2a_extension.py::test_signatures_hold_nothing_but_signatures",
+        "tests/test_guard_extra_vectors.py::test_card_the_guard_decides_as_the_vector_says"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go"
+      ]
+    },
+    {
+      "id": "cl-a2a-extension-one-place",
+      "source": "CHANGELOG.md",
+      "text": "A card that lists the extension twice is refused, and so is one that also has a credential at the top.",
+      "tests": [
+        "tests/test_a2a_extension.py::test_a_credential_in_another_place_is_refused",
+        "tests/test_guard_extra_vectors.py::test_card_the_guard_decides_as_the_vector_says"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go"
       ]
     },
     {
@@ -2256,6 +2363,19 @@
       ]
     },
     {
+      "id": "cl-aat-pop-per-holder-cap",
+      "source": "CHANGELOG.md",
+      "text": "A holder that sends more is refused until its older proofs run out, and every other holder carries on.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_one_holder_at_its_cap_is_refused_and_others_go_on",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_an_honest_holder_passes_while_another_is_at_its_cap",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_verify_presentation_counts_each_holder_on_its_own"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-129-a-key-file-is-held-to-the-policy-file-s-rule-a-f",
       "source": "CHANGELOG.md",
       "text": "A key file is held to the policy file's rule: a file that anyone other than its owner can change is refused, with group write allowed only on the owner's private group.",
@@ -2298,7 +2418,8 @@
       "text": "A key that only the record names never counts.",
       "tests": [
         "tests/test_record_proofs.py::test_the_check_of_each_record",
-        "tests/test_record_proofs_more.py::test_a_vitals_service_takes_a_state_with_both_proofs"
+        "tests/test_record_proofs_more.py::test_a_vitals_service_takes_a_state_with_both_proofs",
+        "tests/test_vitals_count_post_quantum.py::test_a_card_naming_a_forgers_ml_dsa_key_gives_no_read"
       ],
       "languages": [
         "python"
@@ -2798,6 +2919,19 @@
       ]
     },
     {
+      "id": "cl-aat-pop-older-than-forgotten-refused",
+      "source": "CHANGELOG.md",
+      "text": "A proof older than the ones already let go is refused too.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_a_forgotten_pop_replayed_later_is_still_refused",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_a_new_pop_older_than_one_let_go_is_refused",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_the_bridge_refuses_a_new_pop_older_than_one_let_go"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-20-a-proof-that-carries-an-context-is-accep",
       "source": "CHANGELOG.md",
       "text": "A proof that carries an `@context` is accepted only when the document's `@context` starts with every value of the proof's, in the same order; any other proof `@context` is refused.",
@@ -2978,6 +3112,18 @@
       "languages": [
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-aat-pop-replay-still-7i",
+      "source": "CHANGELOG.md",
+      "text": "A replayed proof is still refused with `aat_step_7i`.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_a_full_share_and_a_replay_are_told_apart",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_the_bridge_refuses_a_replayed_pop_by_default"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -3653,6 +3799,17 @@
       ]
     },
     {
+      "id": "cl-aat-pop-tree-share-refused",
+      "source": "CHANGELOG.md",
+      "text": "A tree that sends more is refused until its older proofs run out, and tokens from other root tokens carry on.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_fresh_delegated_keys_never_get_past_the_trees_share"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-40-a-trust-value-that-is-not-a-finite-number-is-ref",
       "source": "CHANGELOG.md",
       "text": "A trust value that is not a finite number is refused (`TrustEntropyError` in Python).",
@@ -3957,6 +4114,17 @@
         "rust",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "cl-aat-pop-tree-share-fresh-keys",
+      "source": "CHANGELOG.md",
+      "text": "All the tokens made from one root token share at most 10,000 (`max_per_tree=...`), so making fresh keys and handing a token to each never gets past that.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_fresh_delegated_keys_never_get_past_the_trees_share"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -5341,10 +5509,11 @@
     {
       "id": "changelog-own-invoke-without-a-signed-call",
       "source": "CHANGELOG.md",
-      "text": "If a class has an `invoke` or `run` of its own that answers without a signed call, or after its call was refused, the log says so.",
+      "text": "If a class has an `invoke` or `run` of its own that answers without a signed call, or keeps a refused call to itself, the log says so.",
       "tests": [
         "tests/test_job_card_tool_shapes.py::test_an_entry_of_your_own_may_come_to_the_signed_run_in_any_way",
-        "tests/test_job_card_tool_shapes.py::test_work_done_after_the_guard_refused_is_held_back"
+        "tests/test_job_card_tool_shapes.py::test_work_done_after_the_guard_refused_is_held_back",
+        "tests/test_job_card_tool_shapes.py::test_a_smaller_payment_after_a_refused_one_is_the_answer"
       ],
       "languages": [
         "python"
@@ -5569,6 +5738,17 @@
       "tests": [
         "tests/test_verify_applies_rules.py::test_rules_dict_and_file_give_the_same_answer",
         "tests/test_verify_applies_rules.py::test_the_readme_example_refuses_what_the_rules_do_not_allow"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-aat-verify-presentation-needs-store",
+      "source": "CHANGELOG.md",
+      "text": "If you call `verify_presentation` yourself, pass `replay_store=PopReplayStore()`, or it refuses at step 7i.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_verify_presentation_needs_a_store_to_track_replays"
       ],
       "languages": [
         "python"
@@ -7464,6 +7644,20 @@
       ]
     },
     {
+      "id": "changelog-each-run-of-a-tool-keeps-its-own-answer",
+      "source": "CHANGELOG.md",
+      "text": "So when two calls of one tool run at the same time, in AutoGen too, an allowed one never lets out the answer of a refused one.",
+      "tests": [
+        "tests/test_job_card_concurrent_calls.py::test_a_refused_call_stays_held_back_beside_an_allowed_one_in_gather",
+        "tests/test_job_card_concurrent_calls.py::test_a_refused_call_stays_held_back_beside_an_allowed_one_in_threads",
+        "tests/test_job_card_concurrent_calls.py::test_calls_noted_while_a_tool_call_reads_them_are_no_error_of_ours",
+        "tests/test_job_card_tool_shapes.py::test_an_autogen_run_that_goes_on_to_another_tool_gives_its_answer"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-job-pass-2",
       "source": "CHANGELOG.md",
       "text": "Someone who copies the agent's key file has neither, so the guard refuses their calls.",
@@ -7502,6 +7696,17 @@
       "text": "Spent receipts that are not a list or a set of keys are refused too.",
       "tests": [
         "tests/test_pacing_state.py::TestSpentReceipts::test_spent_receipts_that_are_not_a_list_of_keys_are_refused"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "changelog-a2a-card-credential-at-the-top-refused",
+      "source": "CHANGELOG.md",
+      "text": "Such a card is now refused, and the message says where the credential goes.",
+      "tests": [
+        "tests/test_a2a_extension.py::test_the_refusal_of_a_card_from_5_0_0_says_where_the_credential_goes"
       ],
       "languages": [
         "python"
@@ -8211,6 +8416,17 @@
       ]
     },
     {
+      "id": "changelog-a2a-card-credential-as-text-refused",
+      "source": "CHANGELOG.md",
+      "text": "The credential written as text is refused there.",
+      "tests": [
+        "tests/test_a2a_extension.py::test_a_credential_as_text_is_refused_in_the_extension"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-178-refused-log-detail-and-note-are-fixed-words",
       "source": "CHANGELOG.md",
       "text": "The detail and the note on a refused log line are in fixed words.",
@@ -8488,6 +8704,17 @@
       "text": "The log line shows a digest of the call's arguments, never the arguments.",
       "tests": [
         "tests/test_guard_mcp.py::test_the_log_line_carries_a_digest_never_argument_values"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-vitals-owner-word-pin-line",
+      "source": "CHANGELOG.md",
+      "text": "The log prints the exact line when a word is refused.",
+      "tests": [
+        "tests/test_vitals_count_post_quantum.py::test_a_key_only_the_card_names_gives_no_read"
       ],
       "languages": [
         "python"
@@ -9575,6 +9802,18 @@
       ],
       "languages": [
         "go",
+        "python"
+      ]
+    },
+    {
+      "id": "cl-aat-pop-store-full-refuses",
+      "source": "CHANGELOG.md",
+      "text": "When that many are still in their window, a new proof is refused until older ones run out.",
+      "tests": [
+        "integrations/aat/tests/test_aat_pop_replay.py::test_a_full_store_refuses_rather_than_forgets",
+        "integrations/aat/tests/test_aat_pop_replay.py::test_a_full_bridge_store_refuses_new_pops_until_old_ones_expire"
+      ],
+      "languages": [
         "python"
       ]
     },
@@ -10713,6 +10952,21 @@
       ],
       "languages": [
         "rust"
+      ]
+    },
+    {
+      "id": "spec-a2a-extension-one-place",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A card that declares the extension twice, or that also has a credential at its top level, is refused.",
+      "tests": [
+        "tests/test_a2a_extension.py::test_a_credential_in_another_place_is_refused",
+        "tests/test_guard_extra_vectors.py::test_card_the_guard_decides_as_the_vector_says"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go"
       ]
     },
     {

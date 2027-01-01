@@ -726,7 +726,10 @@ head already.</p>
     <a class="headerlink" href="#LineageRegistry.touch_head"></a>
     
             <div class="docstring"><p>Record that <code>did</code>'s head session <code>session_id</code> was still beating at
-<code>seen</code> (ISO text), so a restart knows it was alive then.</p>
+<code>seen</code> (ISO text, the form the vitals service writes), so a restart
+knows it was alive then. A time older than the one kept is left out.
+The line is written under the lock and synced to disk after it is let
+go, before this returns.</p>
 </div>
 
 

@@ -135,6 +135,7 @@
 <li><code>jobCardText</code>, <code>jobCardFromText</code> and <code>showJobCard</code> give the card's text and the screen the owner reads.</li>
 <li>When the owner's key has an ML-DSA part, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44, and the guard checks both.</li>
 <li><code>agent.helper(...)</code> and <code>agent.signCall(...)</code> sign with the Ed25519 key alone by default. A helper is made while the job runs, so no guard can pin its ML-DSA key. A guard lets such a call through, with the post-quantum default left on, only under a card whose owner it pins with both keys in <code>trust.keys</code>: <code>&quot;&lt;owner DID&gt;&quot;: {&quot;ed25519&quot;: &quot;z6Mk...&quot;, &quot;mldsa&quot;: &quot;u...&quot;}</code>. Give <code>postQuantum: true</code> for an agent whose ML-DSA key the guard pins, since a pinned key always needs its proof.</li>
+<li>From 6.1.0, pass a helper as the <code>signer</code> of <code>signTools</code>, <code>signAiSdkTools</code> or <code>signMastraTools</code>, or call <code>callMcpTool(helper, ...)</code>, and each call is signed under the card the helper holds. Give the tool wrappers <code>guard</code> too, and it checks and counts each call before the tool runs: <code>signTools({ crm_lookup }, { signer: helper, guard })</code>. Leave <code>guard</code> out when the tool's server has a guard of its own. A tool that does not say which arguments it takes, such as a plain function in <code>signTools</code>, gets only the ones the card's line names; list the others in the <code>inputSchema</code> of <code>signAiSdkTools</code>. A lead that made helpers signs under its card, and a call outside it is refused. To sign an ordinary call on purpose, pass <code>signer: lead.signer</code>.</li>
 <li>When a guard refuses a credential because it trusts a did:key with no ML-DSA key pinned, its log line says so and shows the pin to add. The caller is told no more than before.</li>
 </ul>
 <h3 id="stop-an-agent-from-code-new-in-sdk-600" class="tsd-anchor-link">Stop an agent from code (new in SDK 6.0.0)<a href="#stop-an-agent-from-code-new-in-sdk-600" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h3>
@@ -162,11 +163,27 @@
 <p>If your workloads already have SPIFFE identities, <code>SpiffeBindings</code> ties each agent to the workload it runs as. The agent signs a binding with <code>issueBinding</code>, which carries two proofs, Ed25519 and ML-DSA (give it <code>mldsaSecretKey</code>, or <code>postQuantum: false</code> for Ed25519 alone). The server gives the guard its bindings (<code>new Guard(policy, { spiffe })</code>, as a list or as the name of the file that <code>vouch bind</code> writes), and the guard allows a call only when the mTLS peer is the workload the verified issuer is bound to. Add <code>peerCertificate: { socket: req.socket, peer: new PeerSpiffe({ bundles }) }</code> to <code>checkRequest</code> and the guard reads the peer from the client certificate Node.js verified. It reads it only when <code>socket.authorized</code> is true, never from a header, and it needs exactly one <code>spiffe://</code> URI SAN on a non-CA certificate that chains to the trust bundle of the domain the ID names. <code>examples/spiffe-peer-guard.ts</code> runs the whole flow, and <code>docs/spiffe-bridge.md</code> in the repository explains it.</p>
 <h3 id="more-things-a-guard-can-check" class="tsd-anchor-link">More things a guard can check<a href="#more-things-a-guard-can-check" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul>
-<li><code>checkAgentCard(guard, card)</code> checks the signed credential on an A2A Agent Card, and that every address in the card belongs to who signed it.</li>
-<li><code>checkToolCall(guard, toolCall, credential)</code> checks one tool call in the shape the OpenAI API gives it.</li>
-<li><code>new HasuraWebhook(guard, { resource }).authenticate(headers)</code> gives a Hasura role to a request whose credential passes.</li>
-<li><code>new Guard(policy, { revocationRegistry: new RevocationRegistry() })</code> refuses a DID that your own list, or the list its domain publishes, says is revoked.</li>
-<li>A call's <code>amount</code> can be a function. The guard asks it only after every other check passed.</li>
+<li>
+<p><code>checkAgentCard(guard, card)</code> checks the signed credential on an A2A Agent Card, and that every address in the card belongs to who signed it. A card that lists <code>A2A_EXTENSION_URI</code> in <code>capabilities.extensions</code> has its credential in that entry (<a href="https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md">the guide</a>).</p>
+</li>
+<li>
+<p><code>agent.signAgentCard(card)</code> signs a card of your own:</p>
+<pre><code class="ts"><span class="hl-3">import</span><span class="hl-1"> { </span><span class="hl-4">AgentIdentity</span><span class="hl-1"> } </span><span class="hl-3">from</span><span class="hl-1"> </span><span class="hl-2">&#39;@vouch-protocol-official/sdk&#39;</span><span class="hl-1">;</span><br/><br/><span class="hl-5">const</span><span class="hl-1"> </span><span class="hl-6">agent</span><span class="hl-1"> = </span><span class="hl-3">await</span><span class="hl-1"> </span><span class="hl-4">AgentIdentity</span><span class="hl-1">.</span><span class="hl-0">create</span><span class="hl-1">(</span><span class="hl-2">&#39;agents.example.com&#39;</span><span class="hl-1">, { </span><span class="hl-4">persist:</span><span class="hl-1"> </span><span class="hl-5">false</span><span class="hl-1"> });</span><br/><span class="hl-5">const</span><span class="hl-1"> </span><span class="hl-6">card</span><span class="hl-1"> = </span><span class="hl-3">await</span><span class="hl-1"> </span><span class="hl-4">agent</span><span class="hl-1">.</span><span class="hl-0">signAgentCard</span><span class="hl-1">({ </span><span class="hl-4">name:</span><span class="hl-1"> </span><span class="hl-2">&#39;Billing agent&#39;</span><span class="hl-1">, </span><span class="hl-4">url:</span><span class="hl-1"> </span><span class="hl-2">&#39;https://agents.example.com/a2a&#39;</span><span class="hl-1"> });</span><br/><span class="hl-7">// Serve it as it is at /.well-known/agent-card.json</span>
+</code><button type="button">Copy</button></pre>
+
+</li>
+<li>
+<p><code>checkToolCall(guard, toolCall, credential)</code> checks one tool call in the shape the OpenAI API gives it.</p>
+</li>
+<li>
+<p><code>new HasuraWebhook(guard, { resource }).authenticate(headers)</code> gives a Hasura role to a request whose credential passes.</p>
+</li>
+<li>
+<p><code>new Guard(policy, { revocationRegistry: new RevocationRegistry() })</code> refuses a DID that your own list, or the list its domain publishes, says is revoked.</p>
+</li>
+<li>
+<p>A call's <code>amount</code> can be a function. The guard asks it only after every other check passed.</p>
+</li>
 </ul>
 <h2 id="more-features-with-examples" class="tsd-anchor-link">More features, with examples<a href="#more-features-with-examples" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h2>
 <p>Each block here runs on its own. Save it as a <code>.mts</code> file and run it.</p>

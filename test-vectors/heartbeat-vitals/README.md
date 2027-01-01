@@ -57,6 +57,10 @@ anyone can make the same keys again.
   (`last_heartbeat_sha256`, `evidence_sha256`), to keep the file small.
   `lineage` is the agent's lineage record after the step: its head, the frozen
   keys and the authority records.
+- `lineageTimes`, with `lapseRequiresReset`, is when the head's session started
+  (`at`) and when its last heartbeat was taken (`seen`). The vitals service
+  starts at the `now` of the first step, so a case with a `journal` is a
+  restart. The Rust core and Python compare it; the SDKs may leave it out.
 - `beats`, in the cases whose names start with `order_`, lists reasons the last
   heartbeat also earns. The answer must lead with the earlier check, never with
   one of these.

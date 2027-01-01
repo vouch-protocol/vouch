@@ -637,7 +637,9 @@ def verify_capability(
         resolved, own_mldsa = _link_key(key_resolver, link["issuer"])
         if resolved is None or not _proof_acceptable(link, moment, clock_skew_seconds):
             return REASON_INVALID_LINK_PROOF
-        mldsa, failed = look_up_mldsa(mldsa_key_resolver, link["issuer"], require_post_quantum)
+        mldsa, failed = look_up_mldsa(
+            mldsa_key_resolver, link["issuer"], require_post_quantum, link
+        )
         if failed is not None:
             return REASON_INVALID_LINK_PROOF
         problem = issuer_problem(

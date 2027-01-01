@@ -12,7 +12,10 @@ from typing import Any
 DEFAULT_A2A_URL = "https://agent.vouch-protocol.com/a2a"
 A2A_PROTOCOL_VERSION = "0.3.0"
 CARD_VERSION = "0.3.0"
-CARD_VALID_SECONDS = 90 * 24 * 3600
+# The most a guard takes by default.
+CARD_VALID_SECONDS = 30 * 24 * 3600
+# The sidecar signs the card again once its credential is this old.
+CARD_RENEW_SECONDS = 24 * 3600
 
 
 def build_card(url: str = DEFAULT_A2A_URL) -> dict[str, Any]:

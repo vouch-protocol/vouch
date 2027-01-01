@@ -15,6 +15,7 @@ import os
 import subprocess
 import sys
 import textwrap
+import threading
 import time
 import types
 from datetime import datetime, timezone
@@ -2163,9 +2164,9 @@ def test_only_its_own_lock_is_let_go(tmp_path):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows never clears a lock by itself")
-def test_a_live_lock_moved_by_a_stale_clear_is_put_back(tmp_path, monkeypatch):
+def test_a_lock_that_was_taken_away_does_not_come_back(tmp_path, monkeypatch):
     """Two writers saw the same ended program. The first cleared it and took
-    the lock; the second must not throw the first one's lock away."""
+    the lock; when the second takes that one away, the first may be done."""
     from vouch.accountability import audit_trail as at
 
     lock = str(tmp_path / "audit.jsonl.lock")
@@ -2173,17 +2174,226 @@ def test_a_live_lock_moved_by_a_stale_clear_is_put_back(tmp_path, monkeypatch):
     live = f"{os.getppid()}@{__import__('socket').gethostname()}"
     with open(lock, "w") as f:
         f.write(live)
-    real = at._lock_text
-    calls = []
+    monkeypatch.setattr(at, "_read_lock", lambda path: (stale, False))
+    assert at._clear_stale_lock(lock) is True
+    assert os.listdir(tmp_path) == []
 
-    def first_read_is_old(path):
-        calls.append(path)
-        return stale if len(calls) == 1 else real(path)
 
-    monkeypatch.setattr(at, "_lock_text", first_read_is_old)
-    assert at._clear_stale_lock(lock) is False
-    assert open(lock).read() == live
-    assert not [n for n in os.listdir(tmp_path) if ".stale." in n]
+@pytest.mark.skipif(os.name == "nt", reason="Windows moves nothing over an open file")
+def test_a_turn_that_was_not_ended_gives_the_trail_a_new_file(tmp_path):
+    from vouch.accountability import audit_trail as at
+
+    path = tmp_path / "audit.jsonl"
+    trail = at.AuditTrail(str(path))
+    trail.append("a")
+    path.chmod(0o640)
+    with path.open("ab") as slow:
+        (tmp_path / "audit.jsonl.lock.turn.7.aa").touch()
+        trail.append("b")
+        assert os.fstat(slow.fileno()).st_ino != path.stat().st_ino
+        assert path.stat().st_mode & 0o777 == 0o640
+        slow.write(b"late\n")
+    trail.append("c")
+    assert [e.action for e in at.load_trail(str(path)).entries] == ["a", "b", "c"]
+    assert os.listdir(tmp_path) == ["audit.jsonl"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows moves nothing over an open file")
+def test_a_trail_opens_while_its_file_is_replaced(tmp_path, monkeypatch):
+    from vouch.accountability import audit_trail as at
+
+    path, copy = tmp_path / "audit.jsonl", tmp_path / "copy"
+    at.AuditTrail(str(path)).append("a")
+    real = os.open
+
+    def opened(name, *rest):
+        fd = real(name, *rest)
+        if name == str(path):
+            copy.write_bytes(path.read_bytes())
+            copy.chmod(0o600)
+            os.replace(copy, path)
+        return fd
+
+    with monkeypatch.context() as patch:
+        patch.setattr(at.os, "open", opened)
+        trail = at.AuditTrail(str(path))
+        with pytest.raises(ValueError, match="taken away while it was opened"):
+            at._open_regular(str(path), os.O_RDWR)
+    trail.append("b")
+    assert len(at.load_trail(str(path))) == 2
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows moves nothing over an open file")
+def test_a_turn_that_cannot_be_ended_for_another_says_what_to_do(tmp_path, monkeypatch):
+    from vouch.accountability import audit_trail as at
+
+    path = tmp_path / "audit.jsonl"
+    trail = at.AuditTrail(str(path))
+    trail.append("a")
+    (tmp_path / "audit.jsonl.lock.turn.7.aa").touch()
+
+    def no_space(new, old):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(at.os, "replace", no_space)
+        for _ in range(2):
+            with pytest.raises(OSError, match="No space left on device.*delete .*lock.turn"):
+                trail.append("b")
+    assert sorted(os.listdir(tmp_path)) == ["audit.jsonl", "audit.jsonl.lock.turn.7.aa"]
+    trail.append("b")
+    assert len(at.load_trail(str(path))) == 2
+    assert os.listdir(tmp_path) == ["audit.jsonl"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows moves nothing over an open file")
+def test_a_trail_opened_while_a_copy_is_made_takes_what_the_copy_holds(tmp_path):
+    from vouch.accountability import audit_trail as at
+
+    path = tmp_path / "audit.jsonl"
+    writer = at.AuditTrail(str(path))
+    writer.append("a")
+    copied = path.read_bytes()
+    writer.append("late")
+    copy = tmp_path / "audit.jsonl.lock.copy.7.aa"
+    copy.write_bytes(copied)
+    copy.chmod(0o600)
+    move = threading.Timer(0.2, os.replace, (copy, path))
+    move.start()
+    trail = at.AuditTrail(str(path))
+    move.join()
+    trail.append("b")
+    assert [e.action for e in at.load_trail(str(path)).entries] == ["a", "b"]
+
+
+def _opened_during_a_long_pause(tmp_path, monkeypatch, end=b""):
+    """A trail opened with a line that a copy, still not in place, lacks."""
+    from vouch.accountability import audit_trail as at
+
+    path = tmp_path / "audit.jsonl"
+    writer = at.AuditTrail(str(path))
+    writer.append("a")
+    writer.append("b")
+    copied = path.read_bytes()
+    writer.append("late")
+    copy = tmp_path / "audit.jsonl.lock.copy.7.aa"
+    copy.write_bytes(copied)
+    copy.chmod(0o600)
+    with path.open("ab") as f:
+        f.write(end)
+    monkeypatch.setattr(at, "_READ_TRIES", 3)
+    trail = at.AuditTrail(str(path))
+    assert [e.action for e in trail.entries] == ["a", "b", "late"]
+    return path, copy, trail
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows moves nothing over an open file")
+def test_a_writer_goes_on_after_a_copy_that_took_seconds(tmp_path):
+    from vouch.accountability import audit_trail as at
+
+    path = tmp_path / "audit.jsonl"
+    writer = at.AuditTrail(str(path))
+    writer.append("a")
+    copied = path.read_bytes()
+    writer.append("late")
+    copy = tmp_path / "audit.jsonl.lock.copy.7.aa"
+    copy.write_bytes(copied)
+    copy.chmod(0o600)
+    move = threading.Timer(3, os.replace, (copy, path))
+    move.start()
+    trail = at.AuditTrail(str(path))
+    assert move.is_alive()
+    move.join()
+    trail.append("b")
+    trail.append("c")
+    assert [e.action for e in at.load_trail(str(path)).entries] == ["a", "b", "c"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows moves nothing over an open file")
+@pytest.mark.parametrize("fork", ["changed", "missing", "after the first append"])
+def test_a_fork_is_refused_after_a_copy_that_took_seconds(tmp_path, monkeypatch, fork):
+    from vouch.accountability import audit_trail as at
+
+    path, copy, trail = _opened_during_a_long_pause(tmp_path, monkeypatch)
+    lines = copy.read_bytes().splitlines(keepends=True)
+    if fork == "after the first append":
+        os.replace(copy, path)
+        trail.append("c")
+        path.write_bytes(b"".join(lines))
+    else:
+        copy.write_bytes(lines[0])
+        if fork == "changed":
+            at.AuditTrail(str(copy)).append("other")
+        os.replace(copy, path)
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="truncated|forked.*open the trail again"):
+        trail.append("d")
+    assert path.read_bytes() == before
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows moves nothing over an open file")
+def test_a_trail_that_ends_in_empty_lines_opens_during_a_copy(tmp_path, monkeypatch):
+    from vouch.accountability import audit_trail as at
+
+    path, copy, trail = _opened_during_a_long_pause(tmp_path, monkeypatch, b"\n\n")
+    os.replace(copy, path)
+    trail.append("c")
+    assert [e.action for e in at.load_trail(str(path)).entries] == ["a", "b", "c"]
+
+
+def test_a_copy_that_nobody_finishes_does_not_hold_up_a_reader(tmp_path, monkeypatch):
+    from vouch.accountability import audit_trail as at
+
+    monkeypatch.setattr(at, "_READ_TRIES", 3)
+    path = tmp_path / "audit.jsonl"
+    at.AuditTrail(str(path)).append("a")
+    (tmp_path / "audit.jsonl.lock.copy.7.aa").touch()
+    assert len(at.AuditTrail(str(path))) == 1
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows moves nothing over an open file")
+def test_a_writer_that_lost_its_turn_ends_no_other_turn(tmp_path, monkeypatch):
+    from vouch.accountability import audit_trail as at
+
+    path = tmp_path / "audit.jsonl"
+    at.AuditTrail(str(path)).append("a")
+    slow, late, last = (at._Turn(str(path)) for _ in range(3))
+    slow.begin()
+    others = at._Turn._others
+
+    def looked(turn):
+        found = others(turn)
+        if turn is late:
+            # Another turn begins and copies the trail before this one goes on.
+            last.begin()
+        return found
+
+    monkeypatch.setattr(at._Turn, "_others", looked)
+    before = path.stat().st_ino
+    with pytest.raises(at._TurnLost):
+        late.begin()
+    last.check()
+    assert path.stat().st_ino != before
+    with pytest.raises(at._TurnLost):
+        slow.check()
+    # What the late one marked stays until a turn has made a copy.
+    new = at._Turn(str(path))
+    new.begin()
+    with pytest.raises(at._TurnLost):
+        last.check()
+    for turn in (slow, late, last, new):
+        turn.end()
+    assert os.listdir(tmp_path) == ["audit.jsonl"]
+
+
+def test_the_case_of_a_name_does_not_count_on_a_mac_and_on_windows(monkeypatch):
+    from vouch._paths import name_after
+
+    for system, end in (("darwin", ".AB"), ("win32", ".AB"), ("linux", None)):
+        monkeypatch.setattr(sys, "platform", system)
+        assert name_after("Limits.json.AB", "limits.JSON") == end
+        assert name_after("limits.json.ab", "limits.json") == ".ab"
+        assert name_after("limits.jso", "limits.json") is None
 
 
 WRITERS = textwrap.dedent(

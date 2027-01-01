@@ -80,7 +80,7 @@ public extension AgentIdentity {
         where names.last.map({ !$0.utf8.elementsEqual(name.utf8) }) ?? true {
             names.append(name)
         }
-        let made = try AgentIdentity.create()
+        var made = try AgentIdentity.create()
         let what: [String: Any] = [
             "action": names, "target": try AgentIdentity.plain(own["target"]),
             "resource": try AgentIdentity.plain(own["resource"]), "delegatee": made.did,
@@ -89,6 +89,7 @@ public extension AgentIdentity {
             what, validSeconds: nil, reputationScore: nil, parentCredential: chain.text,
             postQuantum: options.postQuantum)
         made.held = try AgentIdentity.chained(chain, grant)
+        made.isHelper = true
         if !(options.parentCredential ?? "").isEmpty { keepChain(chain) }
         return made
     }

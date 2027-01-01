@@ -8,7 +8,8 @@ A key that only the record names is no key.
 
 A record made with an older version carries the Ed25519 proof alone. Such a record is made
 with ``post_quantum=False``, and read with ``require_post_quantum=False``: then
-the Ed25519 proof alone is checked, and a second one is not looked at.
+a record with the Ed25519 proof alone is taken. A second proof that is there
+must still hold under the ML-DSA key the check knows, or the record is refused.
 """
 
 from __future__ import annotations
@@ -229,13 +230,19 @@ def look_up_mldsa(
     resolver: Optional[Callable[[str], Any]],
     did: Any,
     require_post_quantum: bool,
+    record: Any = None,
 ) -> Tuple[Optional[str], Optional[str]]:
     """``(key, problem)``: the ML-DSA key ``resolver`` gives for ``did``, as a
     "u" Multikey, or None when it knows none. A resolver that raises, or
     answers with something that is no such key, is a failed lookup:
     :data:`MLDSA_KEY_LOOKUP_FAILED`, which refuses the record. With
-    ``require_post_quantum=False`` nothing is looked up."""
-    if resolver is None or require_post_quantum is False or not isinstance(did, str):
+    ``require_post_quantum=False`` the key is looked up only for a ``record``
+    that carries a proof set: its ML-DSA proof must then hold under the key
+    found. A record with the Ed25519 proof alone needs no lookup."""
+    if resolver is None or not isinstance(did, str):
+        return None, None
+    lone = isinstance(record, dict) and not isinstance(record.get("proof"), list)
+    if require_post_quantum is False and (record is None or lone):
         return None, None
     try:
         return mldsa_multikey(resolver(did)), None

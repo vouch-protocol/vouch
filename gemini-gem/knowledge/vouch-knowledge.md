@@ -1777,7 +1777,7 @@ Helpers work under the default policy. `helper` and `sign_call` (TypeScript `hel
 
 The only setup is your pin. Pin the owner with both keys in `trust.keys`: `{"ed25519": "z6Mk...", "mldsa": "u..."}`. A guard then takes a call with the Ed25519 signature alone only under a card whose owner is pinned this way, and only when the card names that same ML-DSA key. The card itself still needs both signatures, and so does every call outside such a card.
 
-From 5.1.0 (TypeScript SDK 6.1.0): A lead's tools, `call` and `delegate` sign with both keys. When the guard does not know the lead's ML-DSA key, it checks the lead's Ed25519 signature, and the log and the answer (`one_signature`, `oneSignature` in TypeScript) name the lead.
+From 5.1.0 (TypeScript SDK 6.1.0): A lead's tools, `call` and `delegate` sign with both keys. When any agent under the card, a lead or a helper, signs with both and the guard does not know its ML-DSA key, the guard checks its Ed25519 signature, and the log and the answer (`one_signature`, `oneSignature` in TypeScript) name that agent.
 
 `delegate` signs both by default. If your guards still run 5.0.0, pass `post_quantum=False` (TypeScript `postQuantum: false`) on a grant you write for a helper by hand, as above. An agent whose own ML-DSA key the guard pins passes `post_quantum=True` to `sign_call`, because a pinned key always needs its signature.
 
@@ -4149,10 +4149,10 @@ An agent whose own ML-DSA key the guard pins passes `post_quantum=True` to
 `sign_call`. A pinned key always needs its signature.
 
 From 5.1.0 (TypeScript SDK 6.1.0), a lead's tools, `call` and `delegate` sign
-with both keys. When the guard does not know the lead's ML-DSA key, it checks
-the lead's Ed25519 signature, and the log and the answer (`one_signature`,
-`oneSignature` in TypeScript) name the lead. Pin the lead's ML-DSA key too, and
-both are checked. The card limits what those calls can do, and the card itself
+with both keys. When any agent under the card, a lead or a helper, signs with
+both and the guard does not know its ML-DSA key, the guard checks its Ed25519
+signature, and the log and the answer (`one_signature`, `oneSignature` in
+TypeScript) name that agent. Pin its ML-DSA key too, and both are checked. The card limits what those calls can do, and the card itself
 has both signatures.
 
 `requirePostQuantumJobCards` is for a guard that turns
@@ -6515,12 +6515,25 @@ Each of these checks something specific. For each one, here's whom you trust and
   - A later block signed by a different key for the same email shows "Identity Changed!".
 - **A2A agent cards** (`vouch.guard.a2a`).
   - `check_agent_card(guard, card)` needs the issuer to be in `trust.issuers` or `trust.keys`. Otherwise the card verifies only when its issuer is the `did:web` of the same host as the card's https url.
-  - The same goes for every address in the card: its `url`, each entry of `supportedInterfaces` and `additionalInterfaces`, and the addresses in members A2A does not define. There, an address is text that starts as one does (such as `https://` or `wss://`), a host and a port such as `agents.acme.com:443`, and any text in a member whose name ends in `url`, `uri` or `endpoint`. The provider's website, the documents, the icon and the login service may be on any host.
+  - The same goes for every address in the card: its `url`, each entry of `supportedInterfaces` and `additionalInterfaces`, and the addresses in members A2A does not define. There, an address is text that starts as one does (such as `https://` or `wss://`), a host and a port such as `agents.acme.com:443`, and any text in a member whose name ends in `url`, `uri` or `endpoint`. The provider's website, the documents, the icon and the login service may be on any host, when each is in the member A2A gives it, with that exact name. So an address in `provider.url` may be on any host, and one in `Provider.url` may not.
   - Under a grant from one of `trust.roots`, the grant's `target` lists every address of the card (one text, or a list).
-  - Each address is a plain https address. A card for your own computer may use `http://localhost:4000`, and `localhost:4001` for gRPC. An interface's `tenant` is one plain name, such as `t1`.
+  - Each address is a plain https address. A card for your own computer may use `http://localhost:4000`, and `localhost:4001` for gRPC. A gRPC interface (`protocolBinding` is `GRPC`) may give a host and a port, such as `agents.acme.com:443` (new in 5.1.0). An interface's `tenant` is one plain name, such as `t1`; `acme/billing` is refused, whoever signed the card.
+  - A `did:web` with no path speaks for every path on its host. One with a path speaks only for addresses under that path.
   - `sign_agent_card` checks the same before it signs, and its error says which address to change. It also needs the card's url spelled as A2A spells it: `url`, or the `url` of the first entry of `supportedInterfaces`.
   - The credential carries a digest of the whole card, so a credential lifted onto another card is refused.
   - `vouch.integrations.a2a` binds a card to a Vouch Protocol identity.
+- **A2A extension** (new in 5.1.0, in every language).
+  - A2A lets a card list extensions, and each one keeps its own data in its `params`. List `https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md` once in the card's `capabilities.extensions`. `sign_agent_card` then puts the credential in that entry's `params.vouchCredential`, and a check reads it only there. In code the address is `A2A_EXTENSION_URI` from `vouch.integrations.a2a`.
+  - A check refuses a card that lists the extension twice, one with a second credential at the top, and one that lists it and has no credential in it.
+  - A card that does not list it is signed and checked as in 5.0.0, with `vouchCredential` at the top.
+  - Such a card can also carry A2A's own `signatures`. Sign with Vouch Protocol first, then with your A2A library. The check does not verify `signatures`, and someone can add or remove them without breaking the credential. If you rely on them, verify them with your A2A library.
+  - Sign the card exactly as you will serve it. An A2A library may add members or leave some out, and then the card is another card. In Python, give `sign_agent_card(agent, card)` the `AgentCard` of A2A's own library (`a2a-sdk`), and serve the JSON it returns. The card has to list the extension. A card that the library would serve in another way is refused. In TypeScript, `agent.signAgentCard(card)` takes the `AgentCard` of `@a2a-js/sdk`, and its server takes what comes back.
+  - Check the card as you received it. In Python, `check_agent_card(guard, response.text)` takes the text; TypeScript takes the text too. The other languages always do.
+  - The credential lasts 30 days when you do not say how long, which is the most a guard takes by default. `sign_agent_card(agent, card, valid_seconds=86400)` makes it one day. A card you replaced still passes until its credential ends, so choose a shorter time when your addresses change often.
+  - A number above 2^53 - 1 in the card is refused, because not every program reads it the same. Write it as text.
+  - A signed call goes in an A2A message at `metadata[A2A_EXTENSION_URI]`, as `sign_call` returns it. The receiver gives it to `guard.check_call`. The message's `taskId`, `contextId` and `messageId` are not signed. Only the call's own arguments count, and each credential works once. To tie a call to one task, make the task's id one of its arguments.
+  - Every language signs a card and checks one (new in 5.1.0; before, only Python signed). In Python it is `sign_agent_card(agent, card)`. Elsewhere it is a method of the agent: `agent.signAgentCard(card)` in TypeScript, Java and Swift, `agent.SignAgentCard` in Go and .NET, `agent.sign_agent_card` in Rust and C++. Rust, C++, .NET, Java and Swift take the card as JSON text and give text back.
+  - The guide, with an example to run, is [the A2A extension](https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md).
 - **AAT chains**.
   - `verify_chain_file(path, expected_root=...)` takes the root key from your own configuration. A chain file's own root key is never the anchor.
   - The MCP signer reads it from `--aat-root-key`.
@@ -7965,6 +7978,8 @@ Revocations made with `POST /revoke` are saved in the data directory
 Each vitals service keeps its own sessions and its own revocations. Replicas don't
 share them, so send a revocation to every replica. Give each vitals service its own
 data directory: one that another running vitals service holds is refused at start.
+The second one stops before it writes anything, and its message names the running
+one's pid. A vitals service that was killed or crashed never blocks the next start.
 
 #### Local trial
 
@@ -9147,7 +9162,7 @@ What to know:
   never waits. A program that ended in the middle of a write holds no one up:
   its lock is cleared by itself, also when it ran in another container on the
   same computer. A lock that a TypeScript program left in another container,
-  or in a worker thread that was ended, goes away by itself after 10 minutes,
+  or in a worker thread that was ended, goes away by itself after a minute,
   and until then a write is refused. A program that stood still for so long
   that another one took its turn starts its write again. When its waiting time
   is over by then, the write is refused and changes nothing. When a program is
@@ -9159,7 +9174,8 @@ What to know:
   TypeScript, Java and Swift, `waitSeconds` as a parameter in .NET,
   `wait_seconds` in C++, `with_wait_seconds` in Rust and `WithWaitSeconds` in
   Go. Programs of version 5.0.0 take turns in a different way, so update every
-  program that shares the file.
+  program that shares the file, all together. Otherwise a payment may not be
+  counted.
 - **Budgets from principals you do not know.** The store in memory holds up
   to 100,000 records and 256 MiB. When it is full, a payment is refused with
   `limit_record_full`. It makes room only by dropping the totals of budgets
@@ -9339,13 +9355,26 @@ What to know:
   - It refuses with `ValueError`, writing nothing, when the file was cut short,
     rewritten or forked behind its back.
 - **The file itself.** The path must name a regular file.
-  - A symbolic link at the path, or another file swapped in after the trail was
-    opened, is refused with `ValueError`.
+  - A symbolic link at the path is refused with `ValueError`. So is another
+    file put there after the trail was opened, unless it holds every entry
+    this writer knows.
   - On POSIX the file must also have exactly one hard link and belong to the
     user running the writer. This is checked at open and at every append.
   - Only the last part of the path is checked. A symbolic link in a parent
     folder is followed, so keep the trail in a folder only its writer can
     change.
+- **A program that stops in the middle of a write (new in 5.1.0).** It holds
+  no one up. The next writer makes a fresh copy of the trail, puts it in the
+  place of the old file and goes on there, so nothing the stopped program
+  still writes can reach the trail. No entry is lost or written twice. A tool
+  that follows the file has to open it again then. Update every program that
+  writes one trail together: one of version 5.0.0 does not expect such a copy
+  and may stop with an error.
+- **A trail opened during a copy (new in 5.1.0).** Its last line is not
+  certain yet, because the copy may lack it. Until this writer adds its first
+  entry, that one line may differ, and no other. Anyone who can write to the
+  trail's folder could put a copy file there to cause this, so keep the folder
+  to its writers. A signed head is what proves the trail.
 - **Exact lines.** Every line must be exactly the line the writer writes for its
   entry. A line with an extra key, a key given twice or any other change of
   form is refused with `ValueError` (`entry_malformed`), even when the hash
@@ -9811,8 +9840,10 @@ reason, in the CLI text and in `--json` under `signals.reasons`.
   - has an `eddsa-jcs-2022` proof that verifies against an `assertionMethod` key.
 - **Agent card.** There are three values:
   - `verified`: the card's `vouchCredential` is issued by the domain's DID,
-    bound to the card URL, and verifies.
-  - `declared`: the card only names a DID.
+    bound to the card URL, and verifies. The card is still the one that was
+    signed (from 5.1.0): change a card, and you sign it again.
+    The credential counts in the card's A2A extension too, when the card lists it.
+  - `declared`: the card only names a DID, or it was changed after it was signed.
   - `no`: anything else.
 
   `--json` adds `card_identity` with this value. `has_card_identity` is true
@@ -16647,8 +16678,8 @@ Other agents can talk to it over A2A (the agent-to-agent protocol):
 
 Its A2A agent card (a public description of the agent) is at
 `/.well-known/agent-card.json`. The card is signed with
-`vouch.integrations.a2a.sign_agent_card` when the sidecar starts. It's valid
-for 90 days and lists `https://agent.vouch-protocol.com/a2a` as its URL.
+`vouch.integrations.a2a.sign_agent_card` by the sidecar, which signs it again
+each day it is asked for. It's valid for 30 days and lists `https://agent.vouch-protocol.com/a2a` as its URL.
 
 #### Privacy and safety
 

@@ -58,6 +58,10 @@ def _b64(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
 
+#: A head with no ML-DSA signature (``mldsaSig`` absent, not null).
+_NONE = object()
+
+
 def _unb64(text: Any) -> bytes:
     if not isinstance(text, str):
         raise ValueError("not a signature")
@@ -135,6 +139,10 @@ class SignedLog:
             except ValueError as e:
                 raise ValueError(f"{e} {SIGN_WITH_ONE}") from None
             self._mldsa = (signer._mldsa_public, signer._mldsa_secret)
+        # The service's own ML-DSA key, when it holds one: a second signature
+        # that is there is checked with it, even when one is enough.
+        own = self._mldsa[0] if self._mldsa is not None else getattr(signer, "_mldsa_public", None)
+        self._mldsa_public: Optional[bytes] = own
         self._key = key
         self._path = path
         self._head_path = path + ".head"
@@ -165,7 +173,9 @@ class SignedLog:
         return True
 
     def _check_second(self, path: str, body: Dict[str, Any], sig: Any) -> bool:
-        """Whether the head's ML-DSA signature is this service's own.
+        """Whether the head's ML-DSA signature is this service's own. With one
+        signature enough, a head may have none, but one that is there must
+        hold under the service's ML-DSA key when it has one.
 
         Raises:
           OneSignatureError: there is none, and both are asked for.
@@ -174,18 +184,19 @@ class SignedLog:
 
         if not self._require_both:
             self._sign_again = True
-            return True
-        if sig is None:
+            if sig is _NONE or self._mldsa_public is None:
+                return True
+        elif sig is _NONE:
             raise OneSignatureError(
                 f"{path} has one signature and needs two. Logs made with an older version have one. "
                 f"To read it, use: {READ_ONE}"
             )
-        assert self._mldsa is not None
+        assert self._mldsa_public is not None
         try:
             raw = _unb64(sig)
-        except ValueError:
+        except (ValueError, TypeError):
             return False
-        return _core.mldsa_verify_proof(self._mldsa[0], _canon(body), raw)
+        return _core.mldsa_verify_proof(self._mldsa_public, _canon(body), raw)
 
     def _write_head(self) -> None:
         """The head and its copy, signed for the last line."""
@@ -214,7 +225,7 @@ class SignedLog:
             raise ValueError(f"{path} is not a {what} this vitals service wrote")
         body = {"n": held["n"], "last": held["last"]}
         if not self._ours(body, held["sig"]) or not self._check_second(
-            path, body, held.get("mldsaSig")
+            path, body, held.get("mldsaSig", _NONE)
         ):
             raise ValueError(f"{path} is not a {what} this vitals service wrote")
         return body

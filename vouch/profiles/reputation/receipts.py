@@ -49,6 +49,46 @@ class ReceiptError(Exception):
     """Raised on malformed receipt input."""
 
 
+#: Why a receipt is refused, in the words of the core and the other languages.
+REPUTATION_POST_QUANTUM_REQUIRED = "reputation_post_quantum_required"
+REPUTATION_MLDSA_KEY_MISSING = "reputation_mldsa_key_missing"
+_REASONS = {
+    "post_quantum_required": REPUTATION_POST_QUANTUM_REQUIRED,
+    "mldsa_key_missing": REPUTATION_MLDSA_KEY_MISSING,
+    "proof_not_by_party": "reputation_issuer_mismatch",
+}
+
+
+class ReceiptCheck(tuple):
+    """The answer of a receipt check: unpacks as ``(ok, subject)``, and
+    carries ``reason``, None when it holds. A refusal for the second
+    signature is ``reputation_post_quantum_required`` (one signature, and
+    both are asked for) or ``reputation_mldsa_key_missing`` (two, and no
+    ML-DSA key to check one), as in the other languages."""
+
+    reason: Optional[str]
+
+    def __new__(cls, ok: bool, subject: Optional[Dict[str, Any]], reason: Optional[str] = None):
+        made = super().__new__(cls, (ok, subject))
+        made.reason = reason
+        return made
+
+
+def _checked(receipt: Any, type_name: str, public_key: Any, mldsa: Any, both: bool) -> ReceiptCheck:
+    if type_name not in _type_list(receipt):
+        return ReceiptCheck(False, None, "reputation_record_malformed")
+    problem = issuer_problem(
+        receipt,
+        public_key,
+        mldsa_public_key=mldsa,
+        require_post_quantum=both,
+        lone_names_party=False,
+    )
+    if problem is not None:
+        return ReceiptCheck(False, None, _REASONS.get(problem, "reputation_proof_invalid"))
+    return ReceiptCheck(True, receipt.get("credentialSubject") or {})
+
+
 @dataclass
 class Signal:
     """A single normalized reputation contribution. `value` is in [-1, 1]."""
@@ -201,25 +241,14 @@ def verify_state_receipt(
     *,
     mldsa_public_key: Any = None,
     require_post_quantum: bool = True,
-):
+) -> ReceiptCheck:
     """Check a StateReceipt. Returns (ok, subject).
 
     ``public_key`` is the issuer's Ed25519 key. With its ML-DSA key in
     ``mldsa_public_key`` (raw bytes or a "u" Multikey) both proofs must be good.
     ``require_post_quantum=False`` checks the Ed25519 proof alone, for a record
-    made with an older version."""
-    if STATE_RECEIPT_TYPE not in _type_list(receipt):
-        return False, None
-    problem = issuer_problem(
-        receipt,
-        public_key,
-        mldsa_public_key=mldsa_public_key,
-        require_post_quantum=require_post_quantum,
-        lone_names_party=False,
-    )
-    if problem is not None:
-        return False, None
-    return True, receipt.get("credentialSubject") or {}
+    made with an older version. ``reason`` says why it is refused."""
+    return _checked(receipt, STATE_RECEIPT_TYPE, public_key, mldsa_public_key, require_post_quantum)
 
 
 # ---------------------------------------------------------------------------
@@ -262,25 +291,16 @@ def verify_penalty_receipt(
     *,
     mldsa_public_key: Any = None,
     require_post_quantum: bool = True,
-):
+) -> ReceiptCheck:
     """Check a PenaltyReceipt. Returns (ok, subject).
 
     ``public_key`` is the issuer's Ed25519 key. With its ML-DSA key in
     ``mldsa_public_key`` (raw bytes or a "u" Multikey) both proofs must be good.
     ``require_post_quantum=False`` checks the Ed25519 proof alone, for a record
-    made with an older version."""
-    if PENALTY_RECEIPT_TYPE not in _type_list(receipt):
-        return False, None
-    problem = issuer_problem(
-        receipt,
-        public_key,
-        mldsa_public_key=mldsa_public_key,
-        require_post_quantum=require_post_quantum,
-        lone_names_party=False,
+    made with an older version. ``reason`` says why it is refused."""
+    return _checked(
+        receipt, PENALTY_RECEIPT_TYPE, public_key, mldsa_public_key, require_post_quantum
     )
-    if problem is not None:
-        return False, None
-    return True, receipt.get("credentialSubject") or {}
 
 
 # ---------------------------------------------------------------------------
@@ -434,6 +454,9 @@ __all__ = [
     "SATISFACTION",
     "KNOWN_DIMENSIONS",
     "ReceiptError",
+    "ReceiptCheck",
+    "REPUTATION_POST_QUANTUM_REQUIRED",
+    "REPUTATION_MLDSA_KEY_MISSING",
     "Signal",
     "build_state_receipt",
     "verify_state_receipt",

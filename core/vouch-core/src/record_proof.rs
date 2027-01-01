@@ -21,8 +21,9 @@ pub enum SecondProof {
     /// `true`, and what holds when nothing is said: both proofs.
     #[default]
     Required,
-    /// `false`: the Ed25519 proof alone, as in a record made with an older version. A
-    /// second proof is not looked at.
+    /// `false`: the Ed25519 proof alone is enough, as in a record made with an
+    /// older version. An ML-DSA proof that is there must still hold when the
+    /// signer's ML-DSA key is known.
     Skipped,
 }
 
@@ -379,7 +380,12 @@ pub(crate) fn signature_problem(
                 return Some(ProofProblem::NotByParty);
             }
             match (rule.second, rule.mldsa_public) {
-                (SecondProof::Skipped, _) => {
+                // Opted out, yet the party's ML-DSA key is known: the ML-DSA
+                // proof that is there must hold under it, as with both asked for.
+                (SecondProof::Skipped, Some(mldsa)) => {
+                    crate::hybrid::verify_dual_signed_by(record, party, key, mldsa)
+                }
+                (SecondProof::Skipped, None) => {
                     let mut first = record.clone();
                     first["proof"] = members.eddsa.clone();
                     crate::proof_json::verify_eddsa(&first, key)
@@ -452,4 +458,50 @@ pub(crate) fn pin_keys(given: &Value) -> Option<(Value, Option<Vec<u8>>)> {
         Some(key) => Some(crate::decision::mldsa_key_from_json(key)?),
     };
     Some((pin.get("ed25519").cloned().unwrap_or(Value::Null), mldsa))
+}
+
+#[cfg(test)]
+mod opt_out_tests {
+    use super::*;
+    use crate::keys::Ed25519KeyPair;
+    use crate::pq::{MlDsaKeyPair, MlDsaLevel};
+    use serde_json::json;
+
+    /// With one signature enough (`requirePostQuantum` false) and the party's
+    /// ML-DSA key known, an ML-DSA proof that is there still has to hold: a
+    /// broken one, or one by another key, refuses the record. With no ML-DSA
+    /// key known, the Ed25519 proof is what is checked.
+    #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
+    fn an_ml_dsa_proof_that_is_there_must_hold_under_a_known_key() {
+        let seed = [9u8; 32];
+        let ed = Ed25519KeyPair::from_seed(&seed);
+        let party = ed.did_key();
+        let method = format!("{party}#{}", &party["did:key:".len()..]);
+        let (mine, other) = (
+            MlDsaKeyPair::generate(MlDsaLevel::L44).unwrap(),
+            MlDsaKeyPair::generate(MlDsaLevel::L44).unwrap(),
+        );
+        let body = json!({"@context": ["https://www.w3.org/ns/credentials/v2"],
+            "type": ["VerifiableCredential"], "issuer": party, "credentialSubject": {"n": 1}});
+        let at = "2026-12-01T09:00:00Z";
+        let signed = crate::hybrid::sign_record(&body, &seed, &method, Some(&mine), at).unwrap();
+        let by_other = crate::hybrid::sign_record(&body, &seed, &method, Some(&other), at).unwrap();
+        let mut swapped = signed.clone();
+        swapped["proof"][1] = by_other["proof"][1].clone();
+        let mut broken = signed.clone();
+        broken["proof"][1]["proofValue"] = json!("zAAAA");
+        let key = mine.public_key();
+        let pk = ed.public_key();
+        let check = |doc: &Value, mldsa: Option<&[u8]>| {
+            signature_problem(doc, &party, &pk, SecondProof::Skipped.with_key(mldsa))
+        };
+        assert_eq!(check(&signed, Some(&key)), None);
+        assert_eq!(check(&signed, None), None);
+        for bad in [&swapped, &broken] {
+            assert!(check(bad, Some(&key)).is_some(), "{bad}");
+            // Both asked for refuses it too.
+            assert!(signature_problem(bad, &party, &pk, ProofRule::both(&key)).is_some());
+        }
+    }
 }

@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
@@ -364,4 +365,16 @@ func objectText(text []byte) any {
 
 func unavailable(why string) map[string]any {
 	return map[string]any{"answer": "unavailable", "why": why}
+}
+
+// loopbackHost: whether host is this machine.
+func loopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	address, err := netip.ParseAddr(strings.Trim(host, "[]"))
+	if err != nil {
+		return false
+	}
+	return address.String() == "::1" || (address.Is4() && address.IsLoopback())
 }

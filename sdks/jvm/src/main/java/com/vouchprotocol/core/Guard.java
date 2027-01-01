@@ -408,6 +408,11 @@ public final class Guard {
      * @return the decision
      */
     public Decision checkCall(String request, CheckCallOptions options) {
+        return checkCall(request, options, List.of());
+    }
+
+    /** {@code after}: the other guards of the same tool that let this very credential through a moment ago. */
+    Decision checkCall(String request, CheckCallOptions options, List<Guard> after) {
         Map<String, Object> read;
         try {
             Object signed;
@@ -450,7 +455,8 @@ public final class Guard {
         // The arguments go to the job step, and to the tool when it is allowed.
         Map<String, Object>[] sent = holder();
         return spanned("function", sent, decided(call::action,
-                () -> decide(credential, sent[0] = callJson(call), arguments, arguments, null, null),
+                () -> decide(credential, sent[0] = callJson(call), arguments, arguments, null,
+                        after.isEmpty() ? null : new After(after)),
                 () -> shown(sent[0])));
     }
 
@@ -458,6 +464,28 @@ public final class Guard {
     interface LastCheck {
         /** The refusal, or null to go on. */
         Decision refusal(Decision ifFirst);
+    }
+
+    /**
+     * In the place of one more rule when other guards of the same tool let this
+     * very credential through a moment ago. A mark or a count they made in this
+     * guard's own store is no second use. It refuses nothing, and every other
+     * check is made as always.
+     */
+    private final class After implements LastCheck {
+        private final boolean marked;
+        private final boolean counted;
+
+        After(List<Guard> guards) {
+            marked = guards.stream().anyMatch(each -> each.store == store);
+            // Without a store of their own, two guards count in the same folder store.
+            counted = guards.stream().anyMatch(each -> each.jobStore == jobStore);
+        }
+
+        @Override
+        public Decision refusal(Decision ifFirst) {
+            return null;
+        }
     }
 
     /** {@link #check} with one more rule, asked after every other check passed. */
@@ -505,6 +533,14 @@ public final class Guard {
             return decide(credential, sent[0] = read, null, call.jobArguments(), amount, null);
         }, () -> shown(sent[0])));
     }
+
+    /**
+     * The A2A extension of Vouch Protocol. An agent card that declares it holds
+     * its credential in the {@code params} of that declaration, and a signed
+     * call goes in the {@code metadata} of an A2A message under it.
+     */
+    public static final String A2A_EXTENSION_URI =
+            "https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md";
 
     /**
      * Whether an A2A Agent Card's credential is good for the card. A card is
@@ -1154,7 +1190,11 @@ public final class Guard {
                 // The entry the policy requires must be writable before a slot
                 // or a yes is taken.
                 if (!auditReady()) return Decision.auditNotWritten(null);
-                job.put("taken", take(GuardNative.object(answer.get("take")), jobArguments, now, input));
+                Map<String, Object> taken = take(GuardNative.object(answer.get("take")), jobArguments, now, input);
+                if (last instanceof After && ((After) last).counted && "already_used".equals(taken.get("answer"))) {
+                    taken = new LinkedHashMap<>(Map.of("answer", "allowed"));
+                }
+                job.put("taken", taken);
                 continue;
             }
             Decision decision;
@@ -1277,7 +1317,7 @@ public final class Guard {
         } catch (Throwable e) {
             return new Decision(noted(answer.get("ifFailed"), nameOf(e)), null);
         }
-        if (!first) {
+        if (!first && !(jobMark && last instanceof After && ((After) last).marked)) {
             return ifUsed;
         }
         // A slow store can forget a key that ends while it answers, and then call it new.

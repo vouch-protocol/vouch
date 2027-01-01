@@ -155,7 +155,9 @@ class ReputationLedger:
         key = self._resolver(issuer)
         if key is None:
             raise LedgerError(f"no key resolved for issuer {issuer}")
-        mldsa, failed = look_up_mldsa(self._mldsa_key_resolver, issuer, self._require_post_quantum)
+        mldsa, failed = look_up_mldsa(
+            self._mldsa_key_resolver, issuer, self._require_post_quantum, receipt
+        )
         if failed is not None:
             raise LedgerError(
                 f"the ML-DSA key of issuer {issuer} could not be looked up ({failed})"

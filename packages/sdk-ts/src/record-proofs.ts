@@ -32,7 +32,9 @@ export interface RecordChecking {
   /**
    * Ask for both signatures (default true). A record with one is refused as
    * `post_quantum_required`. To read records made with 5.0.0 or older, give
-   * `requirePostQuantum: false`: then the Ed25519 signature alone is checked.
+   * `requirePostQuantum: false`: then a record with the Ed25519 signature alone
+   * is taken. A second signature that is there must still hold under
+   * `mldsaPublicKey` when you give it.
    */
   requirePostQuantum?: boolean;
 }

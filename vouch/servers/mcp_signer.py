@@ -3248,33 +3248,43 @@ def _epochs_locked(folder: Optional[str]) -> Iterator[None]:
     of version 5.0.0 takes (``flock`` on a file in it, where there is one), and
     the one every change to a file takes (:func:`one_at_a_time`), which there is
     on Windows too. Then no server that lost its turn can still put its record
-    in place."""
-    from vouch.policy._edit import clear_new_files, one_at_a_time
+    in place. Each is waited for as long as for any other change."""
+    from vouch.policy._edit import (
+        clear_new_files,
+        deadline,
+        flock_in_time,
+        folder_busy,
+        one_at_a_time,
+    )
 
-    with _authority_epochs_lock:
+    until = deadline()
+    # Without a folder nobody holds it for long.
+    wait = -1 if folder is None else max(0.0, until - time.monotonic())
+    if not _authority_epochs_lock.acquire(timeout=wait):
+        raise folder_busy(folder)
+    try:
         if folder is None:
             yield
             return
         flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
         fd = os.open(os.path.join(folder, _EPOCHS_LOCK_FILE), flags, 0o600)
         try:
-            try:
-                import fcntl
-            except ImportError:  # pragma: no cover - not POSIX
-                fcntl = None
-            if fcntl is not None:
-                fcntl.flock(fd, fcntl.LOCK_EX)
+            held = flock_in_time(fd, folder, until)
             try:
                 record = os.path.join(folder, _EPOCHS_FILE)
                 with one_at_a_time(record):
                     clear_new_files(os.path.join(folder, f".{_EPOCHS_FILE}"), _NEW_EPOCHS_FILE)
                     yield
             finally:
-                if fcntl is not None:
+                if held:
+                    import fcntl
+
                     # A child forked meanwhile has the file open too.
                     fcntl.flock(fd, fcntl.LOCK_UN)
         finally:
             os.close(fd)
+    finally:
+        _authority_epochs_lock.release()
 
 
 def _read_epochs_file(folder: str) -> dict:

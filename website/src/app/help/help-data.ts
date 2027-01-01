@@ -1849,7 +1849,7 @@ The only setup is your own pin, with both keys, as shown above. A guard then tak
 
 If the guard pins an agent's own ML-DSA key, that agent passes \`post_quantum=True\` to \`sign_call\`. A pinned key always needs its signature.
 
-From 5.1.0 (TypeScript SDK 6.1.0), a lead's tools, \`call\` and \`delegate\` sign with both keys. When the guard does not know the lead's ML-DSA key, it checks the lead's Ed25519 signature, and the log and the answer (\`one_signature\`, \`oneSignature\` in TypeScript) name the lead. Pin the lead's ML-DSA key too, and both are checked. The card limits what those calls can do, and the card itself has both signatures.
+From 5.1.0 (TypeScript SDK 6.1.0), a lead's tools, \`call\` and \`delegate\` sign with both keys. When any agent under the card, a lead or a helper, signs with both and the guard does not know its ML-DSA key, the guard checks its Ed25519 signature, and the log and the answer (\`one_signature\`, \`oneSignature\` in TypeScript) name that agent. Pin its ML-DSA key too, and both are checked. The card limits what those calls can do, and the card itself has both signatures.
 
 A call can also fail because the policy has no ML-DSA key for a \`did:key\` it trusts. The guard's log line then says so and shows the \`trust.keys\` entry to add. The caller is not told.
 
@@ -4081,7 +4081,7 @@ budget = BudgetVerifier(
 - **The file is yours alone.** A file that was there before is used only when it belongs to the user the program runs as and no other user can change it. Its folder has to be yours too, and no other user may add a file or a folder to it. No other user may rename anything in the folders above it either (a shared folder such as /tmp is fine). Otherwise the store stops and shows the command that puts it right. It does the same when you may not write the folder. On Linux and macOS, folders the store makes are yours alone. On Windows a new folder takes its access list from the folder above it, so keep the file under a folder of your own, such as one in \`%LOCALAPPDATA%\`. On Windows, Windows itself says who may change the file and its folders, and the command is an \`icacls\` one. A folder that would give other users rights over the files made in it is refused too. An empty file, or one that is not a limit file, is refused, never taken as a new start. The store keeps to the file it checked. If the file goes away, the file or its folder is replaced, or a count in it goes missing or goes back to an older one while the program runs, each payment is refused (\`limit_store_unavailable\`) until the same file is back in place, or the program is started again with the right file.
 - **Do not put an old copy back while programs use the file.** Each program remembers the last count it saw, and refuses a lower one. But when other programs go on spending in the old copy, its count can pass the one a program remembers. That program then goes on from the old copy's total, which is lower than what was really spent. Only someone who can write your file, such as you, can put an old copy back.
 - **One file for every language (new in 5.1.0).** Python keeps its totals in the same file as Go, Rust, C++, .NET, Java, Swift and TypeScript, so programs in different languages on one computer count against the same limits. The move from 5.0.0 needs a new file too: Python kept a database there, such as \`limits.db\`. This version refuses that file and does not read its totals, so every total starts again at zero in \`limits.json\`.
-- **When another program is writing (new in 5.1.0).** A write waits for it up to \`wait_seconds\` (10 by default, at most a day), then is refused with \`limit_store_unavailable\`, as in every language, and changes nothing. A read never waits. A program that ended in the middle of a write holds no one up: its lock is cleared by itself, also when it ran in another container on the same computer. A lock that a TypeScript program left in another container, or in a worker thread that was ended, goes away by itself after 10 minutes, and until then a write is refused. A program that stood still for so long that another one took its turn starts its write again. When its waiting time is over by then, the write is refused and changes nothing. When a program is killed in the middle of a write and a child process it forked still runs, a write may have to wait until that child ends. Only when the lock was made on another computer, or in another container on a network folder without file locks, does the refusal ask you to delete the lock file it names, once that program has ended. Every language takes the same wait: \`waitSeconds\` in TypeScript, Java and Swift, \`waitSeconds\` as a parameter in .NET, \`wait_seconds\` in C++, \`with_wait_seconds\` in Rust and \`WithWaitSeconds\` in Go. Programs of version 5.0.0 take turns in a different way, so update every program that shares the file.
+- **When another program is writing (new in 5.1.0).** A write waits for it up to \`wait_seconds\` (10 by default, at most a day), then is refused with \`limit_store_unavailable\`, as in every language, and changes nothing. A read never waits. A program that ended in the middle of a write holds no one up: its lock is cleared by itself, also when it ran in another container on the same computer. A lock that a TypeScript program left in another container, or in a worker thread that was ended, goes away by itself after a minute, and until then a write is refused. A program that stood still for so long that another one took its turn starts its write again. When its waiting time is over by then, the write is refused and changes nothing. When a program is killed in the middle of a write and a child process it forked still runs, a write may have to wait until that child ends. Only when the lock was made on another computer, or in another container on a network folder without file locks, does the refusal ask you to delete the lock file it names, once that program has ended. Every language takes the same wait: \`waitSeconds\` in TypeScript, Java and Swift, \`waitSeconds\` as a parameter in .NET, \`wait_seconds\` in C++, \`with_wait_seconds\` in Rust and \`WithWaitSeconds\` in Go. Programs of version 5.0.0 take turns in a different way, so update every program that shares the file, all together. Otherwise a payment may not be counted.
 - **Budgets from principals you do not know.** The store in memory holds up to 100,000 records and 256 MiB. When it is full, a payment is refused with \`limit_record_full\`. It makes room only by dropping the totals of budgets that have ended, never those of a live one. If your service takes budgets from principals it does not know yet, pass \`issuer_did=\`, or give each principal's verifiers a store of their own.
 - **Several computers.** Write your own store over the database you have. It has two methods, \`read\` and \`swap\`, and \`vouch.limit_store\` says what each has to do.
 - **No answer is a no.** A payment is allowed only once it is counted. When the store can't answer, the payment is refused with \`limit_store_unavailable\`.
@@ -4549,7 +4549,7 @@ The extras are \`langchain\`, \`langgraph\`, \`crewai\`, \`autogen\`, \`openai\`
 | AWS Strands Agents | \`vouch.integrations.strands\` | \`sign_tools\` wraps tools; \`signing_middleware\` on the tool stage signs every call, \`MCPClient\` tools included (Python 3.10 or later) |
 | LlamaIndex | \`vouch.integrations.llama_index\` | \`sign_tools\` signs function tools, query engine tools and MCP tools, on the sync and the async path (Python 3.11 or later) |
 | Claude Agent SDK | \`vouch.integrations.claude_agent_sdk\` | \`sign_tools\` signs your in-process MCP tools; \`signing_hook\` is a \`PreToolUse\` hook that signs every call, built-in tools included (Python 3.10 or later) |
-| A2A | \`vouch.integrations.a2a\` | Binds an A2A (Agent2Agent) Agent Card to a Vouch Protocol identity so two agents can verify each other |
+| A2A | \`vouch.integrations.a2a\` | Binds an A2A (Agent2Agent) Agent Card to a Vouch Protocol identity so two agents can verify each other. It can use [the A2A extension](/help/#a2a-extension) |
 | Streamlit | \`vouch.integrations.streamlit\` | Media-sealing UI helper for Streamlit apps |
 | Vertex AI | \`vouch.integrations.vertex_ai\` | Google Vertex AI tool integration |
 | Google ADK | \`vouch.integrations.adk\` | Agent Development Kit integration |
@@ -4969,7 +4969,29 @@ Rust, C++, .NET, Java and Swift use the same words in their own style, such as \
 
 ## Agent card addresses {#card-addresses}
 
-Every address in a card must belong to the agent that signed it, as plain \`https\`. A card signed by \`did:web:agents.acme.com\` can list \`https://agents.acme.com/a2a\`. An address on another host is refused unless your policy lists the signer. For your own computer, \`http://localhost:4000\` works when the policy lists the signer. \`sign_agent_card\` tells you which member to change. An interface's \`tenant\` is one plain name, such as \`t1\`.
+Every address in a card must belong to the agent that signed it, as plain \`https\`. A card signed by \`did:web:agents.acme.com\` can list \`https://agents.acme.com/a2a\`. An address on another host is refused unless your policy lists the signer. For your own computer, \`http://localhost:4000\` works when the policy lists the signer. \`sign_agent_card\` tells you which member to change. An interface's \`tenant\` is one plain name, such as \`t1\`. \`acme/billing\` is refused.
+
+New in 5.1.0: a gRPC interface may give a host and a port, such as \`agents.acme.com:443\`. Its \`protocolBinding\` must be \`GRPC\`.
+
+The provider's website, the documents, the icon and the login service may be on any host. Each has to be in the member A2A gives it, with that exact name: \`provider.url\` is fine, \`Provider.url\` is not.
+
+## The A2A extension {#a2a-extension}
+
+A2A lets an agent card list extensions. Each one keeps its data in its own \`params\`, so nothing else on the card changes. Vouch Protocol is one of them. New in 5.1.0.
+
+1. List the extension once in the card: \`"capabilities": {"extensions": [{"uri": A2A_EXTENSION_URI}]}\`. The address is \`https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md\`, and \`vouch.integrations.a2a\` has it as \`A2A_EXTENSION_URI\`.
+2. Sign the card with \`sign_agent_card(agent, card)\`, or in another language with your agent: \`agent.signAgentCard(card)\` in TypeScript, Java and Swift, \`agent.SignAgentCard\` in Go and .NET, \`agent.sign_agent_card\` in Rust and C++. The credential goes in that entry, at \`params.vouchCredential\`. Sign the card exactly as you will serve it.
+3. Check it with \`check_agent_card(guard, card)\`, or the same check in any other language. Give it the text of the card as you received it. It reads the credential only there. A card with a second credential at the top is refused, and so is one that lists the extension twice.
+
+**A2A libraries can rewrite a card.** Then it is another card, and the credential no longer fits. So give \`sign_agent_card(agent, card)\` the \`AgentCard\` of A2A's own Python library (\`a2a-sdk\`), and serve the JSON it returns. It signs the card the way the library serves it. In TypeScript, \`agent.signAgentCard(card)\` takes the \`AgentCard\` of \`@a2a-js/sdk\`.
+
+**How long it lasts.** 30 days, unless you say another time: \`sign_agent_card(agent, card, valid_seconds=86400)\` is one day. Sign again before it ends, and then with your A2A library again too. A card you replaced still passes until its credential ends, so choose a shorter time if your addresses change often.
+
+**A2A's own signatures.** The card can carry those too. Sign with Vouch Protocol first, then with your A2A library. Our check does not verify \`signatures\`, and someone can add or remove them without breaking our credential. If you rely on them, verify them with your A2A library.
+
+**Messages.** To send a signed call to another agent, put what \`sign_call\` returns in the message at \`metadata[A2A_EXTENSION_URI]\`. The receiver passes it to \`guard.check_call\` before it runs the tool. The message's \`taskId\`, \`contextId\` and \`messageId\` are not signed: only the call's own arguments count, and each credential works once. To tie a call to one task, make the task's id one of its arguments.
+
+A card that does not list the extension is signed and checked as before. [The full guide](https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md) has an example you can run.
 
 ## Go reads DID documents
 
@@ -7789,7 +7811,7 @@ Sessions are kept in memory. After a restart the vitals service has no session s
 
 Revocations made with \`POST /revoke\` are saved in the data directory (\`revocations.json\`), and still apply after a restart.
 
-Each vitals service keeps its own sessions and its own revocations. Replicas don't share them, so send a revocation to every replica. Give each vitals service its own data directory: one that another running vitals service holds is refused at start.
+Each vitals service keeps its own sessions and its own revocations. Replicas don't share them, so send a revocation to every replica. Give each vitals service its own data directory: one that another running vitals service holds is refused at start. The second one stops before it writes anything, and its message names the running one's pid. A vitals service that was killed or crashed never blocks the next start.
 
 ### Local trial
 
@@ -8637,7 +8659,9 @@ What to know:
 - **Other languages.** TypeScript, Go, Rust, C++, .NET, Java and Swift keep the same trail, with the same checks. Writers in every language take turns through a lock file next to the trail, \`audit.jsonl.lock\`, so a TypeScript writer and a Python writer can share one trail. Containers that share a computer name but not process numbers cannot tell whose lock it is, so give each trail one writer process, or keep its writers in one container.
 - **Reopening.** Opening a path that already holds a trail checks it and carries on from its last entry. A file that doesn't check out raises \`ValueError\`.
 - **Other writers.** Before each append, the writer checks whether the file changed since its last write (its inode, size, times and last line). It reads it again only when it did. It takes on entries another writer added. If the file was cut short, rewritten or forked behind its back, it refuses with \`ValueError\` and writes nothing.
-- **The file itself.** The path must name a regular file. A symbolic link at the path, or another file swapped in after the trail was opened, is refused with \`ValueError\`. On POSIX the file must also have exactly one hard link and belong to the user running the writer. That's checked at open and at every append.
+- **The file itself.** The path must name a regular file. A symbolic link at the path is refused with \`ValueError\`. So is another file put there after the trail was opened, unless it holds every entry this writer knows. On POSIX the file must also have exactly one hard link and belong to the user running the writer. That's checked at open and at every append.
+- **A program that stops in the middle of a write (new in 5.1.0).** It holds no one up. The next writer makes a fresh copy of the trail, puts it in the place of the old file and goes on there, so nothing the stopped program still writes can reach the trail. No entry is lost or written twice. A tool that follows the file has to open it again then. Update every program that writes one trail together: one of version 5.0.0 does not expect such a copy and may stop with an error.
+- **A trail opened during a copy (new in 5.1.0).** Its last line is not certain yet, because the copy may lack it. Until this writer adds its first entry, that one line may differ, and no other. Anyone who can write to the trail's folder could put a copy file there to cause this, so keep the folder to its writers. A signed head is what proves the trail.
 - **Parent folders.** Only the last part of the path is checked. A symbolic link in a parent folder is followed, so keep the trail in a folder only its writer can change.
 - **Exact lines.** Every line must be exactly the line the writer writes for its entry. A line with an extra key, a key given twice, or any other change of form is refused with \`ValueError\` (\`entry_malformed\`), even when the hash chain would still check out.
 - **After a crash.** A crash in the middle of a write can leave a torn last line, and then the file no longer opens. \`truncate_torn_tail(path)\` cuts that line off and returns how many bytes it removed. It never runs by itself.
@@ -9943,7 +9967,7 @@ The hosted Vouch Protocol AI Assistant uses the DID \`did:web:agent.vouch-protoc
 Other agents can reach it over A2A (agent-to-agent messages):
 
 - \`POST /a2a\` takes a JSON-RPC 2.0 \`message/send\` request with text parts. It answers the same way the chat does, with the same 4000-character limit. The reply's signed Vouch Protocol credential is in \`metadata.vouchCredential\`. It only answers questions here: no actions can be run through it.
-- \`GET /.well-known/agent-card.json\` returns the signed A2A agent card. It's signed with \`vouch.integrations.a2a.sign_agent_card\` when the sidecar starts, is valid for 90 days, and lists \`https://agent.vouch-protocol.com/a2a\` as its URL.
+- \`GET /.well-known/agent-card.json\` returns the signed A2A agent card. It's signed with \`vouch.integrations.a2a.sign_agent_card\`, is valid for 30 days, and lists \`https://agent.vouch-protocol.com/a2a\` as its URL.
 
 If you run your own, set \`VOUCH_A2A_URL\` to your own A2A endpoint. The DID resolves once your hostname reaches the app over HTTPS, so it needs a DNS record and a TLS certificate.
 
@@ -10050,7 +10074,7 @@ The Agent Trust Index also reads the agent card when the domain has no usable id
 
 - **Post-quantum**: a well-formed ML-DSA-44 public key (1312 bytes) controlled by the DID and listed in \`assertionMethod\`.
 - **Revocation**: a \`BitstringStatusList\` service whose https endpoint returns a \`BitstringStatusListCredential\` issued by the same DID, inside its validity period, with a decodable \`encodedList\` and an \`eddsa-jcs-2022\` proof that verifies against an \`assertionMethod\` key.
-- **Agent card**: \`verified\` when the card's \`vouchCredential\` is issued by the domain's DID, bound to the card URL, and verifies; \`declared\` when the card only names a DID; \`no\` otherwise.
+- **Agent card**: \`verified\` when the card's \`vouchCredential\` is issued by the domain's DID, bound to the card URL, and verifies (in the card's A2A extension, when the card lists it), and the card was not changed since; \`declared\` when the card only names a DID, or was changed after it was signed; \`no\` otherwise.
 
 These signals don't change the score: it stays 60 for the DID and 40 for the key. Fix lines say what was found.
 

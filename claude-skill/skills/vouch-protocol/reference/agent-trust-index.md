@@ -71,8 +71,10 @@ reason, in the CLI text and in `--json` under `signals.reasons`.
   - has an `eddsa-jcs-2022` proof that verifies against an `assertionMethod` key.
 - **Agent card.** There are three values:
   - `verified`: the card's `vouchCredential` is issued by the domain's DID,
-    bound to the card URL, and verifies.
-  - `declared`: the card only names a DID.
+    bound to the card URL, and verifies. The card is still the one that was
+    signed (from 5.1.0): change a card, and you sign it again.
+    The credential counts in the card's A2A extension too, when the card lists it.
+  - `declared`: the card only names a DID, or it was changed after it was signed.
   - `no`: anything else.
 
   `--json` adds `card_identity` with this value. `has_card_identity` is true

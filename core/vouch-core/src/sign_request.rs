@@ -7,12 +7,14 @@
 //! ```text
 //! {"action", "target", "resource", "amount"?, "delegatee"?, "maxSpend"?,
 //!  "validSeconds"?, "defaultValidSeconds"?, "reputationScore"?,
-//!  "credentialStatus"?, "parentCredential"?, "documents"?, "replicaOf"?}
+//!  "credentialStatus"?, "parentCredential"?, "documents"?, "replicaOf"?,
+//!  "cardDigest"?}
 //! ```
 //!
 //! With a `delegatee` it is a grant, else an action. A grant with `replicaOf`
 //! (the signer's own DID) is a replica grant: the delegatee is a running copy
-//! of the signer, and cannot hand the grant on. A grant made under
+//! of the signer, and cannot hand the grant on. `cardDigest` is for the
+//! credential of an agent card ([`crate::agent_card::intent_to_sign`]). A grant made under
 //! another grant comes back as the whole chain, root first, so the agent it is
 //! for can sign with it at once.
 
@@ -35,7 +37,7 @@ use crate::keys::{self, strict_verifying_key, ED25519_PUBLIC_LEN, ED25519_SIGNAT
 use crate::time::{parse_protocol_time_ns, MAX_CLOCK_SKEW_SECONDS};
 
 /// The members of `S`.
-const SIGN_MEMBERS: [&str; 13] = [
+const SIGN_MEMBERS: [&str; 14] = [
     "action",
     "target",
     "resource",
@@ -49,6 +51,7 @@ const SIGN_MEMBERS: [&str; 13] = [
     "parentCredential",
     "documents",
     "replicaOf",
+    "cardDigest",
 ];
 
 /// The largest amount: 2^53 - 1, the largest whole number every language
@@ -223,6 +226,14 @@ fn read_sign(value: &Value) -> Result<Sign> {
         }
         Some(_) => return Err(bad("replicaOf must be the DID of the identity that signs")),
     };
+    if let Some(digest) = given(m, "cardDigest") {
+        if grant || !digest.is_string() {
+            return Err(bad(
+                "cardDigest is the digest of an agent card, and not for a grant",
+            ));
+        }
+        intent.insert("cardDigest".into(), digest.clone());
+    }
     let mut bad_amount = None;
     match m.get("amount") {
         None => {}

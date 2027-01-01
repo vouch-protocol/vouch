@@ -32,6 +32,9 @@
             <h2>API Documentation</h2>
                 <ul class="memberlist">
             <li>
+                    <a class="variable" href="#A2A_EXTENSION_URI">A2A_EXTENSION_URI</a>
+            </li>
+            <li>
                     <a class="function" href="#check_agent_card">check_agent_card</a>
             </li>
             <li>
@@ -48,6 +51,12 @@
             </li>
             <li>
                     <a class="variable" href="#DETAIL_CARD_FOREIGN">DETAIL_CARD_FOREIGN</a>
+            </li>
+            <li>
+                    <a class="variable" href="#DETAIL_CARD_PLACE">DETAIL_CARD_PLACE</a>
+            </li>
+            <li>
+                    <a class="variable" href="#DETAIL_CARD_SIGNATURES">DETAIL_CARD_SIGNATURES</a>
             </li>
     </ul>
 
@@ -75,12 +84,23 @@ if not decision.allowed:
     ...  # refuse the peer: decision.reason
 </code></pre>
 
-<p>The card's <code>vouchCredential</code> must name the action <code>operate</code>, the card's
+<p>The credential is the card's own <code>vouchCredential</code>. When the card declares
+the A2A extension <code><a href="#A2A_EXTENSION_URI">A2A_EXTENSION_URI</a></code> in <code>capabilities.extensions</code>, it is
+the <code>vouchCredential</code> in the <code>params</code> of that declaration, and nowhere else:
+a card that declares the extension twice, or has a credential in the old place
+too, is refused.</p>
+
+<p>The credential must name the action <code>operate</code>, the card's
 <code>url</code> as its target (on an a2a-sdk 1.x card, which has no top-level url, the
 url of its first <code>supportedInterfaces</code> entry) and <code>a2a:agent-card</code> as its
 resource, and carry the
 digest of the whole card (<code>intent.cardDigest</code>), so a credential lifted onto
 another card, or a card edited after signing, is refused.</p>
+
+<p>On a card that declares the extension, the digest leaves out A2A's own
+<code>signatures</code> too. They are made over the credential, so they are added after
+it. This check does not verify them, and nothing in them counts here. They must
+be a list of A2A signatures, and nothing else.</p>
 
 <p>Every address in the card must belong to the agent that signed it: its
 <code>url</code>, the url of each entry of <code>supportedInterfaces</code> and
@@ -126,17 +146,33 @@ Signing stays on the sending side: <code><a href="../integrations/a2a.html#sign_
                 
                 
             </section>
+                <section id="A2A_EXTENSION_URI">
+                    <div class="attr variable">
+            <span class="name">A2A_EXTENSION_URI</span>        =
+<span class="default_value">&#39;https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#A2A_EXTENSION_URI"></a>
+    
+    
+
+                </section>
                 <section id="check_agent_card">
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">check_agent_card</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">guard</span><span class="p">:</span> <span class="n"><a href="../../vouch.html#Guard">vouch.Guard</a></span>,</span><span class="param">	<span class="n">card</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">single_use</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="n"><a href="../../vouch.html#Decision">vouch.Decision</a></span>:</span></span>
+        <span class="name">check_agent_card</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">guard</span><span class="p">:</span> <span class="n"><a href="../../vouch.html#Guard">vouch.Guard</a></span>,</span><span class="param">	<span class="n">card</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="nb">str</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">single_use</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="n"><a href="../../vouch.html#Decision">vouch.Decision</a></span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#check_agent_card"></a>
     
             <div class="docstring"><p>Decide whether an Agent Card's credential is good for this card.</p>
+
+<p>Give the card as you received it: the text or bytes of the response, or the
+dict that <code>json.loads</code> makes of it. An object of an A2A library may write
+the card in another way, and then it is another card.</p>
 </div>
 
 
@@ -198,6 +234,31 @@ Signing stays on the sending side: <code><a href="../integrations/a2a.html#sign_
         
     </div>
     <a class="headerlink" href="#DETAIL_CARD_FOREIGN"></a>
+    
+    
+
+                </section>
+                <section id="DETAIL_CARD_PLACE">
+                    <div class="attr variable">
+            <span class="name">DETAIL_CARD_PLACE</span>        =
+<input id="DETAIL_CARD_PLACE-view-value" class="view-value-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+            <label class="view-value-button pdoc-button" for="DETAIL_CARD_PLACE-view-value"></label><span class="default_value">&#34;the card must list the Vouch Protocol extension once, with its one credential in that entry&#39;s params.vouchCredential and none at the top&#34;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#DETAIL_CARD_PLACE"></a>
+    
+    
+
+                </section>
+                <section id="DETAIL_CARD_SIGNATURES">
+                    <div class="attr variable">
+            <span class="name">DETAIL_CARD_SIGNATURES</span>        =
+<span class="default_value">&#34;the card&#39;s signatures are not written the way A2A writes them&#34;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#DETAIL_CARD_SIGNATURES"></a>
     
     
 

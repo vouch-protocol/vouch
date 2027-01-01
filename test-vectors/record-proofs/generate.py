@@ -188,7 +188,8 @@ CASES = {
     "both asked for: the ML-DSA proof was made by another key": _case(
         ["ed25519", "mldsaWrongKey"], "both", True, False
     ),
-    # False: the Ed25519 proof alone. The second is not looked at.
+    # False: the Ed25519 proof alone. An ML-DSA proof that is there must
+    # still hold under the ML-DSA key given.
     "Ed25519 asked for: one signature": _case("ed25519", "ed25519", False, True),
     "Ed25519 asked for: one signature, with an ML-DSA key": _case("ed25519", "both", False, True),
     "Ed25519 asked for: two signatures, no ML-DSA key": _case(TWO, "ed25519", False, True),
@@ -202,7 +203,7 @@ CASES = {
         "ed25519OtherContent", "ed25519", False, False
     ),
     "Ed25519 asked for: the ML-DSA proof was made by another key": _case(
-        ["ed25519", "mldsaWrongKey"], "both", False, True
+        ["ed25519", "mldsaWrongKey"], "both", False, False
     ),
     "Ed25519 asked for: a list of one signature": _case(["ed25519"], "ed25519", False, False),
     "Ed25519 asked for: the ML-DSA proof alone": _case(["mldsa"], "both", False, False),

@@ -126,10 +126,11 @@ def test_an_execution_with_the_executors_ml_dsa_key_needs_both_proofs(deed) -> N
         swapped(deed["execution"], deed["stranger"]),
     ):
         assert run(deed, execution=bad) is not None
-        # The Ed25519 proof alone is all that False asks for.
-        first = bad["proof"][0] if isinstance(bad["proof"], list) else bad["proof"]
+        # False takes the Ed25519 proof alone, but an ML-DSA proof that is
+        # there must hold under the executor's key: a swapped one is refused.
+        lone = isinstance(bad["proof"], dict) and bad["proof"]["cryptosuite"] == ED
         alone = run(deed, execution=bad, require_post_quantum=False)
-        assert (alone is None) is (first["cryptosuite"] == ED)
+        assert (alone is None) is lone
     assert run(deed, intent=cut(deed["intent"])) is not None
     # No key for the second proof, or another's: no. The agent's identity has both.
     mine = {"executor_public_key": deed["agent"], "executor_mldsa_public_key": None}
@@ -277,7 +278,8 @@ def test_the_key_a_manifest_names_for_the_ai_asks_for_both(written) -> None:
     }
     assert check_manifest(written, **trusting).ok
     bare = {k: v for k, v in written["manifest"].items() if k != "proof"}
-    for change, alone in ((cut, True), (lambda a: swapped(a, party("o.example.com")), True)):
+    # With one signature enough, a second one that is there still has to hold.
+    for change, alone in ((cut, True), (lambda a: swapped(a, party("o.example.com")), False)):
         manifest = copy.deepcopy(bare)
         manifest["aiAttestations"][0] = change(manifest["aiAttestations"][0])
         signed = sign_record(written["person"], manifest)

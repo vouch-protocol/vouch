@@ -59,7 +59,9 @@ def _used_names(listed: Dict[str, Any], language: str) -> List[str]:
 def _landed(cell: Any, names: Names) -> Optional[str]:
     """The name a missing entry waits for ("as"), once the code has it."""
     wanted = _as_cell(cell).get("as")
-    return next((n for n in sorted(names) if wanted and n.partition("(")[0] == wanted), None)
+    return (
+        min((n for n in names if n.partition("(")[0] == wanted), default=None) if wanted else None
+    )
 
 
 def _missing(listed: Dict[str, Any]) -> int:
@@ -124,7 +126,8 @@ def _new_name_problems(listed: Dict[str, Any], found: Dict[str, Names]) -> List[
     rows = listed["features"]
     also = [name for row in rows for name in row.get("also", [])]
     plain = {key(name) for name in also if "*" not in name}
-    patterns = [name for name in also if "*" in name]
+    # Each pattern with the plain text it starts with, which is quick to compare.
+    patterns = [(name, re.split(r"[*?\[]", name)[0]) for name in also if "*" in name]
     seen: Set[str] = set()
     for language, names in found.items():
         said = LANGUAGES.get(language, "the C interface")
@@ -133,7 +136,11 @@ def _new_name_problems(listed: Dict[str, Any], found: Dict[str, Names]) -> List[
         new = []
         for full, name in sorted(names.items()):
             forms = name if name.path else ()
-            covering = [p for p in patterns if any(fnmatchcase(form, p) for form in forms)]
+            covering = [
+                p
+                for p, start in patterns
+                if any(form.startswith(start) and fnmatchcase(form, p) for form in forms)
+            ]
             seen |= {key(name.short), *covering}
             if name.short and full not in used and key(name.short) not in plain and not covering:
                 new.append(full)
@@ -263,12 +270,15 @@ def render(listed: Dict[str, Any]) -> str:
     return start + ',\n  "features": [\n' + ",\n".join(rows) + "\n  ]\n}\n"
 
 
-def _only_its_type(name: str, folder: str, ending: str) -> bool:
-    """A method that works on any type cannot be named without saying which one.
-    The made test names the type it is on instead."""
-    method = re.findall(r"\w+", name.partition("(")[0])[-1]
-    generic = rf"\b(?:fn|func) {method}\s*(?:<|\([^{{;]*\b(?:impl|some)\b)"
-    return any(re.search(generic, text) for _, text in source_files(folder, ending))
+def _on_any_type(folder: str, ending: str) -> Set[str]:
+    """The methods under a folder that work on any type. One cannot be named
+    without saying which type, so the made test names the type it is on instead."""
+    generic = re.compile(r"\b(?:fn|func) (\w+)(?=\s*(?:<|\([^{;]*\b(?:impl|some)\b))")
+    return {name for _, text in source_files(folder, ending) for name in generic.findall(text)}
+
+
+def _method(name: str) -> str:
+    return re.findall(r"\w+", name.partition("(")[0])[-1]
 
 
 def sorted_uses(uses: Dict[str, str]) -> List[str]:
@@ -287,11 +297,12 @@ def made_tests(listed: Dict[str, Any], found: Dict[str, Names]) -> Dict[str, str
     rust = [f"//! {note}", "//! It compiles only when every name exists.", ""]
     rust += ['#![cfg(feature = "std")]', "#![allow(unused_imports)]", ""]
     methods = []
+    on_any_type = _on_any_type("core/vouch-core/src", ".rs")
     uses = {}  # path -> its lines, written in the order rustfmt keeps them
     for name in _used_names(listed, "rust"):
         only = '#[cfg(feature = "sdk")]\n' if name.startswith("sdk::") else ""
         is_method = name.split("::")[-2][0].isupper()
-        if is_method and _only_its_type(name, "core/vouch-core/src", ".rs"):
+        if is_method and _method(name) in on_any_type:
             path = name.rpartition("::")[0]
             uses[path + " " + name] = f"{only}use vouch_core::{path} as _;"
         elif is_method:
@@ -315,8 +326,9 @@ def made_tests(listed: Dict[str, Any], found: Dict[str, Names]) -> Dict[str, str
     swift += ["import XCTest", "", "import VouchCore", ""]
     swift += ["final class FeatureNamesTests: XCTestCase {"]
     swift += ["    func testEveryNameInTheFeatureListExists() {"]
+    on_any_type = _on_any_type("sdks/swift/Sources/VouchCore", ".swift")
     for name in _used_names(listed, "swift"):
-        if _only_its_type(name, "sdks/swift/Sources/VouchCore", ".swift"):
+        if _method(name) in on_any_type:
             name = name.partition("(")[0].rpartition(".")[0]
         swift.append(f"        _ = {name}" + ".self" * ("(" not in name))
     swift += ["    }", "}", ""]

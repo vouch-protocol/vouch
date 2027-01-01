@@ -215,3 +215,26 @@ def test_the_counter_and_each_family_record_follow_the_rule(tmp_path: Any) -> No
     assert not [n for n in os.listdir(tmp_path / "family") if n.endswith(".refused")]
     assert len(start(require_post_quantum=False)._cards) == 1
     assert len(start()._cards) == 1
+
+
+@pytest.mark.parametrize("bad", ["", "AAAA", None, 5, "other key"])
+def test_one_signature_enough_still_checks_a_second_one_that_is_there(where: Any, bad: Any) -> None:
+    """With --no-require-post-quantum-logs a head may have no ML-DSA
+    signature, but one that is there must be the service's own."""
+    _log(where).append({"a": 1})
+    if bad == "other key":
+        other = {
+            "log": where["log"] + ".other",
+            "store": where["store"] + "-other",
+            "signer": AgentIdentity(persist=False)._signer,
+        }
+        os.mkdir(other["store"])
+        _log(other).append({"a": 1})
+        bad = json.loads(open(other["log"] + ".head").read())["mldsaSig"]
+    _edit_heads(where, lambda h: h.update(mldsaSig=bad))
+    with pytest.raises(ValueError, match="not a head"):
+        _log(where, require_post_quantum=False)
+    # Taken off, it is a head from an older version: read, and signed again.
+    _edit_heads(where, lambda h: h.pop("mldsaSig"))
+    assert _log(where, require_post_quantum=False).entries == [{"a": 1}]
+    assert _log(where).entries == [{"a": 1}]
