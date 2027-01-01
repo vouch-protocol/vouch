@@ -973,27 +973,43 @@ impl Host<'_> {
     /// verified and still holds the newest version this host has seen. What
     /// verified is remembered, also from a log that ends the DID.
     ///
+    /// None only when no log came. A log that came and was refused gives a
+    /// document the decision refuses ([`decision::refused_log_document`]):
+    /// whoever serves a broken log must not pass for one that is offline.
+    ///
     /// The answer must say what was seen, null for nothing: a host that leaves
     /// it out has no way to notice an old log.
     fn log_state(&mut self, did: &str) -> Option<Value> {
-        let answer = self.answers.get("logs", did)?.as_object()?;
-        let (text, seen) = (answer.get("text")?.as_str()?, answer.get("seen")?);
+        let answer = self.answers.get("logs", did).filter(|a| !a.is_null())?;
+        let refused = Some(json!({}));
+        let (Some(text), Some(seen), Some(2)) = (
+            answer.get("text").and_then(Value::as_str),
+            answer.get("seen"),
+            answer.as_object().map(Map::len),
+        ) else {
+            return refused;
+        };
         let options = match seen {
-            _ if answer.len() != 2 => return None,
-            Value::Null => VerifyOptions::new(),
-            seen => VerifyOptions::new()
-                .with_seen_version_id(seen.as_str()?)
-                .ok()?,
+            Value::Null => Some(VerifyOptions::new()),
+            seen => seen
+                .as_str()
+                .and_then(|seen| VerifyOptions::new().with_seen_version_id(seen).ok()),
+        };
+        let Some(options) = options else {
+            return refused;
         };
         let state = did_webvh::verify_log(did, text.as_bytes(), self.now_ns, &options);
         let (document, version) = match state {
-            Ok(state) => (Some(state.document), Some(state.latest_version_id)),
-            Err(problem) => (None, problem.latest_version_id),
+            Ok(state) => (state.document, Some(state.latest_version_id)),
+            Err(problem) => (
+                decision::refused_log_document(&problem),
+                problem.latest_version_id,
+            ),
         };
         if let Some(version) = version {
             self.seen.insert(did.into(), json!(version));
         }
-        document
+        Some(document)
     }
 
     /// The status lists at `urls`, after asking for them. The ones in `fresh`
@@ -3148,6 +3164,7 @@ fn refused_detail(reason: &str, detail: Option<&str>) -> Option<String> {
 const FIXED_NOTES: &[&str] = &[
     "a post-quantum proof is missing",
     "a proof whose key is not known",
+    crate::decision::REASON_DEACTIVATED,
     crate::decision::REASON_NO_DOCUMENT,
     "a status list URL is https with no user name or password",
     "build the guard with spiffe=SpiffeBindings(...)",

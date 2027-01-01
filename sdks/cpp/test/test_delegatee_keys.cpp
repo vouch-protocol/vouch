@@ -65,6 +65,12 @@ static void shared_guards() {
     if (const Json* documents = c.find("documents")) {
       options.fetch_document = [answers = *documents](const std::string& did) { return answers.at(did).dump(); };
     }
+    if (const Json* logs = c.find("logs")) {
+      options.fetch_did_log = [answers = *logs](const std::string& did) {
+        if (!answers.at(did).is_text()) throw std::runtime_error("offline");
+        return answers.at(did).as_text();
+      };
+    }
     const vouch::Guard guard(vouch::Policy::from_json(policy.dump()), options);
     Json request = Json::object();
     for (const char* member : {"action", "arguments", "credential"}) request.set(member, c.at(member));

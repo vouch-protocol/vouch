@@ -20,6 +20,7 @@ import {
   Signer,
   agentLine,
   didWebToUrl,
+  didWebvhToUrl,
   generateMLDSAKeyPair,
   grantChain,
   policyFromObject,
@@ -30,6 +31,17 @@ import {
   type Decision,
   type GuardOptions,
 } from '../src/index';
+
+// A did:webvh log is fetched by the SDK itself: hand the entry's log over.
+const logs = vi.hoisted(() => ({ served: {} as Record<string, string | null> }));
+vi.mock('../src/safe-fetch', async (original) => ({
+  ...((await original()) as object),
+  safeFetchBytes: async (url: string) => {
+    const text = logs.served[url];
+    if (typeof text !== 'string') throw new Error(`there is no log at ${url}`);
+    return new TextEncoder().encode(text);
+  },
+}));
 import { ruleCall } from '../src/core';
 import { noteNamedKeys } from '../src/grant-chain';
 import { jobVitalsKeys } from '../src/job';
@@ -130,6 +142,9 @@ describe('the shared vector', () => {
   // guard that forgets to send them allows a call that must be refused.
   it.each(VECTOR.guards.map((g) => [g.name, g]))('guard: %s', async (_name, g) => {
     const entry = g as Entry;
+    logs.served = Object.fromEntries(
+      Object.entries((entry.logs ?? {}) as Record<string, string | null>).map(([did, text]) => [didWebvhToUrl(did), text])
+    );
     const guard = new Guard(policyFromObject(entry.policy), {
       jobStore: new MemoryJobStore(entry.storeId),
       now: () => new Date(entry.now),
@@ -145,6 +160,7 @@ describe('the shared vector', () => {
     expect(decision.allowed).toBe(entry.expect.allowed);
     if (decision.allowed) expect((decision.passport as Entry).keyNamedBy ?? null).toBe(entry.expect.keyNamedBy);
     else expect(decision.reason).toBe(entry.expect.reason);
+    if (String(entry.name).includes('deactivated')) expect(decision.note).toContain('did_deactivated');
   });
 
   // An answer that came and is no document is refused, whatever is pinned.

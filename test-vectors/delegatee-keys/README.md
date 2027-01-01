@@ -30,7 +30,9 @@ check every agent below it, with nothing more to set up.
   there, is what the guard's fetch of a DID document gives for each DID. It
   may be anything, an empty object or another DID's document included. An
   answer that is not the agent's own document is refused, also when both of
-  the agent's keys are pinned.
+  the agent's keys are pinned. `logs` is the same for the log of a did:webvh
+  DID. A null log is one whose fetch failed: both pins still count then. A log
+  that came and failed its checks is refused, and so is a deactivated DID.
 
 The Python reference writes the file (`generate.py`) and replays it in
 `tests/test_delegatee_keys_vector.py`. The Rust core replays it in

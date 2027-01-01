@@ -108,7 +108,7 @@ func fetcherFor(did string, fetch DIDDocumentFetcher, fetchLog DIDLogFetcher) bo
 // document returns did's document, or nil when it cannot be found: the
 // did:web document as it was fetched (the core refuses one that names another
 // DID), or the latest state of the did:webvh log, checked against the current
-// time (a deactivated DID has none).
+// time. A log that came and was refused gives what refusedLogDocument says.
 func (s *didDocumentSource) document(did string) map[string]any {
 	if !s.resolves(did) {
 		return nil
@@ -118,8 +118,11 @@ func (s *didDocumentSource) document(did string) map[string]any {
 	}
 	var doc map[string]any
 	if IsDIDWebVH(did) {
-		if result, err := resolveWebvhForVerifier(did, s.fetchLog, s.record, s.cache); err == nil {
+		result, err := resolveWebvhForVerifier(did, s.fetchLog, s.record, s.cache)
+		if err == nil {
 			doc = result.Document
+		} else {
+			doc = refusedLogDocument(err)
 		}
 	} else if url, err := DIDWebDocumentURL(did); err == nil {
 		fetched, err := s.fetch(url)
@@ -136,4 +139,23 @@ func (s *didDocumentSource) document(did string) map[string]any {
 	}
 	s.docs[did] = doc
 	return doc
+}
+
+// refusedLogDocument is what the core is handed for a did:webvh DID whose log
+// could not be used: nil when the fetch failed, so the DID's pinned keys may
+// still count. The core refuses the other two whatever keys are pinned: the
+// one that says the DID is deactivated, and the empty one for a log that came
+// and did not pass its own checks.
+func refusedLogDocument(err error) map[string]any {
+	var refused *DIDWebVHError
+	if !errors.As(err, &refused) {
+		return nil
+	}
+	switch refused.Code {
+	case DIDWebVHDeactivated:
+		return map[string]any{"deactivated": true}
+	case DIDWebVHInvalidDID, DIDWebVHUnsupported, DIDWebVHTooLarge:
+		return map[string]any{}
+	}
+	return nil
 }

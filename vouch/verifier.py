@@ -572,6 +572,10 @@ def _has_did_document(did: str) -> bool:
     return did.startswith("did:web:") or did.startswith(did_webvh.PREFIX)
 
 
+#: The codes of a did:webvh log that came and was refused.
+_REFUSED_LOG = (did_webvh.INVALID_DID, did_webvh.UNSUPPORTED, did_webvh.TOO_LARGE)
+
+
 def _fetch_document(
     did: str,
     timeout: float,
@@ -731,10 +735,22 @@ class _KeySource:
                 logger.debug("DID resolution failed: %s", type(e).__name__)
                 # An answer that is no document is handed to the core as an empty
                 # one, which it refuses, whatever keys are pinned.
-                unusable = isinstance(e, (did_web.UnusableDocumentError, json.JSONDecodeError))
-                self._documents[did] = did_web.DIDDocument.from_json({}) if unusable else None
+                # So is a did:webvh log that came and was refused, and the core is
+                # told when its DID is deactivated. Only a fetch that failed
+                # leaves the document missing.
+                code = e.code if isinstance(e, did_webvh.DIDWebVHError) else None
+                stand_in: Optional[Dict[str, Any]] = None
+                if code == did_webvh.DEACTIVATED:
+                    stand_in = {"deactivated": True}
+                elif code in _REFUSED_LOG or isinstance(
+                    e, (did_web.UnusableDocumentError, json.JSONDecodeError)
+                ):
+                    stand_in = {}
+                self._documents[did] = (
+                    None if stand_in is None else did_web.DIDDocument.from_json(stand_in)
+                )
                 # A deactivated DID was read: it lists no key any more.
-                if getattr(e, "code", None) != did_webvh.DEACTIVATED:
+                if code != did_webvh.DEACTIVATED:
                     self._unread = True
         return self._documents[did]
 

@@ -1116,7 +1116,12 @@ fn walk_links(
             return Some("delegation_signature_invalid".into());
         }
         let Some(keys) = grant_issuer_keys(link_issuer, grant, grant_keys, opts, named) else {
-            *cause = Some(hybrid::CAUSE_KEY_NOT_KNOWN);
+            let ended = crate::decision::document_refusal(link_issuer, opts.grant_documents)
+                == Some(crate::decision::REASON_DEACTIVATED);
+            *cause = Some(match ended {
+                true => crate::decision::REASON_DEACTIVATED,
+                false => hybrid::CAUSE_KEY_NOT_KNOWN,
+            });
             return Some("delegation_issuer_key_unresolved".into());
         };
         let required = hybrid::Required {

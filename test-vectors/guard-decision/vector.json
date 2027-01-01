@@ -7449,8 +7449,8 @@
     "issuer": "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example",
     "ruleId": null,
     "tier": null,
-    "note": null,
-    "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
+    "note": "did_deactivated",
+    "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed) [did_deactivated]",
     "code": null,
     "passport": null
    },
@@ -7496,8 +7496,8 @@
     "issuer": "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example",
     "ruleId": null,
     "tier": null,
-    "note": null,
-    "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
+    "note": "did_deactivated",
+    "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed) [did_deactivated]",
     "code": null,
     "passport": null
    },

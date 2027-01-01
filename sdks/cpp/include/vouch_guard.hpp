@@ -2946,7 +2946,9 @@ class Guard {
     if (kind == "lastPulse") {
       out.set("at", Json::text_or_null(options_.last_pulse(name)));
     } else {
-      out.set("text", Json::text(options_.fetch_did_log(name)));
+      const std::string log = options_.fetch_did_log(name);
+      if (log.empty()) return Json();  // no log came
+      out.set("text", Json::text(log));
       out.set("seen", Json::text_or_null(guard_detail::DidVersions::shared().newest(name)));
     }
     return out;

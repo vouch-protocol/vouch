@@ -27,7 +27,9 @@ type guardVectorCase struct {
 	Credential    map[string]any `json:"credential"`
 	// Documents is what the fetch of each DID's document gives, when it is there.
 	Documents map[string]json.RawMessage `json:"documents"`
-	Expect    struct {
+	// Logs is the same for the log of a did:webvh DID. Null: the fetch failed.
+	Logs   map[string]*string `json:"logs"`
+	Expect struct {
 		Allowed    bool    `json:"allowed"`
 		Reason     *string `json:"reason"`
 		KeyNamedBy *string `json:"keyNamedBy"`
@@ -43,6 +45,15 @@ func (g guardVectorCase) fetch(url string) (doc map[string]any, err error) {
 		}
 	}
 	return nil, errors.New("no such document")
+}
+
+func (g guardVectorCase) fetchLog(url string) ([]byte, error) {
+	for did, text := range g.Logs {
+		if at, _ := signer.DIDWebVHLogURL(did); at == url && text != nil {
+			return []byte(*text), nil
+		}
+	}
+	return nil, errors.New("offline")
 }
 
 func parsed(t *testing.T, document map[string]any) *Policy {
@@ -94,6 +105,9 @@ func TestKeysInGrantsVectorGuards(t *testing.T) {
 			if given.Documents != nil {
 				options = append(options, signer.WithGuardDIDDocumentFetcher(given.fetch))
 			}
+			if given.Logs != nil {
+				options = append(options, signer.WithGuardDIDLogFetcher(given.fetchLog))
+			}
 			guard := guardFrom(t, given.Policy, options...)
 			d := guard.CheckCall(
 				map[string]any{"action": given.Action, "arguments": given.Arguments, "credential": given.Credential},
@@ -116,6 +130,40 @@ func TestKeysInGrantsVectorGuards(t *testing.T) {
 				t.Errorf("key named by %q, want %q", d.Passport.KeyNamedBy, by)
 			}
 		})
+	}
+}
+
+// The note of a refusal says that the DID is deactivated.
+func TestADeactivatedDIDIsNamedInTheNote(t *testing.T) {
+	realPQDefaults(t)
+	var vector struct {
+		Guards []guardVectorCase `json:"guards"`
+	}
+	readSharedVector(t, &vector, "delegatee-keys", "vector.json")
+	seen := 0
+	for _, given := range vector.Guards {
+		if !strings.Contains(given.Name, "deactivated") {
+			continue
+		}
+		seen++
+		at, err := time.Parse(time.RFC3339, given.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		store, err := signer.NewMemoryJobStore(given.StoreID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		guard := guardFrom(t, given.Policy, signer.WithGuardJobStore(store),
+			signer.WithGuardClock(func() time.Time { return at }), signer.WithGuardDIDLogFetcher(given.fetchLog))
+		d := guard.CheckCall(map[string]any{"action": given.Action, "arguments": given.Arguments, "credential": given.Credential},
+			signer.CheckCallOptions{CallersByName: given.CallersByName})
+		if d.Allowed || !strings.Contains(d.Note, "did_deactivated") {
+			t.Errorf("%s: %+v", given.Name, d)
+		}
+	}
+	if seen != 4 {
+		t.Errorf("%d entries, want 4", seen)
 	}
 }
 

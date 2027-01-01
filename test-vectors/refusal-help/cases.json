@@ -855,6 +855,11 @@
       "code": null
     },
     {
+      "reason": "did_deactivated",
+      "help": "The signer's identity has been shut down by its owner, so nothing it signs is accepted. Ask the owner which identity the agent uses now.",
+      "code": null
+    },
+    {
       "reason": "the signer's DID document could not be fetched, so its ML-DSA key is not known",
       "help": "The signer publishes its keys in a DID document, and the server could not read it, so it cannot tell which second key the signer has. Try again when the document can be reached, or pin both of the signer's keys on the server.",
       "code": null
@@ -5445,6 +5450,10 @@
   "grantCodes": [
     {
       "reason": "no key to check the signature with",
+      "code": "link_signature_invalid"
+    },
+    {
+      "reason": "did_deactivated",
       "code": "link_signature_invalid"
     },
     {

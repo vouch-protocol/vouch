@@ -31,7 +31,7 @@ import * as crypto from 'crypto';
 
 import { core, coreJson, coreMessage, toJsonText, WholeNumberError } from './core';
 import { CRYPTOSUITE_ID, ed25519PublicKeyFromRaw, ed25519RawPublicKey, isStrictEd25519PublicKeyObject } from './data-integrity';
-import { DEFAULT_WEBVH_RECORD, DID_WEBVH_ACCEPT, isDidWebvh, resolveDidWebvhForVerifier, type DidLogFetcher, type VersionRecord } from './did-webvh';
+import { DEFAULT_WEBVH_RECORD, DID_WEBVH_ACCEPT, DidWebvhError, isDidWebvh, resolveDidWebvhForVerifier, type DidLogFetcher, type VersionRecord } from './did-webvh';
 import { UnusableDocumentError, fetchDidWebDocument } from './did-resolve';
 import {
   decode as decodeMultikey,
@@ -745,7 +745,7 @@ class KeySource {
   /**
    * The DID document of a did:web DID as received (the core refuses one that
    * names another DID), or the latest state of a did:webvh DID's verified log
-   * (a deactivated DID has none). Null when it cannot be found, or when the
+   * (see `standIn` for a log that was refused). Null when it cannot be found, or when the
    * fetch time is spent.
    */
   document(did: string): Promise<Obj | null> {
@@ -761,11 +761,9 @@ class KeySource {
             keep: this.webvh.fetchLog === undefined,
           }).then((resolution) => resolution.document)
         : fetchDidWebDocument(did, this.fetchDoc);
-      // An answer that is no document is handed to the core as an empty one,
-      // which it refuses, whatever keys are pinned.
       doc = found
         .then((d) => (d as Obj | null) ?? null)
-        .catch((error) => (error instanceof UnusableDocumentError ? {} : null));
+        .catch(standIn);
       this.documents.set(did, doc);
     }
     return doc;
@@ -847,6 +845,20 @@ class KeySource {
     }
     return out;
   }
+}
+
+/**
+ * What is handed to the core for a document that could not be used: null when
+ * the fetch failed. An answer that is no document, or a did:webvh log that was
+ * refused, is an empty document, and a deactivated DID says so. The core
+ * refuses both, whatever keys are pinned.
+ */
+function standIn(error: unknown): Obj | null {
+  if (error instanceof DidWebvhError) {
+    if (error.code === 'deactivated') return { deactivated: true };
+    return ['invalidDid', 'unsupported', 'tooLarge'].includes(error.code) ? {} : null;
+  }
+  return error instanceof UnusableDocumentError ? {} : null;
 }
 
 /**

@@ -565,7 +565,9 @@ A key that a grant does name always needs its signature, also when the card
 above it names none. An agent with a `did:web` or `did:webvh` name publishes
 its keys in a DID document: when your server cannot get that document, the call
 is refused, unless you pin both of the agent's keys. An answer that is not the
-agent's own document is always refused, also when both keys are pinned.
+agent's own document is always refused, also when both keys are pinned. A
+`did:webvh` log that fails its checks, or that says the DID is deactivated, is
+refused in the same way.
 
 An owner who wants one signature for every call says so in the policy, with
 `"credential": {"requirePostQuantum": false}`. The card is then made for the

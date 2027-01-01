@@ -745,6 +745,17 @@
       "description": "The reason the verifier gives when a credential is not valid (the reason of a failed verify).",
       "reasons": [
         {
+          "reason": "did_deactivated",
+          "meaning": "The log of the signer's did:webvh DID says that its owner has deactivated it. Keys pinned on the server do not change that.",
+          "fix": "Use the agent's new identity: trust its new DID, and make its grants and cards again for that DID.",
+          "help": "The signer's identity has been shut down by its owner, so nothing it signs is accepted. Ask the owner which identity the agent uses now.",
+          "code": null,
+          "sources": [
+            "core/vouch-core/src/decision.rs"
+          ],
+          "newIn": "5.1.0"
+        },
+        {
           "reason": "no key to check the signature with",
           "meaning": "The verifier found no key for the issuer: not given, not pinned, not in a DID document it may fetch.",
           "fix": "Give the verifier the issuer's key (trust.keys), let it resolve the DID (network.didResolution), or sign with a did:key.",

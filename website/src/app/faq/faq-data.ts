@@ -1977,7 +1977,7 @@ The guard reads all other keys from the card and the grants. Make twenty helpers
 
 A helper made with 5.0.0 has no second key in its grant, and a card for a DID alone names none either. Under a card whose owner is pinned with both keys, the guard then checks that agent's Ed25519 signature. The log and the answer (\`one_signature\`, \`oneSignature\` in TypeScript) name the agent. Make the helper or the card again, and both signatures are checked. When the owner is not pinned this way, the guard refuses the call.
 
-A key that a grant does name always needs its signature, also when the card above it names none. An agent with a \`did:web\` or \`did:webvh\` name publishes its keys in a DID document: when your server cannot get that document, the call is refused, unless you pin both of the agent's keys. An answer that is not the agent's own document is always refused, also when both keys are pinned.
+A key that a grant does name always needs its signature, also when the card above it names none. An agent with a \`did:web\` or \`did:webvh\` name publishes its keys in a DID document: when your server cannot get that document, the call is refused, unless you pin both of the agent's keys. An answer that is not the agent's own document is always refused, also when both keys are pinned. A \`did:webvh\` log that fails its checks, or that says the DID is deactivated, is refused in the same way.
 
 Do you want one signature for every call? Say so in the policy, with \`"credential": {"requirePostQuantum": false}\`. Then make the card for the agent's DID alone, and pass \`post_quantum=False\` to \`helper\` and \`sign_call\` (\`postQuantum: false\` in TypeScript).`,
         helpLinks: [{ label: 'Job cards and post-quantum', href: '/help/#hybrid-pq' }],

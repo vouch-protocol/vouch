@@ -143,6 +143,26 @@ def test_both_pins_stand_in_for_a_document_that_did_not_come(error, allowed):
     assert GENERATE.replay_guard(entry, did_fetch)["allowed"] is allowed
 
 
+@pytest.mark.parametrize(
+    "name, why",
+    [
+        ("a-did-log-that-is-deactivated-and-both-pins", "did_deactivated"),
+        ("a-grant-with-a-did-log-that-is-deactivated-and-both-pins", "did_deactivated"),
+        ("a-did-log-with-a-broken-hash-chain-and-both-pins", None),
+        ("a-grant-with-a-did-log-with-a-broken-hash-chain-and-both-pins", "not known"),
+    ],
+)
+def test_the_log_line_says_that_the_did_is_deactivated(name, why, caplog):
+    (entry,) = [e for e in VECTOR["guards"] if e["name"] == name]
+    assert not GENERATE.replay_guard(entry)["allowed"]
+    line = caplog.text
+    assert "DENY" in line
+    if why is None:
+        assert "deactivated" not in line
+    else:
+        assert why in line
+
+
 @pytest.mark.parametrize("entry", **_named(VECTOR["webhooks"]))
 def test_the_webhook_gives_the_answer(entry):
     assert GENERATE.replay_webhook(entry) == entry["expect"]

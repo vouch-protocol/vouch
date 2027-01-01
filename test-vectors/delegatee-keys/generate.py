@@ -28,7 +28,8 @@ grant above it. An agent whose key none of them names is checked on its
 Ed25519 proof, under the card of a pinned owner alone. An entry with
 ``documents`` says what the guard's fetch of a DID document gives, for each
 DID. What it gives may be anything: ``{}``, another DID's document, a document
-without an ``id``, or no object at all.
+without an ``id``, or no object at all. ``logs`` says the same of a did:webvh
+DID's log, as text, or null where the fetch failed.
 
 ``webhooks``: a request to a Hasura webhook that gives roles to DIDs: the
 policy, the roles, the header lines and the answer. A DID with a role is one
@@ -47,6 +48,7 @@ tests/test_delegatee_keys_vector.py runs.
 """
 
 import copy
+import importlib.util
 import json
 import os
 import sys
@@ -347,9 +349,18 @@ def replay_guard(entry: Dict[str, Any], did_fetch: Any = None) -> Dict[str, Any]
     the fetch the entry describes."""
     from vouch import Guard
     from vouch.job import MemoryJobStore
+    from vouch.did import webvh as did_webvh
+    from vouch.did.webvh import did_webvh_to_url
     from vouch.policy import Policy
     from vouch.replay import MemoryReplayStore
     from vouch.timefmt import parse_protocol_time
+
+    logs = {did_webvh_to_url(did): text for did, text in entry.get("logs", {}).items()}
+
+    def fetch_log(url: str, *_: Any) -> bytes:
+        if logs[url] is None:
+            raise did_webvh.DIDWebVHError(did_webvh.FETCH_FAILED, "offline")
+        return logs[url].encode("utf-8")
 
     fetched = entry.get("documents")
     if did_fetch is None and fetched is not None:
@@ -365,13 +376,32 @@ def replay_guard(entry: Dict[str, Any], did_fetch: Any = None) -> Dict[str, Any]
         clock=lambda: parse_protocol_time(entry["now"]),
         audit=False,
     )
-    decision = guard.check_call(
-        {name: entry[name] for name in ("action", "arguments", "credential")},
-        callers_by_name=entry["callersByName"],
-    )
+    with mock.patch.object(did_webvh, "_fetch_log", fetch_log):
+        decision = guard.check_call(
+            {name: entry[name] for name in ("action", "arguments", "credential")},
+            callers_by_name=entry["callersByName"],
+        )
     if not decision.allowed:
         return {"allowed": False, "reason": decision.reason}
     return {"allowed": True, "keyNamedBy": decision.passport.key_named_by}
+
+
+#: When the entries of a log were written.
+LOG_TIMES = ("2026-12-01T00:00:00Z", "2026-12-02T00:00:00Z")
+
+
+def web_log(agent: Party, host: str) -> Any:
+    """A did:webvh log of one entry, with update key seed 1, whose document
+    lists the agent's Ed25519 key alone. It is a did-webvh vector ``Log``."""
+    path = os.path.join(os.path.dirname(__file__), "..", "did-webvh", "generate.py")
+    spec = importlib.util.spec_from_file_location("did_webvh_vector", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    log = module.Log(f"{host}.agent.example")
+    did = f"did:webvh:{{SCID}}:{log.domain}"
+    state = module.document(did)
+    state["verificationMethod"][0]["publicKeyMultibase"] = agent.pin(mldsa=False)["ed25519"]
+    return log.create([1], LOG_TIMES[0], module.genesis([1]), state)
 
 
 def guards() -> List[Dict[str, Any]]:
@@ -418,8 +448,9 @@ def guards() -> List[Dict[str, Any]]:
             "callersByName": [who.did for who in also],
             "credential": credential,
         }
-        if "documents" in with_:
-            entry["documents"] = with_["documents"]
+        for name_ in ("documents", "logs"):
+            if name_ in with_:
+                entry[name_] = with_[name_]
         out.append({**entry, "expect": replay_guard(entry)})
 
     part, borrowed = grant(lead, helper, card, **job), helper.forged()
@@ -523,6 +554,33 @@ def guards() -> List[Dict[str, Any]]:
     add("good-a-did-document-that-names-no-second-key", made, **halves, **given)
     made = call(helper, grant(web, helper, for_web, **job), **under)
     add("good-a-grant-with-a-did-document-that-names-no-second-key", made, **halves, **given)
+    # A did:webvh agent: its log comes and is refused, or does not come.
+    good = web_log(lead, "good")
+    ended = web_log(lead, "ended")
+    ended.update([1], LOG_TIMES[1], {"updateKeys": [], "deactivated": True})
+    chained = web_log(lead, "chained")
+    chained.update([1], LOG_TIMES[1], {}, predecessor=f"1-{'1' * 46}")
+    forged = web_log(lead, "forged")
+    forged.update([2], LOG_TIMES[1], {})
+    offline = web_log(lead, "offline")
+    for name, log, text in (
+        ("that-is-good", good, good.text()),
+        ("that-is-deactivated", ended, ended.text()),
+        ("with-a-broken-hash-chain", chained, chained.text()),
+        ("with-a-bad-entry-signature", forged, forged.text()),
+        ("that-does-not-come", offline, None),
+    ):
+        there = lead.on_the_web(log.did)
+        for_log = signed(owner, {**older, "delegatee": log.did}, None, True, valid_seconds=3600)
+        part_ = grant(there, helper, for_log, **job)
+        given = {"logs": {log.did: text}}
+        one = {owner.did: owner.pin(), log.did: there.pin(mldsa=False)}
+        one_pin = {"more": {"trust": {"roots": [owner.did], "keys": one}}}
+        passes = {"": log is good, "-and-both-pins": log in (good, offline)}
+        for pins, with_pins in (("", one_pin), ("-and-both-pins", {"pinned": [there]})):
+            say = ("good-" if passes[pins] else "") + "{}-did-log-" + name + pins
+            add(say.format("a"), call(there, for_log, **under), **with_pins, **given)
+            add(say.format("a-grant-with-a"), call(helper, part_, **under), **with_pins, **given)
     # One signature is enough where no grant names a key: under a pinned
     # owner's card, or where the policy says so.
     lax = {"credential": {"requirePostQuantum": False}}

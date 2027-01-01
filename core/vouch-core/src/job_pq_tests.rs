@@ -1585,6 +1585,82 @@ fn a_did_document_that_is_not_here_is_no_word_that_it_names_no_key() {
     }
 }
 
+/// A did:webvh DID whose log came and was refused, or says that the DID is
+/// deactivated, is refused whatever keys are pinned.
+#[test]
+fn a_refused_log_is_not_a_missing_one() {
+    use crate::decision::{REASON_DEACTIVATED, REASON_NO_KEY};
+    let vector: Value = serde_json::from_str(include_str!(
+        "../../../test-vectors/delegatee-keys/vector.json"
+    ))
+    .unwrap();
+    let unresolved = "delegation_issuer_key_unresolved";
+    let mut seen = 0;
+    for entry in vector["guards"].as_array().unwrap() {
+        let Some(logs) = entry["logs"].as_object() else {
+            continue;
+        };
+        let name = entry["name"].as_str().unwrap();
+        let (did, log) = logs.iter().next().unwrap();
+        let (mut trusted, mut mldsa) = (json!({}), json!({}));
+        for (who, pin) in entry["policy"]["trust"]["keys"].as_object().unwrap() {
+            trusted[who] = pin["ed25519"].clone();
+            if pin["mldsa"].is_string() {
+                mldsa[who] = pin["mldsa"].clone();
+            }
+        }
+        let ask = |answer: Value| {
+            let mut request = json!({
+                "credential": entry["credential"], "now": entry["now"], "checkStatus": false,
+                "trustedRoot": entry["policy"]["trust"]["roots"],
+                "requirePostQuantum": false, "mldsaMayBeUncheckedUnderCard": true,
+                "callersByName": [], "trustedKeys": trusted, "mldsaKeys": mldsa,
+            });
+            request
+                .as_object_mut()
+                .unwrap()
+                .extend(answer.as_object().unwrap().clone());
+            crate::decision::decide_json(&request).unwrap()
+        };
+        let Some(log) = log.as_str() else {
+            assert_eq!(
+                ask(json!({}))["valid"],
+                entry["expect"]["allowed"],
+                "{name}"
+            );
+            continue;
+        };
+        seen += 1;
+        let ended = name.contains("deactivated");
+        // The same from the log itself, and from what a host hands over.
+        let stand_in = json!({"deactivated": true});
+        let mut answers = vec![json!({"didLogs": {did.as_str(): log}})];
+        if entry["expect"]["allowed"] == false {
+            let document = if ended { stand_in } else { json!({}) };
+            answers.push(json!({"documents": {did.as_str(): document}}));
+        }
+        for answer in answers {
+            let said = ask(answer);
+            assert_eq!(said["valid"], entry["expect"]["allowed"], "{name}: {said}");
+            if said["valid"] == true {
+                continue;
+            }
+            let own = if ended {
+                REASON_DEACTIVATED
+            } else {
+                REASON_NO_KEY
+            };
+            let of_a_grant = name.contains("a-grant-with");
+            let reason = if of_a_grant { unresolved } else { own };
+            assert_eq!(said["reason"], reason, "{name}: {said}");
+            if ended {
+                assert_eq!(said["cause"], REASON_DEACTIVATED, "{name}: {said}");
+            }
+        }
+    }
+    assert!(seen >= 16, "{seen}");
+}
+
 /// A guard that checks the caller's workload asks of its binding the proofs
 /// it asks of the call. Under a card from a pinned owner, that is the Ed25519
 /// one alone for a lead or a helper whose ML-DSA key is not known.

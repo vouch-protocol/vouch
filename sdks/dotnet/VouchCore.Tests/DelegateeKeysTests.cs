@@ -22,7 +22,7 @@ public sealed class DelegateeKeysTests : IDisposable
 
     // A guard that shares nothing with the other tests here.
     private static Guard GuardOf(string policy, IJobStore? store = null, Func<DateTimeOffset>? clock = null,
-        Func<string, string?>? documents = null)
+        Func<string, string?>? documents = null, Func<string, string?>? logs = null)
         => new(Policy.FromJson(policy), new GuardOptions
         {
             ReplayStore = new MemoryReplayStore(),
@@ -31,6 +31,7 @@ public sealed class DelegateeKeysTests : IDisposable
             JobStore = store,
             Clock = clock,
             FetchDocument = documents,
+            FetchDidLog = logs,
         });
 
     private static string? NamedBy(Decision decision)
@@ -49,10 +50,11 @@ public sealed class DelegateeKeysTests : IDisposable
         {
             string name = given!["name"]!.GetValue<string>();
             DateTimeOffset now = ProtocolTime.ParseProtocolTime(given["now"]!.GetValue<string>());
-            JsonNode? documents = given["documents"];
+            JsonNode? documents = given["documents"], logs = given["logs"];
             Guard guard = GuardOf(given["policy"]!.ToJsonString(),
                 new MemoryJobStore(given["storeId"]!.GetValue<string>()), () => now,
-                documents is null ? null : did => documents[did]!.ToJsonString());
+                documents is null ? null : did => documents[did]!.ToJsonString(),
+                logs is null ? null : did => logs[did]?.GetValue<string>());
             string request = new JsonObject
             {
                 ["action"] = given["action"]!.DeepClone(),

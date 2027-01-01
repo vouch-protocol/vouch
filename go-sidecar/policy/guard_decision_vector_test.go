@@ -482,6 +482,11 @@ var goWords = map[string]map[string]any{
 		"detail": "did:web:\ufffd.example", "issuer": "did:web:\ufffd.example", "log": something,
 	},
 	"grants: a running copy passes its grant on": {"note": nil, "log": something},
+	// The host here looks the key up itself, so the guard is told that there is
+	// none, and not why. TestADeactivatedDIDIsNamedInTheNote is the guard that
+	// reads the log.
+	"logs: the DID was given up":                        {"note": nil, "log": something},
+	"logs: the DID was given up since its log was seen": {"note": nil, "log": something},
 }
 
 func compareWithVector(t *testing.T, given *guardCase, expect map[string]any, replay *markedOnce, seen map[string]string, asked map[string][]string) {

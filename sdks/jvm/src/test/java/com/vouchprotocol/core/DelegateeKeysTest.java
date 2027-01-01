@@ -75,6 +75,10 @@ class DelegateeKeysTest {
                 Map<String, Object> documents = map(given.get("documents"));
                 options.fetchDocument(did -> GuardNative.write(documents.get(did)));
             }
+            if (given.get("logs") != null) {
+                Map<String, Object> logs = map(given.get("logs"));
+                options.fetchDidLog(did -> (String) logs.get(did));
+            }
             Guard guard = new Guard(Policy.fromJson(GuardNative.write(given.get("policy"))), options);
             Map<String, Object> request = new LinkedHashMap<>();
             for (String member : new String[] {"action", "arguments", "credential"}) {

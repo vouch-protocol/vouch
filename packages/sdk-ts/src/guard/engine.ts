@@ -2842,6 +2842,7 @@ const FIXED_NOTES = new Set([
   'the status list is older than this tier accepts',
   // Which proof of a grant was refused (the core's causes).
   'a proof whose key is not known',
+  'did_deactivated',
   "the signer's DID document could not be fetched, so its ML-DSA key is not known",
   'a post-quantum proof is missing',
   // Whether the signature of a credential refused for its time window holds (the core's causes).

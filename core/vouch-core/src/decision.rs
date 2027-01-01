@@ -51,6 +51,9 @@ use crate::time::{
     check_clock_skew, parse_protocol_time_ns, window_state_ns, WindowState, MAX_CLOCK_SKEW_SECONDS,
 };
 
+/// The log of the signer's did:webvh DID says that the DID is deactivated.
+pub const REASON_DEACTIVATED: &str = "did_deactivated";
+
 /// The refusal when the issuer's key cannot be established.
 pub const REASON_NO_KEY: &str = "no key to check the signature with";
 /// Under a pinned owner's card: the signer publishes its keys in a DID
@@ -1192,6 +1195,39 @@ fn own_document<'a>(documents: &'a BTreeMap<String, Value>, did: &str) -> Option
         .filter(|doc| doc.get("id").and_then(Value::as_str) == Some(did))
 }
 
+/// What a host hands over as the document of a did:webvh DID whose log
+/// verified and says that the DID is deactivated.
+pub(crate) fn deactivated_document() -> Value {
+    json!({ "deactivated": true })
+}
+
+/// What stands for the document of a did:webvh DID whose log was refused.
+pub(crate) fn refused_log_document(problem: &crate::did_webvh::DidWebvhError) -> Value {
+    match problem.code == crate::did_webvh::DEACTIVATED {
+        true => deactivated_document(),
+        false => json!({}),
+    }
+}
+
+/// Why an answer that came for `did` refuses, whatever keys are held: its log
+/// says that the DID is deactivated, or the answer is not the DID's own
+/// document. None for the DID's own document, and when no answer came.
+pub(crate) fn document_refusal(
+    did: &str,
+    documents: Option<&BTreeMap<String, Value>>,
+) -> Option<&'static str> {
+    let documents = documents.filter(|all| has_did_document(did) && all.contains_key(did))?;
+    if own_document(documents, did).is_some() {
+        return None;
+    }
+    let ended = crate::did_webvh::is_did_webvh(did) && documents[did]["deactivated"] == true;
+    Some(if ended {
+        REASON_DEACTIVATED
+    } else {
+        REASON_NO_KEY
+    })
+}
+
 /// Whether `did` publishes its keys in a DID document that is not at hand, and
 /// no ML-DSA key was given for it. Whoever stopped the fetch, or answered it
 /// with something else, must not hide the ML-DSA key in it.
@@ -2063,6 +2099,15 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
         return Ok(Decision::refuse(delegatee_keys::REASON_KEY_MISMATCH));
     }
 
+    // An answer that is not the signer's own document is a sign that something
+    // is wrong, whatever keys are held: refused, as it is for a grant.
+    if let Some(reason) = document_refusal(&issuer, Some(&input.documents)) {
+        return Ok(Decision {
+            cause: (reason == REASON_DEACTIVATED).then_some(reason),
+            ..Decision::refuse(reason)
+        });
+    }
+
     // The issuer's keys.
     let explicit = input.public_key.is_some();
     let mut keys = match &input.public_key {
@@ -2118,14 +2163,6 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
             found
         }
     };
-    // An answer that is not the signer's own document is a sign that something
-    // is wrong, whatever keys are held: refused, as it is for a grant.
-    if has_did_document(&issuer)
-        && input.documents.contains_key(&issuer)
-        && own_document(&input.documents, &issuer).is_none()
-    {
-        return Ok(Decision::refuse(REASON_NO_KEY));
-    }
     if let Some(given) = &input.mldsa_public_key {
         match given {
             Some(k) if pq::MlDsaLevel::of_public_len(k.len()).is_some() => {
@@ -2843,7 +2880,11 @@ pub(crate) fn known_grant_keys(
 /// - `trustedKeys`, `resolvedKeys`: keys by DID (the caller's trusted keys,
 ///   and the key resolver's answers; null means "no answer");
 ///   `mldsaKeys`, `slhdsa128Keys`: post-quantum Multikeys by DID;
-/// - `documents`: did:web (or did:webvh) DID documents by DID, as fetched;
+/// - `documents`: did:web (or did:webvh) DID documents by DID, as fetched. A
+///   DID left out is one whose fetch failed. An answer that is not the DID's
+///   own document (`{}` for a did:webvh log that fails its checks) refuses what
+///   the DID signed, whatever keys are given, and so does
+///   `{"deactivated": true}` for a did:webvh DID that is deactivated;
 /// - `didLogs` / `didLogsB64`: did:webvh logs (`did.jsonl`) by DID, as text
 ///   or base64; `seenVersionIds`: the latest versionId seen before, by DID;
 ///   `limits`, `logNow`: as for the did:webvh requests;
@@ -3104,9 +3145,13 @@ fn read_request(
             .chain(obj.get("didLogsB64").and_then(Value::as_object))
             .flat_map(|m| m.keys())
         {
-            if let Some(Ok(resolution)) = set.resolve(did) {
-                input.documents.insert(did.clone(), resolution.document);
-            }
+            // A log that came and was refused is not one that is missing.
+            let document = match set.resolve(did) {
+                None => continue,
+                Some(Ok(resolution)) => resolution.document,
+                Some(Err(problem)) => refused_log_document(&problem),
+            };
+            input.documents.insert(did.clone(), document);
         }
     }
 

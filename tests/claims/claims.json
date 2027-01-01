@@ -1186,6 +1186,19 @@
       ]
     },
     {
+      "id": "changelog-a-refused-did-log-is-refused",
+      "source": "CHANGELOG.md",
+      "text": "A `did:webvh` log that fails its checks, or that says the DID is deactivated, is refused in the same way.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::a_refused_log_is_not_a_missing_one",
+        "tests/test_delegatee_keys_vector.py::test_the_guard_gives_the_answer"
+      ],
+      "languages": [
+        "rust",
+        "python"
+      ]
+    },
+    {
       "id": "cl-57-a-last-accepted-that-is-not-a-pace-record-is-refused",
       "source": "CHANGELOG.md",
       "text": "A `last_accepted` that is not a pace record is refused with a `PacingError`.",
@@ -14658,6 +14671,19 @@
         "tests/test_wave2_h1m1.py::test_a_newer_session_supersedes_the_head"
       ],
       "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-a-refused-did-log-is-refused",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "When the log of a did:webvh signer fails its checks, or says that the DID is deactivated, a verifier MUST refuse what that DID signed, whatever keys it holds.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::a_refused_log_is_not_a_missing_one",
+        "tests/test_delegatee_keys_vector.py::test_the_guard_gives_the_answer"
+      ],
+      "languages": [
+        "rust",
         "python"
       ]
     },

@@ -72,8 +72,9 @@ var guardFixedNotes = map[string]bool{
 	"the authority source gave no answer":                                                                         true,
 	"the last seen epoch is not a whole number":                                                                   true,
 	// Which proof of a grant was refused (the core's causes).
-	"a proof whose key is not known":                                                 true,
-	"a post-quantum proof is missing":                                                true,
+	"a proof whose key is not known":  true,
+	"a post-quantum proof is missing": true,
+	"did_deactivated":                 true,
 	"the signer's DID document could not be fetched, so its ML-DSA key is not known": true,
 	// Whether the signature of a credential refused for its time window holds.
 	"the signature holds":         true,
