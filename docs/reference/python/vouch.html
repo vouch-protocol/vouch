@@ -2200,9 +2200,10 @@ appends take an exclusive file lock, on Windows too, and each entry is
 flushed and fsynced. Readers wait for a write to finish.</p>
 
 <p>The path must name a regular file. It is opened without following a
-symbolic link, and every append checks that the file is still the one this
-writer opened (same device, inode and owner), so a link planted at the path
-or a file swapped in under it is refused with ValueError. On POSIX the file
+symbolic link, at open and at every append, so a link planted at the path is
+refused with ValueError, and so is another file that does not hold this
+writer's whole chain. (A writer that finds the turn of a program that stopped
+part way puts a copy of the trail in the trail's place.) On POSIX the file
 must also have exactly one hard link and belong to the user running the
 writer, at open and at every append. Only the last component of the path is
 protected: a symbolic link in a parent directory is followed, so keep the
@@ -2223,6 +2224,12 @@ the entry at this writer's last index must carry the same hash as this
 writer's head, and the head seen at open must still be there. A file that
 was truncated, rewritten or forked behind the writer's back is refused with
 ValueError, and nothing is written.</p>
+
+<p>When a trail is opened while another program is putting a copy in its place,
+its last line is not certain yet: the copy may lack it. Until this writer's
+first append, that one line may differ, and no other. Who can write to the
+trail's folder could put a copy file there to cause this, so keep the folder
+to its writers. A signed head is what proves the trail.</p>
 
 <p>A crash in the middle of a write can leave a torn last line, and the file
 then no longer opens. <code>truncate_torn_tail()</code> removes it; it is never run

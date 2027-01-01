@@ -709,7 +709,10 @@ def test_a_data_dir_held_by_another_process_is_reported_in_use(
     args = parse(
         vitals_server_module, "--dev", "--did", "did:web:v.example", "--data-dir", str(folder)
     )
-    with pytest.raises(vitals_server_module.VitalsSetupError, match="in use by another"):
+    with pytest.raises(
+        vitals_server_module.VitalsSetupError,
+        match="another program keeps the data directory .* locked",
+    ):
         vitals_server_module.build_vitals(args)
 
 

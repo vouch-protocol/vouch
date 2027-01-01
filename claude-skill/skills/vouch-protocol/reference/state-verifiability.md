@@ -1022,6 +1022,8 @@ Revocations made with `POST /revoke` are saved in the data directory
 Each vitals service keeps its own sessions and its own revocations. Replicas don't
 share them, so send a revocation to every replica. Give each vitals service its own
 data directory: one that another running vitals service holds is refused at start.
+The second one stops before it writes anything, and its message names the running
+one's pid. A vitals service that was killed or crashed never blocks the next start.
 
 ### Local trial
 
