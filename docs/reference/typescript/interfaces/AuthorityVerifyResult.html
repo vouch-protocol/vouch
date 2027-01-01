@@ -14,9 +14,9 @@
 <div class="tsd-comment tsd-typography"><p>The outcome of verifying an AuthorityState credential. Proof validity and
 temporal validity are reported separately so &quot;bad signature&quot; is
 distinguished from &quot;expired&quot;.</p>
-<p><code>proofValid</code> also requires the proof to be bound to the issuer: a single
-proof object with proofPurpose <code>assertionMethod</code> and a verificationMethod of
-the issuer's DID, the issuer being a non-empty string.</p>
+<p><code>proofValid</code> also requires each proof to be bound to the issuer: proofPurpose
+<code>assertionMethod</code> and a verificationMethod of the issuer's DID, the issuer
+being a non-empty string.</p>
 </div></section>
 <div class="tsd-signature"><span class="tsd-signature-keyword">interface</span> <span class="tsd-kind-interface">AuthorityVerifyResult</span> <span class="tsd-signature-symbol">{</span><br/>    <a class="tsd-kind-property" href="#proofvalid">proofValid</a><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#timevalid">timeValid</a><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">;</span><br/><span class="tsd-signature-symbol">}</span></div>
 <section class="tsd-panel-group tsd-index-group">

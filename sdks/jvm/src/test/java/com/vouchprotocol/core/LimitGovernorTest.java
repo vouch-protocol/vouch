@@ -57,6 +57,20 @@ class LimitGovernorTest {
                 .withMldsaKeys((String) p.get("mldsaSecretKey"), (String) p.get("mldsaPublicKey"));
     }
 
+    private static String mldsa(AgentIdentity who) {
+        return Multikey.encodeMldsaPublic(java.util.Base64.getDecoder().decode(who.mldsaPublicKeyB64()));
+    }
+
+    private static RecordChecking both(AgentIdentity who) {
+        return new RecordChecking().mldsaPublicKey(mldsa(who));
+    }
+
+    // A tool that trusts one did:key authority, with both its keys.
+    private static AuthorityEpochs trusting(AgentIdentity authority) {
+        return new AuthorityEpochs(java.util.Collections.singletonMap(authority.did(), (String) null),
+                Map.of(authority.did(), mldsa(authority)));
+    }
+
     private Guard guard(Policy policy) {
         return new Guard(policy, new Guard.Options().clock(clock).audit(Audit.off()).log((line, d) -> { })
                 .replayStore(new MemoryReplayStore()));
@@ -124,7 +138,9 @@ class LimitGovernorTest {
         for (Object r : (List<Object>) record.get("verify")) {
             Map<String, Object> one = (Map<String, Object>) r;
             Governor.DecisionCheck got = Governor.verifyDecisionRecord(
-                    (String) one.get("record"), person(v, "governor").did(), null);
+                    (String) one.get("record"), person(v, "governor").did(), null,
+                    // The shared record has the Ed25519 signature alone.
+                    new RecordChecking().requirePostQuantum(false));
             assertEquals(one.get("ok"), got.ok(), (String) one.get("name"));
             assertEquals(one.get("reason"), got.reason(), (String) one.get("name"));
         }
@@ -182,8 +198,9 @@ class LimitGovernorTest {
                 new Governor.DecisionRecord(assignment, "req-1", governor.did(), "allow")
                         .grants(plan.grants()).argumentSources(plan.sources()).tools(tools).timestamp(now));
         String proven = Governor.signDecisionRecord(record, governor);
-        assertTrue(Governor.verifyDecisionRecord(proven, governor.did(), null).ok());
-        assertFalse(Governor.verifyDecisionRecord(proven.replace("req-1", "req-2"), governor.did(), null).ok());
+        assertTrue(Governor.verifyDecisionRecord(proven, governor.did(), null, both(governor)).ok());
+        assertFalse(Governor.verifyDecisionRecord(
+                proven.replace("req-1", "req-2"), governor.did(), null, both(governor)).ok());
     }
 
     @Test
@@ -191,7 +208,7 @@ class LimitGovernorTest {
         Map<String, Object> v = vector();
         AgentIdentity governor = person(v, "governor");
         String worker = person(v, "worker").did();
-        AuthorityEpochs tool = new AuthorityEpochs(governor.did());
+        AuthorityEpochs tool = trusting(governor);
         LimitStore store = new FileLimitStore(dir.resolve("epochs.json"));
         IssuingEpochs epochs = new IssuingEpochs(governor, Governor.publishTo(tool), store, null);
         long first = epochs.start(worker);
@@ -209,7 +226,7 @@ class LimitGovernorTest {
         assertThrows(EpochNotConfirmedException.class, () -> deaf.cancel(worker));
 
         // Tools that trust another key do not take the state.
-        AuthorityEpochs other = new AuthorityEpochs(person(v, "mallory").did());
+        AuthorityEpochs other = trusting(person(v, "mallory"));
         IssuingEpochs wrong = new IssuingEpochs(governor, Governor.publishTo(other), new MemoryLimitStore(), null);
         assertThrows(EpochNotConfirmedException.class, () -> wrong.start(worker));
     }

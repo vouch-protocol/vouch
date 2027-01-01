@@ -551,6 +551,7 @@ final class GuardExtrasTests: XCTestCase {
             Json.Member(
                 "verificationMethod", .string("\(authority.didKey)#\(authority.didKey.dropFirst("did:key:".count))")),
             Json.Member("created", .string(stamp.string(from: now))),
+            Json.Member("postQuantum", .bool(false)),
         ])
         return try Vouch.signAuthorityState(request.text)
     }
@@ -562,7 +563,8 @@ final class GuardExtrasTests: XCTestCase {
         XCTAssertThrowsError(try AuthorityEpochs(trusted: [String]()))
         XCTAssertThrowsError(try AuthorityEpochs(trusted: [String: String?]()))
         XCTAssertThrowsError(try AuthorityEpochs(trusted: ["did:web:no.key.example"]))
-        let epochs = try AuthorityEpochs(trusted: [authority.didKey, second.didKey])
+        let epochs = try AuthorityEpochs(
+            trusted: [authority.didKey, second.didKey], requirePostQuantum: false)
         let subject = "did:web:agent.example"
         XCTAssertNil(epochs.epoch(subject))
         let five = try state(authority, subject, 5)

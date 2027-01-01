@@ -71,6 +71,9 @@ struct Down : vouch::LimitStore {
 };
 
 static std::string multikey_of(const std::string& did) { return did.substr(std::string("did:key:").size()); }
+static std::string mldsa_of(const vouch::AgentIdentity& who) {
+  return vouch::multikey::encode_mldsa_public(vouch::detail::base64_bytes(who.mldsa_public_key_b64()));
+}
 
 // -- budgets -----------------------------------------------------------------------
 
@@ -88,7 +91,8 @@ static void the_shared_budget_vectors_hold() {
       auto found = verifiers.find({credential, which});
       if (found == verifiers.end()) {
         vouch::BudgetVerifier made(text_of(scenario.at("credentials").as_list().at(credential)), key, agent);
-        made.store(store);
+        // The vectors hold budgets with one signature.
+        made.store(store).require_post_quantum(false);
         const std::string issuer = member(scenario, "issuerDid");
         if (!issuer.empty()) made.issuer_did(issuer);
         found = verifiers.emplace(std::make_pair(credential, which), std::move(made)).first;
@@ -146,6 +150,7 @@ struct Money {
   }
   vouch::BudgetVerifier verifier(std::shared_ptr<vouch::LimitStore> store) const {
     vouch::BudgetVerifier out(credential, key, agent.did());
+    out.mldsa_public_key(mldsa_of(boss));
     out.store(std::move(store));
     return out;
   }
@@ -428,8 +433,13 @@ static void the_shared_reputation_vectors_hold() {
   int cases = 0;
   const Json vector = vector_of("reputation/vector.json");
   for (const Json& one : vector.at("cases").as_list()) {
-    const Json& request = one.at("request");
+    Json request = one.at("request");
     const std::string fn = request.at("fn").as_text();
+    // The vectors hold records with one signature.
+    if (fn == "reputation.verify" || fn == "reputation.admit" || fn == "reputation.score" ||
+        (fn == "reputation.evaluate" && request.find("snapshot") != nullptr)) {
+      if (request.find("requirePostQuantum") == nullptr) request.set("requirePostQuantum", Json::boolean(false));
+    }
     Json got = Json::object();
     try {
       got = one.find("store") ? vouch::limits_detail::run(stores[one.at("store").as_text()], fn, request)
@@ -469,24 +479,31 @@ static void a_score_and_a_ledger_work() {
   params.set("action", Json::text("pay"));
   params.set("result", Json::text("success"));
   const std::string receipt = rep::build_state_receipt(bank, params.dump());
-  CHECK(rep::verify_state_receipt(receipt, key).allowed);
-  CHECK(!rep::verify_state_receipt(receipt, multikey_of(agent.did())).allowed);
+  const std::string banks = mldsa_of(bank);
+  CHECK(rep::verify_state_receipt(receipt, key, banks).allowed);
+  CHECK(!rep::verify_state_receipt(receipt, multikey_of(agent.did()), banks).allowed);
 
-  rep::ReputationLedger ledger([&](const std::string& did) -> std::optional<std::string> {
-    if (did != bank.did()) return std::nullopt;
-    return key;
-  });
+  rep::ReputationLedger ledger(
+      [&](const std::string& did) -> std::optional<std::string> {
+        if (did != bank.did()) return std::nullopt;
+        return key;
+      },
+      [&](const std::string& did) -> std::optional<std::string> {
+        if (did != bank.did()) return std::nullopt;
+        return banks;
+      });
   CHECK(ledger.append(receipt));
   CHECK(!ledger.append(receipt));
   CHECK_THROWS(ledger.append("{}"));
   CHECK(ledger.count(agent.did()) == 1);
   CHECK(ledger.root(agent.did()).has_value());
   const std::string snapshot = ledger.snapshot(bank, agent.did());
-  CHECK(rep::verify_reputation_credential(snapshot, key, agent.did()).allowed);
+  CHECK(rep::verify_reputation_credential(snapshot, key, agent.did(), std::nullopt, banks).allowed);
   rep::ReputationPolicy strict;
   // High stakes also ask for a compliance score, which this agent has none of.
-  CHECK(!rep::evaluate_reputation(snapshot, key, rep::policy_for_stakes("high"), agent.did()).allowed);
-  CHECK(rep::evaluate_reputation(snapshot, key, strict, agent.did()).allowed);
+  CHECK(!rep::evaluate_reputation(snapshot, key, rep::policy_for_stakes("high"), agent.did(),
+                                  std::nullopt, banks).allowed);
+  CHECK(rep::evaluate_reputation(snapshot, key, strict, agent.did(), std::nullopt, banks).allowed);
   CHECK(rep::evaluate_computed_reputation(ledger.score(agent.did()), strict, agent.did()).allowed);
 
   const std::string dispute = rep::build_dispute(agent, receipt, "it did not happen");
@@ -494,7 +511,7 @@ static void a_score_and_a_ledger_work() {
   CHECK(Json::parse(dispute).at("credentialSubject").at("receipt").at("digest").as_text() ==
         rep::receipt_digest(receipt));
   const std::string upheld = rep::build_dispute_resolution(bank, dispute, true);
-  CHECK(ledger.apply_resolution(upheld, key));
+  CHECK(ledger.apply_resolution(upheld, key, banks));
   CHECK(ledger.count(agent.did()) == 0);
 }
 
@@ -517,13 +534,18 @@ static void a_receipt_whose_issuer_is_an_object_is_admitted() {
   Json issuer = Json::object();
   issuer.set("id", Json::text(bank.did()));
   unsigned_receipt.set("issuer", std::move(issuer));
-  const std::string signed_receipt = vouch::limits_detail::with_proof(bank, unsigned_receipt, std::nullopt).dump();
+  const std::string signed_receipt = vouch::limits_detail::sign_record(bank, unsigned_receipt, std::nullopt, true).dump();
   int asked = 0;
-  rep::ReputationLedger ledger([&](const std::string& did) -> std::optional<std::string> {
-    asked++;
-    if (did != bank.did()) return std::nullopt;
-    return key;
-  });
+  rep::ReputationLedger ledger(
+      [&](const std::string& did) -> std::optional<std::string> {
+        asked++;
+        if (did != bank.did()) return std::nullopt;
+        return key;
+      },
+      [&](const std::string& did) -> std::optional<std::string> {
+        if (did != bank.did()) return std::nullopt;
+        return mldsa_of(bank);
+      });
   CHECK(ledger.append(signed_receipt));
   CHECK(asked > 0);
   CHECK(ledger.count(agent.did()) == 1);
@@ -556,16 +578,22 @@ static void a_disputed_receipt_signed_again_is_left_out_where_the_original_never
   Json issuer = Json::object();
   issuer.set("id", Json::text(bank.did()));
   unsigned_again.set("issuer", std::move(issuer));
-  const std::string copy = vouch::limits_detail::with_proof(bank, unsigned_again, std::nullopt).dump();
-  rep::ReputationLedger ledger([&](const std::string& did) -> std::optional<std::string> {
-    if (did == bank.did() || did == shop.did()) return multikey_of(did);
-    return std::nullopt;
-  });
+  const std::string copy = vouch::limits_detail::sign_record(bank, unsigned_again, std::nullopt, true).dump();
+  rep::ReputationLedger ledger(
+      [&](const std::string& did) -> std::optional<std::string> {
+        if (did == bank.did() || did == shop.did()) return multikey_of(did);
+        return std::nullopt;
+      },
+      [&](const std::string& did) -> std::optional<std::string> {
+        if (did == bank.did()) return mldsa_of(bank);
+        if (did == shop.did()) return mldsa_of(shop);
+        return std::nullopt;
+      });
   CHECK(ledger.append(copy));
   CHECK(ledger.append(receipt(bank, "i-2")));
   CHECK(ledger.append(receipt(shop, "i-1")));
   CHECK(ledger.count(agent) == 3);
-  CHECK(!ledger.apply_resolution(upheld, multikey_of(arbiter.did())));
+  CHECK(!ledger.apply_resolution(upheld, multikey_of(arbiter.did()), mldsa_of(arbiter)));
   CHECK(ledger.count(agent) == 2);
 }
 
@@ -592,7 +620,7 @@ static vouch::RecordSigner person(const Json& vector, const char* name) {
                                return vouch::detail::take(
                                    vouch_ed25519_sign(b64.c_str(), input.c_str(), &err), err);
                              }),
-      one.at("mldsaSecretKey").as_text(), one.at("mldsaPublicKey").as_text());
+      one.at("mldsaSecretKey").as_text(), one.at("mldsaPublicKey").as_text(), vouch::detail::base64_encode(seed));
 }
 
 // The trust.keys pins of identities: a did:key names only its Ed25519 key, so
@@ -856,8 +884,11 @@ static void the_epoch_cases_of_the_shared_vector_hold() {
 static void a_cancel_after_a_restart_reaches_the_tools_and_a_wrong_key_does_not() {
   const vouch::AgentIdentity governor = vouch::AgentIdentity::create(), other = vouch::AgentIdentity::create();
   const std::string worker = "did:web:worker.example";
-  Json trusted = Json::array();
-  trusted.push(Json::text(governor.did()));
+  // The governor's pin with both keys; its did:key names the Ed25519 one.
+  Json trusted = Json::object();
+  Json& pin = trusted.set(governor.did(), Json::object());
+  pin.set("ed25519", Json());
+  pin.set("mldsa", Json::text(mldsa_of(governor)));
   const auto tool = std::make_shared<vouch::AuthorityEpochs>(trusted.dump());
   const std::string path = (scratch / "epochs.json").string();
   const auto open = [&](const vouch::AgentIdentity& signer) {
@@ -888,10 +919,12 @@ static void the_decision_record_is_the_shared_one() {
   const auto governor = person(vector, "governor");
   CHECK_THROWS(gov::sign_decision_record(record.dump(), person(vector, "mallory")));
   const std::string signed_record = gov::sign_decision_record(record.dump(), governor);
-  CHECK(gov::verify_decision_record(signed_record, governor.did()).ok);
+  const std::string governors = vouch::multikey::encode_mldsa_public(vouch::detail::base64_bytes(
+      vector.at("people").at("governor").at("mldsaPublicKey").as_text()));
+  CHECK(gov::verify_decision_record(signed_record, governor.did(), std::nullopt, governors).ok);
   Json changed = Json::parse(signed_record);
   changed.set("verdict", Json::text("deny"));
-  CHECK(!gov::verify_decision_record(changed.dump(), governor.did()).ok);
+  CHECK(!gov::verify_decision_record(changed.dump(), governor.did(), std::nullopt, governors).ok);
   vouch::AuditTrail trail((scratch / "trail.jsonl").string());
   CHECK(!gov::append_decision_record(trail, signed_record).empty());
 }

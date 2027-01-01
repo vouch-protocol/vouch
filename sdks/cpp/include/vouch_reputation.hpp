@@ -11,6 +11,12 @@
 // The rules are those of the Python SDK. A thrown VouchError is a refusal.
 //
 // New in 5.0.0.
+//
+// New in 5.1.0: each record carries two signatures, Ed25519 and ML-DSA. An
+// issuer that cannot make both is refused; post_quantum = false signs with the
+// Ed25519 key alone. A check takes the issuer's ML-DSA key, a "u" Multikey,
+// from you and never from the record; require_post_quantum = false reads a
+// record with one signature, made with 5.0.0 or older.
 
 #ifndef VOUCH_REPUTATION_HPP
 #define VOUCH_REPUTATION_HPP
@@ -40,17 +46,17 @@ inline Json ask(const char* name, Json request) {
 }
 // Fill in who and when, have the core make the record, and sign it.
 inline std::string signed_record(const char* name, const RecordSigner& issuer, Json request,
-                                 const std::optional<Time>& now) {
+                                 const std::optional<Time>& now, bool post_quantum) {
   request.set("issuer", limits_detail::text(issuer.did()));
   request.set("now", time_of(now));
   const Json made = ask(name, std::move(request));
-  return limits_detail::with_proof(issuer, limits_detail::at(made, "credential"), now).dump();
+  return limits_detail::sign_record(issuer, limits_detail::at(made, "credential"), now, post_quantum).dump();
 }
 inline std::string receipt(const char* kind, const RecordSigner& issuer, const std::string& params_json,
-                           const std::optional<Time>& now) {
+                           const std::optional<Time>& now, bool post_quantum) {
   Json request = limits_detail::request_of(params_json);
   request.set("kind", limits_detail::text(kind));
-  return signed_record("receipt", issuer, std::move(request), now);
+  return signed_record("receipt", issuer, std::move(request), now, post_quantum);
 }
 
 }  // namespace reputation_detail
@@ -131,41 +137,43 @@ class ReputationEngine {
 using Moment = std::optional<std::chrono::system_clock::time_point>;
 
 inline std::string build_state_receipt(const RecordSigner& issuer, const std::string& params_json,
-                                       const Moment& now = std::nullopt) {
-  return reputation_detail::receipt("state", issuer, params_json, now);
+                                       const Moment& now = std::nullopt, bool post_quantum = true) {
+  return reputation_detail::receipt("state", issuer, params_json, now, post_quantum);
 }
 inline std::string build_penalty_receipt(const RecordSigner& issuer, const std::string& params_json,
-                                         const Moment& now = std::nullopt) {
-  return reputation_detail::receipt("penalty", issuer, params_json, now);
+                                         const Moment& now = std::nullopt, bool post_quantum = true) {
+  return reputation_detail::receipt("penalty", issuer, params_json, now, post_quantum);
 }
 
 inline std::string build_dispute(const RecordSigner& challenger, const std::string& receipt_json,
-                                 const std::string& reason, const Moment& now = std::nullopt) {
+                                 const std::string& reason, const Moment& now = std::nullopt, bool post_quantum = true) {
   using limits_detail::Json;
   Json request = Json::object();
   request.set("receipt", limits_detail::text(receipt_json));
   request.set("reason", limits_detail::text(reason));
-  return reputation_detail::signed_record("dispute", challenger, std::move(request), now);
+  return reputation_detail::signed_record("dispute", challenger, std::move(request), now, post_quantum);
 }
 
 inline std::string build_dispute_resolution(const RecordSigner& arbiter, const std::string& dispute_json,
                                             bool upheld, const std::optional<std::string>& rationale = std::nullopt,
-                                            const Moment& now = std::nullopt) {
+                                            const Moment& now = std::nullopt, bool post_quantum = true) {
   using limits_detail::Json;
   Json request = Json::object();
   request.set("dispute", limits_detail::text(dispute_json));
   request.set("upheld", Json::boolean(upheld));
   if (rationale) request.set("rationale", limits_detail::text(*rationale));
-  return reputation_detail::signed_record("resolution", arbiter, std::move(request), now);
+  return reputation_detail::signed_record("resolution", arbiter, std::move(request), now, post_quantum);
 }
 
 inline std::string build_reputation_credential(const RecordSigner& issuer, const std::string& params_json,
-                                               const Moment& now = std::nullopt) {
-  return reputation_detail::signed_record("snapshot", issuer, limits_detail::request_of(params_json), now);
+                                               const Moment& now = std::nullopt, bool post_quantum = true) {
+  return reputation_detail::signed_record("snapshot", issuer, limits_detail::request_of(params_json), now,
+                                          post_quantum);
 }
 inline std::string build_reputation_proof(const RecordSigner& issuer, const std::string& params_json,
-                                          const Moment& now = std::nullopt) {
-  return reputation_detail::signed_record("proof", issuer, limits_detail::request_of(params_json), now);
+                                          const Moment& now = std::nullopt, bool post_quantum = true) {
+  return reputation_detail::signed_record("proof", issuer, limits_detail::request_of(params_json), now,
+                                          post_quantum);
 }
 
 inline std::string reputation_pointer(const std::string& registry,
@@ -214,7 +222,10 @@ struct RecordCheck {
 namespace reputation_detail {
 
 inline RecordCheck verify(const char* type, const std::string& record_json, const std::string& public_key,
+                          const std::optional<std::string>& mldsa_public_key, bool require_post_quantum,
                           Json request = Json::object()) {
+  if (mldsa_public_key) request.set("mldsaPublicKey", limits_detail::text(*mldsa_public_key));
+  request.set("requirePostQuantum", Json::boolean(require_post_quantum));
   request.set("type", limits_detail::text(type));
   request.set("record", limits_detail::text(record_json));
   request.set("publicKey", limits_detail::text(public_key));
@@ -226,41 +237,51 @@ inline RecordCheck verify(const char* type, const std::string& record_json, cons
 
 }  // namespace reputation_detail
 
-inline RecordCheck verify_state_receipt(const std::string& receipt_json, const std::string& public_key) {
-  return reputation_detail::verify("state", receipt_json, public_key);
+inline RecordCheck verify_state_receipt(const std::string& receipt_json, const std::string& public_key,
+    const std::optional<std::string>& mldsa_public_key = std::nullopt, bool require_post_quantum = true) {
+  return reputation_detail::verify("state", receipt_json, public_key, mldsa_public_key, require_post_quantum);
 }
-inline RecordCheck verify_penalty_receipt(const std::string& receipt_json, const std::string& public_key) {
-  return reputation_detail::verify("penalty", receipt_json, public_key);
+inline RecordCheck verify_penalty_receipt(const std::string& receipt_json, const std::string& public_key,
+    const std::optional<std::string>& mldsa_public_key = std::nullopt, bool require_post_quantum = true) {
+  return reputation_detail::verify("penalty", receipt_json, public_key, mldsa_public_key, require_post_quantum);
 }
-inline RecordCheck verify_dispute(const std::string& dispute_json, const std::string& public_key) {
-  return reputation_detail::verify("dispute", dispute_json, public_key);
+inline RecordCheck verify_dispute(const std::string& dispute_json, const std::string& public_key,
+    const std::optional<std::string>& mldsa_public_key = std::nullopt, bool require_post_quantum = true) {
+  return reputation_detail::verify("dispute", dispute_json, public_key, mldsa_public_key, require_post_quantum);
 }
-inline RecordCheck verify_dispute_resolution(const std::string& resolution_json, const std::string& public_key) {
-  return reputation_detail::verify("resolution", resolution_json, public_key);
+inline RecordCheck verify_dispute_resolution(const std::string& resolution_json, const std::string& public_key,
+    const std::optional<std::string>& mldsa_public_key = std::nullopt, bool require_post_quantum = true) {
+  return reputation_detail::verify("resolution", resolution_json, public_key, mldsa_public_key, require_post_quantum);
 }
 
 inline RecordCheck verify_reputation_credential(const std::string& credential_json, const std::string& public_key,
                                                 const std::optional<std::string>& subject = std::nullopt,
-                                                const Moment& at = std::nullopt) {
+                                                const Moment& at = std::nullopt,
+                                                const std::optional<std::string>& mldsa_public_key = std::nullopt,
+                                                bool require_post_quantum = true) {
   using limits_detail::Json;
   Json request = Json::object();
   if (subject) request.set("subject", limits_detail::text(*subject));
   request.set("at", reputation_detail::time_of(at));
-  return reputation_detail::verify("snapshot", credential_json, public_key, std::move(request));
+  return reputation_detail::verify("snapshot", credential_json, public_key, mldsa_public_key, require_post_quantum,
+                                   std::move(request));
 }
 
 inline RecordCheck verify_reputation_proof(const std::string& proof_json, const std::string& public_key,
                                            const std::optional<std::string>& subject = std::nullopt,
                                            const std::optional<std::string>& require_json = std::nullopt,
                                            const std::optional<std::string>& audience = std::nullopt,
-                                           const Moment& at = std::nullopt) {
+                                           const Moment& at = std::nullopt,
+                                           const std::optional<std::string>& mldsa_public_key = std::nullopt,
+                                           bool require_post_quantum = true) {
   using limits_detail::Json;
   Json request = Json::object();
   if (subject) request.set("subject", limits_detail::text(*subject));
   if (require_json) request.set("require", limits_detail::parsed(*require_json));
   if (audience) request.set("audience", limits_detail::text(*audience));
   request.set("at", reputation_detail::time_of(at));
-  return reputation_detail::verify("proof", proof_json, public_key, std::move(request));
+  return reputation_detail::verify("proof", proof_json, public_key, mldsa_public_key, require_post_quantum,
+                                   std::move(request));
 }
 
 // -- deciding ----------------------------------------------------------------------
@@ -335,8 +356,12 @@ inline ReputationDecision decided(Json request) {
 // Judge a signed score (a reputation credential and its issuer's key).
 inline ReputationDecision evaluate_reputation(const std::string& credential_json, const std::string& public_key,
                                               const ReputationPolicy& policy, const std::string& subject,
-                                              const Moment& at = std::nullopt) {
+                                              const Moment& at = std::nullopt,
+                                              const std::optional<std::string>& mldsa_public_key = std::nullopt,
+                                              bool require_post_quantum = true) {
   auto request = reputation_detail::policy_request(policy, subject, at);
+  if (mldsa_public_key) request.set("mldsaPublicKey", limits_detail::text(*mldsa_public_key));
+  request.set("requirePostQuantum", limits_detail::Json::boolean(require_post_quantum));
   request.set("snapshot", limits_detail::text(credential_json));
   request.set("publicKey", limits_detail::text(public_key));
   return reputation_detail::decided(std::move(request));
@@ -369,25 +394,36 @@ class ReputationLedger {
   // The public key of a DID, or nothing when you do not know it.
   using KeyOf = std::function<std::optional<std::string>(const std::string& did)>;
 
-  explicit ReputationLedger(KeyOf key_of) : key_of_(std::move(key_of)) {}
+  // key_of gives an issuer's Ed25519 key, and mldsa_key_of its ML-DSA key (a
+  // "u" Multikey). require_post_quantum = false also takes receipts with one
+  // signature, made with 5.0.0 or older. The last two are new in 5.1.0.
+  explicit ReputationLedger(KeyOf key_of, KeyOf mldsa_key_of = nullptr, bool require_post_quantum = true)
+      : key_of_(std::move(key_of)),
+        mldsa_key_of_(std::move(mldsa_key_of)),
+        require_post_quantum_(require_post_quantum) {}
 
   // Admit a receipt. False when the ledger had it already; a thrown VouchError
   // holds why it was not admitted.
   bool append(const std::string& receipt_json) {
     using limits_detail::Json;
-    std::optional<std::string> key;
+    std::optional<std::string> key, second;
     try {
       const Json receipt = Json::parse(receipt_json);
       const Json* issuer = receipt.find("issuer");
       // The issuer is its DID, or an object whose "id" is the DID.
       if (issuer != nullptr && !issuer->is_text()) issuer = issuer->find("id");
-      if (issuer != nullptr && issuer->is_text() && !issuer->as_text().empty()) key = key_for(issuer->as_text());
+      if (issuer != nullptr && issuer->is_text() && !issuer->as_text().empty()) {
+        key = key_for(issuer->as_text());
+        second = mldsa_key_for(issuer->as_text());
+      }
     } catch (const JsonError&) {
       // The core refuses it below.
     }
     Json request = Json::object();
     request.set("receipt", limits_detail::text(receipt_json));
     request.set("publicKey", key ? limits_detail::text(*key) : Json());
+    if (second) request.set("mldsaPublicKey", limits_detail::text(*second));
+    request.set("requirePostQuantum", Json::boolean(require_post_quantum_));
     const Json admitted = reputation_detail::ask("admit", std::move(request));
     limits_detail::must_allow(admitted);
     const std::string agent = limits_detail::member_text(admitted, "agent");
@@ -431,9 +467,12 @@ class ReputationLedger {
 
   // Leave out the receipt an arbiter's upheld resolution names. False when the
   // resolution changes nothing; a thrown VouchError when it does not verify.
-  bool apply_resolution(const std::string& resolution_json, const std::string& arbiter_public_key) {
+  bool apply_resolution(const std::string& resolution_json, const std::string& arbiter_public_key,
+                        const std::optional<std::string>& arbiter_mldsa_public_key = std::nullopt,
+                        bool require_post_quantum = true) {
     using limits_detail::Json;
-    const RecordCheck check = verify_dispute_resolution(resolution_json, arbiter_public_key);
+    const RecordCheck check =
+        verify_dispute_resolution(resolution_json, arbiter_public_key, arbiter_mldsa_public_key, require_post_quantum);
     if (!check.allowed || check.subject_json.empty()) {
       std::string why;
       for (const std::string& one : check.reasons) why += (why.empty() ? "" : ", ") + one;
@@ -468,7 +507,7 @@ class ReputationLedger {
 
   // A signed score of the agent as the ledger has it now.
   std::string snapshot(const RecordSigner& issuer, const std::string& agent, const Moment& at = std::nullopt,
-                       const std::optional<int64_t>& valid_seconds = std::nullopt) const {
+                       const std::optional<int64_t>& valid_seconds = std::nullopt, bool post_quantum = true) const {
     using limits_detail::Json;
     const Json score = scored(agent, at);
     Json request = Json::object();
@@ -478,7 +517,7 @@ class ReputationLedger {
     if (!root.is_null()) request.set("evidenceRoot", root);
     request.set("receiptCount", Json::integer(static_cast<int64_t>(count(agent))));
     if (valid_seconds) request.set("validSeconds", Json::integer(*valid_seconds));
-    return reputation_detail::signed_record("snapshot", issuer, std::move(request), at);
+    return reputation_detail::signed_record("snapshot", issuer, std::move(request), at, post_quantum);
   }
 
  private:
@@ -486,9 +525,13 @@ class ReputationLedger {
     std::string text, issuer, digest, whole_digest;
   };
 
-  std::optional<std::string> key_for(const std::string& did) const {
+  std::optional<std::string> key_for(const std::string& did) const { return looked_up(key_of_, did); }
+  std::optional<std::string> mldsa_key_for(const std::string& did) const {
+    return mldsa_key_of_ ? looked_up(mldsa_key_of_, did) : std::nullopt;
+  }
+  static std::optional<std::string> looked_up(const KeyOf& key_of, const std::string& did) {
     try {
-      return key_of_(did);
+      return key_of(did);
     } catch (...) {
       return std::nullopt;
     }
@@ -500,15 +543,19 @@ class ReputationLedger {
     request.set("agent", limits_detail::text(agent));
     Json texts = Json::array();
     Json keys = Json::object();
+    Json mldsa_keys = Json::object();
     const auto held = receipts_.find(agent);
     if (held != receipts_.end()) {
       for (const Held& one : held->second) {
         texts.push(limits_detail::text(one.text));
         if (const auto key = key_for(one.issuer)) keys.set(one.issuer, limits_detail::text(*key));
+        if (const auto key = mldsa_key_for(one.issuer)) mldsa_keys.set(one.issuer, limits_detail::text(*key));
       }
     }
     request.set("receipts", std::move(texts));
     request.set("publicKeys", std::move(keys));
+    request.set("mldsaPublicKeys", std::move(mldsa_keys));
+    request.set("requirePostQuantum", Json::boolean(require_post_quantum_));
     request.set("at", reputation_detail::time_of(at));
     request.set("excludedIds", limits_detail::strings({excluded_ids_.begin(), excluded_ids_.end()}));
     request.set("excludedDigests", limits_detail::strings({excluded_digests_.begin(), excluded_digests_.end()}));
@@ -517,6 +564,8 @@ class ReputationLedger {
   }
 
   KeyOf key_of_;
+  KeyOf mldsa_key_of_;
+  bool require_post_quantum_ = true;
   std::map<std::string, std::vector<Held>> receipts_;
   std::set<std::string> seen_;
   std::set<std::string> excluded_ids_;

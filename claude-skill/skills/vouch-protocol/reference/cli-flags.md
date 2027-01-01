@@ -91,6 +91,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--audit-trail FILE`: Use it when you want an agent's story from its audit log. Give the JSONL trail and its entries join the timeline. Repeat it for several logs.
 - `--audit-head FILE`: Use it when you want audit entries shown as verified. A signed head says who wrote the trail; a hash chain alone does not. The n-th head goes with the n-th --audit-trail.
 - `--audit-head-key KEY`: Use it when you have the public key of whoever signed the audit heads, and want the heads checked against exactly that key.
+- `--require-post-quantum, --no-require-post-quantum`: A signed head needs both signatures by default. Use --no-require-post-quantum to read heads made with an older version, which have one.
 - `--audit-head-signer DID`: Use it when a person or service you trust signs the heads of the audit trail. Name its DID, and give its key with --key. A head the agent signed itself never counts.
 - `--flight-recorder FILE`: Use it when the agent kept a flight recorder log, for example a robot that records what it did. Add the file to the timeline. Repeat for several.
 - `--transparency FILE`: Use it when you hold transparency log receipts and want each event shown with its proof that it was logged. Repeat for several files.
@@ -156,6 +157,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--key KEY`: Use it when the key is not the one 'vouch init' saved, such as a key file on a build server. Give it as a file path or ephemeral. The key itself never goes on the command line.
 - `--title TITLE`: Use it to give the image a title inside the signed record, for example the name of a campaign photo.
 - `--pro`: Use it when you want the credential labelled PRO instead of FREE. It is only a label in the record and unlocks nothing.
+- `--post-quantum, --no-post-quantum`: A record has two signatures by default. Use --no-post-quantum only when the key you sign with has no post-quantum key. The people who check it then need --no-require-post-quantum.
 - `--c2pa`: Use it to try the industry C2PA format alongside the Vouch Protocol signature. It signs with a throwaway test certificate, so C2PA tools show the manifest but not a trusted signer. Needs the c2pa extra: pip install "vouch-protocol[media]".
 - `--save-test-ca FILE`: Use it with --c2pa when you try C2PA signing on your own machine. It saves the throwaway test CA certificate, which you then pass to 'vouch media verify --c2pa --trust-anchors'. Trust it for local testing only.
 
@@ -172,7 +174,8 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--json`: Use it when a script reads the result, for example an upload pipeline that rejects unsigned images.
 - `--c2pa`: Use it when the image carries a C2PA manifest, from a camera or an editing tool, and not a Vouch Protocol record.
 - `--trust-anchors FILE`: Use it with --c2pa to say which CAs you trust. For local testing, pass the test CA that 'vouch media sign --c2pa --save-test-ca' wrote. Do not use a test CA for real checks.
-- `--mldsa-key DID=KEY`: Use it with --c2pa when the image's identity is a did:key: its DID names the Ed25519 key alone, and the identity carries a post-quantum proof. The signer prints KEY with vouch whoami --mldsa-key.
+- `--mldsa-key DID=KEY`: Use it when the signer is a did:key: its DID names the Ed25519 key alone, and the record has a second signature. The signer prints KEY with vouch whoami --mldsa-key. You need no key for an identity saved on this machine.
+- `--require-post-quantum, --no-require-post-quantum`: A record needs both signatures by default. Use --no-require-post-quantum for a record made with an older version, which has one.
 - `--min-version {3.0,3.1,3.2}`: Use it when you want to refuse old records. 3.2 accepts only records that cover the whole file. Older formats verify with a warning by default.
 
 ## vouch root init
@@ -240,17 +243,20 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--before BEFORE`: Use it when you have the old text in a variable. Together with the new text it tells the record which lines changed.
 - `--before-file BEFORE_FILE`: Use it when the old text is in a file, for example a copy you saved before the AI tool ran.
 - `--model MODEL`: Use it to write down which AI model made the edit, such as the name your AI assistant reports. It shows up when you ask who wrote a line.
+- `--post-quantum, --no-post-quantum`: The edit is signed with both keys by default. Use --no-post-quantum only when whoever checks it still runs an older version.
 - `--session SESSION`: Use it when you track several pieces of work apart, for example one session per branch. Without it the session is VOUCH_ATTRIBUTION_SESSION, else current.
 
 ## vouch attribute hook
 
 - `--session SESSION`: Use it when your editor or AI assistant should log into a named session, such as one per branch. Without it the session is VOUCH_ATTRIBUTION_SESSION, else current.
+- `--post-quantum, --no-post-quantum`: Each edit is signed with both keys by default. Use --no-post-quantum only when whoever checks it still runs an older version.
 - `--pre`: Use it when you wire the hook to run before a tool does. It takes a snapshot of the files first, so the edit that follows can be compared against it.
 
 ## vouch attribute finalize
 
 - `--commit COMMIT`: Use it when you finalize after committing, to tie the manifest to that commit. Without it the manifest describes the working tree.
 - `--out OUT`: Use it when the manifest should land where your build or review tool looks for it. By default it is written to the session's own folder.
+- `--post-quantum, --no-post-quantum`: The manifest carries both signatures by default. Whoever checks it needs your key from vouch whoami --mldsa-key. Use --no-post-quantum only when your key signs with Ed25519 alone.
 - `--session SESSION`: Use it when you worked in a named session. Without it the session is VOUCH_ATTRIBUTION_SESSION, else current.
 
 ## vouch attribute blame
@@ -263,6 +269,9 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--manifest MANIFEST`: Use it when the manifest you want checked is a file from someone else, such as one attached to a pull request.
 - `--human-key HUMAN_KEY`: Use it when you have the human's public key file and want the human signature checked against exactly that key.
 - `--ai-key AI_KEY`: Use it when you got the AI session's did:key, or its public key file, from outside the manifest. That is how you check the AI part on a machine that did not make the edits.
+- `--human-mldsa-key HUMAN_MLDSA_KEY`: Use it when the manifest was signed on another machine. Give the person's post-quantum key, as vouch whoami --mldsa-key prints it, next to --human-key.
+- `--ai-mldsa-key AI_MLDSA_KEY`: Use it when the AI session ran on another machine. Give the key that vouch attribute finalize printed there, next to --ai-key.
+- `--require-post-quantum, --no-require-post-quantum`: A manifest needs both signatures by default. Use --no-require-post-quantum for one made with an older version, which has one.
 - `--check-files`: Use it when you hold the files too, for example the checkout of a pull request. It compares their hashes to the manifest, so a file changed after signing is caught.
 - `--session SESSION`: Use it to check a named session. Without it the session is VOUCH_ATTRIBUTION_SESSION, else current.
 
@@ -371,6 +380,9 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--host HOST`: Use it when agents on other machines must reach the vitals service: set 0.0.0.0. It speaks plain HTTP, so put a TLS proxy in front of it for any network use.
 - `--port PORT`: Use it when the default port is taken, or when you run several vitals services on one machine.
 - `--trusted-authority TRUSTED_AUTHORITIES`: Use it when an authority publishes the state of your agents and the vitals service should follow it. Give DID=KEY, or a did:key DID alone. Repeat for several, and give every member of a quorum the same list.
+- `--require-post-quantum-states, --no-require-post-quantum-states`: A state needs both signatures by default. Use --no-require-post-quantum-states while an authority still runs an older version, which signs with one.
+- `--post-quantum-logs, --no-post-quantum-logs`: The job logs carry both signatures by default. Use --no-post-quantum-logs when the service's key has no ML-DSA key beside it and you can't add one.
+- `--require-post-quantum-logs, --no-require-post-quantum-logs`: A job log needs both signatures by default. Start once with --no-require-post-quantum-logs for logs made with an older version. They are signed again with both.
 - `--max-authority-state-seconds MAX_AUTHORITY_STATE_SECONDS`: Use it to cap how long an authority state can be valid. Lower it when you want stale states refused sooner.
 - `--session-lineage {off,report,enforce}`: Use it to catch a copied agent. With report, problems are recorded and reported. With enforce, a session that does not follow the agent's last one is refused. Start with report, and move to enforce once the output is quiet.
 - `--lapse-requires-reset`: Use it when a lapsed session should stay closed until POST /reset clears it, also after a restart. Off by default: a lapse is no sign of a copy. When lapsed sessions fill the room for agents you did not list, new ones are turned away: send POST /reset {"unlisted_lapsed": true}, or list your agents in heartbeat.vitalsService.agents.

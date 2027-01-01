@@ -19,7 +19,8 @@ public class VouchAuthorityLineageTests
         var binding = v["issuer_binding_cases"]!.AsObject();
         string trusted = binding["trusted_authorities"]!.ToJsonString();
         string now = binding["now"]!.GetValue<string>();
-        string request = "{\"trustedAuthorities\":" + trusted + ",\"nowIso\":\"" + now + "\",\"clockSkewSeconds\":30}";
+        // The shared states have one signature.
+        string request = "{\"requirePostQuantum\":false,\"trustedAuthorities\":" + trusted + ",\"nowIso\":\"" + now + "\",\"clockSkewSeconds\":30}";
         var cases = binding["cases"]!.AsArray();
         Assert.NotEmpty(cases);
         foreach (var c in cases)
@@ -44,7 +45,7 @@ public class VouchAuthorityLineageTests
         string livePass = "{\"credentialSubject\":{\"authorityStateDigest\":\"" + digest
             + "\",\"authorityEpoch\":5,\"authorityStatus\":\"active\","
             + "\"authorityIssuer\":\"did:web:treasury.example.com\"}}";
-        string attach = "{\"trustedAuthorities\":" + trusted + ",\"livePass\":" + livePass
+        string attach = "{\"requirePostQuantum\":false,\"trustedAuthorities\":" + trusted + ",\"livePass\":" + livePass
             + ",\"caller\":\"did:web:treasury.example.com\",\"nowIso\":\"" + now + "\"}";
         Assert.True(Obj(Vouch.CheckAttachedAuthorityState(good, attach))["ok"]!.GetValue<bool>());
         Assert.Equal("authority_state_missing", Obj(Vouch.CheckAttachedAuthorityState(null, attach))["reason"]!.GetValue<string>());

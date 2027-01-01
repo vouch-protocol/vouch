@@ -31,7 +31,9 @@ use crate::merkle::encode_multibase;
 use crate::rule_request::{
     credential_id, object, optional_text, present, protocol_time_ns, refuse, MAX_NESTING,
 };
-use crate::signed_record::{Created, Signer};
+use crate::signed_record::{
+    names_party, record_problem, Created, ProofProblem, ProofRule, Signer, SignerKeys,
+};
 
 /// The type of a signed commitment.
 pub const COMMITMENT_TYPE: &str = "OutcomeCommitmentCredential";
@@ -389,32 +391,28 @@ fn type_names(record: &Value) -> Vec<&str> {
     }
 }
 
-/// Why a record is not one its issuer signed with `key`, or None when it is.
-/// The proof must name a key of the record's issuer. A did:key issuer holds
-/// its one key, so no other key signs for it.
-fn proof_problem(record: &Value, exact: bool, key: &[u8; 32]) -> Option<&'static str> {
-    let Some(proof) = record.get("proof").filter(|p| p.is_object()) else {
-        return Some("proof_malformed");
-    };
-    let Some(issuer) = crate::credentials::issuer_did(record) else {
-        return Some("proof_not_by_issuer");
-    };
-    if !crate::credentials::proof_bound_to_issuer(proof, issuer) {
-        return Some("proof_not_by_issuer");
-    }
-    if issuer.starts_with("did:key:")
-        && crate::authority_state::did_key_ed25519(issuer).as_deref() != Some(&key[..])
-    {
-        return Some("proof_invalid");
-    }
-    if !exact {
+/// Why a record is not one its issuer signed with these keys, or None when it
+/// is. Each proof must name a key of the record's issuer. A did:key issuer
+/// holds its one Ed25519 key, so no other key signs for it.
+fn proof_problem(
+    record: &Value,
+    exact: bool,
+    key: &[u8; 32],
+    rule: ProofRule<'_>,
+) -> Option<&'static str> {
+    let issuer = crate::credentials::issuer_did(record);
+    if !exact && issuer.is_some_and(|issuer| names_party(record, issuer, key)) {
         return Some("proof_malformed");
     }
-    match crate::proof_json::verify_eddsa(record, key) {
-        Ok(true) => None,
-        Ok(false) => Some("proof_invalid"),
-        Err(_) => Some("proof_malformed"),
-    }
+    let problem = record_problem(record, issuer, Some(key), rule)?;
+    Some(match problem {
+        ProofProblem::Missing | ProofProblem::Malformed | ProofProblem::WeakKey => {
+            "proof_malformed"
+        }
+        ProofProblem::NotByParty => "proof_not_by_issuer",
+        ProofProblem::Invalid => "proof_invalid",
+        ProofProblem::PostQuantumRequired | ProofProblem::MldsaKeyMissing => problem.word(),
+    })
 }
 
 /// Two values the reference would call equal. Absent is null. Values are
@@ -428,10 +426,10 @@ fn same(a: Option<&Value>, b: Option<&Value>) -> bool {
 
 /// The checks of a commitment, in the reference's order. The subject when
 /// it holds, else the reasons.
-fn commitment_check(
-    record: &Record,
-    key: Option<[u8; 32]>,
-) -> core::result::Result<&Map<String, Value>, Vec<String>> {
+fn commitment_check<'r>(
+    record: &'r Record,
+    keys: &SignerKeys,
+) -> core::result::Result<&'r Map<String, Value>, Vec<String>> {
     let no = |reason: &str| Err(vec![reason.to_string()]);
     let (credential, exact) = match record {
         Record::NotJson | Record::TooDeep { object: false } => return no("not_a_commitment"),
@@ -441,10 +439,10 @@ fn commitment_check(
     if !credential.is_object() || !type_names(credential).contains(&COMMITMENT_TYPE) {
         return no("not_a_commitment");
     }
-    let Some(key) = key else {
+    let Some(key) = &keys.ed25519 else {
         return no("public_key_unusable");
     };
-    if let Some(problem) = proof_problem(credential, exact, &key) {
+    if let Some(problem) = proof_problem(credential, exact, key, keys.rule()) {
         return no(problem);
     }
     let Some(subject) = credential
@@ -480,22 +478,36 @@ fn subject_text(subject: &Map<String, Value>) -> Result<Value> {
     Ok(Value::String(json_text(subject)?))
 }
 
-/// `verifyCommitment`: `{"commitment": text, "publicKey"}` to `{"ok",
-/// "reasons", "subject", "claimsPrecedence"}`.
+/// `verifyCommitment`: `{"commitment": text, "publicKey", "mldsaPublicKey"?,
+/// "requirePostQuantum"?}` to `{"ok", "reasons", "subject",
+/// "claimsPrecedence"}`.
 ///
-/// `publicKey` is the committer's Ed25519 key (standard base64), as you know
-/// it. The proof must name a key of the commitment's issuer. `subject` is the
+/// `publicKey` is the committer's Ed25519 key (standard base64) and
+/// `mldsaPublicKey` its ML-DSA key (a "u" Multikey), as you know them. Each
+/// proof must name a key of the commitment's issuer. A commitment with the
+/// Ed25519 proof alone is `post_quantum_required`, unless
+/// `requirePostQuantum` is false. One with both proofs and no ML-DSA key to
+/// check the second is `mldsa_key_missing`. `subject` is the
 /// credential subject's JSON text when the commitment holds.
 /// `claimsPrecedence` is true only for a commitment that holds and carries an
 /// anchor that says it came before the outcome; you still check that anchor.
 pub(crate) fn verify_commitment_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
-    let request = object(request, &["fn", "commitment", "publicKey"])?;
+    let request = object(
+        request,
+        &[
+            "fn",
+            "commitment",
+            "publicKey",
+            "mldsaPublicKey",
+            "requirePostQuantum",
+        ],
+    )?;
     let text = raw_record_text(request, "commitment")?
         .ok_or_else(|| CoreError::Json("commitment is required".into()))?;
-    let key = crate::signed_record::required_raw_key(request, "publicKey")?;
+    let keys = SignerKeys::required(request, "publicKey", "mldsaPublicKey")?;
     let record = read_record(text);
-    let (subject, reasons, precedence) = match commitment_check(&record, key) {
+    let (subject, reasons, precedence) = match commitment_check(&record, &keys) {
         Ok(subject) => {
             let precedence = match &record {
                 Record::Read { value, .. } => claims_precedence(value),
@@ -686,8 +698,8 @@ fn settle(
 /// it holds, else the reasons.
 fn attestation_check<'a>(
     record: &'a Record,
-    key: Option<[u8; 32]>,
-    commitment: Option<(&Record, Option<[u8; 32]>)>,
+    keys: &SignerKeys,
+    commitment: Option<(&Record, &SignerKeys)>,
 ) -> core::result::Result<&'a Map<String, Value>, Vec<String>> {
     let no = |reason: &str| Err(vec![reason.to_string()]);
     let (attestation, exact) = match record {
@@ -704,10 +716,10 @@ fn attestation_check<'a>(
     if !type_names(attestation).contains(&ATTESTATION_TYPE) {
         return no("not_an_attestation");
     }
-    let Some(key) = key else {
+    let Some(key) = &keys.ed25519 else {
         return no("public_key_unusable");
     };
-    if let Some(problem) = proof_problem(attestation, exact, &key) {
+    if let Some(problem) = proof_problem(attestation, exact, key, keys.rule()) {
         return no(problem);
     }
     let Some(subject) = attestation
@@ -744,7 +756,7 @@ fn attestation_check<'a>(
         return no("reveal_digest_mismatch");
     }
 
-    let Some((commitment, committer_key)) = commitment else {
+    let Some((commitment, committer_keys)) = commitment else {
         return Ok(subject);
     };
     let Record::Read {
@@ -756,7 +768,7 @@ fn attestation_check<'a>(
     if !committed.is_object() {
         return no("commitment_malformed");
     }
-    let csubject = commitment_check(commitment, committer_key).map_err(|why| {
+    let csubject = commitment_check(commitment, committer_keys).map_err(|why| {
         why.iter()
             .map(|w| format!("commitment_invalid:{w}"))
             .collect::<Vec<_>>()
@@ -806,12 +818,13 @@ fn attestation_check<'a>(
 }
 
 /// `verifyAttestation`: `{"attestation": text, "publicKey", "commitment"?:
-/// text, "committerPublicKey"?}` to `{"ok", "reasons", "subject",
+/// text, "committerPublicKey"?, "mldsaPublicKey"?,
+/// "committerMldsaPublicKey"?, "requirePostQuantum"?}` to `{"ok", "reasons", "subject",
 /// "checked"}`.
 ///
 /// `publicKey` is the settler's key, and always checked. A commitment needs
 /// the committer's key too, or the request is refused: no default skips a
-/// check. `checked` names whose proofs held: `["settler"]`, or `["settler",
+/// check. The proofs of each record are checked as `verifyCommitment` says. `checked` names whose proofs held: `["settler"]`, or `["settler",
 /// "committer"]` when a commitment was checked as well. It is empty when the
 /// answer is no.
 pub(crate) fn verify_attestation_json(request: &Value) -> Result<Value> {
@@ -822,19 +835,18 @@ pub(crate) fn verify_attestation_json(request: &Value) -> Result<Value> {
             "fn",
             "attestation",
             "publicKey",
+            "mldsaPublicKey",
             "commitment",
             "committerPublicKey",
+            "committerMldsaPublicKey",
+            "requirePostQuantum",
         ],
     )?;
     let text = raw_record_text(request, "attestation")?
         .ok_or_else(|| CoreError::Json("attestation is required".into()))?;
-    let key = crate::signed_record::required_raw_key(request, "publicKey")?;
+    let keys = SignerKeys::required(request, "publicKey", "mldsaPublicKey")?;
     let commitment_text = raw_record_text(request, "commitment")?;
-    let committer_key = match (
-        commitment_text,
-        crate::signed_record::key_member(request, "committerPublicKey")?
-            .map(|key| key.raw().copied()),
-    ) {
+    let committer_keys = match (commitment_text, present(request, "committerPublicKey")) {
         (Some(_), None) => {
             return refuse(
                 "committerPublicKey is required with a commitment: a check is never made \
@@ -842,14 +854,24 @@ pub(crate) fn verify_attestation_json(request: &Value) -> Result<Value> {
             )
         }
         (None, Some(_)) => return refuse("committerPublicKey needs the commitment it checks"),
-        (_, key) => key.flatten(),
+        (None, None) => {
+            if present(request, "committerMldsaPublicKey").is_some() {
+                return refuse("committerMldsaPublicKey needs the commitment it checks");
+            }
+            None
+        }
+        (Some(_), Some(_)) => Some(SignerKeys::required(
+            request,
+            "committerPublicKey",
+            "committerMldsaPublicKey",
+        )?),
     };
     let record = read_record(text);
     let commitment = commitment_text.map(read_record);
     let (subject, reasons, checked) = match attestation_check(
         &record,
-        key,
-        commitment.as_ref().map(|c| (c, committer_key)),
+        &keys,
+        commitment.as_ref().zip(committer_keys.as_ref()),
     ) {
         Ok(subject) => {
             let mut checked = vec!["settler"];

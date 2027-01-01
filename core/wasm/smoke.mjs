@@ -111,11 +111,28 @@ const aSigned = JSON.parse(core.signAuthorityState(
   authority.ed25519.seed_b64,
   authority.verificationMethod,
   authority.created,
+  undefined, undefined, false, // the shared vector carries the Ed25519 proof alone
 ));
 ok('authority state reproduces the shared proofValue', aSigned.proof.proofValue === authority.proofValue);
 ok('authority state verifies the shared credential', JSON.parse(core.verifyAuthorityState(
   JSON.stringify(authority.signed_credential), authority.ed25519.public_key_b64,
-  '2026-07-26T10:02:00Z', 30)).valid === true);
+  '2026-07-26T10:02:00Z', 30, undefined, false)).valid === true);
+// By default an authority state carries both signatures, and a check asks for both.
+{
+  const pq = JSON.parse(core.generateMldsa());
+  const both = core.signAuthorityState(
+    authority.unsigned_credential.issuer, authority.unsigned_credential.id, aSubject.authorityEpoch,
+    aSubject.status, authority.unsigned_credential.validFrom, authority.unsigned_credential.validUntil,
+    aSubject.id, authority.ed25519.seed_b64, authority.verificationMethod, authority.created,
+    pq.secret_b64, pq.public_b64);
+  const check = (cred, key) => { try {
+    return JSON.parse(core.verifyAuthorityState(cred, authority.ed25519.public_key_b64,
+      '2026-07-26T10:02:00Z', 30, key)).valid === true; } catch { return false; } };
+  ok('authority state signs with both keys by default and verifies both',
+    JSON.parse(both).proof.length === 2 && check(both, core.encodeMldsaMultikey(pq.public_b64)));
+  ok('authority state check refuses a lone Ed25519 proof by default',
+    check(JSON.stringify(authority.signed_credential), undefined) === false);
+}
 ok('authority epoch reads back', core.readAuthorityEpoch(JSON.stringify(authority.signed_credential)) === aSubject.authorityEpoch);
 ok('authority status reads back', core.readAuthorityStatus(JSON.stringify(authority.signed_credential)) === aSubject.status);
 
@@ -140,13 +157,15 @@ for (const c of authority.freshness.cases) {
 ok(`authority freshness matches all ${authority.freshness.cases.length} shared cases`, freshnessFailures === 0);
 
 // Every verify case in the shared vector: a refusal by error counts as false.
+// The shared states carry the Ed25519 proof alone, so each check here opts out
+// of the second one, as the Rust runner does.
 let verifyFailures = 0;
 const vc = authority.verify_cases;
 for (const c of vc.cases) {
   let valid;
   try {
     valid = JSON.parse(core.verifyAuthorityState(
-      c.credential_text, authority.ed25519.public_key_b64, vc.now, vc.skew)).valid === true;
+      c.credential_text, authority.ed25519.public_key_b64, vc.now, vc.skew, undefined, false)).valid === true;
   } catch (e) {
     valid = false;
   }
@@ -166,7 +185,8 @@ const binding = authority.issuer_binding_cases;
 let bindingFailures = 0;
 for (const c of binding.cases) {
   const r = JSON.parse(core.verifyAuthorityStateBound(
-    c.credential_text, JSON.stringify(binding.trusted_authorities), null, null, binding.now, binding.skew));
+    c.credential_text, JSON.stringify(binding.trusted_authorities), null, null, binding.now, binding.skew,
+    null, false));
   if (r.valid !== c.expected_valid) { bindingFailures++; console.log('binding case mismatch:', c.name); }
 }
 ok(`authority issuer binding matches all ${binding.cases.length} shared cases`,
@@ -193,7 +213,7 @@ ok('live pass authority: a partial set is malformed',
   core.livePassAuthorityProblem(JSON.stringify({ authorityStateDigest: stateDigest, authorityEpoch: 5 }))
     === 'the authority fields must be all present or all absent');
 const attached = (state, livePass, caller = 'did:web:treasury.example.com') => JSON.parse(core.checkAttachedAuthorityState(
-  state, JSON.stringify(binding.trusted_authorities), livePass, caller, binding.now, 30));
+  state, JSON.stringify(binding.trusted_authorities), livePass, caller, binding.now, 30, false));
 ok('attached authority state verifies and matches the live pass',
   attached(goodState, authLivePass(recorded)).ok === true
   && attached(goodState, authLivePass(recorded)).passport.authorityEpoch === 5);

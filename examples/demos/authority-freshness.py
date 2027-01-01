@@ -17,15 +17,18 @@ from vouch.status.authority import (
 # The treasury is the authority. The agent's live pass was minted under epoch 5,
 # and it stays time-valid the whole way through.
 kp = generate_identity(domain="treasury.example.com")
-treasury = Signer(private_key=kp.private_key_jwk, did=kp.did)
+treasury = Signer.from_keypair(kp)
 quorum = generate_key(min_signers=2, max_signers=3)  # three custodians, any two can sign
 LIVE_PASS_EPOCH = 5
 
 
 def publish(epoch, status):
-    """The treasury signs its current state, and the verifier checks the signature."""
+    """The treasury signs its current state with both keys, and the verifier checks both."""
     state = sign_authority_state(treasury, epoch, status=status)
-    ok, passport = verify_authority_state(state, kp.public_key_jwk, issuer_did=kp.did)
+    ml_key = treasury.public_key_mldsa_multikey()
+    ok, passport = verify_authority_state(
+        state, kp.public_key_jwk, issuer_did=kp.did, mldsa_public_key=ml_key
+    )
     assert ok
     return passport
 

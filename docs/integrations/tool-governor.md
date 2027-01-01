@@ -163,7 +163,7 @@ The tool runs `TaskGrantGuard` over the Vouch Protocol guard. `gv.tool_policy` w
 policy = gv.tool_policy(owner_did=owner_did, target="tools", vitals_dids=[vitals_did],
                         tools={"send_email": "routine", "search": "sensitive",
                                "delete_file": "critical", "transfer": "critical"})
-epochs = gv.AuthorityEpochs({governor_did: governor_key})
+epochs = gv.AuthorityEpochs({governor_did: {"ed25519": governor_key, "mldsa": governor_mldsa_key}})
 guard = Guard(policy, replay_store=store, escrow_key=escrow_key, authority_source=epochs)
 tool_guard = gv.TaskGrantGuard(guard, governor_did=governor_did, amounts={"transfer": "amount"})
 decision = tool_guard.check(call.credential, "send_email", arguments, live_pass=live_pass)
@@ -276,7 +276,9 @@ record = gv.build_decision_record(assignment, request_id="req-1", governor_did=g
                                   argument_sources=plan.sources, grants=plan.grants,
                                   weights_digest=weights_digest, checks={"risk": 0.12})
 signed = gv.sign_decision_record(record, governor)
-ok, reason = gv.verify_decision_record(signed, governor_did=governor_did)
+ok, reason = gv.verify_decision_record(signed, governor_did=governor_did,
+                                       public_key=governor_key,
+                                       mldsa_public_key=governor_mldsa_key)
 gv.append_decision_record(trail, signed)    # a vouch.accountability AuditTrail
 ```
 

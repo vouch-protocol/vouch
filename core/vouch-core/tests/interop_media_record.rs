@@ -37,13 +37,14 @@ fn file_digest(data: &[u8]) -> String {
 }
 
 /// Check a record to the end, answering each question from `digests` and
-/// `documents` (a missing answer is null).
+/// `documents` (a missing answer is null). The fixed records have one
+/// signature, so the check asks for one unless `options` says otherwise.
 fn check(record: &str, options: Value, digests: &Value, documents: &Value) -> Value {
     let mut answers = json!({"digests": {}, "documents": {}});
     for _ in 0..64 {
         let mut request = json!({
             "fn": "recordStep", "record": record, "canFetch": false, "now": NOW,
-            "answers": answers,
+            "answers": answers, "requirePostQuantum": false,
         });
         for (k, v) in options.as_object().unwrap() {
             request[k] = v.clone();
@@ -84,8 +85,44 @@ fn a_record_python_signed_verifies() {
         check(RECORD_32, json!({}), &changed, &json!({}))["valid"],
         false
     );
+    let both = json!({"requirePostQuantum": true});
+    let answer = check(RECORD_32, both, &digests, &json!({}));
+    assert_eq!(answer["reason"], "post_quantum_required", "{answer}");
     let child = check(RECORD_32_CHILD, json!({}), &digests, &json!({}));
     assert_eq!(child["valid"], true, "{child}");
+}
+
+/// A record with both signatures, made by the Python reference.
+#[test]
+fn a_record_python_signed_with_both_keys_verifies() {
+    let vector: Value = serde_json::from_str(include_str!(
+        "../../../test-vectors/media/record-two-signatures.json"
+    ))
+    .unwrap();
+    let file = STANDARD
+        .decode(vector["fileB64"].as_str().unwrap())
+        .unwrap();
+    let digests = json!({"4": file_digest(&file)});
+    let text = vector["record"].as_str().unwrap();
+    let ask = |text: &str, key: &Value| {
+        let options =
+            json!({"requirePostQuantum": null, "mldsaPublicKey": key, "now": vector["now"]});
+        check(text, options, &digests, &json!({}))
+    };
+    let key = &vector["mldsaPublicKey"];
+    let answer = ask(text, key);
+    assert_eq!(answer["valid"], true, "{answer}");
+    assert_eq!(answer["did"], vector["did"]);
+    assert_eq!(ask(text, &Value::Null)["reason"], "mldsa_key_missing");
+    let mut record: Value = serde_json::from_str(text).unwrap();
+    record["display_name"] = json!("Mallory");
+    assert_eq!(ask(&record.to_string(), key)["valid"], false);
+    let mut once: Value = serde_json::from_str(text).unwrap();
+    once.as_object_mut().unwrap().remove("mldsa_signature");
+    assert_eq!(
+        ask(&once.to_string(), key)["reason"],
+        "post_quantum_required"
+    );
 }
 
 #[test]
@@ -144,6 +181,7 @@ fn the_core_signs_what_python_would() {
     let signed = rules_json(&json!({
         "fn": "recordSign", "seedB64": SEED_B64, "did": DID, "displayName": "José 😀",
         "email": null, "claim": "signed", "fileDigest": file_digest(FILE), "now": NOW,
+        "postQuantum": false,
     }))
     .unwrap();
     let record: Value = serde_json::from_str(signed["record"].as_str().unwrap()).unwrap();
@@ -266,6 +304,7 @@ fn a_document_that_fails_or_does_not_parse_is_a_no() {
     let signed = rules_json(&json!({
         "fn": "recordSign", "seedB64": STANDARD.encode(seed), "did": did,
         "displayName": "A", "fileDigest": file_digest(FILE), "now": NOW,
+        "postQuantum": false,
     }))
     .unwrap();
     let text = signed["record"].as_str().unwrap();
@@ -306,15 +345,15 @@ fn bad_requests_are_errors() {
         json!({"fn": "recordStep", "record": RECORD_32, "canFetch": false, "now": NOW,
             "publicKeyB64": STANDARD.encode([0u8; 32])}),
         json!({"fn": "recordStep", "record": RECORD_32, "canFetch": false, "now": NOW, "x": 1}),
-        json!({"fn": "recordSign", "seedB64": "c2hvcnQ=", "did": DID, "displayName": "A",
+        json!({"fn": "recordSign", "postQuantum": false, "seedB64": "c2hvcnQ=", "did": DID, "displayName": "A",
             "fileDigest": "0".repeat(64), "now": NOW}),
-        json!({"fn": "recordSign", "seedB64": SEED_B64, "did": "did:example:1",
+        json!({"fn": "recordSign", "postQuantum": false, "seedB64": SEED_B64, "did": "did:example:1",
             "displayName": "A", "fileDigest": "0".repeat(64), "now": NOW}),
-        json!({"fn": "recordSign", "seedB64": SEED_B64, "did": DID, "displayName": "A",
+        json!({"fn": "recordSign", "postQuantum": false, "seedB64": SEED_B64, "did": DID, "displayName": "A",
             "fileDigest": "0".repeat(63), "now": NOW}),
-        json!({"fn": "recordSign", "seedB64": SEED_B64, "did": DID, "displayName": "A",
+        json!({"fn": "recordSign", "postQuantum": false, "seedB64": SEED_B64, "did": DID, "displayName": "A",
             "fileDigest": "0".repeat(64), "now": NOW, "claim": "certified"}),
-        json!({"fn": "recordSign", "seedB64": SEED_B64, "did": DID, "displayName": "A",
+        json!({"fn": "recordSign", "postQuantum": false, "seedB64": SEED_B64, "did": DID, "displayName": "A",
             "fileDigest": "0".repeat(64), "now": NOW, "claim": "shared"}),
     ] {
         assert!(rules_json(&request).is_err(), "{request}");
@@ -423,6 +462,7 @@ fn record_case(case: &Value, counts: &mut Counts) {
         let request = json!({
             "fn": "recordStep", "record": case["record"], "now": case["now"],
             "canFetch": options["canFetch"], "answers": answers,
+            "requirePostQuantum": false,
         });
         let mut request = request;
         for (k, v) in options.as_object().unwrap() {
@@ -473,7 +513,7 @@ fn sign_case(case: &Value, out: &mut Vec<String>) {
     let mut request = json!({
         "fn": "recordSign", "did": case["did"], "displayName": case["displayName"],
         "email": case["email"], "credentials": case["credentials"], "claim": case["claim"],
-        "fileDigest": file_digest(&file), "now": NOW,
+        "fileDigest": file_digest(&file), "now": NOW, "postQuantum": false,
     });
     let seed = STANDARD.decode(case["seedB64"].as_str().unwrap()).unwrap();
     let pair = vouch_core::keys::Ed25519KeyPair::from_seed_slice(&seed).unwrap();
@@ -485,7 +525,7 @@ fn sign_case(case: &Value, out: &mut Vec<String>) {
             .unwrap();
         let finished = rules_json(&json!({
             "fn": "recordFinish", "unsigned": prepared["unsigned"],
-            "signatureB64": STANDARD.encode(pair.sign(&input)),
+            "signatureB64": STANDARD.encode(pair.sign(&input)), "postQuantum": false,
         }))
         .unwrap();
         finished["record"].as_str().unwrap().to_string()

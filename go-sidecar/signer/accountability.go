@@ -143,8 +143,10 @@ func reasonedRule(rule string, params map[string]any) (map[string]any, error) {
 // "trustedRoot"?, "maxCaveats"?} to {"ok", "reason"}. keyOf gives an
 // issuer's key (a Multikey, or "" for none: a did:key then uses the key it
 // holds). revoked says whether a link id or a DID is revoked; nil means
-// nothing is. A lookup that fails refuses.
-func VerifyCapability(params map[string]any, keyOf func(did string) (string, error), revoked func(id string) (bool, error)) (map[string]any, error) {
+// nothing is. A lookup that fails refuses. mldsaKeyOf gives an issuer's ML-DSA
+// key (a "u" Multikey, or "" for none): each permission carries both
+// signatures (new in 5.1.0).
+func VerifyCapability(params map[string]any, keyOf func(did string) (string, error), revoked func(id string) (bool, error), mldsaKeyOf ...func(did string) (string, error)) (map[string]any, error) {
 	if _, ok := params["answers"]; ok {
 		return nil, errors.New("the request holds a member this function fills in")
 	}
@@ -175,6 +177,13 @@ func VerifyCapability(params map[string]any, keyOf func(did string) (string, err
 					found = false
 				} else if key != "" {
 					found = key
+				}
+			}
+			if second := given(mldsaKeyOf); second != nil && found != false {
+				if key, err := second(did); err != nil {
+					found = false
+				} else if key != "" {
+					found = map[string]any{"ed25519": found, "mldsa": key}
 				}
 			}
 			keys[did] = found

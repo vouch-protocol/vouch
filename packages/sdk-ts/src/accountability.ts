@@ -2,14 +2,21 @@
 // Rust core. Each function takes one object and answers with one. A member
 // that is a signed record ("commitment", "treeHead" ...) may be given as the
 // object or as its JSON text. A signer is {did, verificationMethod, created,
-// seed}, the seed in standard base64. A request that cannot be used, or a rule
-// that refuses to sign, throws.
+// seed, mldsaSecretKey, mldsaPublicKey}, the seed in standard base64. A record
+// carries two signatures, Ed25519 and ML-DSA: `postQuantum: false` in the
+// signer signs with the first alone. A check takes both public keys
+// (`publicKey` and `mldsaPublicKey`), and `requirePostQuantum: false` reads a
+// record with one signature, made with 5.0.0 or older. A request that cannot
+// be used, or a rule that refuses to sign, throws.
 
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 import { ruleCall } from './core';
+import { pinnedMldsaKeys } from './mldsa-pins';
+import { requiresPostQuantum } from './pq-defaults';
+import type { RecordChecking } from './record-proofs';
 import { LOCK_WAIT_MS, type TrailTurn, readSettled, takeTrailTurn, trailFileIo } from './trail-lock';
 import { accountability, asText, type Answer, type Params } from './records';
 
@@ -26,12 +33,13 @@ export type { Answer, Params } from './records';
  * import { generateIdentity, AuditTrail, verifyExport } from '@vouch-protocol-official/sdk';
  * const keys = await generateIdentity('agent.example');
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
- * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed, mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey };
  * const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-'));
  * const trail = new AuditTrail(path.join(folder, 'audit.jsonl'));
  * trail.append({ action: 'read_file' });
  * const { document } = trail.signedExport(signer);
- * console.log(verifyExport({ document, publicKey: keys.publicKeyMultikey }).ok); // true
+ * console.log(verifyExport({ document, publicKey: keys.publicKeyMultikey, mldsaPublicKey: mldsa.publicKey }).ok); // true
  * ```
  */
 export function verifyExport(params: Params): Answer {
@@ -46,7 +54,8 @@ export function verifyExport(params: Params): Answer {
  * import { generateIdentity, buildOversight } from '@vouch-protocol-official/sdk';
  * const keys = await generateIdentity('agent.example');
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
- * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed, mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey };
  * const { document } = buildOversight({ signer, reviewer: 'did:web:reviewer.example', actionRef: 'urn:uuid:1', decision: 'approved' });
  * ```
  */
@@ -62,9 +71,10 @@ export function buildOversight(params: Params): Answer {
  * import { generateIdentity, buildOversight, verifyOversight } from '@vouch-protocol-official/sdk';
  * const keys = await generateIdentity('agent.example');
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
- * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed, mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey };
  * const { document } = buildOversight({ signer, reviewer: 'did:web:reviewer.example', actionRef: 'urn:uuid:1', decision: 'approved' });
- * console.log(verifyOversight({ document, publicKey: keys.publicKeyMultikey }).ok); // true
+ * console.log(verifyOversight({ document, publicKey: keys.publicKeyMultikey, mldsaPublicKey: mldsa.publicKey }).ok); // true
  * ```
  */
 export function verifyOversight(params: Params): Answer {
@@ -136,7 +146,8 @@ export function consistencyProof(params: Params): Answer {
  * import { generateIdentity, entryDigest, signTreeHead } from '@vouch-protocol-official/sdk';
  * const keys = await generateIdentity('agent.example');
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
- * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed, mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey };
  * const digests = ['first', 'second'].map((entryText) => entryDigest({ entryText }).digest);
  * const { document: treeHead } = signTreeHead({ digests, logId: 'my-log', signer });
  * ```
@@ -153,10 +164,11 @@ export function signTreeHead(params: Params): Answer {
  * import { generateIdentity, entryDigest, signTreeHead, verifyTreeHead } from '@vouch-protocol-official/sdk';
  * const keys = await generateIdentity('agent.example');
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
- * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed, mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey };
  * const digests = ['first', 'second'].map((entryText) => entryDigest({ entryText }).digest);
  * const { document: treeHead } = signTreeHead({ digests, logId: 'my-log', signer });
- * console.log(verifyTreeHead({ treeHead, logPublicKey: keys.publicKeyMultikey }).ok); // true
+ * console.log(verifyTreeHead({ treeHead, logPublicKey: keys.publicKeyMultikey, logMldsaPublicKey: mldsa.publicKey }).ok); // true
  * ```
  */
 export function verifyTreeHead(params: Params): Answer {
@@ -171,11 +183,12 @@ export function verifyTreeHead(params: Params): Answer {
  * import { generateIdentity, entryDigest, signTreeHead, inclusionProof, checkInclusion } from '@vouch-protocol-official/sdk';
  * const keys = await generateIdentity('agent.example');
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
- * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed, mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey };
  * const digests = ['first', 'second'].map((entryText) => entryDigest({ entryText }).digest);
  * const { document: treeHead } = signTreeHead({ digests, logId: 'my-log', signer });
  * const { proof } = inclusionProof({ digests, index: 0 });
- * console.log(checkInclusion({ entryText: 'first', index: 0, treeHead, proof, logPublicKey: keys.publicKeyMultikey }).ok); // true
+ * console.log(checkInclusion({ entryText: 'first', index: 0, treeHead, proof, logPublicKey: keys.publicKeyMultikey, logMldsaPublicKey: mldsa.publicKey }).ok); // true
  * ```
  */
 export function checkInclusion(params: Params): Answer {
@@ -190,12 +203,13 @@ export function checkInclusion(params: Params): Answer {
  * import { generateIdentity, entryDigest, signTreeHead, consistencyProof, checkConsistency } from '@vouch-protocol-official/sdk';
  * const keys = await generateIdentity('agent.example');
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
- * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed, mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey };
  * const digests = ['first', 'second'].map((entryText) => entryDigest({ entryText }).digest);
  * const oldHead = signTreeHead({ digests: digests.slice(0, 1), logId: 'my-log', signer }).document;
  * const newHead = signTreeHead({ digests, logId: 'my-log', signer }).document;
  * const { proof } = consistencyProof({ digests, oldSize: 1 });
- * console.log(checkConsistency({ oldHead, newHead, proof, logPublicKey: keys.publicKeyMultikey }).ok); // true
+ * console.log(checkConsistency({ oldHead, newHead, proof, logPublicKey: keys.publicKeyMultikey, logMldsaPublicKey: mldsa.publicKey }).ok); // true
  * ```
  */
 export function checkConsistency(params: Params): Answer {
@@ -210,7 +224,8 @@ export function checkConsistency(params: Params): Answer {
  * import { generateIdentity, commitOutcome } from '@vouch-protocol-official/sdk';
  * const keys = await generateIdentity('agent.example');
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
- * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed, mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey };
  * const commit = commitOutcome({ signer, claim: { price: 10 }, settlement: { method: 'oracle', resolutionCriteria: 'close' } });
  * ```
  */
@@ -226,9 +241,10 @@ export function commitOutcome(params: Params): Answer {
  * import { generateIdentity, commitOutcome, verifyCommitment } from '@vouch-protocol-official/sdk';
  * const keys = await generateIdentity('agent.example');
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
- * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed, mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey };
  * const commit = commitOutcome({ signer, claim: { price: 10 }, settlement: { method: 'oracle', resolutionCriteria: 'close' } });
- * console.log(verifyCommitment({ commitment: commit.document, publicKey: keys.publicKeyMultikey }).ok); // true
+ * console.log(verifyCommitment({ commitment: commit.document, publicKey: keys.publicKeyMultikey, mldsaPublicKey: mldsa.publicKey }).ok); // true
  * ```
  */
 export function verifyCommitment(params: Params): Answer {
@@ -243,7 +259,8 @@ export function verifyCommitment(params: Params): Answer {
  * import { generateIdentity, commitOutcome, attestOutcome } from '@vouch-protocol-official/sdk';
  * const keys = await generateIdentity('agent.example');
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
- * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed, mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey };
  * const commit = commitOutcome({ signer, claim: { price: 10 }, settlement: { method: 'oracle', resolutionCriteria: 'close' } });
  * const attestation = attestOutcome({ signer, commitment: commit.document, outcome: { price: 11 }, secret: commit.secret });
  * ```
@@ -260,10 +277,11 @@ export function attestOutcome(params: Params): Answer {
  * import { generateIdentity, commitOutcome, attestOutcome, verifyAttestation } from '@vouch-protocol-official/sdk';
  * const keys = await generateIdentity('agent.example');
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
- * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed, mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey };
  * const commit = commitOutcome({ signer, claim: { price: 10 }, settlement: { method: 'oracle', resolutionCriteria: 'close' } });
  * const { document: attestation } = attestOutcome({ signer, commitment: commit.document, outcome: { price: 11 }, secret: commit.secret });
- * console.log(verifyAttestation({ attestation, publicKey: keys.publicKeyMultikey }).ok); // true
+ * console.log(verifyAttestation({ attestation, publicKey: keys.publicKeyMultikey, mldsaPublicKey: mldsa.publicKey }).ok); // true
  * ```
  */
 export function verifyAttestation(params: Params): Answer {
@@ -382,7 +400,7 @@ function filesIn(named: string[]): string[] {
 const HISTORY_SOURCES = [
   'auditTrails', 'auditHeads', 'flightRecorders', 'transparency', 'grants', 'vitalsDirs', 'livePasses',
 ];
-const HISTORY_OPTIONS = ['did', 'keys', 'auditHeadKey', 'auditHeadSigners', 'logPublicKey', 'mldsaKeys'];
+const HISTORY_OPTIONS = ['did', 'keys', 'auditHeadKey', 'auditHeadSigners', 'logPublicKey', 'mldsaKeys', 'requirePostQuantum'];
 
 /**
  * Everything an agent did, from the files you name: {did, auditTrails?,
@@ -444,6 +462,7 @@ export function buildHistory(params: Params): Answer {
   for (const file of filesIn(pathList(params, 'livePasses'))) sources.push(source('livePass', file));
   const request: Params = { sources };
   for (const name of HISTORY_OPTIONS) if (name in params) request[name] = params[name];
+  if (request.mldsaKeys) request.mldsaKeys = pinnedMldsaKeys(request.mldsaKeys);
   return accountability('history', request);
 }
 
@@ -730,8 +749,13 @@ function openTrailFile(file: string): number | null {
   }
 }
 
-function headMembers(signedHead?: string, publicKey?: string): Params {
-  return { ...(signedHead ? { signedHead } : {}), ...(publicKey ? { publicKey } : {}) };
+function headMembers(signedHead?: string, publicKey?: string, options: RecordChecking = {}): Params {
+  const { mldsaPublicKey, requirePostQuantum } = options;
+  return {
+    ...(signedHead ? { signedHead, requirePostQuantum: requiresPostQuantum(requirePostQuantum) } : {}),
+    ...(publicKey ? { publicKey } : {}),
+    ...(mldsaPublicKey ? { mldsaPublicKey } : {}),
+  };
 }
 
 /**
@@ -781,12 +805,13 @@ export class AuditTrail {
 
   /**
    * Opens a trail (a missing file is a new one) and checks every line. With a
-   * signed head and its signer's key, the file must hold what the head covers.
+   * signed head and its signer's keys (`publicKey` and
+   * `options.mldsaPublicKey`), the file must hold what the head covers.
    * A trail of any size opens: it is read a part at a time.
    */
-  constructor(file: string, signedHead?: string, publicKey?: string) {
+  constructor(file: string, signedHead?: string, publicKey?: string, options: RecordChecking = {}) {
     this.path = path.resolve(file);
-    const checks = headMembers(signedHead, publicKey);
+    const checks = headMembers(signedHead, publicKey, options);
     const opened = readSettled(this.path, (settled) => {
       const fd = openTrailFile(this.path);
       if (fd === null) return null;
@@ -936,8 +961,8 @@ export class AuditTrail {
   }
 
   /** Reads the file and checks every line now, and that it still holds this chain. */
-  verify(signedHead?: string, publicKey?: string): Answer {
-    return AuditTrail.read(this.path, signedHead, publicKey);
+  verify(signedHead?: string, publicKey?: string, options: RecordChecking = {}): Answer {
+    return AuditTrail.read(this.path, signedHead, publicKey, options);
   }
 
   /** Signs where the chain stands: keep it apart from the trail, so a cut shows. */
@@ -951,9 +976,9 @@ export class AuditTrail {
   }
 
   /** Checks a trail you did not write. */
-  static read(file: string, signedHead?: string, publicKey?: string): Answer {
+  static read(file: string, signedHead?: string, publicKey?: string, options: RecordChecking = {}): Answer {
     const text = trailText(file);
     if (text === null) throw new Error(`there is no trail file at ${file}`);
-    return { ...accountability('trailRead', { text, ...headMembers(signedHead, publicKey) }), text };
+    return { ...accountability('trailRead', { text, ...headMembers(signedHead, publicKey, options) }), text };
   }
 }

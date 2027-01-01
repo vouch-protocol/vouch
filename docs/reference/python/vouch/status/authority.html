@@ -98,6 +98,27 @@
 
             </li>
             <li>
+                    <a class="class" href="#AuthorityKeys">AuthorityKeys</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#AuthorityKeys.__init__">AuthorityKeys</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#AuthorityKeys.ed25519">ed25519</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#AuthorityKeys.mldsa">mldsa</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#AuthorityKeys.to_pin">to_pin</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="function" href="#trusted_authority_pins">trusted_authority_pins</a>
+            </li>
+            <li>
                     <a class="class" href="#AuthorityEpochs">AuthorityEpochs</a>
                             <ul class="memberlist">
                         <li>
@@ -254,8 +275,7 @@ refreshes. Authority Freshness closes that window.</p>
 <li>authority_state_version is a monotonic <code>authorityEpoch</code> published by the
 principal or issuer. Any authority-relevant transition (a fraud signal, a
 mandate suspension, an exposure breach, an incident) bumps the epoch and is
-signed with the same <code>eddsa-jcs-2022</code> Data Integrity path as every other Vouch
-credential.</li>
+signed with the same Data Integrity proof as every other credential.</li>
 <li>consequence reuses the tiers already defined for bounded-staleness revocation
 in <code><a href="list.html">vouch.status.list</a></code> (<code>routine</code>, <code>sensitive</code>, <code>critical</code>), so a deployment
 has one consequence vocabulary, not two.</li>
@@ -540,6 +560,111 @@ is a local comparison.</li>
 
                             </div>
                 </section>
+                <section id="AuthorityKeys">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">AuthorityKeys</span><wbr>(<span class="base">typing.NamedTuple</span>):
+
+        
+    </div>
+    <a class="headerlink" href="#AuthorityKeys"></a>
+    
+            <div class="docstring"><p>The keys one trusted authority signs with.</p>
+</div>
+
+
+                            <div id="AuthorityKeys.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">AuthorityKeys</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">ed25519</span><span class="p">:</span> <span class="n">ForwardRef</span><span class="p">(</span><span class="s1">'Ed25519PublicKey'</span><span class="p">)</span>,</span><span class="param">	<span class="n">mldsa</span><span class="p">:</span> <span class="n">ForwardRef</span><span class="p">(</span><span class="s1">'Optional[str]'</span><span class="p">)</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AuthorityKeys.__init__"></a>
+    
+            <div class="docstring"><p>Create new instance of AuthorityKeys(ed25519, mldsa)</p>
+</div>
+
+
+                            </div>
+                            <div id="AuthorityKeys.ed25519" class="classattr">
+                                <div class="attr variable">
+            <span class="name">ed25519</span><span class="annotation">: cryptography.hazmat.primitives.asymmetric.ed25519.Ed25519PublicKey</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AuthorityKeys.ed25519"></a>
+    
+            <div class="docstring"><p>Alias for field number 0</p>
+</div>
+
+
+                            </div>
+                            <div id="AuthorityKeys.mldsa" class="classattr">
+                                <div class="attr variable">
+            <span class="name">mldsa</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AuthorityKeys.mldsa"></a>
+    
+            <div class="docstring"><p>Its ML-DSA key as a "u" Multikey, or None when it is not known. A state
+with both proofs is refused without it.</p>
+</div>
+
+
+                            </div>
+                            <div id="AuthorityKeys.to_pin" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">to_pin</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#AuthorityKeys.to_pin"></a>
+    
+            <div class="docstring"><p>The keys as the core reads them.</p>
+</div>
+
+
+                            </div>
+                </section>
+                <section id="trusted_authority_pins">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">trusted_authority_pins</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">trusted</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n"><a href="#AuthorityKeys">AuthorityKeys</a></span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#trusted_authority_pins"></a>
+    
+            <div class="docstring"><p>Normalise trusted authorities to {authority DID: both its keys}.</p>
+
+<p>Accepts a mapping {DID: key} (a Multikey, a JWK, or a key object) or a
+list of did:key DIDs (each key is read from its DID). An authority
+signs with two keys, so write them as in a policy's <code>trust.keys</code>:
+<code>{"ed25519": key, "mldsa": "u..."}</code>, where a did:key may leave out
+<code>ed25519</code>, or give the authority's own identity. An authority is
+always a DID bound to its keys: a state counts only when it verifies under
+the keys of the DID it names as its issuer.</p>
+
+<p>None means no trusted authorities were given ({}). An empty map or list
+is a configuration error: it would trust no one while looking set up.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  the map or list is empty, an entry is not a DID with a
+usable Ed25519 key, a did:key entry is given a key other than its
+own, or an ML-DSA key is not one.</li>
+</ul>
+</div>
+
+
+                </section>
                 <section id="AuthorityEpochs">
                     <div class="attr class">
             
@@ -570,7 +695,9 @@ function that asks these epochs and adds to the answer.</p>
 
 <ul>
 <li><strong>trusted_authorities:</strong>  <code>{authority DID: key}</code>, the authorities whose
-states count (see <code><a href="#trusted_authority_keys">trusted_authority_keys()</a></code>).</li>
+states count (see <code><a href="#trusted_authority_pins">trusted_authority_pins()</a></code>).</li>
+<li><strong>require_post_quantum:</strong>  A state needs both proofs. False checks the
+Ed25519 proof alone, for an authority on an older version.</li>
 </ul>
 
 <h6 id="raises">Raises:</h6>
@@ -584,7 +711,7 @@ states count (see <code><a href="#trusted_authority_keys">trusted_authority_keys
                             <div id="AuthorityEpochs.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">AuthorityEpochs</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">trusted_authorities</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span></span>)</span>
+        <span class="name">AuthorityEpochs</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">trusted_authorities</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span>)</span>
 
         
     </div>
@@ -864,8 +991,8 @@ revocation, and time-decay trust.</li>
     
             <div class="docstring"><p>Construct an unsigned AuthorityState credential.</p>
 
-<p>The caller attaches a Data Integrity proof (<code>data_integrity.build_proof</code>)
-signed by the authority's key before publishing it. The wire shape is a
+<p>The caller signs it (eddsa-jcs-2022) with the authority's key before
+publishing it (<code><a href="#sign_authority_state">sign_authority_state()</a></code> does both in one step). The wire shape is a
 plain VC Data Model 2.0 credential so it canonicalizes byte-identically
 across every language binding.</p>
 
@@ -897,7 +1024,7 @@ authority publishing its own state).</li>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">sign_authority_state</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">authority_epoch</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">status</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'active'</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">300</span>,</span><span class="param">	<span class="n">valid_from</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">subject_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credential_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">created</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">sign_authority_state</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">authority_epoch</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">status</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'active'</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">300</span>,</span><span class="param">	<span class="n">valid_from</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">subject_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credential_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">created</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -917,6 +1044,10 @@ lives outside the process (a secure element, a sidecar, a KMS, or a quorum).</p>
 <li><strong>status:</strong>  One of VALID_AUTHORITY_STATUSES. Defaults to "active".</li>
 <li><strong>created:</strong>  Optional override for the proof timestamp, used to produce
 reproducible test vectors.</li>
+<li><strong>post_quantum:</strong>  The state carries two proofs, Ed25519 and ML-DSA, so
+whoever checks it needs the authority's ML-DSA key too
+(<code>vouch whoami --mldsa-key</code> prints it). False signs with the Ed25519
+key alone.</li>
 </ul>
 </div>
 
@@ -926,34 +1057,40 @@ reproducible test vectors.</li>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_authority_state</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PublicKey</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">at_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_authorities</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">issuer_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#AuthorityStatePassport">AuthorityStatePassport</a></span><span class="p">]]</span>:</span></span>
+        <span class="name">verify_authority_state</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PublicKey</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">at_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_authorities</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">issuer_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#AuthorityStatePassport">AuthorityStatePassport</a></span><span class="p">]]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#verify_authority_state"></a>
     
-            <div class="docstring"><p>Verify an AuthorityState credential's Data Integrity proof, timing, and shape.</p>
+            <div class="docstring"><p>Verify an AuthorityState credential's proof, timing, and shape.</p>
 
 <p>Unlike a VouchCredential, an AuthorityState carries no <code>intent.resource</code>
 binding, so the generic <code>Verifier.verify</code> (which requires one) does not
 apply. This performs the AuthorityState-specific flow:</p>
 
 <ol>
-<li>Find the issuer's key and verify the <code>eddsa-jcs-2022</code> proof with it.</li>
-<li>Bind the proof to the issuer and require proofPurpose=assertionMethod.</li>
+<li>Resolve the issuer's Ed25519 key and verify the eddsa-jcs-2022 proof,
+and with the issuer's ML-DSA key given, the ML-DSA proof too.</li>
+<li>Bind each proof to the issuer and require proofPurpose=assertionMethod.</li>
 <li>Validate temporal claims (validFrom, validUntil).</li>
 <li>Validate the epoch and status shape.</li>
 </ol>
 
 <p>A state verifies only under its own issuer's key. With
-<code>trusted_authorities</code> ({DID: key}, or a list of did:key DIDs) the key is
-the one trusted for the DID the state names as its issuer, and a state
+<code>trusted_authorities</code> (see <code><a href="#trusted_authority_pins">trusted_authority_pins()</a></code>) the keys are
+the ones trusted for the DID the state names as its issuer, and a state
 from any other issuer is refused. With <code>public_key</code>, pass <code>issuer_did</code>
-too: the state must name that issuer. A did:key issuer's state must
+too: the state must name that issuer. The issuer's ML-DSA key then goes in
+<code>mldsa_public_key</code> (raw bytes or a "u" Multikey). A did:key issuer's state must
 verify under the key its DID names, whatever key is passed. Without
 <code>trusted_authorities</code> or <code>issuer_did</code>, a <code>public_key</code> is taken as the
 issuer's key on the caller's word (the old form, kept for callers that
 already bind it themselves).</p>
+
+<p>A state needs both proofs. <code>require_post_quantum=False</code> checks the Ed25519
+proof alone, for an authority on an older version. <code>public_key</code> may also be the
+issuer's own identity, which holds both keys.</p>
 
 <p>Returns (True, passport) on success, (False, None) otherwise: any
 credential, however malformed (deeply nested text, a <code>type</code> that is a
@@ -966,7 +1103,10 @@ number, a key named twice), is refused, never raised on.</p>
 not a whole number from 0 to 120, the same range the Rust, TypeScript
 and Go bindings accept. A bad argument is the caller's error.</li>
 <li><strong>ValueError:</strong>  <code>trusted_authorities</code> is not well formed, or is an empty
-map or list (a configuration error: it would trust no one).</li>
+map or list (a configuration error: it would trust no one), or given
+together with <code>mldsa_public_key</code> (write that key in the map).</li>
+<li><strong>ValueError:</strong>  <code>mldsa_public_key</code> is not an ML-DSA public key, or
+<code>require_post_quantum</code> is not True or False.</li>
 </ul>
 </div>
 
@@ -1034,20 +1174,13 @@ refused, so every reader sees the same credential.</p>
     
             <div class="docstring"><p>Normalise trusted authorities to {authority DID: Ed25519 key}.</p>
 
-<p>Accepts a mapping {DID: key} (a Multikey, a JWK, or a key object) or a
-list of did:key DIDs (each key is read from its DID). An authority is
-always a DID bound to one key: a state counts only when it verifies under
-the key of the DID it names as its issuer.</p>
-
-<p>None means no trusted authorities were given ({}). An empty map or list
-is a configuration error: it would trust no one while looking set up.</p>
+<p>Reads what <code><a href="#trusted_authority_pins">trusted_authority_pins()</a></code> reads, and gives the Ed25519 key
+of each authority alone.</p>
 
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>ValueError:</strong>  the map or list is empty, an entry is not a DID with a
-usable Ed25519 key, or a did:key entry is given a key other than its
-own.</li>
+<li><strong>ValueError:</strong>  as <code><a href="#trusted_authority_pins">trusted_authority_pins()</a></code>.</li>
 </ul>
 </div>
 

@@ -132,9 +132,10 @@ public class VouchDecisionTests
             authorityEpoch = 3, status = "active",
             validFrom = "2026-12-04T00:00:00Z", validUntil = "2026-12-04T01:00:00Z",
             seed, verificationMethod = did + "#key-1", created = "2026-12-04T00:00:00Z",
+            postQuantum = false,
         });
         var state = Vouch.SignAuthorityState(request);
-        var verify = JsonSerializer.Serialize(new { fn = "verify", credential = state, publicKey = pub, now = "2026-12-04T00:30:00Z", clockSkewSeconds = 30 });
+        var verify = JsonSerializer.Serialize(new { fn = "verify", credential = state, publicKey = pub, now = "2026-12-04T00:30:00Z", clockSkewSeconds = 30, requirePostQuantum = false });
         using var verdict = JsonDocument.Parse(Vouch.AuthorityStateRules(verify));
         Assert.True(verdict.RootElement.GetProperty("valid").GetBoolean());
         Assert.Throws<VouchException>(() => Vouch.SignAuthorityState(request.Replace("\"authorityEpoch\":3", "\"authorityEpoch\":-1")));

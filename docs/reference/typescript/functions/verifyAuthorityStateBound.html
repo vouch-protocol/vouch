@@ -27,7 +27,11 @@ form).</li>
 </ul>
 <p>A did:key issuer's state verifies only under its own key, whatever key is
 passed. Returns the passport, or null for any refusal however malformed the
-credential (text with a key named twice included). Throws only for a clock
+credential (text with a key named twice included).</p>
+<p>A state carries two proofs, so name both keys of the authority:
+<code>{ed25519, mldsa}</code> in <code>trustedAuthorities</code>, or <code>mldsaPublicKey</code> beside
+<code>publicKey</code>. <code>requirePostQuantum: false</code> takes a state with one, made with
+5.0.0 or older. Throws only for a clock
 skew outside 0 to 120, or malformed or empty <code>trustedAuthorities</code>.</p>
 </div>
 <div class="tsd-parameters">

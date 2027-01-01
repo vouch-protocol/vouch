@@ -2496,7 +2496,6 @@ from vouch.accountability.audit_trail import AuditTrail, load_trail, signed_head
 from vouch.identity.root_of_trust import generate_did_key_identity
 
 keeper = Signer.from_keypair(generate_did_key_identity())  # the service that keeps the log
-key = keeper.get_public_key_multikey()
 
 trail = AuditTrail("audit.jsonl")
 for invoice in ["42", "43", "44"]:
@@ -2512,7 +2511,7 @@ print("edited in the middle:", load_trail("audit.jsonl").verify())
 
 open("audit.jsonl", "w").write("\\n".join(lines[:2]) + "\\n")  # someone cuts the last entry
 print("cut at the end, alone:", load_trail("audit.jsonl").verify())
-print("cut at the end, against the head:", verify_against_head(load_trail("audit.jsonl").entries, head, key))
+print("cut at the end, against the head:", verify_against_head(load_trail("audit.jsonl").entries, head, keeper))
 \`\`\`
 
 It prints this:

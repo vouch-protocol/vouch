@@ -499,9 +499,11 @@ export interface Decision {
  * - `currentStatus`: the authority's current status, when known.
  * - `liveCosignOk`: whether a live co-sign came with the call and verified.
  * - `state`: the AuthorityState attached to the call (object or JSON text).
- * - `trustedAuthorities`: `{authority DID: base64 key, or null for a
- *   did:key}` or a list of did:keys; with it, `state` must verify under a
+ * - `trustedAuthorities`: `{authority DID: {ed25519: base64 key, or null for
+ *   a did:key, mldsa: "u" Multikey}}`; with it, `state` must verify under a
  *   trusted authority and match the live pass's `authorityStateDigest`.
+ * - `requirePostQuantum`: `false` takes an attached state with one signature,
+ *   from an authority on 5.0.0 or older.
  * - `livePassEpoch`: the epoch the live pass was minted under, when the host
  *   knows it from elsewhere (otherwise it is read from a live pass that records
  *   a verified state; a lone `authorityEpoch` never counts).
@@ -517,6 +519,7 @@ export interface AuthorityFacts {
   liveCosignOk?: boolean | null;
   state?: unknown;
   trustedAuthorities?: unknown;
+  requirePostQuantum?: boolean;
   livePassEpoch?: number | null;
   equivocations?: unknown[];
   equivocationKeys?: Record<string, EquivocationKey>;

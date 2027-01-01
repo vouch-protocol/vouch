@@ -22,6 +22,7 @@ public final class Budgets {
         private List<String> scope;
         private Long validSeconds;
         private Instant now;
+        private boolean postQuantum = true;
 
         /**
          * A budget for an agent.
@@ -111,6 +112,16 @@ public final class Budgets {
         }
 
         /**
+         * False signs with the Ed25519 key alone (new in 5.1.0). Left out: both keys, Ed25519 and ML-DSA.
+         *
+         * @return this
+         */
+        public NewBudget postQuantum(boolean postQuantum) {
+            this.postQuantum = postQuantum;
+            return this;
+        }
+
+        /**
          * How long it lasts. Left out: one day.
          *
          * @param seconds the seconds
@@ -149,7 +160,8 @@ public final class Budgets {
                 "perCounterparty", budget.perCounterparty.isEmpty() ? null : budget.perCounterparty,
                 "scope", budget.scope, "validSeconds", budget.validSeconds, "now", LimitRules.time(now)));
         return GuardNative.write(
-                LimitRules.withProof(issuer, GuardNative.object(answer.get("credential")), now));
+                LimitRules.withProofs(issuer, GuardNative.object(answer.get("credential")), now,
+                        budget.postQuantum));
     }
 
     /**
@@ -159,9 +171,10 @@ public final class Budgets {
      * @param credential the budget credential, as JSON text
      * @param mandate the mandate as JSON text: {@code amount}, {@code currency} and optionally
      *     {@code payee}. Write amounts as text so they stay exact
-     * @param budgetPublicKey the issuer's key
+     * @param budgetPublicKey the issuer's Ed25519 key
      * @param agentDid the agent that pays
-     * @return the verdict
+     * @return the verdict; a budget carries two signatures, so give the issuer's ML-DSA key with
+     *     {@link #verifyMandateWithinBudget(String, String, String, String, Instant, String, RecordChecking)}
      */
     public static BudgetVerdict verifyMandateWithinBudget(
             String credential, String mandate, String budgetPublicKey, String agentDid) {
@@ -176,6 +189,17 @@ public final class Budgets {
      */
     public static BudgetVerdict verifyMandateWithinBudget(String credential, String mandate,
             String budgetPublicKey, String agentDid, Instant now, String scope) {
+        return verifyMandateWithinBudget(credential, mandate, budgetPublicKey, agentDid, now, scope, null);
+    }
+
+    /**
+     * {@link #verifyMandateWithinBudget(String, String, String, String, Instant, String)}, checking both
+     * signatures of the budget (new in 5.1.0).
+     *
+     * @param checking the issuer's ML-DSA key, or the opt-out for a budget of 5.0.0
+     */
+    public static BudgetVerdict verifyMandateWithinBudget(String credential, String mandate,
+            String budgetPublicKey, String agentDid, Instant now, String scope, RecordChecking checking) {
         // The mandate goes in as it was written, so no number changes on the way.
         String said;
         try {
@@ -183,9 +207,9 @@ public final class Budgets {
         } catch (IllegalArgumentException e) {
             said = "null";
         }
-        return new BudgetVerdict(LimitRules.askText(LimitRules.with(
-                LimitRules.request("fn", "budget.mandate", "credential", credential, "publicKey", budgetPublicKey,
-                        "agentDid", agentDid, "now", LimitRules.time(now), "scope", scope),
-                "mandate", said)));
+        Map<String, Object> request = LimitRules.request("fn", "budget.mandate", "credential", credential,
+                "publicKey", budgetPublicKey, "agentDid", agentDid, "now", LimitRules.time(now), "scope", scope);
+        RecordChecking.addTo(checking, request);
+        return new BudgetVerdict(LimitRules.askText(LimitRules.with(request, "mandate", said)));
     }
 }

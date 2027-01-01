@@ -47,6 +47,11 @@ func ComputeFileDigest(data []byte) (string, error) {
 // members takes "did", "displayName" and, as you like, "email", "claim"
 // ("captured", "signed" or "shared"), "exif", "parent" (the record text, for
 // "shared"), "credentialType" and "credentials".
+//
+// The record carries two signatures by default (new in 5.1.0), Ed25519 and
+// ML-DSA: give the signer's ML-DSA key too, as "mldsaSecretKey" and
+// "mldsaPublicKey" (standard base64 of the raw key bytes). "postQuantum":
+// false signs with the Ed25519 key alone.
 func SignImageNative(data, seed []byte, members Members) (Members, error) {
 	digest, err := ComputeFileDigest(data)
 	if err != nil {
@@ -76,7 +81,10 @@ type Host struct {
 }
 
 // VerifyImageNative checks the record that goes beside data. members takes
-// "publicKey" to pin the signer's key and "minVersion". The answer has "valid",
+// "publicKey" to pin the signer's key, "mldsaPublicKey" for the signer's ML-DSA
+// key (a "u" Multikey), which a record needs by default, and "minVersion".
+// "requirePostQuantum": false reads a record with one signature, made with
+// 5.0.0 or older. The answer has "valid",
 // "reason", "did", "claimed", "keySource" and "warning".
 func VerifyImageNative(data []byte, record string, members Members, host Host) (Members, error) {
 	request := rulesreq.Request("recordStep", members, true, nil)
@@ -127,13 +135,14 @@ func SuggestClaim(members Members) (Members, error) { return run("suggestClaim",
 func GenerateVerifyShortlink(members Members) (Members, error) { return run("badge", members, false) }
 
 // SignInferenceProvenance signs what made an output ("seedB64", "output",
-// "modelWeightsHash" or "chunks").
+// "modelWeightsHash" or "chunks"), with "mldsaSecretKey" and "mldsaPublicKey"
+// for the second signature, or "postQuantum": false for one.
 func SignInferenceProvenance(members Members) (Members, error) {
 	return run("provenanceSign", members, true)
 }
 
 // VerifyInferenceProvenance checks a statement's signature ("credential",
-// "publicKey", "chunks").
+// "publicKey", "mldsaPublicKey", "chunks").
 func VerifyInferenceProvenance(members Members) (Members, error) {
 	return run("provenanceVerify", members, false)
 }
@@ -158,12 +167,15 @@ func RecordAttributionEdit(members Members) (Members, error) {
 }
 
 // FinalizeAttribution makes the list of who wrote which lines, signed by the
-// person.
+// person ("humanMldsaSecretKey" and "humanMldsaPublicKey" make the second
+// signature, "postQuantum": false leaves it out).
 func FinalizeAttribution(members Members) (Members, error) {
 	return run("attributionFinalize", members, true)
 }
 
-// VerifyAttributionManifest checks that list against the files.
+// VerifyAttributionManifest checks that list against the files. It needs
+// "humanMldsaKey" and "aiMldsaKey" beside the Ed25519 keys, or
+// "requirePostQuantum": false for a list made with 5.0.0 or older.
 func VerifyAttributionManifest(members Members) (Members, error) {
 	return run("attributionVerify", members, false)
 }

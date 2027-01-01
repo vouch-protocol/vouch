@@ -3,6 +3,8 @@ import Foundation
 // An agent's reputation: a score kept in a store, signed receipts and the score
 // worked out from them, and the checks a relying party runs. Records are JSON
 // text. The Rust core holds every rule.
+// A record carries two signatures, Ed25519 and ML-DSA, and a check asks for
+// both (new in 5.1.0).
 // New in 5.0.0.
 
 // MARK: - The kept score
@@ -175,30 +177,36 @@ public struct ReputationVerification: Sendable, Equatable {
 }
 
 private func signedReputation(
-    _ signer: RecordSigner, _ rule: String, _ members: [(String, Json?)], now: Date?
+    _ signer: RecordSigner, _ rule: String, _ members: [(String, Json?)], now: Date?, postQuantum: Bool
 ) throws -> String {
     let answer = try Limits.rule(
         rule, [("issuer", .string(signer.did)), ("now", try Limits.time(now))] + members)
-    return try Limits.signed(signer, try Limits.need(answer["credential"]), now: now).text
+    return try Limits.signed(
+        signer, try Limits.need(answer["credential"]), now: now, postQuantum: postQuantum
+    ).text
 }
 
 /// A relying party's signed receipt of one interaction. `result` is `success` or `failure`.
+/// Both signatures, Ed25519 and ML-DSA (new in 5.1.0). `postQuantum: false`
+/// signs with the Ed25519 key alone.
 public func buildStateReceipt(
     _ relyingParty: RecordSigner, agent: String, interactionId: String, action: String, result: String,
-    slaMet: Bool? = nil, now: Date? = nil
+    slaMet: Bool? = nil, now: Date? = nil, postQuantum: Bool = true
 ) throws -> String {
     try signedReputation(
         relyingParty, "reputation.receipt",
         [
             ("kind", .string("state")), ("agent", .string(agent)), ("interactionId", .string(interactionId)),
             ("action", .string(action)), ("result", .string(result)), ("slaMet", slaMet.map(Json.bool)),
-        ], now: now)
+        ], now: now, postQuantum: postQuantum)
 }
 
 /// An authority's signed receipt of a violation. `severity` is 0 to 1.
+/// Both signatures, Ed25519 and ML-DSA (new in 5.1.0). `postQuantum: false`
+/// signs with the Ed25519 key alone.
 public func buildPenaltyReceipt(
     _ authority: RecordSigner, agent: String, interactionId: String, kind: String, severity: Double? = nil,
-    dimension: String? = nil, now: Date? = nil
+    dimension: String? = nil, now: Date? = nil, postQuantum: Bool = true
 ) throws -> String {
     try signedReputation(
         authority, "reputation.receipt",
@@ -206,33 +214,41 @@ public func buildPenaltyReceipt(
             ("kind", .string("penalty")), ("agent", .string(agent)), ("interactionId", .string(interactionId)),
             ("penaltyKind", .string(kind)), ("severity", Limits.number(severity)),
             ("dimension", Limits.string(dimension)),
-        ], now: now)
+        ], now: now, postQuantum: postQuantum)
 }
 
 /// A signed dispute of a receipt.
+/// Both signatures, Ed25519 and ML-DSA (new in 5.1.0). `postQuantum: false`
+/// signs with the Ed25519 key alone.
 public func buildDispute(
-    _ challenger: RecordSigner, receipt: String, reason: String, now: Date? = nil
+    _ challenger: RecordSigner, receipt: String, reason: String, now: Date? = nil, postQuantum: Bool = true
 ) throws -> String {
     try signedReputation(
-        challenger, "reputation.dispute", [("receipt", .string(receipt)), ("reason", .string(reason))], now: now)
+        challenger, "reputation.dispute", [("receipt", .string(receipt)), ("reason", .string(reason))], now: now, postQuantum: postQuantum)
 }
 
 /// An arbiter's signed answer to a dispute.
+/// Both signatures, Ed25519 and ML-DSA (new in 5.1.0). `postQuantum: false`
+/// signs with the Ed25519 key alone.
 public func buildDisputeResolution(
-    _ arbiter: RecordSigner, dispute: String, upheld: Bool, rationale: String? = nil, now: Date? = nil
+    _ arbiter: RecordSigner, dispute: String, upheld: Bool, rationale: String? = nil, now: Date? = nil, postQuantum: Bool = true
 ) throws -> String {
     try signedReputation(
         arbiter, "reputation.resolution",
         [("dispute", .string(dispute)), ("upheld", .bool(upheld)), ("rationale", Limits.string(rationale))],
-        now: now)
+        now: now, postQuantum: postQuantum)
 }
 
 private func checkedRecord(
-    _ type: String, _ record: String, _ publicKey: String, _ more: [(String, Json?)]
+    _ type: String, _ record: String, _ publicKey: String, _ mldsaPublicKey: String?, _ requirePostQuantum: Bool,
+    _ more: [(String, Json?)]
 ) throws -> ReputationVerification {
     let answer = try Limits.rule(
         "reputation.verify",
-        [("type", .string(type)), ("record", .string(record)), ("publicKey", .string(publicKey))] + more)
+        [
+            ("type", .string(type)), ("record", .string(record)), ("publicKey", .string(publicKey)),
+            ("mldsaPublicKey", Limits.string(mldsaPublicKey)), ("requirePostQuantum", .bool(requirePostQuantum)),
+        ] + more)
     func given(_ name: String) -> String? {
         answer[name].flatMap { $0.isNull ? nil : $0.text }
     }
@@ -242,24 +258,40 @@ private func checkedRecord(
 }
 
 /// Check a state receipt. `publicKey` is the signer's key, as Multikey text or a JWK.
+/// Both signatures are checked (new in 5.1.0): give `mldsaPublicKey`, the
+/// signer's ML-DSA key as a "u" Multikey. `requirePostQuantum: false` reads a
+/// record of 5.0.0 or older, which has one signature.
 public func verifyStateReceipt(
-    _ receipt: String, publicKey: String, subject: String? = nil
+    _ receipt: String, publicKey: String, subject: String? = nil, mldsaPublicKey: String? = nil, requirePostQuantum: Bool = true
 ) throws -> ReputationVerification {
-    try checkedRecord("state", receipt, publicKey, [("subject", Limits.string(subject))])
+    try checkedRecord("state", receipt, publicKey,
+        mldsaPublicKey, requirePostQuantum, [("subject", Limits.string(subject))])
 }
 
+/// Both signatures are checked (new in 5.1.0): give `mldsaPublicKey`, the
+/// signer's ML-DSA key as a "u" Multikey. `requirePostQuantum: false` reads a
+/// record of 5.0.0 or older, which has one signature.
 public func verifyPenaltyReceipt(
-    _ receipt: String, publicKey: String, subject: String? = nil
+    _ receipt: String, publicKey: String, subject: String? = nil, mldsaPublicKey: String? = nil, requirePostQuantum: Bool = true
 ) throws -> ReputationVerification {
-    try checkedRecord("penalty", receipt, publicKey, [("subject", Limits.string(subject))])
+    try checkedRecord("penalty", receipt, publicKey,
+        mldsaPublicKey, requirePostQuantum, [("subject", Limits.string(subject))])
 }
 
-public func verifyDispute(_ dispute: String, publicKey: String) throws -> ReputationVerification {
-    try checkedRecord("dispute", dispute, publicKey, [])
+/// Both signatures are checked (new in 5.1.0): give `mldsaPublicKey`, the
+/// signer's ML-DSA key as a "u" Multikey. `requirePostQuantum: false` reads a
+/// record of 5.0.0 or older, which has one signature.
+public func verifyDispute(_ dispute: String, publicKey: String, mldsaPublicKey: String? = nil, requirePostQuantum: Bool = true) throws -> ReputationVerification {
+    try checkedRecord("dispute", dispute, publicKey,
+        mldsaPublicKey, requirePostQuantum, [])
 }
 
-public func verifyDisputeResolution(_ resolution: String, publicKey: String) throws -> ReputationVerification {
-    try checkedRecord("resolution", resolution, publicKey, [])
+/// Both signatures are checked (new in 5.1.0): give `mldsaPublicKey`, the
+/// signer's ML-DSA key as a "u" Multikey. `requirePostQuantum: false` reads a
+/// record of 5.0.0 or older, which has one signature.
+public func verifyDisputeResolution(_ resolution: String, publicKey: String, mldsaPublicKey: String? = nil, requirePostQuantum: Bool = true) throws -> ReputationVerification {
+    try checkedRecord("resolution", resolution, publicKey,
+        mldsaPublicKey, requirePostQuantum, [])
 }
 
 /// The digest of a receipt's content, without its proof.
@@ -275,24 +307,30 @@ public func receiptDigest(_ receipt: String) throws -> String {
 }
 
 /// A signed snapshot of an agent's score.
+/// Both signatures, Ed25519 and ML-DSA (new in 5.1.0). `postQuantum: false`
+/// signs with the Ed25519 key alone.
 public func buildReputationCredential(
     _ signer: RecordSigner, agent: String, score: ReputationScore, evidenceRoot: String? = nil,
-    receiptCount: Int? = nil, validSeconds: Int? = nil, now: Date? = nil
+    receiptCount: Int? = nil, validSeconds: Int? = nil, now: Date? = nil, postQuantum: Bool = true
 ) throws -> String {
     try signedReputation(
         signer, "reputation.snapshot",
         [
             ("agent", .string(agent)), ("score", score.json), ("evidenceRoot", Limits.string(evidenceRoot)),
             ("receiptCount", Limits.number(receiptCount)), ("validSeconds", Limits.number(validSeconds)),
-        ], now: now)
+        ], now: now, postQuantum: postQuantum)
 }
 
+/// Both signatures are checked (new in 5.1.0): give `mldsaPublicKey`, the
+/// signer's ML-DSA key as a "u" Multikey. `requirePostQuantum: false` reads a
+/// record of 5.0.0 or older, which has one signature.
 public func verifyReputationCredential(
     _ credential: String, publicKey: String, subject: String? = nil, at: Date? = nil,
-    clockSkewSeconds: Int? = nil
+    clockSkewSeconds: Int? = nil, mldsaPublicKey: String? = nil, requirePostQuantum: Bool = true
 ) throws -> ReputationVerification {
     try checkedRecord(
         "snapshot", credential, publicKey,
+        mldsaPublicKey, requirePostQuantum,
         [
             ("subject", Limits.string(subject)), ("at", try Limits.time(at)),
             ("clockSkewSeconds", Limits.number(clockSkewSeconds)),
@@ -321,9 +359,11 @@ public struct ReputationPredicate: Sendable, Equatable {
 }
 
 /// A signed proof that says whether each predicate holds, and never the score.
+/// Both signatures, Ed25519 and ML-DSA (new in 5.1.0). `postQuantum: false`
+/// signs with the Ed25519 key alone.
 public func buildReputationProof(
     _ signer: RecordSigner, agent: String, score: ReputationScore, predicates: [ReputationPredicate],
-    audience: String? = nil, evidenceRoot: String? = nil, validSeconds: Int? = nil, now: Date? = nil
+    audience: String? = nil, evidenceRoot: String? = nil, validSeconds: Int? = nil, now: Date? = nil, postQuantum: Bool = true
 ) throws -> String {
     try signedReputation(
         signer, "reputation.proof",
@@ -331,15 +371,19 @@ public func buildReputationProof(
             ("agent", .string(agent)), ("score", score.json), ("predicates", .array(predicates.map(\.json))),
             ("audience", Limits.string(audience)), ("evidenceRoot", Limits.string(evidenceRoot)),
             ("validSeconds", Limits.number(validSeconds)),
-        ], now: now)
+        ], now: now, postQuantum: postQuantum)
 }
 
+/// Both signatures are checked (new in 5.1.0): give `mldsaPublicKey`, the
+/// signer's ML-DSA key as a "u" Multikey. `requirePostQuantum: false` reads a
+/// record of 5.0.0 or older, which has one signature.
 public func verifyReputationProof(
     _ proof: String, publicKey: String, require: [ReputationPredicate]? = nil, audience: String? = nil,
-    subject: String? = nil, at: Date? = nil, clockSkewSeconds: Int? = nil
+    subject: String? = nil, at: Date? = nil, clockSkewSeconds: Int? = nil, mldsaPublicKey: String? = nil, requirePostQuantum: Bool = true
 ) throws -> ReputationVerification {
     try checkedRecord(
         "proof", proof, publicKey,
+        mldsaPublicKey, requirePostQuantum,
         [
             ("require", require.map { .array($0.map(\.json)) }), ("audience", Limits.string(audience)),
             ("subject", Limits.string(subject)), ("at", try Limits.time(at)),
@@ -419,12 +463,19 @@ private func decided(
 }
 
 /// Whether a signed snapshot meets a policy for `subject`.
+/// Both signatures are checked (new in 5.1.0): give `mldsaPublicKey`, the
+/// signer's ML-DSA key as a "u" Multikey. `requirePostQuantum: false` reads a
+/// record of 5.0.0 or older, which has one signature.
 public func evaluateReputation(
-    _ snapshot: String, _ policy: ReputationPolicy, subject: String, publicKey: String?, at: Date? = nil
+    _ snapshot: String, _ policy: ReputationPolicy, subject: String, publicKey: String?, at: Date? = nil,
+    mldsaPublicKey: String? = nil, requirePostQuantum: Bool = true
 ) throws -> ReputationDecision {
     try decided(
         policy, subject, at,
-        [("snapshot", .string(snapshot)), ("publicKey", Limits.string(publicKey))])
+        [
+            ("snapshot", .string(snapshot)), ("publicKey", Limits.string(publicKey)),
+            ("mldsaPublicKey", Limits.string(mldsaPublicKey)), ("requirePostQuantum", .bool(requirePostQuantum)),
+        ])
 }
 
 /// The same for a score you worked out yourself. Nothing signs it, so never
@@ -453,6 +504,8 @@ public final class ReputationLedger: @unchecked Sendable {
     }
 
     private let resolver: Resolver
+    private let mldsaResolver: Resolver?
+    private let requirePostQuantum: Bool
     private let settings: [(String, Json?)]
     private let lock = NSLock()
     private var entries: [Entry] = []
@@ -464,11 +517,18 @@ public final class ReputationLedger: @unchecked Sendable {
     private var excludedDigests = Set<[UInt8]>()
     private var excludedClaims = Set<[UInt8]>()
 
+    /// Each receipt carries two signatures and both are checked (new in
+    /// 5.1.0): `mldsaResolver` gives an issuer's ML-DSA key, a "u" Multikey.
+    /// Without it the ledger takes no receipt, unless `requirePostQuantum` is
+    /// false, which admits records of 5.0.0 or older.
     public init(
         resolver: @escaping Resolver, halfLifeDays: Double? = nil, baseline: Double? = nil, span: Double? = nil,
-        typeWeights: [String: Double]? = nil, issuerWeights: [String: Double]? = nil
+        typeWeights: [String: Double]? = nil, issuerWeights: [String: Double]? = nil,
+        mldsaResolver: Resolver? = nil, requirePostQuantum: Bool = true
     ) {
         self.resolver = resolver
+        self.mldsaResolver = mldsaResolver
+        self.requirePostQuantum = requirePostQuantum
         settings = [
             ("halfLifeDays", Limits.number(halfLifeDays)), ("baseline", Limits.number(baseline)),
             ("span", Limits.number(span)), ("typeWeights", Limits.numbers(typeWeights)),
@@ -490,7 +550,12 @@ public final class ReputationLedger: @unchecked Sendable {
         let issuer = issuerMember?.string ?? issuerMember?["id"]?.string
         let key = try issuer.flatMap(resolver)
         let answer = try Limits.rule(
-            "reputation.admit", [("receipt", .string(receipt)), ("publicKey", .text(key))])
+            "reputation.admit",
+            [
+                ("receipt", .string(receipt)), ("publicKey", .text(key)),
+                ("mldsaPublicKey", Limits.string(try issuer.flatMap { try mldsaResolver?($0) })),
+                ("requirePostQuantum", .bool(requirePostQuantum)),
+            ])
         try Limits.mustAllow(answer)
         let id = try Limits.need(answer["id"])
         let idKey = try Limits.need(answer["idKey"])
@@ -537,14 +602,17 @@ public final class ReputationLedger: @unchecked Sendable {
         // the same each get their own key.
         var asked = Set<[UInt8]>()
         var keys: [Json.Member] = []
+        var mldsaKeys: [Json.Member] = []
         for entry in held where asked.insert(Array(entry.issuer.utf8)).inserted {
             if let key = try resolver(entry.issuer) { keys.append(Json.Member(entry.issuer, .string(key))) }
+            if let key = try mldsaResolver?(entry.issuer) { mldsaKeys.append(Json.Member(entry.issuer, .string(key))) }
         }
         let answer = try Limits.rule(
             "reputation.score",
             [
                 ("agent", .string(agent)), ("receipts", .array(held.map { .string($0.text) })),
                 ("publicKeys", .object(keys)), ("at", try Limits.time(at)),
+                ("mldsaPublicKeys", .object(mldsaKeys)), ("requirePostQuantum", .bool(requirePostQuantum)),
                 ("excludedIds", ids), ("excludedDigests", digests), ("excludedClaims", claims),
             ] + settings)
         // Every receipt held was verified when it came in. One that is left out
@@ -589,9 +657,18 @@ public final class ReputationLedger: @unchecked Sendable {
     /// Check an arbiter's resolution and, when it is upheld, drop the disputed
     /// receipt. True when a receipt the ledger holds now was dropped. Throws
     /// ``LimitRefused`` when the resolution does not verify.
+    ///
+    /// Both signatures are checked (new in 5.1.0). The arbiter's ML-DSA key
+    /// comes from `arbiterMldsaPublicKey`, or from the ledger's look-up.
     @discardableResult
-    public func applyResolution(_ resolution: String, arbiterPublicKey: String) throws -> Bool {
-        let checked = try verifyDisputeResolution(resolution, publicKey: arbiterPublicKey)
+    public func applyResolution(
+        _ resolution: String, arbiterPublicKey: String, arbiterMldsaPublicKey: String? = nil
+    ) throws -> Bool {
+        let said = (try? JsonReader.read(resolution))?["issuer"]
+        let arbiter = said?.string ?? said?["id"]?.string
+        let mldsa = try arbiterMldsaPublicKey ?? arbiter.flatMap { try mldsaResolver?($0) }
+        let checked = try verifyDisputeResolution(
+            resolution, publicKey: arbiterPublicKey, mldsaPublicKey: mldsa, requirePostQuantum: requirePostQuantum)
         guard checked.ok, let text = checked.subject else { throw LimitRefused(reasons: checked.reasons) }
         let subject = try JsonReader.read(text)
         guard case .bool(true)? = subject["upheld"] else { return false }
@@ -616,11 +693,11 @@ public final class ReputationLedger: @unchecked Sendable {
 
     /// A signed snapshot of the agent's standing now.
     public func snapshot(
-        _ signer: RecordSigner, agent: String, at: Date? = nil, validSeconds: Int? = nil
+        _ signer: RecordSigner, agent: String, at: Date? = nil, validSeconds: Int? = nil, postQuantum: Bool = true
     ) throws -> String {
         let (score, root, counted) = try worked(agent, at: at)
         return try buildReputationCredential(
             signer, agent: agent, score: score, evidenceRoot: root, receiptCount: counted.count,
-            validSeconds: validSeconds, now: at)
+            validSeconds: validSeconds, now: at, postQuantum: postQuantum)
     }
 }

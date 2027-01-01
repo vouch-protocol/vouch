@@ -2808,6 +2808,7 @@ fn facts_readable(facts: &Value) -> bool {
     let readable = |(name, v): (&String, &Value)| match name.as_str() {
         "currentStatus" => v.is_null() || v.is_string(),
         "liveCosignOk" => v.is_null() || v.is_boolean(),
+        "requirePostQuantum" => crate::record_proof::SecondProof::from_json(Some(v)).is_ok(),
         "equivocationKeys" => v.is_null() || v.is_object(),
         "lastSeenEpoch" | "state" | "trustedAuthorities" | "livePassEpoch" | "equivocations" => {
             true

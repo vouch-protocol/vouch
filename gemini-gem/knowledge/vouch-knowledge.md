@@ -1605,13 +1605,15 @@ Signing runs this check by itself, so call it only to look first. Nothing is fet
 from vouch.guard import Guard
 from vouch.status.authority import AuthorityEpochs
 
-epochs = AuthorityEpochs({authority_did: authority_key})
+# Pin both keys of the authority: Ed25519 and ML-DSA.
+epochs = AuthorityEpochs({authority_did: {"ed25519": authority_key, "mldsa": authority_mldsa_key}})
 guard = Guard(rules, epochs=epochs)
 epochs.publish(signed_state)
 ```
 
 ```typescript
-const epochs = new AuthorityEpochs({ [authorityDid]: authorityKey });
+// Both keys of the authority here too.
+const epochs = new AuthorityEpochs({ [authorityDid]: { ed25519: authorityKey, mldsa: authorityMldsaKey } });
 const guard = new Guard(rules, { epochs });
 ```
 
@@ -4162,12 +4164,98 @@ A call can fail because your policy has no ML-DSA key for a `did:key` it
 trusts: the caller, or the owner of the card. The guard's log line then says
 so and shows the `trust.keys` entry to add. The caller is not told.
 
-#### What stays Ed25519
+#### Records: two signatures, by default
 
-Count answers, freezes, live passes, vitals answers and sidecar heartbeats
+These records carry two separate signatures, Ed25519 and ML-DSA, and a check
+needs both: audit exports, heads and human oversight records, outcome records,
+log tree heads, budgets, reputation records, capability grants, announced
+intents, executions and vetoes, decision records, inference provenance, code
+attribution, authority states, tool descriptors, conformance receipts,
+integration answers, Amnesia attestations and the record beside a signed
+picture (its `.vouch` file). This is in every language.
+
+```python
+from vouch import Signer, generate_identity
+from vouch.accountability.audit_trail import AuditTrail, signed_export, verify_export
+
+signer = Signer.from_keypair(generate_identity(domain="agent.example.com"))
+trail = AuditTrail()
+trail.append("read", actor=signer.get_did(), resource="customers/7", decision="allow")
+
+export = signed_export(trail, signer)
+ok, reasons = verify_export(export, signer)
+print(ok)  # True
+
+# Someone else has only the two public keys. "vouch whoami" prints both.
+ed_key, ml_key = signer.get_public_key_multikey(), signer.public_key_mldsa_multikey()
+print(verify_export(export, ed_key, mldsa_public_key=ml_key)[0])  # True
+```
+
+In Python, a check takes the signer, its identity or its DID document in place
+of a key, and reads both keys from it. A `did:key` name and a bare Ed25519 key
+hold no ML-DSA key, so give that key too.
+
+- **Your signer has no ML-DSA key?** Signing stops and says so. Add one with
+  `vouch init --add-post-quantum-key`, or sign with `post_quantum=False`. A
+  signer whose key is held elsewhere, such as in a cloud key service, signs with
+  `post_quantum=False`.
+- **The record was made with an older version?** It has one signature, so the check says
+  `post_quantum_required`. Read it with `require_post_quantum=False`. That
+  checks the Ed25519 signature alone. On the command line it is
+  `vouch history --no-require-post-quantum`,
+  `vouch attribute verify --no-require-post-quantum`,
+  `vouch media verify PICTURE --no-require-post-quantum`, and for a vitals service
+  `vouch vitals --no-require-post-quantum-states` (for the states it takes) and
+  `vouch vitals --no-require-post-quantum-logs` (for its own job logs).
+- **The check says `mldsa_key_missing`?** The record has two signatures and you
+  gave one key. The signer prints the other with `vouch whoami --mldsa-key`.
+
+An ML-DSA key that only the record names never counts. If a key lookup fails,
+the record is refused.
+
+Every language signs and checks this way (new in 5.1.0, npm SDK 6.1.0). The
+setting has each language's own spelling:
+
+| Language | Give the second key | Read a record with one signature | Sign with one |
+|---|---|---|---|
+| Python | `mldsa_public_key=` | `require_post_quantum=False` | `post_quantum=False` |
+| TypeScript | `mldsaPublicKey` | `requirePostQuantum: false` | `postQuantum: false` |
+| Go | `signer.RecordChecking{MLDSAPublicKey: key}` | `signer.RecordChecking{RequirePostQuantum: signer.Bool(false)}` | `signer.RecordSigning{PostQuantum: signer.Bool(false)}` |
+| Rust | `SecondSignature::with_key(key)` | `SecondSignature::ed25519_alone()` | `OneSignature(&signer)` |
+| C++ | `mldsa_public_key` | `require_post_quantum = false` | `post_quantum = false` |
+| .NET | `mldsaPublicKey` | `requirePostQuantum: false` | `postQuantum: false` |
+| Java | `new RecordChecking().mldsaPublicKey(key)` | `new RecordChecking().requirePostQuantum(false)` | `false` for `postQuantum` |
+| Swift | `mldsaPublicKey` | `requirePostQuantum: false` | `postQuantum: false` |
+
+Functions that take JSON use `mldsaSecretKey` and `mldsaPublicKey` to sign,
+`mldsaPublicKey` to check, and `"postQuantum": false` or
+`"requirePostQuantum": false` to choose one.
+
+#### The job logs of a vitals service
+
+A vitals service that counts job cards (`vouch vitals --counter`) keeps signed
+logs of frozen agents, paused agents and each job's family. The top of each log
+carries both signatures and covers every line. Logs made with an older version
+have one. Start the service once with `--no-require-post-quantum-logs`: it reads
+them and signs them again with both. If the service's key has no ML-DSA key
+beside it, run `vouch init --add-post-quantum-key`, or start it with
+`--no-post-quantum-logs`.
+
+### What stays Ed25519
+
+Count answers, live passes, vitals answers and sidecar heartbeats
 stay Ed25519. They last seconds and are checked within seconds.
 Post-quantum signatures protect records that must stay trustworthy for
 years.
+
+The entries of a did:webvh log carry one signature too. The did:webvh standard
+allows nothing else there, so other tools would refuse a log with a second one.
+The [v1.0 spec](https://identity.foundation/didwebvh/v1.0/) says the
+allowed cryptosuites for log entries are "exactly `eddsa-jcs-2022`", and
+that any other "MUST cause the entry to be rejected". The DID document inside the log can still list your ML-DSA
+key, and your credentials are then checked with both. To protect the log itself,
+announce your next keys ahead of time as hashes (`nextKeyHashes`): then a broken
+key alone can't add an entry. Vouch Protocol checks this.
 
 #### The vitals counter
 
@@ -4627,14 +4715,20 @@ Your own code opens the pictures and sound and connects to the network. Vouch Pr
 
 The signed record is a short text you keep beside the file. Pass `publicKey` when you check, to name the signer you expect.
 
+In every language, the record has two signatures, Ed25519 and ML-DSA, and a check needs both. A `did:key` names the Ed25519 key alone, so give the ML-DSA key too. A `did:web` document lists both, and the check reads them there. If the check says `post_quantum_required`, the record was made with an older version: read it with `require_post_quantum=False`, or `vouch media verify photo.jpg --no-require-post-quantum`. A signer with no ML-DSA key is refused: run `vouch init --add-post-quantum-key`, or sign with `post_quantum=False`.
+
 #### Python
 
 ```python
 # pip install "vouch-protocol[media]"
 from vouch.profiles.media.native import sign_image_native, verify_image_native
 
-signed = sign_image_native("photo.jpg", private_key, did, "Ana")   # private_key: Ed25519PrivateKey
-print(verify_image_native(signed.output_path).is_valid)
+signed = sign_image_native("photo.jpg", signer, signer.get_did(), "Ana")   # signer: a vouch.Signer
+print(verify_image_native(signed.output_path, public_key=signer).is_valid)
+
+# Someone else has your DID and your ML-DSA key ("vouch whoami --mldsa-key" prints it).
+ml_key = signer.public_key_mldsa_multikey()
+print(verify_image_native(signed.output_path, mldsa_public_key=ml_key).is_valid)
 ```
 
 #### TypeScript
@@ -4658,12 +4752,13 @@ answer, err := media.VerifyImageNative(data, signed["record"].(string), nil, med
 #### Rust
 
 ```rust
-use vouch_core::sdk::{sign_image_native, verify_image_native, MediaHost};
+use vouch_core::sdk::{sign_image_native_with, verify_image_native, MediaHost};
 use vouch_core::serde_json::json;
 
-let signed = sign_image_native(&data, &seed, json!({"did": did, "displayName": "Ana"}))?;
+let signed = sign_image_native_with(&data, &agent, json!({"displayName": "Ana"}))?;   // agent: an AgentIdentity
 let record = signed["record"].as_str().unwrap_or_default();
-let answer = verify_image_native(&data, record, json!({}), &MediaHost::default())?;
+let keys = json!({"mldsaPublicKey": agent.public_key_mldsa_multikey()});
+let answer = verify_image_native(&data, record, keys, &MediaHost::default())?;
 // answer["valid"]
 ```
 
@@ -4755,7 +4850,7 @@ route = build_route_record(did=did, endpoint="https://a.example/inbox", private_
 print(route.verify())
 
 tool = sign_tool(signer, {"name": "read", "description": "Reads."})
-print(verify_tool(tool, did))
+print(verify_tool(tool, signer))
 ```
 
 #### TypeScript
@@ -6401,6 +6496,7 @@ Each of these checks something specific. For each one, here's whom you trust and
   - Audio signing needs a certificate chain and an Ed25519 key. `AudioVerifier` reads the embedded manifest and reports `signer_did` only when a credential ties the identity to the manifest.
 - **Native media signatures** (`vouch media sign`).
   - The signer's key is checked against the DID the record names, and every field the verifier shows is signed.
+  - The record has two signatures, Ed25519 and ML-DSA, and a check needs both. For a `did:key` signer, give the second key: `vouch media verify IMAGE --mldsa-key DID=KEY`. Add `--no-require-post-quantum` to read a record made with an older version.
   - Record version 3.2 is current: it covers the whole file.
   - Versions 3.1 and 3.0 still verify, with a warning. `vouch media verify IMAGE --min-version 3.2` accepts only records that cover the whole file.
 - **The media server** (`vouch media serve`, from `vouch.servers.media`).
@@ -7101,8 +7197,12 @@ authority = Signer.from_keypair(generate_identity())
 # The authority issues the agent's state at epoch 5. The agent carries it in its
 # heartbeats; the vitals service trusts the authority and records it in the live pass.
 state5 = sign_authority_state(authority, authority_epoch=5, subject_did=agent.did)
-vitals = HeartbeatVitals(vitals_did=vitals_key.did,
-                               trusted_authorities=[authority.did])
+# Pin both keys of the authority you trust.
+authorities = {authority.did: {
+    "ed25519": authority.get_public_key_multikey(),
+    "mldsa": authority.public_key_mldsa_multikey(),
+}}
+vitals = HeartbeatVitals(vitals_did=vitals_key.did, trusted_authorities=authorities)
 session = HeartbeatSession(
     subject_did=agent.did, signer=agent.signer, audience=vitals_key.did, authority_state=state5
 )
@@ -7111,7 +7211,7 @@ live_pass = sign_live_pass(result.live_pass, vitals_key)
 
 # The authority has since moved to epoch 6. The verifier verifies that state itself.
 state6 = sign_authority_state(authority, authority_epoch=6, subject_did=agent.did)
-ok, passport = verify_authority_state(state6, trusted_authorities=[authority.did])
+ok, passport = verify_authority_state(state6, trusted_authorities=authorities)
 
 RESOURCE = "https://pay.example.com/transfer"
 policy = {
@@ -7146,12 +7246,12 @@ print(decision.detail)
 
 # The attached form: the state travels with the call and must match the live pass.
 guard2 = Guard(policy, authority_source=lambda issuer, v: AuthorityFacts(
-    state=state5, trusted_authorities=[authority.did], last_seen_epoch=6))
+    state=state5, trusted_authorities=authorities, last_seen_epoch=6))
 c2 = agent.sign(action="transfer", target="invoice:42", resource=RESOURCE)
 d2 = guard2.check(c2, Call(action="transfer", resource=RESOURCE, tier="sensitive", live_pass=live_pass))
 print(d2.allowed, d2.reason, d2.note)
 guard3 = Guard(policy, authority_source=lambda issuer, v: AuthorityFacts(
-    state=state5, trusted_authorities=[authority.did], last_seen_epoch=5))
+    state=state5, trusted_authorities=authorities, last_seen_epoch=5))
 c3 = agent.sign(action="transfer", target="invoice:42", resource=RESOURCE)
 d3 = guard3.check(c3, Call(action="transfer", resource=RESOURCE, tier="sensitive", live_pass=live_pass))
 print(d3.allowed, d3.reason)
@@ -7698,7 +7798,7 @@ vitals service checked itself.
    (`HeartbeatSession(authority_state=...)`).
 2. The heartbeat signs its digest (`authorityStateDigest`), so the state can't be
    swapped on the way.
-3. The vitals service trusts a list of authorities, each a DID bound to one key
+3. The vitals service trusts a list of authorities, each a DID bound to its two keys
    (`trusted_authorities=`, or `--trusted-authority DID=KEY` on
    `vouch vitals`).
 4. The live pass then carries `authorityStateDigest`, `authorityEpoch`,
@@ -8458,9 +8558,9 @@ intent = commit_intent(agent, intent={"action": "transfer_funds", "target": "acc
                        reversibility_class=CLASS_IRREVERSIBLE_FINANCIAL, min_seconds=900,
                        veto_authorities=["did:web:controller"])
 ex = execute(agent, intent_credential=intent)  # only accepted once the window has elapsed
-reason = check_execution(ex, intent, k.public_key_jwk,
+reason = check_execution(ex, intent, agent,
                          seen_at=first_seen,        # your own record of the announcement
-                         vetoes=vetoes, veto_public_keys={"did:web:controller": controller_key},
+                         vetoes=vetoes, veto_public_keys={"did:web:controller": controller},  # its signer, identity or DID document
                          min_class=CLASS_IRREVERSIBLE_FINANCIAL)  # your rule for transfers
 # None, or challenge_window_not_elapsed / vetoed
 ```
@@ -8504,7 +8604,7 @@ from vouch.identity.root_of_trust import generate_did_key_identity
 from vouch.profiles.reasoning.caveats import build_capability, verify_capability, flag_true, value_ceiling
 
 ceo, mgr, worker = (Signer.from_keypair(generate_did_key_identity()) for _ in range(3))
-keys = {}   # a did:key issuer needs no lookup: its key is in the DID
+keys = {s.get_did(): s for s in (ceo, mgr, worker)}   # each signer holds both of its keys
 
 link1 = build_capability(ceo, to=mgr.get_did(), attenuation={"action": "refund"},
                          caveats=[flag_true("shipped-only", field="shipped")])
@@ -8570,7 +8670,7 @@ cred = sign_inference_provenance(agent, output={"action": "approve_refund"},
                                  model_weights_hash=weights_hash(b"...weights..."),
                                  context_chunks=[{"source": "policy://refunds", "text": "..."}],
                                  sampler={"seed": 42, "temperature": 0.0})
-ok, subject = verify_inference_provenance(cred, k.public_key_jwk)
+ok, subject = verify_inference_provenance(cred, agent)
 good, reason = verify_context([{"source": "policy://refunds", "text": "..."}], subject)  # context_root_mismatch on tamper
 ```
 
@@ -8596,16 +8696,17 @@ versions.
 from vouch.accountability.transparency import TransparencyLog, sign_tree_head, check_inclusion, check_consistency
 
 log_operator = Signer.from_keypair(generate_did_key_identity())
-log_keys = log_operator   # its public key is what a verifier pins for this log
 log = TransparencyLog()
 i = log.append({"agent": "did:web:a", "action": "transfer_funds", "amount": "usd:5000"})
 sth = sign_tree_head(log_operator, log, log_id="https://log.example.com/actions")   # each log has its own name
 reason = check_inclusion({"agent": "did:web:a", "action": "transfer_funds", "amount": "usd:5000"},
-                         i, sth, log.inclusion_proof(i), log_public_key=log_keys.get_public_key_multikey())
+                         i, sth, log.inclusion_proof(i), log_public_key=log_operator)
 ```
 
 Structured reasons: `inclusion_failed`, `consistency_failed`, `tree_shrank`,
-`invalid_signed_tree_head`, `sth_mismatch`, `log_public_key_required`.
+`invalid_signed_tree_head`, `sth_mismatch`, `log_public_key_required`,
+`post_quantum_required` (the head has one signature), `mldsa_key_missing` (give
+the log's ML-DSA key too).
 
 Always pass `log_public_key`, the log's key as you know it. It is what says that
 this log signed the tree head. For a `did:key` log, the key in its DID is used
@@ -8801,7 +8902,7 @@ commitment, secret = commit_outcome(
     private=True,  # publish only the digest; keep `secret` to settle later
 )
 
-ok, subject, reasons = verify_commitment_reasons(commitment, agent.get_public_key_multikey())
+ok, subject, reasons = verify_commitment_reasons(commitment, agent)
 # ok is True and reasons is []
 ```
 
@@ -8827,9 +8928,9 @@ attestation = attest_outcome(
 
 ok, subject, reasons = verify_attestation_reasons(
     attestation,
-    settler.get_public_key_multikey(),
+    settler,
     commitment=commitment,                                    # always pass it as a third party
-    committer_public_key=agent.get_public_key_multikey(),
+    committer_public_key=agent,
 )
 # ok is True and reasons is []
 ```
@@ -8935,8 +9036,8 @@ credential = build_budget_credential(
 
 budget = BudgetVerifier(
     credential,
-    public_key=principal.get_public_key_multikey(),   # the principal's key
-    agent_did=agent.did,                              # the agent that pays
+    public_key=principal,   # who set the limits
+    agent_did=agent.did,    # the agent that pays
 )
 
 budget.check_and_record("40", counterparty="vendor-a", currency="USD").to_dict()
@@ -9137,7 +9238,7 @@ for amount in (80, 120):
     mandate = {"amount": amount, "currency": "USD", "payee": "did:web:vendor.example.com"}
     verdict = verify_mandate_within_budget(
         budget, mandate,
-        budget_public_key=principal.get_public_key_multikey(),
+        budget_public_key=principal,
         agent_did=agent.did,   # the agent you authenticated
     )
     print(amount, verdict.allowed, verdict.reasons)
@@ -9220,7 +9321,6 @@ from vouch.accountability.audit_trail import (
 )
 
 signer = Signer.from_keypair(generate_did_key_identity())
-key = signer.get_public_key_multikey()
 path = os.path.join(tempfile.mkdtemp(), "audit.jsonl")
 
 trail = AuditTrail(path)
@@ -9233,14 +9333,14 @@ print(len(trail), trail.verify())         # 3 (True, None)
 
 head = signed_head(trail, signer)         # store this where the writer cannot edit it
 export = signed_export(trail, signer)
-print(verify_export(export, key))         # (True, [])
+print(verify_export(export, signer))      # (True, [])
 
 # Someone cuts the last entry off the file.
 lines = open(path).read().splitlines()
 open(path, "w").write("\n".join(lines[:-1]) + "\n")
 
 print(load_trail(path).verify())                                            # (True, None)
-print(verify_against_head(load_trail(path).entries, head, key))             # (False, ['truncated'])
+print(verify_against_head(load_trail(path).entries, head, signer))          # (False, ['truncated'])
 ```
 
 What to know:
@@ -9462,12 +9562,13 @@ import {
 } from '@vouch-protocol-official/sdk';
 
 const owner = await generateDidKeyIdentity();
-const boss = new Signer({ privateKey: owner.privateKeyJwk, did: owner.did });
+const boss = Signer.fromKeypair(owner);
 const agentDid = (await generateDidKeyIdentity()).did;
 
 const credential = await buildBudgetCredential(boss, { subjectDid: agentDid, currency: 'USD', daily: '120' });
 const budget = new BudgetVerifier(credential, {
   publicKey: await boss.getPublicKeyMultikey(),
+  mldsaPublicKey: boss.publicKeyMLDSA(), // the second signature
   agentDid,
   store: new FileLimitStore('/var/lib/myapp/limits.json'),
 });
@@ -9577,8 +9678,10 @@ The ledger stores receipts and can hand out a signed snapshot of the score.
 ```python
 from vouch.profiles.reputation.ledger import ReputationLedger, verify_reputation_credential
 
-ledger = ReputationLedger(resolver=lambda did: public_key_for(did))
-ledger.append(state_receipt)   # verifies the signature; False for a receipt it already holds
+# identities: DID -> what holds both keys of each issuer: its signer, its
+# identity or its DID document
+ledger = ReputationLedger(resolver=identities.get)
+ledger.append(state_receipt)   # verifies both signatures; False for a receipt it already holds
 snapshot = ledger.snapshot(registry_signer, agent_did)   # a signed ReputationCredential
 ```
 
@@ -9598,7 +9701,7 @@ Three things you can do with a score:
 ```python
 from vouch.profiles.reputation.policy import evaluate_reputation, policy_for_stakes
 decision = evaluate_reputation(
-    snapshot, policy_for_stakes("high"), subject=agent_did, public_key=registry_pub
+    snapshot, policy_for_stakes("high"), subject=agent_did, public_key=registry_signer
 )
 # subject is required: a snapshot about any other DID is refused
 
@@ -9608,7 +9711,7 @@ proof = build_reputation_proof(registry_signer, agent_did, score,
 # proves the threshold without revealing the score
 
 from vouch.profiles.reputation.disputes import build_dispute, build_dispute_resolution
-ledger.apply_resolution(resolution, arbiter_pub)   # an upheld dispute drops the receipt it names
+ledger.apply_resolution(resolution, arbiter_signer)   # an upheld dispute drops the receipt it names
 ```
 
 An upheld dispute that names a receipt's digest is remembered. So the receipt
@@ -9638,13 +9741,16 @@ Both checks take two new options:
 `evaluate_reputation` gives a snapshot the same 30 seconds, so the two checks
 agree.
 
+`registry_signer` stands for both keys of the registry. To check from outside,
+give its two public keys: `registry_pub, mldsa_public_key=registry_mldsa`.
+
 ```python
 from vouch.profiles.reputation.ledger import verify_reputation_credential
 from vouch.profiles.reputation.portability import verify_reputation_proof
 
-ok, assertions = verify_reputation_proof(proof, registry_pub, audience=verifier_did)
-ok, subject = verify_reputation_credential(snapshot, registry_pub)
-ok, subject = verify_reputation_credential(snapshot, registry_pub, at=received_at)
+ok, assertions = verify_reputation_proof(proof, registry_signer, audience=verifier_did)
+ok, subject = verify_reputation_credential(snapshot, registry_signer)
+ok, subject = verify_reputation_credential(snapshot, registry_signer, at=received_at)
 ```
 
 ### Where it sits
@@ -9997,6 +10103,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--key KEY`: Use it when the key is not the one 'vouch init' saved, such as a key file on a build server. Give it as a file path or ephemeral. The key itself never goes on the command line.
 - `--title TITLE`: Use it to give the image a title inside the signed record, for example the name of a campaign photo.
 - `--pro`: Use it when you want the credential labelled PRO instead of FREE. It is only a label in the record and unlocks nothing.
+- `--post-quantum, --no-post-quantum`: A record has two signatures by default. Use --no-post-quantum only when the key you sign with has no post-quantum key. The people who check it then need --no-require-post-quantum.
 - `--c2pa`: Use it to try the industry C2PA format alongside the Vouch Protocol signature. It signs with a throwaway test certificate, so C2PA tools show the manifest but not a trusted signer. Needs the c2pa extra: pip install "vouch-protocol[media]".
 - `--save-test-ca FILE`: Use it with --c2pa when you try C2PA signing on your own machine. It saves the throwaway test CA certificate, which you then pass to 'vouch media verify --c2pa --trust-anchors'. Trust it for local testing only.
 
@@ -10013,7 +10120,8 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--json`: Use it when a script reads the result, for example an upload pipeline that rejects unsigned images.
 - `--c2pa`: Use it when the image carries a C2PA manifest, from a camera or an editing tool, and not a Vouch Protocol record.
 - `--trust-anchors FILE`: Use it with --c2pa to say which CAs you trust. For local testing, pass the test CA that 'vouch media sign --c2pa --save-test-ca' wrote. Do not use a test CA for real checks.
-- `--mldsa-key DID=KEY`: Use it with --c2pa when the image's identity is a did:key: its DID names the Ed25519 key alone, and the identity carries a post-quantum proof. The signer prints KEY with vouch whoami --mldsa-key.
+- `--mldsa-key DID=KEY`: Use it when the signer is a did:key: its DID names the Ed25519 key alone, and the record has a second signature. The signer prints KEY with vouch whoami --mldsa-key. You need no key for an identity saved on this machine.
+- `--require-post-quantum, --no-require-post-quantum`: A record needs both signatures by default. Use --no-require-post-quantum for a record made with an older version, which has one.
 - `--min-version {3.0,3.1,3.2}`: Use it when you want to refuse old records. 3.2 accepts only records that cover the whole file. Older formats verify with a warning by default.
 
 ### vouch root init
@@ -13487,9 +13595,9 @@ A signer can't prove order by writing a number into its own record. It could
 write any number. So these checks use a log the verifier trusts: an append-only
 list where each entry gets a fixed position.
 
-**Naming the log.** The verifier names the log by its public key and its log
+**Naming the log.** The verifier names the log by its two public keys and its log
 identifier, and holds a current Signed Tree Head of its own (a signed snapshot of
-the log's size and contents): `TrustedLog(public_key=..., log_id=..., head=...)`.
+the log's size and contents): `TrustedLog(public_key=..., mldsa_public_key=..., log_id=..., head=...)`.
 
 - The identifier is required. One key can sign heads for several logs, and an
   index in one log says nothing about order in another. So
@@ -13973,7 +14081,12 @@ result = measurement_record(
 append(result)                                      # the evaluator logs the result later
 
 head = sign_tree_head(log_signer, log, log_id=LOG_ID)   # the log signs its current state
-trusted = TrustedLog(public_key=log_kp.public_key_jwk, log_id=LOG_ID, head=head)
+trusted = TrustedLog(
+    public_key=log_kp.public_key_jwk,
+    mldsa_public_key=log_signer.public_key_mldsa_multikey(),  # a tree head carries two signatures
+    log_id=LOG_ID,
+    head=head,
+)
 
 reveal = open_threshold(policy, "cyber")
 print(verify_open(reveal, published, operator_kp.public_key_jwk))   # [] means it verifies
@@ -14090,7 +14203,7 @@ In short, each entry must pass these checks:
 - **Version id.** `versionId` is `<n>-<entryHash>`, counting up from 1 by one. The entry hash must match. It's the base58btc multihash of the JCS form of the entry without its proof, with `versionId` set to the previous entry's `versionId`.
 - **Time.** `versionTime` is UTC, later than the one before, and at most 300 seconds ahead of the verifier's clock.
 - **Parameters.** Parameters hold only defined members, and no `null`. Entry 1 sets `method` (`did:webvh:1.0`), `scid` and `updateKeys`.
-- **Proofs.** Every proof is a `DataIntegrityProof` with cryptosuite `eddsa-jcs-2022` and purpose `assertionMethod`. It's made by a `did:key:<multikey>#<multikey>` key that's listed in the `updateKeys` in force. Signatures are checked as strict Ed25519.
+- **Proofs.** Every proof is a `DataIntegrityProof` with cryptosuite `eddsa-jcs-2022` and purpose `assertionMethod`. It's made by a `did:key:<multikey>#<multikey>` key that's listed in the `updateKeys` in force. Signatures are checked as strict Ed25519. The standard allows this one cryptosuite for log entries, so an entry carries no post-quantum signature.
 - **Pre-rotation** (announcing the next keys ahead of time, as hashes). When the previous entry set `nextKeyHashes`, this entry must list `updateKeys` explicitly, every key must hash into the previous `nextKeyHashes`, and a new `nextKeyHashes` must be given. An empty list switches pre-rotation off.
 - **Identity.** `state.id` is the DID exactly.
 
@@ -15527,7 +15640,9 @@ Each record is marked ok, FAILED (with a reason), unchecked, or unsigned.
 
 In code: `build_history`, `history_json` and `render_table` from `vouch.accountability.history`. The full guide is `docs/agent-history.md`.
 
-History can't know a post-quantum proof was expected unless you give the signer's ML-DSA-44 key: `--key DID=mldsa:MULTIKEY` (the `publicKeyMultibase` of that key in its DID document; `mldsa_keys` in `build_history`).
+An audit head and a log's tree head need both signatures. For ones made with an older version, add `--no-require-post-quantum`.
+
+For a grant, a log entry or a session opening, history can't know a post-quantum proof was expected unless you give the signer's ML-DSA-44 key: `--key DID=mldsa:MULTIKEY` (the `publicKeyMultibase` of that key in its DID document; `mldsa_keys` in `build_history`).
 
 - Without it, a post-quantum proof set is unchecked, and one cut down to its Ed25519 proof looks like an ordinary signed record.
 - With it, the whole proof set is checked. A grant, log entry or session opening from that signer with no ML-DSA-44 proof fails with `post_quantum_proof_missing`.
@@ -17187,15 +17302,18 @@ from vouch.status.authority import (
 # The treasury is the authority. The agent's live pass was minted under epoch 5,
 # and it stays time-valid the whole way through.
 kp = generate_identity(domain="treasury.example.com")
-treasury = Signer(private_key=kp.private_key_jwk, did=kp.did)
+treasury = Signer.from_keypair(kp)
 quorum = generate_key(min_signers=2, max_signers=3)  # three custodians, any two can sign
 LIVE_PASS_EPOCH = 5
 
 
 def publish(epoch, status):
-    """The treasury signs its current state, and the verifier checks the signature."""
+    """The treasury signs its current state with both keys, and the verifier checks both."""
     state = sign_authority_state(treasury, epoch, status=status)
-    ok, passport = verify_authority_state(state, kp.public_key_jwk, issuer_did=kp.did)
+    ml_key = treasury.public_key_mldsa_multikey()
+    ok, passport = verify_authority_state(
+        state, kp.public_key_jwk, issuer_did=kp.did, mldsa_public_key=ml_key
+    )
     assert ok
     return passport
 
@@ -17416,10 +17534,13 @@ from vouch.profiles.reasoning.deliberation import (
 )
 
 agent_kp = generate_identity(domain="agent.example.com")
-agent = Signer(private_key=agent_kp.private_key_jwk, did=agent_kp.did)
+agent = Signer.from_keypair(agent_kp)
 boss_kp = generate_identity(domain="controller.example.com")
-controller = Signer(private_key=boss_kp.private_key_jwk, did=boss_kp.did)
+controller = Signer.from_keypair(boss_kp)
 veto_keys = {controller.get_did(): boss_kp.public_key_jwk}
+# Both sign with an ML-DSA key too, and the verifier has those public keys as well.
+ml_key = agent.public_key_mldsa_multikey()
+veto_ml_keys = {controller.get_did(): controller.public_key_mldsa_multikey()}
 
 # 1. The agent commits its intent: wire $5,000, wait 15 minutes, the controller may veto.
 start = datetime.now(timezone.utc)
@@ -17444,6 +17565,8 @@ def try_execute(label, minutes, vetoes, expect_ok):
         agent_kp.public_key_jwk,
         vetoes=vetoes,
         veto_public_keys=veto_keys,
+        executor_mldsa_public_key=ml_key,
+        veto_mldsa_public_keys=veto_ml_keys,
         seen_at=seen_at,
         now=now,
     )
@@ -17486,8 +17609,9 @@ from vouch.profiles.reasoning.caveats import (
 ids = {
     name: generate_identity(domain=f"{name}.example.com") for name in ("ceo", "manager", "agent")
 }
-people = {name: Signer(private_key=kp.private_key_jwk, did=kp.did) for name, kp in ids.items()}
+people = {name: Signer.from_keypair(kp) for name, kp in ids.items()}
 keys = {kp.did: kp.public_key_jwk for kp in ids.values()}
+ml_keys = {who.get_did(): who.public_key_mldsa_multikey() for who in people.values()}
 refunds = {"action": "refund", "target": "store"}
 
 # The CEO lets the manager refund, but only for shipped orders.
@@ -17517,6 +17641,7 @@ def refund(label, chain, amount, hour, shipped, expect_ok):
         keys.get,
         {**refunds, "amount": amount, "hour": hour, "shipped": shipped},
         root_issuer=people["ceo"].get_did(),
+        mldsa_key_resolver=ml_keys.get,
     )
     assert (why is None) == expect_ok, why
     print(f"{label}: {'allowed' if why is None else 'refused (' + why + ')'}")
@@ -17628,8 +17753,12 @@ from vouch.accountability.transparency import (
 )
 
 log_kp = generate_identity(domain="log.example.com")
-log_signer = Signer(private_key=log_kp.private_key_jwk, did=log_kp.did)
-log_key = log_kp.public_key_jwk
+log_signer = Signer.from_keypair(log_kp)
+# The log signs with two keys, and whoever checks it has both public keys.
+log_keys = {
+    "log_public_key": log_kp.public_key_jwk,
+    "log_mldsa_public_key": log_signer.public_key_mldsa_multikey(),
+}
 
 actions = [
     {"action": "transfer_funds", "resource": "usd:5000"},
@@ -17644,13 +17773,13 @@ for a in actions:
 head = sign_tree_head(log_signer, log, log_id=log_kp.did)
 
 # 2. A verifier asks for proof that action #0 is in the log.
-why = check_inclusion(actions[0], 0, head, log.inclusion_proof(0), log_public_key=log_key)
+why = check_inclusion(actions[0], 0, head, log.inclusion_proof(0), **log_keys)
 assert why is None
 print("action #0 is in the log: verified")
 
 # 3. Someone claims an action that was never logged, reusing #0's proof.
 never_logged = {"action": "exfiltrate", "resource": "customer-db"}
-why = check_inclusion(never_logged, 0, head, log.inclusion_proof(0), log_public_key=log_key)
+why = check_inclusion(never_logged, 0, head, log.inclusion_proof(0), **log_keys)
 assert why is not None
 print(f"action that was never logged: caught ({why})")
 
@@ -17658,7 +17787,7 @@ print(f"action that was never logged: caught ({why})")
 refund = {"action": "refund", "resource": "usd:120"}
 log.append(refund)
 new_head = sign_tree_head(log_signer, log, log_id=log_kp.did)
-why = check_consistency(head, new_head, log.consistency_proof(3), log_public_key=log_key)
+why = check_consistency(head, new_head, log.consistency_proof(3), **log_keys)
 assert why is None
 print("new tree head extends the old one: verified")
 
@@ -17668,7 +17797,7 @@ forged.append({"action": "transfer_funds", "resource": "usd:50"})
 for a in actions[1:] + [refund]:
     forged.append(a)
 forged_head = sign_tree_head(log_signer, forged, log_id=log_kp.did)
-why = check_consistency(head, forged_head, forged.consistency_proof(3), log_public_key=log_key)
+why = check_consistency(head, forged_head, forged.consistency_proof(3), **log_keys)
 assert why is not None
 print(f"log rewrote an old entry: caught ({why})")
 ```
@@ -17694,7 +17823,7 @@ from vouch.profiles.media.provenance import (
 )
 
 agent_kp = generate_identity(domain="agent.example.com")
-agent = Signer(private_key=agent_kp.private_key_jwk, did=agent_kp.did)
+agent = Signer.from_keypair(agent_kp)
 
 # Stand-ins for the model's weights and the sources the agent read.
 model = weights_hash(b"llama-3-8b weights")
@@ -17710,8 +17839,11 @@ credential = sign_inference_provenance(
     sampler={"seed": 42, "temperature": 0.0},
 )
 
-# 2. The auditor checks the signature.
-ok, subject = verify_inference_provenance(credential, agent_kp.public_key_jwk)
+# 2. The auditor checks both signatures, with both of the agent's public keys.
+ml_key = agent.public_key_mldsa_multikey()
+ok, subject = verify_inference_provenance(
+    credential, agent_kp.public_key_jwk, mldsa_public_key=ml_key
+)
 assert ok
 
 # Same sources, same model, same output on re-run: everything matches.

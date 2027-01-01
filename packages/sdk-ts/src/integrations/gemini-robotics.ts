@@ -56,7 +56,7 @@ import { buildHandoff, buildRelease, verifyHandoff } from '../robotics/custody';
 import { geoscopePermits, verifyGeoscopedGrant } from '../robotics/dtn';
 import { isLive, verifyRobotHeartbeat } from '../robotics/liveness';
 import { verifyActionAuthorization } from '../robotics/physical_quorum';
-import type { MldsaKeys } from '../robotics/post-quantum-rule';
+import { signingMembers, type MldsaKeys } from '../robotics/post-quantum-rule';
 import { checkRobotCredentialStatus } from '../robotics/revocation';
 import { MemoryReplayStore, type ReplayStore } from '../replay';
 import type { Signer } from '../signer';
@@ -1341,7 +1341,10 @@ export class RobotTools {
     return out;
   }
 
-  /** The whole audit trail, signed by the robot (a `VouchAuditTrailExport`). */
+  /**
+   * The whole audit trail, signed by the robot (a `VouchAuditTrailExport`): with both its keys, or with
+   * its Ed25519 key alone when the guard runs with `postQuantum: false`.
+   */
   async signedRecord(): Promise<Obj> {
     const robot = this.opts.robot as unknown as { seed(): Promise<string>; verificationMethodId(): string };
     const answer = this.trail.signedExport({
@@ -1349,6 +1352,7 @@ export class RobotTools {
       verificationMethod: robot.verificationMethodId(),
       created: isoSeconds(new Date()),
       seed: await robot.seed(),
+      ...signingMembers(this.opts.robot, this.both),
     });
     const doc = answer.document;
     return (typeof doc === 'string' ? JSON.parse(doc) : doc) as Obj;

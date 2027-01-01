@@ -159,6 +159,7 @@ def head(log: tl.TransparencyLog, key: Key, n: int) -> str:
                 log_id=LOG_ID,
                 timestamp=WHEN,
                 credential_id=f"urn:uuid:00000000-0000-4000-8000-0000000000{n:02d}",
+                post_quantum=False,
             )
         )
 
@@ -408,7 +409,12 @@ def _inclusion(case: tuple, key: str) -> Dict[str, Any]:
     name, note, entry, index, head_doc, proof = case[:6]
     public_key = case[6] if len(case) > 6 else key
     reason = tl.check_inclusion(
-        entry_value(entry), index, json.loads(head_doc), proof, log_public_key=public_key
+        entry_value(entry),
+        index,
+        json.loads(head_doc),
+        proof,
+        log_public_key=public_key,
+        require_post_quantum=False,
     )
     return {
         "name": name,
@@ -424,7 +430,9 @@ def _inclusion(case: tuple, key: str) -> Dict[str, Any]:
 
 def _consistency(case: tuple, key: str) -> Dict[str, Any]:
     name, note, old, new, proof = case
-    reason = tl.check_consistency(json.loads(old), json.loads(new), proof, log_public_key=key)
+    reason = tl.check_consistency(
+        json.loads(old), json.loads(new), proof, log_public_key=key, require_post_quantum=False
+    )
     return {
         "name": name,
         "note": note,
@@ -437,7 +445,7 @@ def _consistency(case: tuple, key: str) -> Dict[str, Any]:
 
 
 def _tree_head(text: str, key: Optional[str]) -> Dict[str, Any]:
-    ok, subject = tl.verify_tree_head(json.loads(text), key)
+    ok, subject = tl.verify_tree_head(json.loads(text), key, require_post_quantum=False)
     return {"ok": ok, "subject": subject if ok else None}
 
 
@@ -449,7 +457,9 @@ def _refusal(log: tl.TransparencyLog, name: str, fn: str, args: Dict[str, Any]) 
         elif fn == "consistencyProof":
             part.consistency_proof(args["oldSize"])
         else:
-            tl.sign_tree_head(LOG_KEY, part, log_id=args["logId"], timestamp=WHEN)
+            tl.sign_tree_head(
+                LOG_KEY, part, log_id=args["logId"], timestamp=WHEN, post_quantum=False
+            )
     except tl.TransparencyError:
         return {"name": name, "fn": fn, "request": args, "expected": "refused"}
     raise SystemExit(f"builder refusal {name}: Python answered")

@@ -83,6 +83,9 @@
                                 <a class="variable" href="#AttributionSession.ai_private_key_jwk">ai_private_key_jwk</a>
                         </li>
                         <li>
+                                <a class="variable" href="#AttributionSession.ai_mldsa_public_key">ai_mldsa_public_key</a>
+                        </li>
+                        <li>
                                 <a class="function" href="#AttributionSession.observe">observe</a>
                         </li>
                         <li>
@@ -155,7 +158,8 @@ did not arrive through the AI assistant's edit channel.</li>
 </ul>
 
 <p>The result is a signed Attribution Manifest that binds, per file, exact line
-ranges to an author DID, over the exact bytes, with a JCS Data Integrity proof.
+ranges to an author DID, over the exact bytes, with a JCS Data Integrity proof
+(and a second, ML-DSA one, unless you say <code>post_quantum=False</code>).
 A region cannot be moved, the bytes cannot be altered, and an AI region cannot
 be invented without the AI-session signature.</p>
 
@@ -176,7 +180,7 @@ time, and each AI region carries the SHA-256 of every line it claims, so
 the AI attestations bound exactly which lines the AI wrote.</li>
 <li>The per-file state the hook keeps (<code>state.json</code>) is signed with it, so
 a state file edited by hand is refused.</li>
-<li>A verifier pins the AI key from outside the manifest.</li>
+<li>A verifier pins the AI keys from outside the manifest.</li>
 </ul>
 
 <p>What code cannot do: the hook runs as the same operating-system user as the
@@ -359,7 +363,12 @@ can mint the other's attribution.</p>
 
 <p>The session keeps its per-file state and public key under <code>session_dir</code>
 (default: <repo>/.vouch/attribution/<session_id>). The AI private key is
-kept outside the repository (see <code><a href="#ai_key_path">ai_key_path()</a></code>), written 0600.</p>
+kept outside the repository (see <code><a href="#ai_key_path">ai_key_path()</a></code>), written 0600. The
+session also has an ML-DSA key, made the first time it is opened for
+signing, and signs each attestation with both. <code>post_quantum=False</code>
+signs with the Ed25519 key alone. When you give the session its own
+<code><a href="#AttributionSession.ai_private_key_jwk">ai_private_key_jwk</a></code>, give <code>ai_mldsa_keypair</code> (an identity's
+<code>mldsa_keypair()</code>) with it.</p>
 
 <p>With <code>signing=False</code> (what <code><a href="#AttributionSession.finalize">finalize</a></code> uses), the private key is never
 opened: the session can build a manifest but cannot record edits.</p>
@@ -369,7 +378,7 @@ opened: the session can build a manifest but cannot record edits.</p>
                             <div id="AttributionSession.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">AttributionSession</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">session_dir</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">ai_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">ai_private_key_jwk</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">ai_public_key_jwk</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">model</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">signing</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span>)</span>
+        <span class="name">AttributionSession</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">session_dir</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">ai_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">ai_private_key_jwk</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">ai_public_key_jwk</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">model</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">signing</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">ai_mldsa_keypair</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -407,6 +416,17 @@ opened: the session can build a manifest but cannot record edits.</p>
         
     </div>
     <a class="headerlink" href="#AttributionSession.ai_private_key_jwk"></a>
+    
+    
+
+                            </div>
+                            <div id="AttributionSession.ai_mldsa_public_key" class="classattr">
+                                <div class="attr variable">
+            <span class="name">ai_mldsa_public_key</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AttributionSession.ai_mldsa_public_key"></a>
     
     
 
@@ -456,7 +476,7 @@ can only claim lines the AI wrote.</p>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">finalize</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">files</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">human_signer</span>,</span><span class="param">	<span class="n">commit</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'working-tree'</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">finalize</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">files</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">human_signer</span>,</span><span class="param">	<span class="n">commit</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'working-tree'</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -465,7 +485,8 @@ can only claim lines the AI wrote.</p>
             <div class="docstring"><p>Build and sign the Attribution Manifest for <code>files</code> (a mapping of path
 -> final committed content). Any line that changed on disk since the
 last AI edit is attributed to the human. <code>human_signer</code> is a
-<a href="../../../vouch.html#Signer">vouch.Signer</a>; it signs the whole manifest with the human's key.</p>
+<a href="../../../vouch.html#Signer">vouch.Signer</a>; it signs the whole manifest with both the human's
+keys, or with <code>post_quantum=False</code> with the Ed25519 key alone.</p>
 
 <p>The AI-session key is not used: the manifest carries the attestation
 the hook signed at each file's last AI edit, and every AI region
@@ -527,7 +548,7 @@ lists the SHA-256 of each of its lines (<code>lineDigests</code>).</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_manifest</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">manifest</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">human_public_key_jwk</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">ai_public_key_jwk</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">files_on_disk</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">trust_manifest_ai_key</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="n"><a href="#VerificationResult">VerificationResult</a></span>:</span></span>
+        <span class="name">verify_manifest</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">manifest</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">human_public_key_jwk</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">ai_public_key_jwk</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">files_on_disk</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">trust_manifest_ai_key</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">human_mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">ai_mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n"><a href="#VerificationResult">VerificationResult</a></span>:</span></span>
 
         
     </div>
@@ -553,6 +574,21 @@ lists the SHA-256 of each of its lines (<code>lineDigests</code>).</p>
   and each AI region's line digests match the lines on disk.</li>
   </ol>
 </blockquote>
+
+<p><code>human_mldsa_public_key</code> and <code>ai_mldsa_public_key</code> are the ML-DSA keys
+you pin for the two parties (raw bytes or a "u" Multikey). What each party
+signed must carry both proofs. <code>require_post_quantum=False</code> checks the
+Ed25519 proofs alone, for a manifest made with an older version. The person's key may
+also be their own identity, which holds both. With
+<code>trust_manifest_ai_key</code> and no <code>ai_public_key_jwk</code>, the AI session's
+ML-DSA key is also read from the manifest.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  an ML-DSA key is not one, or <code>require_post_quantum</code> is not
+True or False.</li>
+</ul>
 </div>
 
 

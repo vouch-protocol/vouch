@@ -189,7 +189,11 @@ def run(scenario):
         key = (which, step.get("verifier", 0))
         if key not in verifiers:
             verifiers[key] = BudgetVerifier(
-                scenario["credentials"][which], public_key=public, agent_did=AGENT, store=store
+                scenario["credentials"][which],
+                public_key=public,
+                agent_did=AGENT,
+                store=store,
+                require_post_quantum=False,
             )
         verifier = verifiers[key]
         now = datetime.strptime(step["now"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)

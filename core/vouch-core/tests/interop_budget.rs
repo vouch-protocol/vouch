@@ -17,13 +17,15 @@
 #[path = "budget/runner.rs"]
 mod runner;
 
+mod common;
+use common::ed25519_only;
 use serde_json::Value;
 use vouch_core::limits::rules_json;
 
 const CASES: &str = include_str!("budget/cases.json");
 
 fn rules(request: &Value) -> Result<Value, String> {
-    rules_json(request).map_err(|e| e.to_string())
+    rules_json(&ed25519_only(request)).map_err(|e| e.to_string())
 }
 
 fn check(text: &str, label: &str) {

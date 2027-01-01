@@ -44,6 +44,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from vouch import timefmt
 from vouch.crypto.jcs import canonicalize
+from vouch.crypto.record_proofs import sign_record
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
 VOUCH_CONTEXT_V1 = "https://vouch-protocol.com/contexts/v1"
@@ -105,27 +106,6 @@ def _ns(value: Any) -> int:
         return timefmt.parse_protocol_time_ns(value)
     except timefmt.ProtocolTimeError as exc:
         raise ReasonedActionError(f"malformed timestamp: {str(value)[:64]!r}") from exc
-
-
-def _raw_priv(signer: Any):
-    raw = getattr(signer, "_raw_priv", None)
-    if raw is None:
-        raise ReasonedActionError("signing requires a Signer with an Ed25519 key")
-    return raw
-
-
-def _attach_proof(
-    credential: Dict[str, Any], signer: Any, post_quantum: bool = True
-) -> Dict[str, Any]:
-    """Sign with two proofs, Ed25519 and ML-DSA, or with
-    ``post_quantum=False`` the Ed25519 proof alone."""
-    from vouch.identity.root_of_trust import _sign
-
-    _raw_priv(signer)
-    try:
-        return _sign(signer, credential, post_quantum=post_quantum)
-    except ValueError as exc:
-        raise ReasonedActionError(str(exc)) from None
 
 
 def artifact_digest(artifact: Any) -> str:
@@ -258,7 +238,7 @@ def build_escrow_receipt(
             "credentialId": credential_id or f"urn:uuid:{uuid.uuid4()}",
         }
     )
-    return _attach_proof(receipt, escrow_signer, post_quantum)
+    return sign_record(escrow_signer, receipt, post_quantum=post_quantum, error=ReasonedActionError)
 
 
 class LocalEscrow:
@@ -368,7 +348,9 @@ def sign_reasoned_action(
     }
     if sealed_at is not None:
         request["sealedAt"] = _iso(sealed_at)
-    return _attach_proof(strict_rules(request), signer, post_quantum)
+    return sign_record(
+        signer, strict_rules(request), post_quantum=post_quantum, error=ReasonedActionError
+    )
 
 
 def check_reasoned_action(

@@ -8,8 +8,10 @@
 
 #![cfg(feature = "std")]
 
+mod common;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
+use common::ed25519_only;
 use serde_json::{json, Value};
 use vouch_core::keys::Ed25519KeyPair;
 use vouch_core::media_rules::{rules_json, rules_json_text};
@@ -17,11 +19,11 @@ use vouch_core::media_rules::{rules_json, rules_json_text};
 const NOW: &str = "2026-12-24T10:00:00Z";
 
 fn call(request: Value) -> Value {
-    rules_json(&request).unwrap_or_else(|e| panic!("{e}: {request}"))
+    rules_json(&ed25519_only(&request)).unwrap_or_else(|e| panic!("{e}: {request}"))
 }
 
 fn refused(request: Value) -> String {
-    match rules_json(&request) {
+    match rules_json(&ed25519_only(&request)) {
         Ok(answer) => panic!("expected a refusal, got {answer} for {request}"),
         Err(e) => e.to_string(),
     }
@@ -117,7 +119,8 @@ fn an_honest_manifest_holds_and_names_each_writer() {
     let answer = verify_with(&manifest, json!(pair(AI).did_key()), Some(files.clone()));
     assert_eq!(
         answer,
-        json!({"valid": true, "reasons": [], "filesCompared": true})
+        json!({"valid": true, "reasons": [], "filesCompared": true,
+               "oneSignature": [pair(PERSON).did_key(), pair(AI).did_key()]})
     );
     let regions = &manifest["files"][0]["regions"];
     let sources: Vec<&str> = regions
@@ -195,7 +198,7 @@ fn a_state_changed_by_hand_is_refused() {
     f["aiKey"] = json!(pair(STRANGER).did_key());
     assert!(refused(f.clone()).contains("does not verify"));
     f["aiKey"] = json!(pair(AI).did_key());
-    rules_json(&f).unwrap();
+    rules_json(&ed25519_only(&f)).unwrap();
 }
 
 #[test]
@@ -672,7 +675,7 @@ fn bad_requests_are_refused() {
     }
     let finalize = json!({"fn": "attributionFinalize", "state": null, "aiKey": pair(AI).did_key(),
                           "files": {"a": "x"}, "humanSeedB64": seed(PERSON), "now": NOW});
-    rules_json(&finalize).unwrap();
+    rules_json(&ed25519_only(&finalize)).unwrap();
     for (field, value) in [
         ("humanDid", json!(pair(STRANGER).did_key())),
         ("humanDid", json!("nobody")),
@@ -1015,7 +1018,7 @@ fn the_core_gives_the_references_answers() {
     for line in text.lines().filter(|l| !l.is_empty()) {
         let case: Value = serde_json::from_str(line).unwrap();
         let name = case["name"].as_str().unwrap_or("?").to_string();
-        let got = rules_json_text(case["request"].to_string());
+        let got = rules_json_text(ed25519_only(&case["request"]).to_string());
         count += 1;
         let got = match got {
             Ok(got) => got,

@@ -34,6 +34,10 @@ def main() -> None:
         assistant.did: car_kp.public_key_jwk,
         parking_agent.did: park_kp.public_key_jwk,
     }
+    # Each one signs with two keys, so a verifier has two public keys for each.
+    ml_keys = {
+        who.did: who.public_key_mldsa_multikey() for who in (owner, assistant, parking_agent)
+    }
 
     # 1. A budget for the AI assistant: 60 per payment, 120 a day, three uses only.
     budget = budgets.build_budget_credential(
@@ -45,7 +49,10 @@ def main() -> None:
         scope=["charging", "parking", "tolls"],
     )
     wallet = budgets.BudgetVerifier(
-        budget, public_key=owner_kp.public_key_jwk, agent_did=assistant.did
+        budget,
+        public_key=owner_kp.public_key_jwk,
+        mldsa_public_key=ml_keys[owner.did],
+        agent_did=assistant.did,
     )
     charger = "did:web:charging-network.example"
     for label, amount, scope in (
@@ -77,7 +84,13 @@ def main() -> None:
     scope = {"action": "book-parking", "target": "city-centre", "resource": "garage-north"}
 
     def check(label, ctx, used_chain=chain):
-        r = verify_capability(used_chain, keys.get, {**scope, **ctx}, root_issuer=owner.did)
+        r = verify_capability(
+            used_chain,
+            keys.get,
+            {**scope, **ctx},
+            root_issuer=owner.did,
+            mldsa_key_resolver=ml_keys.get,
+        )
         print(f"2. {label}:", "allowed" if r is None else f"refused ({r})")
 
     check("book 18 EUR at 10:00", {"amount": 18, "hour": 10})

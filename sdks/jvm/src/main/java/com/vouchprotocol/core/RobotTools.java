@@ -686,7 +686,9 @@ public final class RobotTools implements AutoCloseable {
     }
 
     /**
-     * The whole audit trail, signed by the robot (a VouchAuditTrailExport).
+     * The whole audit trail, signed by the robot (a VouchAuditTrailExport). It carries the Ed25519 and the
+     * ML-DSA signature, as the robot's calls do, or the Ed25519 one alone with {@code postQuantum} false in
+     * the options.
      *
      * @return the signed export
      * @throws Vouch.VouchException when it cannot be signed
@@ -694,8 +696,7 @@ public final class RobotTools implements AutoCloseable {
     public Map<String, Object> signedRecord() {
         Map<String, Object> req = base("signedRecord");
         req.put("text", trailText());
-        // The export is signed with the Ed25519 key alone.
-        return asMap(signedRules(req, false).get("export"));
+        return asMap(signedRules(req, true).get("export"));
     }
 
     // ---- the flow of one call ----------------------------------------------

@@ -25,6 +25,9 @@ import java.util.function.Function;
  *
  * {@link IssuingEpochs} ends a worker's tasks at once. Records and credentials
  * are JSON text. Anything that cannot be decided is thrown, which means refuse.
+ *
+ * <p>Everything signed here carries two signatures, Ed25519 and ML-DSA (new in 5.1.0). A signer with
+ * no ML-DSA key is refused unless you pass {@code postQuantum} false.
  */
 public final class Governor {
     private Governor() {}
@@ -82,31 +85,49 @@ public final class Governor {
         return hashed(content, "resource");
     }
 
-    private static String signedRequest(String kind, AgentIdentity signer, Instant now, Map<String, Object> members,
-            String... nameAndJson) {
+    private static String signedRequest(String kind, AgentIdentity signer, Instant now, boolean postQuantum,
+            Map<String, Object> members, String... nameAndJson) {
         Map<String, Object> request = LimitRules.request("fn", "governor.request", "kind", kind,
                 "did", signer.did(), "now", LimitRules.time(now == null ? Instant.now() : now));
         request.putAll(members);
         return GuardNative.write(LimitRules.attach(signer,
-                LimitRules.askText(LimitRules.with(request, nameAndJson)), true));
+                LimitRules.askText(LimitRules.with(request, nameAndJson)), postQuantum));
     }
 
     /**
-     * The owner's credential for a request.
+     * The owner's credential for a request, signed with both keys, Ed25519 and ML-DSA.
      *
      * @param content the request: text, a map or a list
      * @param now the time, or null for now
      */
     public static String signOwnerRequest(AgentIdentity owner, Object content, String governorDid, long validSeconds,
             Instant now) {
-        return signedRequest("ownerRequest", owner, now,
+        return signOwnerRequest(owner, content, governorDid, validSeconds, now, true);
+    }
+
+    /**
+     * {@link #signOwnerRequest(AgentIdentity, Object, String, long, Instant)}, with {@code postQuantum} false
+     * to sign with the Ed25519 key alone (new in 5.1.0).
+     */
+    public static String signOwnerRequest(AgentIdentity owner, Object content, String governorDid, long validSeconds,
+            Instant now, boolean postQuantum) {
+        return signedRequest("ownerRequest", owner, now, postQuantum,
                 LimitRules.request("content", content, "governor", governorDid, "validSeconds", validSeconds));
     }
 
     /** The owner's grant that lets a peer speak to the governor in these scopes. */
     public static String peerGrant(AgentIdentity owner, String peerDid, List<String> scopes, String governorDid,
             long validSeconds, Instant now) {
-        return signedRequest("peerGrant", owner, now, LimitRules.request("peer", peerDid, "scopes", scopes,
+        return peerGrant(owner, peerDid, scopes, governorDid, validSeconds, now, true);
+    }
+
+    /**
+     * {@link #peerGrant(AgentIdentity, String, List, String, long, Instant)}, with {@code postQuantum} false
+     * to sign with the Ed25519 key alone (new in 5.1.0).
+     */
+    public static String peerGrant(AgentIdentity owner, String peerDid, List<String> scopes, String governorDid,
+            long validSeconds, Instant now, boolean postQuantum) {
+        return signedRequest("peerGrant", owner, now, postQuantum, LimitRules.request("peer", peerDid, "scopes", scopes,
                 "governor", governorDid, "validSeconds", validSeconds));
     }
 
@@ -118,7 +139,16 @@ public final class Governor {
      */
     public static String signPeerMessage(AgentIdentity peer, Object content, String scope, String governorDid,
             String anchors, String grant, long validSeconds, Instant now) {
-        return signedRequest("peerMessage", peer, now, LimitRules.request("content", content, "scope", scope,
+        return signPeerMessage(peer, content, scope, governorDid, anchors, grant, validSeconds, now, true);
+    }
+
+    /**
+     * {@link #signPeerMessage(AgentIdentity, Object, String, String, String, String, long, Instant)}, with
+     * {@code postQuantum} false to sign with the Ed25519 key alone (new in 5.1.0).
+     */
+    public static String signPeerMessage(AgentIdentity peer, Object content, String scope, String governorDid,
+            String anchors, String grant, long validSeconds, Instant now, boolean postQuantum) {
+        return signedRequest("peerMessage", peer, now, postQuantum, LimitRules.request("content", content, "scope", scope,
                 "governor", governorDid, "validSeconds", validSeconds, "grant", grant),
                 "anchors", array(anchors));
     }
@@ -142,6 +172,7 @@ public final class Governor {
         private Long validSeconds;
         private Long workerEpoch;
         private Instant now;
+        private boolean postQuantum = true;
 
         /**
          * A task to compile.
@@ -163,6 +194,12 @@ public final class Governor {
         /** How long the grants last. Left out: two minutes. */
         public TaskRequest validSeconds(long validSeconds) {
             this.validSeconds = validSeconds;
+            return this;
+        }
+
+        /** False signs the grants with the Ed25519 key alone (new in 5.1.0). Left out: both keys. */
+        public TaskRequest postQuantum(boolean postQuantum) {
+            this.postQuantum = postQuantum;
             return this;
         }
 
@@ -192,7 +229,8 @@ public final class Governor {
         Map<String, String> grants = new LinkedHashMap<>();
         for (Map.Entry<String, Object> grant : GuardNative.object(out.get("grants")).entrySet()) {
             // The chain the worker signs under: the standing chain, then this grant.
-            Map<String, Object> signed = LimitRules.attach(governor, GuardNative.object(grant.getValue()), true);
+            Map<String, Object> signed = LimitRules.attach(governor, GuardNative.object(grant.getValue()),
+                    task.postQuantum);
             grants.put(grant.getKey(), GuardNative.write(LimitRules.grantChain(standing, signed)));
         }
         return new TaskPlan(grants, LimitRules.json(out.get("sources")), LimitRules.text(out.get("policyHash")),
@@ -206,6 +244,13 @@ public final class Governor {
         private BiFunction<String, String, String> escrow;
         private Long validSeconds;
         private Instant now;
+        private boolean postQuantum = true;
+
+        /** False signs the call and its reason with the Ed25519 key alone (new in 5.1.0). Left out: both keys. */
+        public CallOptions postQuantum(boolean postQuantum) {
+            this.postQuantum = postQuantum;
+            return this;
+        }
 
         /**
          * Seals the reason before the call is signed, as a critical tool needs.
@@ -261,6 +306,7 @@ public final class Governor {
     public static GovernedCall signGovernedCall(AgentIdentity worker, String grant, String tool, String arguments,
             String target, String anchors, CallOptions options) {
         CallOptions o = options == null ? new CallOptions() : options;
+        LimitRules.secondKey(worker, o.postQuantum); // refused before anything is sealed
         Instant now = o.now == null ? Instant.now() : o.now;
         Map<String, Object> request = LimitRules.request("fn", "governor.prepareCall", "grant", grant,
                 "tool", tool, "arguments", arguments, "target", target, "did", worker.did(),
@@ -277,8 +323,9 @@ public final class Governor {
             request.put("signNow", LimitRules.time(o.now == null ? Instant.now() : o.now));
             step = LimitRules.askText(LimitRules.with(request, "anchors", why));
         }
-        return new GovernedCall(GuardNative.write(LimitRules.attach(worker, step, true)),
-                GuardNative.write(LimitRules.attach(worker, GuardNative.object(step.get("reasonedAction")), true)));
+        return new GovernedCall(GuardNative.write(LimitRules.attach(worker, step, o.postQuantum)),
+                GuardNative.write(LimitRules.attach(worker, GuardNative.object(step.get("reasonedAction")),
+                        o.postQuantum)));
     }
 
     // -- ending a worker's authority ---------------------------------------------------
@@ -412,8 +459,16 @@ public final class Governor {
                 "grants", grants)).get("record"));
     }
 
-    /** The record with the governor's proof. */
+    /** The record signed by the governor with both keys, Ed25519 and ML-DSA. */
     public static String signDecisionRecord(String record, AgentIdentity governor) {
+        return signDecisionRecord(record, governor, true);
+    }
+
+    /**
+     * {@link #signDecisionRecord(String, AgentIdentity)}, with {@code postQuantum} false to sign with the
+     * Ed25519 key alone (new in 5.1.0).
+     */
+    public static String signDecisionRecord(String record, AgentIdentity governor, boolean postQuantum) {
         Map<String, Object> read = JsonReader.objectStrict(record);
         if (read.containsKey("proof")) {
             throw new IllegalArgumentException("the record is signed already");
@@ -421,7 +476,7 @@ public final class Governor {
         if (!governor.did().equals(read.get("governor"))) {
             throw new IllegalArgumentException("the signer is not the record's governor");
         }
-        return GuardNative.write(LimitRules.withProof(governor, read, Instant.now()));
+        return GuardNative.write(LimitRules.withProofs(governor, read, Instant.now(), postQuantum));
     }
 
     /** Whether a signed record holds, and if not, why. */
@@ -446,13 +501,28 @@ public final class Governor {
     }
 
     /**
-     * Check a signed record.
+     * Check a signed record. It carries two signatures, so this form, with no ML-DSA key, refuses it as
+     * {@code mldsa_key_missing}: give the key with
+     * {@link #verifyDecisionRecord(String, String, String, RecordChecking)}.
      *
-     * @param publicKey the governor's key, or null to use the one a did:key names
+     * @param publicKey the governor's Ed25519 key, or null to use the one a did:key names
      */
     public static DecisionCheck verifyDecisionRecord(String record, String governorDid, String publicKey) {
-        Map<String, Object> answer = LimitRules.ask(LimitRules.request("fn", "governor.verifyRecord",
-                "record", record, "governor", governorDid, "publicKey", publicKey));
+        return verifyDecisionRecord(record, governorDid, publicKey, null);
+    }
+
+    /**
+     * Check a signed record and both its signatures (new in 5.1.0).
+     *
+     * @param publicKey the governor's Ed25519 key, or null to use the one a did:key names
+     * @param checking the governor's ML-DSA key, or the opt-out for a record of 5.0.0
+     */
+    public static DecisionCheck verifyDecisionRecord(String record, String governorDid, String publicKey,
+            RecordChecking checking) {
+        Map<String, Object> request = LimitRules.request("fn", "governor.verifyRecord",
+                "record", record, "governor", governorDid, "publicKey", publicKey);
+        RecordChecking.addTo(checking, request);
+        Map<String, Object> answer = LimitRules.ask(request);
         return new DecisionCheck(LimitRules.bool(answer.get("ok")), (String) answer.get("reason"));
     }
 }

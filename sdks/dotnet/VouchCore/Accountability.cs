@@ -4,9 +4,13 @@
 // Each method takes one JSON object as text and answers in JSON text. A member
 // that is a signed record ("commitment", "credential", "context", "treeHead"
 // ...) is that record's JSON text, so no number in it changes on the way. A
-// signer is {"did", "verificationMethod", "created", "seed"}, the seed in
-// standard base64. A request that cannot be used, or a rule that refuses to
-// sign, throws VouchException.
+// signer is {"did", "verificationMethod", "created", "seed", "mldsaSecretKey",
+// "mldsaPublicKey"}, the keys in standard base64. A record carries two
+// signatures, Ed25519 and ML-DSA: "postQuantum": false in the signer signs with
+// the first alone. A check takes both public keys ("publicKey" and
+// "mldsaPublicKey"), and "requirePostQuantum": false reads a record with one
+// signature, made with 5.0.0 or older. A request that cannot be used, or a rule
+// that refuses to sign, throws VouchException.
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -161,8 +165,10 @@ public static class Reasoning
     /// <summary>May this chain of limited permissions do this action? The request is
     /// {"chain": [link text], "context": text, "now"?, "clockSkewSeconds"?,
     /// "rootIssuer"? | "trustedRoot"?, "maxCaveats"?}; the answer is {"ok",
-    /// "reason"}. keyOf gives an issuer's key (a Multikey, or null for none: a
-    /// did:key then uses the key it holds). revoked says whether a link id or a
+    /// "reason"}. keyOf gives an issuer's keys: the JSON text
+    /// {"ed25519": Multikey, "mldsa": Multikey}, or the Ed25519 Multikey alone for
+    /// links with one signature, or null for none (a did:key then uses the key it
+    /// holds). "requirePostQuantum": false reads links made with 5.0.0 or older. revoked says whether a link id or a
     /// DID is revoked; left out, nothing is. A lookup that throws refuses.</summary>
     public static string VerifyCapability(string paramsJson, Func<string, string?>? keyOf = null, Func<string, bool>? revoked = null)
     {
@@ -222,12 +228,16 @@ public sealed class AuditTrail
     private string _file;
 
     /// <summary>Open (a missing file is a new trail) and check every line. With a
-    /// signed head and its signer's key, the file must hold at least what the
-    /// head covers.</summary>
-    public AuditTrail(string path, string? signedHead = null, string? publicKey = null)
+    /// signed head and its signer's keys, the file must hold at least what the
+    /// head covers. A head carries two signatures: give the signer's ML-DSA key
+    /// ("u" Multikey) as <paramref name="mldsaPublicKey"/>.
+    /// <paramref name="requirePostQuantum"/> false reads a head made with 5.0.0
+    /// or older. Both are new in 5.1.0.</summary>
+    public AuditTrail(string path, string? signedHead = null, string? publicKey = null, string? mldsaPublicKey = null,
+        bool requirePostQuantum = true)
     {
         _path = path;
-        var got = Call("open", Request(("path", path), ("signedHead", signedHead), ("publicKey", publicKey)));
+        var got = Call("open", CheckRequest(path, signedHead, publicKey, mldsaPublicKey, requirePostQuantum));
         _file = (string)got["file"]!;
         State = got["state"]!.ToJsonString();
         ProvenCount = (long)got["provenCount"]!;
@@ -275,7 +285,8 @@ public sealed class AuditTrail
     }
 
     /// <summary>Read the file and check every line now.</summary>
-    public string Verify(string? signedHead = null, string? publicKey = null) => Read(_path, signedHead, publicKey);
+    public string Verify(string? signedHead = null, string? publicKey = null, string? mldsaPublicKey = null,
+        bool requirePostQuantum = true) => Read(_path, signedHead, publicKey, mldsaPublicKey, requirePostQuantum);
 
     /// <summary>The state, signed: keep it apart from the trail, so a trail that was cut short shows.</summary>
     public string SignedHead(string signerJson) =>
@@ -289,14 +300,24 @@ public sealed class AuditTrail
     }
 
     /// <summary>Check a trail you did not write: {"ok", "reasons", "brokenAt", "state", "provenCount", "text", ...}.</summary>
-    public static string Read(string path, string? signedHead = null, string? publicKey = null) =>
-        AccountabilityCore.Call(AccountabilityCore.Trail, "read", Request(("path", path), ("signedHead", signedHead), ("publicKey", publicKey)));
+    public static string Read(string path, string? signedHead = null, string? publicKey = null, string? mldsaPublicKey = null,
+        bool requirePostQuantum = true) =>
+        AccountabilityCore.Call(AccountabilityCore.Trail, "read",
+            CheckRequest(path, signedHead, publicKey, mldsaPublicKey, requirePostQuantum));
 
     /// <summary>Cut off a last line that a crash left half written. {"removed"}.</summary>
     public static string TruncateTornTail(string path) =>
         AccountabilityCore.Call(AccountabilityCore.Trail, "truncateTornTail", Request(("path", path)));
 
     private static string Text(string value) => JsonSerializer.Serialize(value);
+
+    private static string CheckRequest(string path, string? signedHead, string? publicKey, string? mldsaPublicKey,
+        bool requirePostQuantum)
+    {
+        string request = Request(("path", path), ("signedHead", signedHead), ("publicKey", publicKey),
+            ("mldsaPublicKey", mldsaPublicKey));
+        return requirePostQuantum ? request : request[..^1] + ",\"requirePostQuantum\":false}";
+    }
 
     private static string Request(params (string Name, string? Value)[] members)
     {

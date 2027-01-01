@@ -35,6 +35,18 @@ public class MediaTransportTests
         }
     }
 
+    // The vectors hold records with one signature.
+    private static void OneSignature(JsonObject request)
+    {
+        string fn = (string?)request["fn"] ?? "";
+        if (fn is "attributionBlame" or "attributionVerify" or "provenanceVerify" or "recordStep" or "replayCheck"
+            or "toolCheck" or "integrationBlock" or "integrationVerify")
+            request.TryAdd("requirePostQuantum", false);
+        if (fn is "attributionFinalize" or "attributionRecord" or "integrationAnswer" or "provenanceSign" or "recordFinish"
+            or "recordSign" or "toolSign")
+            request.TryAdd("postQuantum", false);
+    }
+
     [Fact]
     public void EveryVectorAnswersAsTheReferenceDid()
     {
@@ -44,6 +56,7 @@ public class MediaTransportTests
             count++;
             string rules = (string)c["rules"]!, name = (string)c["name"]!;
             var request = c["request"]!.AsObject();
+            OneSignature(request);
             byte[] data = Array.Empty<byte>();
             Func<JsonObject> run = () =>
             {
@@ -59,6 +72,8 @@ public class MediaTransportTests
                 continue;
             }
             var answer = run();
+            // The vectors are older than the member that names who was checked on one signature.
+            answer.Remove("oneSignature");
             Assert.True(JsonNode.DeepEquals(answer, c["expect"]), $"{name}: {answer.ToJsonString()}");
             if (c["markFound"] != null)
             {
@@ -84,15 +99,16 @@ public class MediaTransportTests
         var me = Agent();
         var other = Agent();
         var file = new byte[] { 1, 2, 3 };
-        var record = (string)VouchMedia.SignImageNative(file, me.Seed, new JsonObject { ["did"] = me.Did, ["displayName"] = "Ana" })["record"]!;
+        var record = (string)VouchMedia.SignImageNative(file, me.Seed, new JsonObject { ["did"] = me.Did, ["displayName"] = "Ana", ["postQuantum"] = false })["record"]!;
         static bool Valid(JsonObject answer) => (bool)answer["valid"]!;
-        Assert.True(Valid(VouchMedia.VerifyImageNative(file, record)));
-        Assert.False(Valid(VouchMedia.VerifyImageNative(new byte[] { 1 }, record)));
-        Assert.False(Valid(VouchMedia.VerifyImageNative(file, record, new JsonObject { ["publicKey"] = other.Did })));
-        Assert.False(Valid(VouchMedia.VerifyImageNative(file, record.Replace("Ana", "Eve"))));
-        Assert.False(Valid(VouchMedia.VerifyImageNative(file, "not a record")));
+        static JsonObject One() => new() { ["requirePostQuantum"] = false };
+        Assert.True(Valid(VouchMedia.VerifyImageNative(file, record, One())));
+        Assert.False(Valid(VouchMedia.VerifyImageNative(new byte[] { 1 }, record, One())));
+        Assert.False(Valid(VouchMedia.VerifyImageNative(file, record, new JsonObject { ["publicKey"] = other.Did, ["requirePostQuantum"] = false })));
+        Assert.False(Valid(VouchMedia.VerifyImageNative(file, record.Replace("Ana", "Eve"), One())));
+        Assert.False(Valid(VouchMedia.VerifyImageNative(file, "not a record", One())));
         Assert.ThrowsAny<VouchException>(() =>
-            VouchMedia.SignImageNative(file, me.Seed, new JsonObject { ["did"] = other.Did, ["displayName"] = "Ana" }));
+            VouchMedia.SignImageNative(file, me.Seed, new JsonObject { ["did"] = other.Did, ["displayName"] = "Ana", ["postQuantum"] = false }));
 
         var sound = TestSound(220_500);
         var marked = VouchMedia.EmbedWatermark(sound, new JsonObject { ["sampleRate"] = 44100, ["did"] = me.Did }).Sound;
@@ -139,8 +155,8 @@ public class MediaTransportTests
         Assert.NotNull(replay["refused"]);
 
         var tool = "{\"name\":\"read\",\"description\":\"Reads.\"}";
-        var signed = (string)VouchTools.SignTool(new JsonObject { ["seedB64"] = me.SeedB64, ["did"] = me.Did, ["tool"] = tool })["tool"]!;
-        bool Allowed(string text) => (bool)VouchTools.CheckTool(new JsonObject { ["tool"] = text, ["publishers"] = new JsonObject { [me.Did] = me.Did } })["allowed"]!;
+        var signed = (string)VouchTools.SignTool(new JsonObject { ["seedB64"] = me.SeedB64, ["did"] = me.Did, ["tool"] = tool, ["postQuantum"] = false })["tool"]!;
+        bool Allowed(string text) => (bool)VouchTools.CheckTool(new JsonObject { ["tool"] = text, ["publishers"] = new JsonObject { [me.Did] = me.Did }, ["requirePostQuantum"] = false })["allowed"]!;
         Assert.True(Allowed(signed));
         Assert.False(Allowed(signed.Replace("Reads.", "Sends.")));
         Assert.False(Allowed(tool));

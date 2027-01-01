@@ -11,6 +11,7 @@
 
 import { b64, toJsonText } from './core';
 import { requiresPostQuantum, signsPostQuantum } from './pq-defaults';
+import { pinMember, type RecordKeys } from './record-proofs';
 import { mldsaCheckKey, plain, strict, type Answer, type Params } from './records';
 
 /** The post-quantum members of a signing request. */
@@ -149,11 +150,15 @@ export async function verifyJustification(
   return strict('verifyJustification', { ...request, artifacts: Object.fromEntries(artifacts) });
 }
 
+/** An issuer's key, or both its keys, or null when you do not know it. */
+type IssuerKeys = string | RecordKeys | null | undefined;
+
 /**
  * Whether a chain of limited permissions allows an action: {chain, context,
  * now?, clockSkewSeconds?, rootIssuer? or trustedRoot?, maxCaveats?}. `keyOf`
- * gives an issuer's key (a Multikey, or null: a did:key then uses the key it
- * holds). `revoked` says whether a link id or a DID is revoked. A lookup that
+ * gives an issuer's two keys, `{ ed25519, mldsa }` (a did:key may leave out
+ * `ed25519`). An Ed25519 key alone checks links with one signature, with
+ * `requirePostQuantum: false`. `revoked` says whether a link id or a DID is revoked. A lookup that
  * fails refuses.
  *
  * @example
@@ -161,20 +166,21 @@ export async function verifyJustification(
  * import { generateIdentity, buildCapability, verifyCapability } from '@vouch-protocol-official/sdk';
  * const keys = await generateIdentity('agent.example');
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
- * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed, mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey };
  * const { document: link } = buildCapability({ signer, to: 'did:web:helper.example', attenuation: { action: ['pay'] }, validFrom: '2026-01-01T00:00:00Z', now: '2026-01-01T00:00:00Z' });
  * const request = { chain: [link], context: { action: 'pay' }, rootIssuer: signer.did, now: '2026-01-01T00:10:00Z' };
- * console.log((await verifyCapability(request, () => keys.publicKeyMultikey)).ok); // true
+ * console.log((await verifyCapability(request, () => ({ ed25519: keys.publicKeyMultikey, mldsa: mldsa.publicKey }))).ok); // true
  * ```
  */
 export async function verifyCapability(
   params: Params,
-  keyOf?: (did: string) => string | null | undefined | Promise<string | null | undefined>,
+  keyOf?: (did: string) => IssuerKeys | Promise<IssuerKeys>,
   revoked?: (id: string) => boolean | Promise<boolean>,
 ): Promise<Answer> {
   if ('answers' in params) throw new Error('the request holds a member this function fills in');
   const request: Params = { now: new Date().toISOString().replace(/\.\d+Z$/, 'Z'), ...params };
-  const keys = new Map<string, string | null | false>();
+  const keys = new Map<string, unknown>();
   const gone = new Map<string, boolean>();
   for (let round = 0; round < 4; round++) {
     const answers = { keys: Object.fromEntries(keys), revoked: Object.fromEntries(gone) };
@@ -183,7 +189,7 @@ export async function verifyCapability(
     if (!ask) return answer;
     for (const did of ask.keys ?? []) {
       try {
-        keys.set(did, (await keyOf?.(did)) || null);
+        keys.set(did, pinMember((await keyOf?.(did)) || null));
       } catch {
         keys.set(did, false);
       }
@@ -207,7 +213,8 @@ export async function verifyCapability(
  * import { generateIdentity, buildCapability } from '@vouch-protocol-official/sdk';
  * const keys = await generateIdentity('agent.example');
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
- * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed, mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey };
  * const { document: link } = buildCapability({ signer, to: 'did:web:helper.example', attenuation: { action: ['pay'] }, validFrom: '2026-01-01T00:00:00Z', now: '2026-01-01T00:00:00Z' });
  * ```
  */
@@ -237,7 +244,8 @@ export function evaluateCaveat(params: Params): Answer {
  * import { generateIdentity, buildCapability, chainCaveats } from '@vouch-protocol-official/sdk';
  * const keys = await generateIdentity('agent.example');
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
- * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed, mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey };
  * const { document: link } = buildCapability({ signer, to: 'did:web:helper.example', attenuation: { action: ['pay'] }, validFrom: '2026-01-01T00:00:00Z', now: '2026-01-01T00:00:00Z' });
  * console.log(chainCaveats({ chain: [link] }).caveats);
  * ```
@@ -254,7 +262,8 @@ export function chainCaveats(params: Params): Answer {
  * import { generateIdentity, commitIntent } from '@vouch-protocol-official/sdk';
  * const keys = await generateIdentity('agent.example');
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
- * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed, mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey };
  * const { document: intentCredential } = commitIntent({ signer, intent: { action: 'transfer_funds', target: 'acct:vendor-1' }, reversibilityClass: 'irreversible-financial', minSeconds: 3600, opensAt: '2026-01-01T00:00:00Z' });
  * ```
  */
@@ -270,9 +279,10 @@ export function commitIntent(params: Params): Answer {
  * import { generateIdentity, commitIntent, verifyIntent } from '@vouch-protocol-official/sdk';
  * const keys = await generateIdentity('agent.example');
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
- * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed, mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey };
  * const { document: intentCredential } = commitIntent({ signer, intent: { action: 'transfer_funds', target: 'acct:vendor-1' }, reversibilityClass: 'irreversible-financial', minSeconds: 3600, opensAt: '2026-01-01T00:00:00Z' });
- * console.log(verifyIntent({ credential: intentCredential, publicKey: keys.publicKeyMultikey }).ok); // true
+ * console.log(verifyIntent({ credential: intentCredential, publicKey: keys.publicKeyMultikey, mldsaPublicKey: mldsa.publicKey }).ok); // true
  * ```
  */
 export function verifyIntent(params: Params): Answer {
@@ -287,7 +297,8 @@ export function verifyIntent(params: Params): Answer {
  * import { generateIdentity, commitIntent, vetoIntent } from '@vouch-protocol-official/sdk';
  * const keys = await generateIdentity('agent.example');
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
- * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed, mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey };
  * const { document: intentCredential } = commitIntent({ signer, intent: { action: 'transfer_funds', target: 'acct:vendor-1' }, reversibilityClass: 'irreversible-financial', minSeconds: 3600, opensAt: '2026-01-01T00:00:00Z' });
  * const veto = vetoIntent({ signer, intentCredential, reason: 'wrong account', validFrom: '2026-01-01T00:10:00Z' });
  * ```
@@ -304,7 +315,8 @@ export function vetoIntent(params: Params): Answer {
  * import { generateIdentity, commitIntent, execute } from '@vouch-protocol-official/sdk';
  * const keys = await generateIdentity('agent.example');
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
- * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed, mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey };
  * const { document: intentCredential } = commitIntent({ signer, intent: { action: 'transfer_funds', target: 'acct:vendor-1' }, reversibilityClass: 'irreversible-financial', minSeconds: 3600, opensAt: '2026-01-01T00:00:00Z' });
  * const executed = execute({ signer, intentCredential, closedAt: '2026-01-01T01:00:00Z' });
  * ```
@@ -341,10 +353,11 @@ export interface ExecutionCheckKeys {
  * import { generateIdentity, commitIntent, execute, checkExecution } from '@vouch-protocol-official/sdk';
  * const keys = await generateIdentity('agent.example');
  * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
- * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const [mldsa] = keys.additionalKeys; // the ML-DSA key, for the second signature
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed, mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey };
  * const { document: intentCredential } = commitIntent({ signer, intent: { action: 'transfer_funds', target: 'acct:vendor-1' }, reversibilityClass: 'irreversible-financial', minSeconds: 3600, opensAt: '2026-01-01T00:00:00Z' });
  * const { document: executeCredential } = execute({ signer, intentCredential, closedAt: '2026-01-01T01:00:00Z' });
- * const answer = checkExecution({ executeCredential, intentCredential, executorPublicKey: keys.publicKeyMultikey, seenAt: '2026-01-01T00:00:00Z', now: '2026-01-01T01:00:00Z' });
+ * const answer = checkExecution({ executeCredential, intentCredential, executorPublicKey: keys.publicKeyMultikey, executorMldsaPublicKey: mldsa.publicKey, seenAt: '2026-01-01T00:00:00Z', now: '2026-01-01T01:00:00Z' });
  * console.log(answer.ok); // true
  * ```
  */

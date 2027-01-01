@@ -468,11 +468,15 @@ class TestAttribution:
         s.record_edit("a.py", "x = 1\n")
         manifest = attr.AttributionSession(d, signing=False).finalize({"a.py": "x = 1\n"}, signer)
         monkeypatch.setattr(attribution_cli, "_session_dir", lambda session=None: d)
-        pinned = attribution_cli._pinned_ai_key(types.SimpleNamespace(ai_key=None, session=None))
+        pinned, mldsa = attribution_cli._pinned_ai_key(
+            types.SimpleNamespace(ai_key=None, session=None)
+        )
+        assert mldsa is None  # this session signs with Ed25519 alone
         assert attr.verify_manifest(manifest, kp.public_key_jwk, pinned).ok
-        by_did = attribution_cli._pinned_ai_key(
+        by_did, none = attribution_cli._pinned_ai_key(
             types.SimpleNamespace(ai_key=s.ai_did, session=None)
         )
+        assert none is None
         assert attr.verify_manifest(manifest, kp.public_key_jwk, by_did).ok
 
     def test_hook_matcher_covers_shell_commands(self):

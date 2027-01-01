@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Callable, Dict, Mapping, Optional, Union
 
+from vouch.crypto import record_proofs
 from vouch.identity import root_of_trust
 from vouch.verifier import _coerce_ed25519_public_key
 
@@ -108,7 +109,7 @@ def build_robot_identity_credential(
         attributes=attributes,
         hardwareRootKeyMultibase=hardware_root_key_multibase,
     )
-    return root_of_trust._sign(
+    return record_proofs.sign_record(
         issuer_signer, credential, created=created, post_quantum=post_quantum
     )
 

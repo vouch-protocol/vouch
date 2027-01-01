@@ -201,7 +201,7 @@ vitals = HeartbeatVitals(
     clock=clock,
     interval_seconds=60,
     max_missed_intervals=2,
-    trusted_authorities=[treasury.did],
+    trusted_authorities={treasury.did: pins[treasury.did]},
 )
 active = sign_authority_state(treasury, 5, subject_did=agent.did, valid_from=clock())
 session = HeartbeatSession(subject_did=agent.did, signer=agent, authority_state=active)
@@ -219,7 +219,9 @@ def sensitive(state, last_seen_epoch=None):
     # The verifier checks the state attached to the call itself; it never
     # takes an epoch from the live pass.
     facts = AuthorityFacts(
-        state=state, trusted_authorities=[treasury.did], last_seen_epoch=last_seen_epoch
+        state=state,
+        trusted_authorities={treasury.did: pins[treasury.did]},
+        last_seen_epoch=last_seen_epoch,
     )
     return check_call(credential, live_pass, CONSEQUENCE_SENSITIVE, clock(), facts)
 
@@ -236,7 +238,7 @@ suspended = sign_authority_state(
     treasury, 6, status=STATUS_SUSPENDED, subject_did=agent.did, valid_from=clock()
 )
 ok, passport = verify_authority_state(
-    suspended, trusted_authorities=[treasury.did], at_time=clock()
+    suspended, trusted_authorities={treasury.did: pins[treasury.did]}, at_time=clock()
 )
 clock.advance(1)
 v = sensitive(active, passport.authority_epoch if ok else None)

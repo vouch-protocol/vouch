@@ -701,7 +701,8 @@ class HeartbeatVitals:
         same trusted authorities too.
       trusted_authorities: The authorities whose AuthorityState this
         vitals service takes, as {authority DID: key} (or a list of did:key
-        DIDs). A heartbeat's state counts only when it verifies under the key
+        DIDs). An authority signs its states with two keys, so give {"ed25519":
+        key, "mldsa": "u..."} as its key, or its own identity. A heartbeat's state counts only when it verifies under the key
         of the DID it names as its issuer. Its digest, epoch, status and
         issuer then go into the live pass, whose validUntil is capped by the
         state's. Records of the highest epoch per (issuer, subject) are kept
@@ -711,6 +712,8 @@ class HeartbeatVitals:
         refuses every live pass (`authority_status_not_active`).
       max_authority_state_seconds: The longest lifetime (validUntil minus
         validFrom) of a state this vitals service takes.
+      require_post_quantum_authority_states: A state needs both proofs. False
+        checks the Ed25519 proof alone, for an authority on an older version.
       is_revoked: Tells whether this server revoked a DID itself. What an
         authority it names signed is refused (`authority_revoked`), and what
         that authority said earlier does not count. It may raise
@@ -794,13 +797,16 @@ class HeartbeatVitals:
     # after the session that followed it showed its secret). Give a
     # JobFreezes with a file to keep them across restarts.
     job_freezes: Optional[JobFreezes] = field(default=None, repr=False)
+    require_post_quantum_authority_states: bool = True
     _job_sessions: Optional[Dict[str, List[str]]] = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
-        from vouch.status.authority import trusted_authority_keys
+        from vouch.crypto.record_proofs import check_rule
+        from vouch.status.authority import trusted_authority_pins
 
         try:
-            self._trusted = trusted_authority_keys(self.trusted_authorities)
+            self._trusted = trusted_authority_pins(self.trusted_authorities)
+            check_rule(self.require_post_quantum_authority_states)
         except ValueError as e:
             raise HeartbeatError(str(e)) from None
         if self.session_lineage not in LINEAGE_MODES:
@@ -1094,8 +1100,8 @@ class HeartbeatVitals:
             AUTHORITY_ISSUER_UNTRUSTED,
             AUTHORITY_STATE_MISSING,
             AuthorityStateError,
+            _checked_state,
             authority_state_digest,
-            verify_authority_state,
         )
 
         if not isinstance(state, dict) or not _fits(state, 2 * MAX_AUTHORITY_STATE_BYTES):
@@ -1112,11 +1118,15 @@ class HeartbeatVitals:
             return AUTHORITY_ISSUER_UNTRUSTED, None
         if self.is_revoked is not None and self.is_revoked(issuer):
             return "authority_revoked", None
-        ok, passport = verify_authority_state(
+        keys = self._trusted[issuer]
+        ok, passport = _checked_state(
             state,
-            trusted_authorities=self._trusted,
+            trusted_authorities={issuer: keys},
+            require_post_quantum=self.require_post_quantum_authority_states,
             at_time=now,
             clock_skew_seconds=min(self.max_clock_skew_seconds, 120),
+            option="require_post_quantum_authority_states=False "
+            "(vouch vitals --no-require-post-quantum-states)",
         )
         if not ok or passport is None:
             valid_until = state.get("validUntil")

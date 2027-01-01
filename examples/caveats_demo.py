@@ -24,17 +24,19 @@ from vouch.profiles.reasoning.caveats import (
 
 def main() -> None:
     store_kp = generate_identity(domain="store.example.com")
-    store = Signer(private_key=store_kp.private_key_jwk, did=store_kp.did)
+    store = Signer.from_keypair(store_kp)
     mgr_kp = generate_identity(domain="manager.example.com")
-    mgr = Signer(private_key=mgr_kp.private_key_jwk, did=mgr_kp.did)
+    mgr = Signer.from_keypair(mgr_kp)
     agent_kp = generate_identity(domain="refund-agent.example.com")
-    agent = Signer(private_key=agent_kp.private_key_jwk, did=agent_kp.did)
+    agent = Signer.from_keypair(agent_kp)
 
     keys = {
         store.get_did(): store_kp.public_key_jwk,
         mgr.get_did(): mgr_kp.public_key_jwk,
         agent.get_did(): agent_kp.public_key_jwk,
     }
+    # Every link carries two signatures, so the verifier has two keys for each signer.
+    ml_keys = {who.get_did(): who.public_key_mldsa_multikey() for who in (store, mgr, agent)}
 
     # store -> manager: may refund in the EU, but ONLY for shipped orders.
     link1 = build_capability(
@@ -63,7 +65,13 @@ def main() -> None:
     scope = {"action": "refund", "target": "store:eu", "resource": "usd:<=200"}
 
     def check(label, ctx):
-        r = verify_capability(chain, keys.get, {**scope, **ctx}, root_issuer=store.get_did())
+        r = verify_capability(
+            chain,
+            keys.get,
+            {**scope, **ctx},
+            root_issuer=store.get_did(),
+            mldsa_key_resolver=ml_keys.get,
+        )
         print(
             f"  {'ALLOW ' if r is None else 'DENY  '} {label}" + ("" if r is None else f"  -> {r}")
         )
@@ -80,6 +88,7 @@ def main() -> None:
         keys.get,
         {**scope, "amount": 120, "shipped": False, "hour": 11},
         root_issuer=store.get_did(),
+        mldsa_key_resolver=ml_keys.get,
     )
     print(f"  DENY   shortened chain -> {r}  (cannot shed an ancestor caveat)")
 

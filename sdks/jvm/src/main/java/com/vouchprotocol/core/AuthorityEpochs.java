@@ -14,6 +14,11 @@ import java.util.OptionalLong;
  * its trusted authorities publish. Give it to a guard with
  * {@code new Guard.Options().authorityEpochs(epochs)}: each grant of a chain
  * must then hold its delegate's current epoch.
+ *
+ * <p>A state carries two signatures, Ed25519 and ML-DSA, and both are checked
+ * (new in 5.1.0): give each authority's ML-DSA key with
+ * {@link #AuthorityEpochs(Map, Map)}. The forms with no ML-DSA keys refuse
+ * every state that has two signatures.
  */
 public final class AuthorityEpochs {
 
@@ -21,6 +26,7 @@ public final class AuthorityEpochs {
 
     private final Object trusted;
     private final Clock clock;
+    private final boolean requirePostQuantum;
     /** Subject DID, then authority DID: the highest epoch it said. */
     private final Map<String, Map<String, Long>> highest = new HashMap<>();
 
@@ -53,7 +59,50 @@ public final class AuthorityEpochs {
         this(Arrays.asList(trustedDidKeys));
     }
 
+    /**
+     * Trust these authorities, and check both signatures of their states (new in 5.1.0).
+     *
+     * @param trusted each authority's DID and its base64 Ed25519 key, or null for a did:key
+     * @param mldsaPublicKeys each authority's DID and its ML-DSA key, a "u" Multikey
+     * @throws IllegalArgumentException when a list is empty or cannot be used
+     */
+    public AuthorityEpochs(Map<String, String> trusted, Map<String, String> mldsaPublicKeys) {
+        this(trusted, mldsaPublicKeys, true);
+    }
+
+    /**
+     * {@link #AuthorityEpochs(Map, Map)}, with {@code requirePostQuantum} false to read states of 5.0.0,
+     * which have one signature.
+     *
+     * @param mldsaPublicKeys may then be null
+     */
+    public AuthorityEpochs(Map<String, String> trusted, Map<String, String> mldsaPublicKeys,
+            boolean requirePostQuantum) {
+        this(pins(trusted, mldsaPublicKeys), Clock.systemUTC(), requirePostQuantum);
+    }
+
+    private static Map<String, Object> pins(Map<String, String> trusted, Map<String, String> mldsaPublicKeys) {
+        Map<String, Object> pins = new LinkedHashMap<>(trusted);
+        if (mldsaPublicKeys == null) return pins;
+        mldsaPublicKeys.forEach((did, mldsa) -> {
+            if (!trusted.containsKey(did)) {
+                throw new IllegalArgumentException("mldsaPublicKeys names " + did + ", which is not trusted");
+            }
+            if (mldsa == null) return;
+            Map<String, Object> both = new LinkedHashMap<>();
+            both.put("ed25519", trusted.get(did));
+            both.put("mldsa", mldsa);
+            pins.put(did, both);
+        });
+        return pins;
+    }
+
     private AuthorityEpochs(Object trusted, Clock clock) {
+        this(trusted, clock, true);
+    }
+
+    private AuthorityEpochs(Object trusted, Clock clock, boolean requirePostQuantum) {
+        this.requirePostQuantum = requirePostQuantum;
         boolean empty = trusted instanceof Map ? ((Map<?, ?>) trusted).isEmpty() : ((List<?>) trusted).isEmpty();
         if (empty) {
             throw new IllegalArgumentException("trustedAuthorities is empty");
@@ -72,6 +121,7 @@ public final class AuthorityEpochs {
         request.put("trustedAuthorities", trusted);
         request.put("nowIso", clock.instant().truncatedTo(ChronoUnit.SECONDS).toString());
         request.put("clockSkewSeconds", 30);
+        request.put("requirePostQuantum", requirePostQuantum);
         return JsonReader.objectStrict(Vouch.verifyAuthorityStateBound(state, GuardNative.write(request)));
     }
 

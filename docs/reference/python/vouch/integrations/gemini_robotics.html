@@ -900,13 +900,14 @@ Live session only when this returns it.</p>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">signed_record</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">signed_record</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="o">*</span>, </span><span class="param"><span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#RobotTools.signed_record"></a>
     
-            <div class="docstring"><p>The whole audit trail, signed by the robot (a <code>VouchAuditTrailExport</code>).</p>
+            <div class="docstring"><p>The whole audit trail, signed by the robot (a <code>VouchAuditTrailExport</code>)
+with its two keys. <code>post_quantum=False</code> signs with the Ed25519 key alone.</p>
 </div>
 
 

@@ -109,10 +109,10 @@ class VouchDecisionTest {
         String request = "{\"issuerDid\":\"" + did + "\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\","
                 + "\"authorityEpoch\":3,\"status\":\"active\",\"validFrom\":\"2026-12-04T00:00:00Z\","
                 + "\"validUntil\":\"2026-12-04T01:00:00Z\",\"seed\":\"" + k.get("seed_b64") + "\",\"verificationMethod\":\""
-                + did + "#key-1\",\"created\":\"2026-12-04T00:00:00Z\"}";
+                + did + "#key-1\",\"created\":\"2026-12-04T00:00:00Z\",\"postQuantum\":false}";
         String state = Vouch.signAuthorityState(request);
         Map<String, Object> verdict = Json.parseObject(Vouch.authorityStateRules("{\"fn\":\"verify\",\"credential\":"
-                + Json.write(state) + ",\"publicKey\":\"" + k.get("public_b64") + "\",\"now\":\"2026-12-04T00:30:00Z\",\"clockSkewSeconds\":30}"));
+                + Json.write(state) + ",\"publicKey\":\"" + k.get("public_b64") + "\",\"now\":\"2026-12-04T00:30:00Z\",\"clockSkewSeconds\":30,\"requirePostQuantum\":false}"));
         assertEquals(Boolean.TRUE, verdict.get("valid"));
         assertThrows(Vouch.VouchException.class, () -> Vouch.signAuthorityState(request.replace("\"authorityEpoch\":3", "\"authorityEpoch\":-1")));
         assertNotNull(Json.parseObject(Vouch.livePassAuthorityProblem("{\"authorityStatus\":\"active\"}")).get("problem"));

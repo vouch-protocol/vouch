@@ -86,7 +86,8 @@ demonstrated capability instead.</p>
 to demonstrate. The candidate answers over its own protocol surface
 (<code><a href="#answer_integration_challenge">answer_integration_challenge()</a></code>) with an eddsa-jcs-2022 Verifiable
 Credential whose subject binds the nonce, the responder DID, and a digest of the
-probed artifact, signed by the key bound to the candidate's claimed DID. The
+probed artifact, signed by the key bound to the candidate's claimed DID (and,
+its ML-DSA key too, unless it says <code>post_quantum=False</code>). The
 authority verifies the response against the candidate's key
 (<code><a href="#verify_integration_response">verify_integration_response()</a></code>), confirms the nonce and DID, and, when an
 artifact was probed, recomputes and compares its digest.</p>
@@ -179,7 +180,7 @@ generated when none is supplied.</li>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">answer_integration_challenge</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">challenge</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">private_key</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">artifact</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">answer_integration_challenge</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">challenge</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">private_key</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">artifact</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa_keypair</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -199,6 +200,9 @@ artifact, signed by the key bound to the candidate's claimed DID.</p>
 <li><strong>did:</strong>  The candidate's claimed DID.</li>
 <li><strong>artifact:</strong>  Optional protocol artifact of the recognized type. Its
 multibase SHA-256 (over the JCS form) is bound into the response.</li>
+<li><strong>mldsa_keypair:</strong>  The candidate's ML-DSA key as raw (public, secret)
+bytes, as <code>KeyPair.mldsa_keypair()</code> gives it.</li>
+<li><strong>post_quantum:</strong>  False signs with the Ed25519 key alone.</li>
 </ul>
 
 <h6 id="returns">Returns:</h6>
@@ -214,7 +218,7 @@ multibase SHA-256 (over the JCS form) is bound into the response.</li>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_integration_response</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">response</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">challenge</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">artifact</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>:</span></span>
+        <span class="name">verify_integration_response</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">response</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">challenge</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">artifact</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>:</span></span>
 
         
     </div>
@@ -234,6 +238,11 @@ when an artifact is supplied, recomputes and compares its digest.</p>
 <li><strong>challenge:</strong>  The originating challenge.</li>
 <li><strong>public_key:</strong>  The candidate's public key (Multikey or JWK string).</li>
 <li><strong>artifact:</strong>  Optional probed artifact to recompute the digest against.</li>
+<li><strong>mldsa_public_key:</strong>  The candidate's ML-DSA key (raw bytes or a "u"
+Multikey), pinned or from its DID document. The response must
+carry both proofs.</li>
+<li><strong>require_post_quantum:</strong>  Both proofs are needed. False checks the
+Ed25519 one alone, for a record made with an older version.</li>
 </ul>
 
 <h6 id="returns">Returns:</h6>

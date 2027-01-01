@@ -36,10 +36,11 @@ final class LimitReputationTests: XCTestCase {
         for signer in [composed, decomposed] {
             keys[Array(signer.did.utf8)] = try Multikey.encodeEd25519Public(signer.publicKey)
         }
-        let ledger = ReputationLedger(resolver: { keys[Array($0.utf8)] })
+        // Another signer than an AgentIdentity signs with Ed25519 alone.
+        let ledger = ReputationLedger(resolver: { keys[Array($0.utf8)] }, requirePostQuantum: false)
         for signer in [composed, decomposed] {
             let receipt = try buildStateReceipt(
-                signer, agent: agent.did, interactionId: "i-1", action: "pay", result: "success")
+                signer, agent: agent.did, interactionId: "i-1", action: "pay", result: "success", postQuantum: false)
             XCTAssertTrue(try ledger.append(receipt))
         }
         XCTAssertEqual(try ledger.score(agent.did).count, 2)
@@ -51,7 +52,12 @@ final class LimitReputationTests: XCTestCase {
         XCTAssertGreaterThan(cases.count, 50)
         var stores: [String: MemoryLimitStore] = [:]
         for one in cases {
-            let request = try XCTUnwrap(one["request"])
+            // The shared records have the Ed25519 signature alone.
+            var request = try XCTUnwrap(one["request"])
+            let checks = ["reputation.verify", "reputation.admit", "reputation.score", "reputation.evaluate"]
+            if checks.contains(request["fn"]?.string ?? ""), request["requirePostQuantum"] == nil {
+                request = .object(try XCTUnwrap(request.members) + [Json.Member("requirePostQuantum", .bool(false))])
+            }
             let got: Json
             if let name = one["store"]?.string {
                 let store = stores[name] ?? MemoryLimitStore()
@@ -108,16 +114,23 @@ final class LimitReputationTests: XCTestCase {
         let partyKey = try Multikey.encodeEd25519Public(party.publicKey)
         let arbiterKey = try Multikey.encodeEd25519Public(arbiter.publicKey)
         let agentKey = try Multikey.encodeEd25519Public(agent.publicKey)
+        func mldsa(_ one: AgentIdentity) throws -> String {
+            try Multikey.encodeMldsaPublic(try XCTUnwrap(one.mldsaPublicKey))
+        }
+        let partyMldsa = try mldsa(party)
+        let arbiterMldsa = try mldsa(arbiter)
+        let agentMldsa = try mldsa(agent)
 
         let good = try buildStateReceipt(
             party, agent: agent.did, interactionId: "i-1", action: "pay", result: "success", slaMet: true)
         let penalty = try buildPenaltyReceipt(party, agent: agent.did, interactionId: "i-2", kind: "fraud")
-        XCTAssertTrue(try verifyStateReceipt(good, publicKey: partyKey, subject: agent.did).ok)
-        XCTAssertFalse(try verifyStateReceipt(good, publicKey: arbiterKey).ok)
-        XCTAssertTrue(try verifyPenaltyReceipt(penalty, publicKey: partyKey).ok)
-        XCTAssertFalse(try verifyStateReceipt(penalty, publicKey: partyKey).ok)
+        XCTAssertTrue(try verifyStateReceipt(good, publicKey: partyKey, subject: agent.did, mldsaPublicKey: partyMldsa).ok)
+        XCTAssertFalse(try verifyStateReceipt(good, publicKey: arbiterKey, mldsaPublicKey: arbiterMldsa).ok)
+        XCTAssertTrue(try verifyPenaltyReceipt(penalty, publicKey: partyKey, mldsaPublicKey: partyMldsa).ok)
+        XCTAssertFalse(try verifyStateReceipt(penalty, publicKey: partyKey, mldsaPublicKey: partyMldsa).ok)
 
-        let ledger = ReputationLedger(resolver: { $0 == party.did ? partyKey : nil })
+        let ledger = ReputationLedger(
+            resolver: { $0 == party.did ? partyKey : nil }, mldsaResolver: { $0 == party.did ? partyMldsa : nil })
         XCTAssertNil(try ledger.root(agent.did))
         XCTAssertTrue(try ledger.append(good))
         XCTAssertFalse(try ledger.append(good))
@@ -131,26 +144,26 @@ final class LimitReputationTests: XCTestCase {
         let root = try XCTUnwrap(ledger.root(agent.did))
 
         let dispute = try buildDispute(agent, receipt: penalty, reason: "not mine")
-        XCTAssertTrue(try verifyDispute(dispute, publicKey: agentKey).ok)
+        XCTAssertTrue(try verifyDispute(dispute, publicKey: agentKey, mldsaPublicKey: agentMldsa).ok)
         XCTAssertTrue(dispute.contains(try receiptDigest(penalty)))
         let resolution = try buildDisputeResolution(arbiter, dispute: dispute, upheld: true)
-        XCTAssertTrue(try verifyDisputeResolution(resolution, publicKey: arbiterKey).ok)
-        XCTAssertThrowsError(try ledger.applyResolution(resolution, arbiterPublicKey: partyKey))
-        XCTAssertTrue(try ledger.applyResolution(resolution, arbiterPublicKey: arbiterKey))
+        XCTAssertTrue(try verifyDisputeResolution(resolution, publicKey: arbiterKey, mldsaPublicKey: arbiterMldsa).ok)
+        XCTAssertThrowsError(try ledger.applyResolution(resolution, arbiterPublicKey: partyKey, arbiterMldsaPublicKey: arbiterMldsa))
+        XCTAssertTrue(try ledger.applyResolution(resolution, arbiterPublicKey: arbiterKey, arbiterMldsaPublicKey: arbiterMldsa))
         XCTAssertEqual(try ledger.receipts(agent.did), [good])
         XCTAssertGreaterThan(try ledger.score(agent.did).composite, before.composite)
         XCTAssertNotEqual(try ledger.root(agent.did), root)
 
         let snapshot = try ledger.snapshot(party, agent: agent.did, validSeconds: 600)
-        XCTAssertTrue(try verifyReputationCredential(snapshot, publicKey: partyKey, subject: agent.did).ok)
+        XCTAssertTrue(try verifyReputationCredential(snapshot, publicKey: partyKey, subject: agent.did, mldsaPublicKey: partyMldsa).ok)
         XCTAssertFalse(
-            try verifyReputationCredential(snapshot, publicKey: partyKey, at: Date(timeIntervalSinceNow: 3600)).ok)
+            try verifyReputationCredential(snapshot, publicKey: partyKey, at: Date(timeIntervalSinceNow: 3600), mldsaPublicKey: partyMldsa).ok)
         let score = try ledger.score(agent.did)
         let policy = ReputationPolicy(minComposite: 1)
         XCTAssertTrue(
-            try evaluateReputation(snapshot, policy, subject: agent.did, publicKey: partyKey).allowed)
-        XCTAssertFalse(try evaluateReputation(snapshot, policy, subject: party.did, publicKey: partyKey).allowed)
-        XCTAssertFalse(try evaluateReputation(snapshot, policy, subject: agent.did, publicKey: nil).allowed)
+            try evaluateReputation(snapshot, policy, subject: agent.did, publicKey: partyKey, mldsaPublicKey: partyMldsa).allowed)
+        XCTAssertFalse(try evaluateReputation(snapshot, policy, subject: party.did, publicKey: partyKey, mldsaPublicKey: partyMldsa).allowed)
+        XCTAssertFalse(try evaluateReputation(snapshot, policy, subject: agent.did, publicKey: nil, mldsaPublicKey: partyMldsa).allowed)
         XCTAssertFalse(
             try evaluateReputation(score, ReputationPolicy(minComposite: 101), subject: agent.did).allowed)
         XCTAssertNoThrow(try evaluateReputation(score, policyForStakes("low"), subject: agent.did))
@@ -159,8 +172,8 @@ final class LimitReputationTests: XCTestCase {
         let wanted = [ReputationPredicate("composite", ">=", 1)]
         let proof = try buildReputationProof(
             party, agent: agent.did, score: score, predicates: wanted, audience: "shop")
-        XCTAssertTrue(try verifyReputationProof(proof, publicKey: partyKey, require: wanted, audience: "shop").ok)
-        XCTAssertFalse(try verifyReputationProof(proof, publicKey: partyKey, audience: "bank").ok)
+        XCTAssertTrue(try verifyReputationProof(proof, publicKey: partyKey, require: wanted, audience: "shop", mldsaPublicKey: partyMldsa).ok)
+        XCTAssertFalse(try verifyReputationProof(proof, publicKey: partyKey, audience: "bank", mldsaPublicKey: partyMldsa).ok)
         XCTAssertFalse(
             try verifyReputationProof(
                 proof, publicKey: partyKey, require: [ReputationPredicate("composite", ">=", 99)]
@@ -177,6 +190,10 @@ final class LimitReputationTests: XCTestCase {
             bank.did: try Multikey.encodeEd25519Public(bank.publicKey),
             shop.did: try Multikey.encodeEd25519Public(shop.publicKey),
         ]
+        var mldsaKeys: [String: String] = [:]
+        for one in [bank, shop, arbiter] {
+            mldsaKeys[one.did] = try Multikey.encodeMldsaPublic(try XCTUnwrap(one.mldsaPublicKey))
+        }
         let receipt = { (by: AgentIdentity, interaction: String) in
             try buildStateReceipt(by, agent: agent, interactionId: interaction, action: "pay", result: "failure")
         }
@@ -187,7 +204,7 @@ final class LimitReputationTests: XCTestCase {
         XCTAssertNotEqual(again, original)
         let other = try receipt(bank, "i-2")
         let elsewhere = try receipt(shop, "i-1")
-        let ledger = ReputationLedger(resolver: { keys[$0] })
+        let ledger = ReputationLedger(resolver: { keys[$0] }, mldsaResolver: { mldsaKeys[$0] })
         for one in [again, other, elsewhere] { XCTAssertTrue(try ledger.append(one)) }
         XCTAssertEqual(try ledger.count(agent), 3)
         let arbiterKey = try Multikey.encodeEd25519Public(arbiter.publicKey)

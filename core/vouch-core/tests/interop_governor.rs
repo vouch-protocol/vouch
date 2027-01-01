@@ -5,6 +5,8 @@
 
 #![cfg(feature = "std")]
 
+mod common;
+use common::ed25519_only;
 use std::collections::{HashMap, HashSet};
 
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -18,7 +20,7 @@ fn vector() -> Value {
 }
 
 fn rule(request: Value) -> Value {
-    rules_json(&request).unwrap_or_else(|e| panic!("{}: {e}", request["fn"]))
+    rules_json(&ed25519_only(&request)).unwrap_or_else(|e| panic!("{}: {e}", request["fn"]))
 }
 
 fn key_of(vector: &Value, name: &str) -> SigningKey {
@@ -330,9 +332,11 @@ impl Governor<'_> {
             _ => {}
         }
         let key = key_of(self.v, "governor").verifying_key().to_bytes();
-        let ok = vouch_core::authority_state::verify(
+        let ok = vouch_core::authority_state::verify_with(
             &state,
             &key,
+            // The state in this file has the Ed25519 signature alone.
+            vouch_core::record_proof::SecondProof::Skipped.with_key(None),
             state["validFrom"].as_str().unwrap(),
             30,
         )

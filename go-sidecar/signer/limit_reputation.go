@@ -7,6 +7,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pqdefault"
 )
 
 // Reputation (new in sidecar 1.0.0), as vouch.profiles.reputation does it
@@ -115,7 +117,7 @@ func (e *ReputationEngine) change(op, did string, amount *float64) (ReputationSc
 // ---------------------------------------------------------------------------
 
 // signedReputation is the record a rule makes, signed by issuer.
-func signedReputation(issuer *Signer, name string, request map[string]any, now time.Time) (map[string]any, error) {
+func signedReputation(issuer *Signer, name string, request map[string]any, now time.Time, postQuantum *bool) (map[string]any, error) {
 	if issuer == nil {
 		return nil, errors.New("vouch: a signed record needs the signer of its issuer")
 	}
@@ -131,7 +133,10 @@ func signedReputation(issuer *Signer, name string, request map[string]any, now t
 	if err := limitsCall(request, &built); err != nil {
 		return nil, err
 	}
-	return built.Credential, issuer.signRecord(built.Credential, "", now)
+	if err := issuer.signRecordWith(built.Credential, postQuantum, now); err != nil {
+		return nil, err
+	}
+	return built.Credential, nil
 }
 
 // StateReceiptOptions describe one interaction.
@@ -144,6 +149,9 @@ type StateReceiptOptions struct {
 	SLAMet       *bool
 	CredentialID string
 	Now          time.Time
+	// PostQuantum is as in RecordSigning: nil, the default, signs with both
+	// keys (new in 5.1.0).
+	PostQuantum *bool
 }
 
 // BuildStateReceipt is a signed receipt for one interaction.
@@ -156,7 +164,7 @@ func BuildStateReceipt(relyingParty *Signer, opts StateReceiptOptions) (map[stri
 		request["slaMet"] = *opts.SLAMet
 	}
 	optional(request, "credentialId", opts.CredentialID)
-	return signedReputation(relyingParty, "receipt", request, opts.Now)
+	return signedReputation(relyingParty, "receipt", request, opts.Now, opts.PostQuantum)
 }
 
 // PenaltyReceiptOptions describe one penalty.
@@ -168,6 +176,9 @@ type PenaltyReceiptOptions struct {
 	Dimension     string
 	CredentialID  string
 	Now           time.Time
+	// PostQuantum is as in RecordSigning: nil, the default, signs with both
+	// keys (new in 5.1.0).
+	PostQuantum *bool
 }
 
 // BuildPenaltyReceipt is a signed receipt for a penalty.
@@ -181,7 +192,7 @@ func BuildPenaltyReceipt(authority *Signer, opts PenaltyReceiptOptions) (map[str
 	}
 	optional(request, "dimension", opts.Dimension)
 	optional(request, "credentialId", opts.CredentialID)
-	return signedReputation(authority, "receipt", request, opts.Now)
+	return signedReputation(authority, "receipt", request, opts.Now, opts.PostQuantum)
 }
 
 // ReceiptDigest is a receipt's content digest: its canonical form without the
@@ -201,17 +212,17 @@ func ReceiptDigest(receipt map[string]any) (string, error) {
 
 // BuildDispute is a signed dispute of a receipt (a map, or its JSON text).
 // The zero now is the current time.
-func BuildDispute(challenger *Signer, receipt any, reason string, now time.Time) (map[string]any, error) {
+func BuildDispute(challenger *Signer, receipt any, reason string, now time.Time, options ...RecordSigning) (map[string]any, error) {
 	return signedReputation(challenger, "dispute",
-		map[string]any{"receipt": limitText(receipt), "reason": reason}, now)
+		map[string]any{"receipt": limitText(receipt), "reason": reason}, now, given(options).PostQuantum)
 }
 
 // BuildDisputeResolution is an arbiter's signed answer to a dispute.
 // rationale may be empty.
-func BuildDisputeResolution(arbiter *Signer, dispute any, upheld bool, rationale string, now time.Time) (map[string]any, error) {
+func BuildDisputeResolution(arbiter *Signer, dispute any, upheld bool, rationale string, now time.Time, options ...RecordSigning) (map[string]any, error) {
 	request := map[string]any{"dispute": limitText(dispute), "upheld": upheld}
 	optional(request, "rationale", rationale)
-	return signedReputation(arbiter, "resolution", request, now)
+	return signedReputation(arbiter, "resolution", request, now, given(options).PostQuantum)
 }
 
 // ReputationCredentialOptions describe a signed score at one moment.
@@ -224,6 +235,9 @@ type ReputationCredentialOptions struct {
 	ValidSeconds int
 	CredentialID string
 	Now          time.Time
+	// PostQuantum is as in RecordSigning: nil, the default, signs with both
+	// keys (new in 5.1.0).
+	PostQuantum *bool
 }
 
 // BuildReputationCredential is a signed score.
@@ -237,7 +251,7 @@ func BuildReputationCredential(issuer *Signer, opts ReputationCredentialOptions)
 		request["validSeconds"] = opts.ValidSeconds
 	}
 	optional(request, "credentialId", opts.CredentialID)
-	return signedReputation(issuer, "snapshot", request, opts.Now)
+	return signedReputation(issuer, "snapshot", request, opts.Now, opts.PostQuantum)
 }
 
 // ScorePredicate is one thing a proof says about a score.
@@ -258,6 +272,9 @@ type ReputationProofOptions struct {
 	ValidSeconds int
 	CredentialID string
 	Now          time.Time
+	// PostQuantum is as in RecordSigning: nil, the default, signs with both
+	// keys (new in 5.1.0).
+	PostQuantum *bool
 }
 
 // BuildReputationProof is a signed proof that says whether each predicate
@@ -270,7 +287,7 @@ func BuildReputationProof(issuer *Signer, opts ReputationProofOptions) (map[stri
 		request["validSeconds"] = opts.ValidSeconds
 	}
 	optional(request, "credentialId", opts.CredentialID)
-	return signedReputation(issuer, "proof", request, opts.Now)
+	return signedReputation(issuer, "proof", request, opts.Now, opts.PostQuantum)
 }
 
 // ReputationPointer says where an agent publishes its receipts. registry is
@@ -305,12 +322,16 @@ type VerifyRecordOptions struct {
 	Require  []ScorePredicate
 	Audience string
 	At       time.Time
+	// RecordChecking checks the record's second signature: give the issuer's
+	// ML-DSA key (new in 5.1.0).
+	RecordChecking
 }
 
-func verifyRecord(kind string, record, publicKey any, more map[string]any) (RecordCheck, error) {
+func verifyRecord(kind string, record, publicKey any, more map[string]any, checking RecordChecking) (RecordCheck, error) {
 	request := map[string]any{
 		"fn": "reputation.verify", "type": kind, "record": limitText(record), "publicKey": budgetKey(publicKey),
 	}
+	checking.members(request)
 	for name, value := range more {
 		request[name] = value
 	}
@@ -322,23 +343,23 @@ func verifyRecord(kind string, record, publicKey any, more map[string]any) (Reco
 }
 
 // VerifyStateReceipt checks a receipt's proof and subject.
-func VerifyStateReceipt(receipt, publicKey any) (RecordCheck, error) {
-	return verifyRecord("state", receipt, publicKey, nil)
+func VerifyStateReceipt(receipt, publicKey any, options ...RecordChecking) (RecordCheck, error) {
+	return verifyRecord("state", receipt, publicKey, nil, given(options))
 }
 
 // VerifyPenaltyReceipt checks a penalty receipt.
-func VerifyPenaltyReceipt(receipt, publicKey any) (RecordCheck, error) {
-	return verifyRecord("penalty", receipt, publicKey, nil)
+func VerifyPenaltyReceipt(receipt, publicKey any, options ...RecordChecking) (RecordCheck, error) {
+	return verifyRecord("penalty", receipt, publicKey, nil, given(options))
 }
 
 // VerifyDispute checks a dispute.
-func VerifyDispute(dispute, publicKey any) (RecordCheck, error) {
-	return verifyRecord("dispute", dispute, publicKey, nil)
+func VerifyDispute(dispute, publicKey any, options ...RecordChecking) (RecordCheck, error) {
+	return verifyRecord("dispute", dispute, publicKey, nil, given(options))
 }
 
 // VerifyDisputeResolution checks an arbiter's resolution.
-func VerifyDisputeResolution(resolution, publicKey any) (RecordCheck, error) {
-	return verifyRecord("resolution", resolution, publicKey, nil)
+func VerifyDisputeResolution(resolution, publicKey any, options ...RecordChecking) (RecordCheck, error) {
+	return verifyRecord("resolution", resolution, publicKey, nil, given(options))
 }
 
 // VerifyReputationCredential checks a signed score and its dates. Only
@@ -346,7 +367,7 @@ func VerifyDisputeResolution(resolution, publicKey any) (RecordCheck, error) {
 func VerifyReputationCredential(credential, publicKey any, opts VerifyRecordOptions) (RecordCheck, error) {
 	more := map[string]any{"at": nowOr(opts.At)}
 	optional(more, "subject", opts.Subject)
-	return verifyRecord("snapshot", credential, publicKey, more)
+	return verifyRecord("snapshot", credential, publicKey, more, opts.RecordChecking)
 }
 
 // VerifyReputationProof checks a proof of a score.
@@ -357,7 +378,7 @@ func VerifyReputationProof(proof, publicKey any, opts VerifyRecordOptions) (Reco
 	if len(opts.Require) > 0 {
 		more["require"] = opts.Require
 	}
-	return verifyRecord("proof", proof, publicKey, more)
+	return verifyRecord("proof", proof, publicKey, more, opts.RecordChecking)
 }
 
 // ---------------------------------------------------------------------------
@@ -387,6 +408,9 @@ type ReputationValue struct {
 	// yourself. Nothing signs it, so never fill it from what someone else
 	// sent.
 	Computed map[string]any
+	// RecordChecking checks the snapshot's second signature: give the
+	// issuer's ML-DSA key (new in 5.1.0).
+	RecordChecking
 }
 
 // ReputationDecision says whether a score is good enough.
@@ -418,6 +442,7 @@ func EvaluateReputation(value ReputationValue, policy ReputationPolicy, subject 
 	if value.Snapshot != nil {
 		request["snapshot"] = limitText(value.Snapshot)
 		request["publicKey"] = budgetKey(value.PublicKey)
+		value.RecordChecking.members(request)
 	}
 	if value.Computed != nil {
 		request["computedScore"] = value.Computed
@@ -455,6 +480,13 @@ type ScoreOptions struct {
 	Span          *float64
 	TypeWeights   map[string]float64
 	IssuerWeights map[string]float64
+	// MLDSAKeyOf gives an issuer's ML-DSA public key (see RecordChecking), or
+	// nil when you do not know it: a receipt needs both signatures (new in
+	// 5.1.0).
+	MLDSAKeyOf func(did string) any
+	// RequirePostQuantum nil, the default, means true. Bool(false) also
+	// counts receipts with one signature, made with 5.0.0 or older.
+	RequirePostQuantum *bool
 }
 
 // ReputationLedger holds verified receipts in memory, each counted once. It
@@ -500,6 +532,14 @@ func (l *ReputationLedger) key(issuer string) any {
 	return budgetKey(l.keyOf(issuer))
 }
 
+func (l *ReputationLedger) checking(issuer string) RecordChecking {
+	out := RecordChecking{RequirePostQuantum: l.options.RequirePostQuantum}
+	if issuer != "" && l.options.MLDSAKeyOf != nil {
+		out.MLDSAPublicKey = l.options.MLDSAKeyOf(issuer)
+	}
+	return out
+}
+
 // Append verifies and admits a receipt (a map, or its JSON text). False when
 // the ledger already holds it. A *LimitRefusedError says why it cannot be
 // admitted.
@@ -514,7 +554,9 @@ func (l *ReputationLedger) Append(receipt any) (bool, error) {
 		WholeDigest string   `json:"wholeDigest"`
 		IDKey       any      `json:"idKey"`
 	}
-	request := map[string]any{"fn": "reputation.admit", "receipt": text, "publicKey": l.key(issuerOfText(text))}
+	issuer := issuerOfText(text)
+	request := map[string]any{"fn": "reputation.admit", "receipt": text, "publicKey": l.key(issuer)}
+	l.checking(issuer).members(request)
 	if err := limitsCall(request, &admitted); err != nil {
 		return false, err
 	}
@@ -561,10 +603,13 @@ func (l *ReputationLedger) Score(agent string, at time.Time) (map[string]any, er
 	held := slices.Clone(l.receipts[agent])
 	ids, digests, claims := keysOf(l.excludedIDs), keysOf(l.excludedDigests), keysOf(l.excludedClaims)
 	l.mu.Unlock()
-	keys, texts := map[string]any{}, []string{}
+	keys, mldsaKeys, texts := map[string]any{}, map[string]any{}, []string{}
 	for _, receipt := range held {
 		if key := l.key(receipt.issuer); key != nil {
 			keys[receipt.issuer] = key
+		}
+		if key := mldsaKey(l.checking(receipt.issuer).MLDSAPublicKey); key != nil {
+			mldsaKeys[receipt.issuer] = key
 		}
 		texts = append(texts, receipt.text)
 	}
@@ -572,7 +617,8 @@ func (l *ReputationLedger) Score(agent string, at time.Time) (map[string]any, er
 		at = l.options.At
 	}
 	request := map[string]any{
-		"fn": "reputation.score", "agent": agent, "receipts": texts, "publicKeys": keys, "at": nowOr(at),
+		"fn": "reputation.score", "agent": agent, "receipts": texts, "publicKeys": keys, "mldsaPublicKeys": mldsaKeys,
+		"requirePostQuantum": pqdefault.Resolve(l.options.RequirePostQuantum), "at": nowOr(at),
 		"excludedIds": ids, "excludedDigests": digests, "excludedClaims": claims,
 	}
 	for name, value := range map[string]*float64{
@@ -645,8 +691,8 @@ func (l *ReputationLedger) ExcludeDigest(digest string) {
 // ApplyResolution checks an arbiter's resolution and, when it upholds the
 // dispute, leaves the receipt out. True when one the ledger holds was left
 // out.
-func (l *ReputationLedger) ApplyResolution(resolution, arbiterPublicKey any) (bool, error) {
-	check, err := VerifyDisputeResolution(resolution, arbiterPublicKey)
+func (l *ReputationLedger) ApplyResolution(resolution, arbiterPublicKey any, options ...RecordChecking) (bool, error) {
+	check, err := VerifyDisputeResolution(resolution, arbiterPublicKey, options...)
 	if err != nil {
 		return false, err
 	}
@@ -688,7 +734,7 @@ func (l *ReputationLedger) ApplyResolution(resolution, arbiterPublicKey any) (bo
 
 // Snapshot is a signed score of the agent as the ledger has it now. The zero
 // at is the current time; validSeconds may be 0 for no end.
-func (l *ReputationLedger) Snapshot(issuer *Signer, agent string, at time.Time, validSeconds int) (map[string]any, error) {
+func (l *ReputationLedger) Snapshot(issuer *Signer, agent string, at time.Time, validSeconds int, options ...RecordSigning) (map[string]any, error) {
 	score, err := l.Score(agent, at)
 	if err != nil {
 		return nil, err
@@ -701,6 +747,6 @@ func (l *ReputationLedger) Snapshot(issuer *Signer, agent string, at time.Time, 
 	root, _ := score["evidenceRoot"].(string)
 	return BuildReputationCredential(issuer, ReputationCredentialOptions{
 		Agent: agent, Score: value, EvidenceRoot: root, ReceiptCount: &count,
-		ValidSeconds: validSeconds, Now: at,
+		ValidSeconds: validSeconds, Now: at, PostQuantum: given(options).PostQuantum,
 	})
 }

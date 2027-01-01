@@ -1109,6 +1109,7 @@ Each of these checks something specific. For each one, here's whom you trust and
   - Audio signing needs a certificate chain and an Ed25519 key. `AudioVerifier` reads the embedded manifest and reports `signer_did` only when a credential ties the identity to the manifest.
 - **Native media signatures** (`vouch media sign`).
   - The signer's key is checked against the DID the record names, and every field the verifier shows is signed.
+  - The record has two signatures, Ed25519 and ML-DSA, and a check needs both. For a `did:key` signer, give the second key: `vouch media verify IMAGE --mldsa-key DID=KEY`. Add `--no-require-post-quantum` to read a record made with an older version.
   - Record version 3.2 is current: it covers the whole file.
   - Versions 3.1 and 3.0 still verify, with a warning. `vouch media verify IMAGE --min-version 3.2` accepts only records that cover the whole file.
 - **The media server** (`vouch media serve`, from `vouch.servers.media`).

@@ -36,7 +36,8 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple, Union
 
 from jwcrypto.common import base64url_decode
 
-from vouch.crypto import data_integrity, data_integrity_hybrid, multikey
+from vouch.crypto import multikey
+from vouch.crypto.record_proofs import sign_record
 from vouch import timefmt
 from vouch.keys import KeyPair, generate_identity
 from vouch.signer import Signer
@@ -185,7 +186,7 @@ def build_root_of_trust(
         name=name,
         scope=scope,
     )
-    return _sign(root_signer, credential, created=created, post_quantum=post_quantum)
+    return sign_record(root_signer, credential, created=created, post_quantum=post_quantum)
 
 
 def build_recognized_issuer(
@@ -233,7 +234,7 @@ def build_recognized_issuer(
             else recognized_actions
         ),
     )
-    return _sign(root_signer, credential, created=created, post_quantum=post_quantum)
+    return sign_record(root_signer, credential, created=created, post_quantum=post_quantum)
 
 
 def build_agent_identity_credential(
@@ -281,7 +282,7 @@ def build_agent_identity_credential(
         subjectDid=subject_did,
         attributes=attributes,
     )
-    return _sign(issuer_signer, credential, created=created, post_quantum=post_quantum)
+    return sign_record(issuer_signer, credential, created=created, post_quantum=post_quantum)
 
 
 # ---------------------------------------------------------------------------
@@ -824,59 +825,6 @@ def _build(
         return _corecall.call("root_of_trust_rules", request)["credential"]
     except _corecall.CoreError as exc:
         raise ValueError(_corecall.message(exc)) from None
-
-
-def _sign(
-    signer: Signer,
-    credential: Dict[str, Any],
-    *,
-    created: Optional[datetime] = None,
-    post_quantum: bool = True,
-) -> Dict[str, Any]:
-    """Sign a trust credential with ``signer``: two proofs, Ed25519
-    (eddsa-jcs-2022) and ML-DSA, or with ``post_quantum=False`` the Ed25519
-    proof alone.
-
-    The Ed25519 proof works with in-process signers (raw Ed25519 key) and
-    backend signers (a sign-callback whose key lives outside the process). The
-    ML-DSA proof needs the keys in this process. ``created`` overrides the
-    proof timestamp, which is used to produce reproducible test vectors.
-
-    Raises:
-      ValueError: ``post_quantum`` is not True or False; or it is True and the
-        signer holds no ML-DSA key, or its key is held elsewhere. The message
-        says to add a key or sign with post_quantum=False.
-    """
-    if post_quantum is not True and post_quantum is not False:
-        raise ValueError("post_quantum is True or False")
-    if post_quantum:
-        if getattr(signer, "_raw_priv", None) is None:
-            if getattr(signer, "_sign_func", None) is not None:
-                raise ValueError(
-                    f"the key of {signer.did} is held elsewhere, so this identity signs with "
-                    "the Ed25519 key alone: sign with post_quantum=False"
-                )
-            raise ValueError("signer cannot sign: no private key or sign callback available")
-        signer._ensure_mldsa_keypair()  # no key: says how to add one, or to opt out
-        return data_integrity_hybrid.sign_proof_set(
-            credential,
-            ed25519_private_key=signer._raw_priv,
-            ed25519_verification_method=signer.verification_method_id(),
-            mldsa_secret_key=signer._mldsa_secret,
-            mldsa_verification_method=signer.mldsa_verification_method_id(),
-            created=created,
-        )
-    if getattr(signer, "_raw_priv", None) is not None:
-        key = signer._raw_priv
-    elif getattr(signer, "_sign_func", None) is not None:
-        key = signer._sign_func
-    else:
-        raise ValueError("signer cannot sign: no private key or sign callback available")
-    credential = dict(credential)
-    credential["proof"] = data_integrity.build_proof(
-        credential, key, signer.verification_method_id(), created=created
-    )
-    return credential
 
 
 def _resolve_key(
