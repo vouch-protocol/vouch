@@ -17,6 +17,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import textwrap
 import threading
 from typing import Any, Dict, List, Optional
@@ -30,9 +31,16 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def _run_python(code: str, home: Any, **env: str) -> str:
-    """Run ``code`` in a new Python process, and give back what it prints."""
+    """Run ``code`` in a new Python process, and give back what it prints.
+    The code goes in a file first, as a program's own code does: AutoGen reads
+    the source of a tool's function to save it, and Python keeps no source for
+    code given with ``-c`` before Python 3.13."""
+    with tempfile.NamedTemporaryFile(
+        "w", suffix=".py", prefix="child_", dir=str(home), delete=False
+    ) as script:
+        script.write(textwrap.dedent(code))
     done = subprocess.run(
-        [sys.executable, "-B", "-c", textwrap.dedent(code)],
+        [sys.executable, "-B", script.name],
         cwd=_ROOT,
         env={
             **os.environ,

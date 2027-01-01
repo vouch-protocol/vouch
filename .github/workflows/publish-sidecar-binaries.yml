@@ -5,8 +5,9 @@
 # so `go install` cannot build it: each binary is built here, on a runner for
 # its platform, from the core's static library for that platform.
 #
-# A pull request that touches the sidecar or the core builds every binary
-# without publishing. A tag like `sidecar-v0.5.0` builds them, writes
+# A pull request that touches the sidecar or the core builds the Linux and
+# Windows binaries without publishing; the macOS ones wait for a tag or a
+# manual run. A tag like `sidecar-v0.5.0` builds them, writes
 # SHA256SUMS, attests their build provenance and attaches all of it to the
 # release for that tag. `vouch sidecar` (Python) and `vouch-sidecar-ts`
 # (TypeScript) download the binary for their platform from there and check it
@@ -25,7 +26,8 @@ on:
       - ".github/workflows/publish-sidecar-binaries.yml"
       - ".github/actions/**"
       - "!**/*.md"
-  # On main it checks the same files and fills the build cache pull requests read.
+  # On main it checks the same files (Linux and Windows only) and fills the
+  # build cache pull requests read.
   push:
     branches: [main]
     paths:
@@ -52,34 +54,24 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # Linux binaries are built on Ubuntu 22.04 so they run on any
-          # distribution with glibc 2.35 or later.
-          - platform: linux-amd64
-            os: ubuntu-22.04
-            goarch: amd64
-            run: true
-          - platform: linux-arm64
-            os: ubuntu-22.04-arm
-            goarch: arm64
-            run: true
-          # The same macOS runner then cross-compiles the Intel Mac binary
-          # (darwin-amd64) with an explicit Rust target; Go passes -arch
-          # x86_64 to clang for GOARCH=amd64. Few macOS runners can run at
-          # once, so both macOS binaries share one.
-          - platform: darwin-arm64
-            os: macos-latest
-            goarch: arm64
-            run: true
-            intel-target: x86_64-apple-darwin
-          # cgo on Windows uses the MinGW toolchain, so the core is built for
-          # the GNU target (a libvouch_core_uniffi.a the MinGW linker reads).
-          - platform: windows-amd64
-            os: windows-latest
-            target: x86_64-pc-windows-gnu
-            goarch: amd64
-            exe: .exe
-            run: true
+        # Linux binaries are built on Ubuntu 22.04 so they run on any
+        # distribution with glibc 2.35 or later.
+        #
+        # cgo on Windows uses the MinGW toolchain, so the core is built for
+        # the GNU target (a libvouch_core_uniffi.a the MinGW linker reads).
+        #
+        # The macOS row (darwin-arm64) is added only on sidecar-v* tags and
+        # manual runs, because pull requests and main pushes kept waiting on
+        # scarce macOS runners. The same macOS runner then cross-compiles the
+        # Intel Mac binary (darwin-amd64) with an explicit Rust target; Go
+        # passes -arch x86_64 to clang for GOARCH=amd64. Few macOS runners can
+        # run at once, so both macOS binaries share one.
+        include: >-
+          ${{ fromJSON(format('[{0},{1},{2}{3}]',
+          '{"platform":"linux-amd64","os":"ubuntu-22.04","goarch":"amd64","run":true}',
+          '{"platform":"linux-arm64","os":"ubuntu-22.04-arm","goarch":"arm64","run":true}',
+          '{"platform":"windows-amd64","os":"windows-latest","target":"x86_64-pc-windows-gnu","goarch":"amd64","exe":".exe","run":true}',
+          (startsWith(github.ref, 'refs/tags/sidecar-v') || github.event_name == 'workflow_dispatch') && ',{"platform":"darwin-arm64","os":"macos-latest","goarch":"arm64","run":true,"intel-target":"x86_64-apple-darwin"}' || '')) }}
     runs-on: ${{ matrix.os }}
     env:
       ASSET: vouch-sidecar-${{ matrix.platform }}${{ matrix.exe }}
