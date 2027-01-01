@@ -422,6 +422,28 @@ server.Trust(partnerDid, partnerPublicKeyB64, partnerMldsaPublicKeyB64);
 - Reasoned actions and escrow receipts carry the same two proofs. To sign one, give `mldsaSecretKey` and `mldsaPublicKey` beside the seed, or `"postQuantum": false`. To check one, give the signer's ML-DSA Multikey as `mldsaPublicKey` (the escrow's as `escrowMldsaPublicKey`), or `"requirePostQuantum": false` to accept the Ed25519 proof alone.
 - An ML-DSA key is written as a Multikey that starts with "u". The older "z" form is refused.
 
+## Signed records carry both signatures (new in 5.1.0)
+
+Budgets, reputation records, task grants, decision records, audit exports and
+the other signed records carry two signatures, one made with the Ed25519 key
+and one with the ML-DSA key. Signing does both, and a check asks for both. Give
+the check the signer's two public keys, from a place you trust.
+
+```csharp
+using System;
+using VouchProtocol.Core;
+
+var bank = AgentIdentity.Create();
+string key = Multikey.EncodeEd25519Public(Convert.FromBase64String(bank.PublicKeyB64));
+string mldsaKey = Multikey.EncodeMldsaPublic(Convert.FromBase64String(bank.MldsaPublicKeyB64!));
+
+string receipt = Reputation.BuildStateReceipt(bank, "did:web:agent.example", "order-1", "pay", "success");
+Console.WriteLine(Reputation.VerifyStateReceipt(receipt, key, mldsaKey).Allowed);   // True
+```
+
+- A signer with no ML-DSA key, or with its key held elsewhere, is refused. `vouch init --add-post-quantum-key` adds a key. `postQuantum: false` (or `PostQuantum = false` in the options) signs with the Ed25519 key alone.
+- To read records made with 5.0.0 or older, which carry one signature, pass `requirePostQuantum: false` to the check.
+
 ## Audit trail, history and actions that wait (new in 5.0.0)
 
 Keep a log where a changed or missing line shows, look back at what an agent
@@ -435,6 +457,7 @@ using VouchProtocol.Core;
 var trail = new AuditTrail("audit.jsonl");
 trail.Append("pay", "did:web:agent.example", "invoice-7");
 Console.WriteLine(trail.Verify()); // {"ok":true, ...}
+// A signed head carries two signatures: pass its signer's mldsaPublicKey with publicKey.
 ```
 
 ## Everything else, with examples
@@ -542,7 +565,9 @@ var gate = new Guard(rules, new GuardOptions
 {
     ReplayStore = new MemoryReplayStore(),         // share one store between servers
     RevocationRegistry = registry.IsRevoked,
-    AuthorityEpochs = new AuthorityEpochs("[\"" + authority.Did + "\"]"),   // grant epochs from this authority
+    // grant epochs from this authority, pinned by both of its keys
+    AuthorityEpochs = new AuthorityEpochs("{\"" + authority.Did + "\":{\"ed25519\":\"" + authority.PublicKeyB64 + "\",\"mldsa\":\""
+        + Multikey.EncodeMldsaPublic(Convert.FromBase64String(authority.MldsaPublicKeyB64!)) + "\"}}"),
     LastPulse = did => DateTimeOffset.UtcNow,      // when this agent last checked in
     AuthoritySource = (did, livePass) => "{}",     // what you know about its authority
     OnSpan = span => Console.WriteLine(span),      // one span per decision
@@ -643,7 +668,8 @@ LivePass.Check live = LivePass.Verify(livePassJson, vitalsKey,
 // proof that one key signed two different things for the same step
 string equivocation = Vouch.VerifyEquivocationProof(proofJson, agentKey);
 
-// an authority state: the signed record of what a DID may do now, from an authority you trust
+// an authority state: the signed record of what a DID may do now, from an authority you trust.
+// trustedAuthoritiesJson names both keys: {DID: {"ed25519": base64 or null, "mldsa": Multikey}}
 string request = "{\"trustedAuthorities\":" + trustedAuthoritiesJson
     + ",\"nowIso\":\"" + nowIso + "\",\"clockSkewSeconds\":30}";
 string state = Vouch.VerifyAuthorityStateBound(stateJson, request);     // {"valid":true,"passport":{...}}
@@ -675,9 +701,11 @@ DateTimeOffset when = ProtocolTime.ParseProtocolTime("2026-04-26T10:00:00Z");
 ### Records and reasons (new in 5.0.0)
 
 ```csharp
-// Accountability and Reasoning take JSON and give JSON.
+// Accountability and Reasoning take JSON and give JSON. A record carries two signatures.
+var pq = System.Text.Json.Nodes.JsonNode.Parse(Vouch.GenerateMldsa())!;  // the signer's ML-DSA key pair
+string mldsaKeys = "\"mldsaSecretKey\":\"" + (string)pq["secret_b64"]! + "\",\"mldsaPublicKey\":\"" + (string)pq["public_b64"]! + "\"";
 string signer = "{\"did\":\"" + did + "\",\"verificationMethod\":\"" + did + "#key-1\","
-    + "\"created\":\"2026-01-01T00:00:00Z\",\"seed\":\"" + seed + "\"}";
+    + "\"created\":\"2026-01-01T00:00:00Z\",\"seed\":\"" + seed + "\"," + mldsaKeys + "}";
 
 // promise an outcome now, prove it later
 string committed = Accountability.CommitOutcome("{\"signer\":" + signer
@@ -693,7 +721,8 @@ string built = Reasoning.BuildCapability("{\"signer\":" + signer
 // link is the "document" of the answer above, as a JSON string
 string request = "{\"chain\":[" + link + "],\"context\":\"{\\\"action\\\":\\\"pay\\\",\\\"amount\\\":50}\","
     + "\"rootIssuer\":\"" + did + "\",\"now\":\"2026-01-01T00:10:00Z\"}";
-string allowed = Reasoning.VerifyCapability(request, issuer => multikey, id => false);  // keys, revoked
+string pin = "{\"ed25519\":\"" + multikey + "\",\"mldsa\":\"" + (string)pq["multikey"]! + "\"}";
+string allowed = Reasoning.VerifyCapability(request, issuer => pin, id => false);  // both keys, revoked
 
 // sign an action together with the reason for it
 string intent = "{\"action\":\"pay\",\"target\":\"account:9911\"}";
@@ -701,15 +730,13 @@ string anchor = Vouch.ReasoningRules("{\"fn\":\"evidenceAnchor\",\"claim\":\"the
     + "\"reference\":\"urn:msg:42\",\"evidence\":{\"text\":\"pay it\"},\"anchorType\":\"record\"}");
 string why = Vouch.ReasoningRules("{\"fn\":\"buildJustification\",\"intent\":" + intent
     + ",\"anchors\":[" + anchor + "]}");
-var pq = System.Text.Json.Nodes.JsonNode.Parse(Vouch.GenerateMldsa())!;  // the signer's ML-DSA key pair
-string reasoned = Reasoning.SignReasonedAction("{\"mldsaSecretKey\":\"" + (string)pq["secret_b64"]!
-    + "\",\"mldsaPublicKey\":\"" + (string)pq["public_b64"]! + "\",\"seed\":\"" + seed + "\",\"issuerDid\":\"" + did
+string reasoned = Reasoning.SignReasonedAction("{" + mldsaKeys + ",\"seed\":\"" + seed + "\",\"issuerDid\":\"" + did
     + "\",\"verificationMethod\":\"" + did + "#key-1\",\"intent\":" + intent + ",\"justification\":" + why
     + ",\"validFrom\":\"2026-07-01T12:00:00Z\",\"credentialId\":\"urn:uuid:1\"}");
 
 // announce a big action first, so someone can veto it while it waits
 string announced = Reasoning.CommitIntent("{\"signer\":{\"did\":\"" + did + "\",\"verificationMethod\":\""
-    + did + "#key-1\",\"created\":\"2026-07-01T12:00:00Z\",\"seed\":\"" + seed + "\"},\"intent\":" + intent
+    + did + "#key-1\",\"created\":\"2026-07-01T12:00:00Z\",\"seed\":\"" + seed + "\"," + mldsaKeys + "},\"intent\":" + intent
     + ",\"reversibilityClass\":\"irreversible-financial\",\"minSeconds\":600,"
     + "\"vetoAuthorities\":[\"did:web:boss.example\"],\"opensAt\":\"2026-07-01T12:00:00Z\"}");
 ```
@@ -804,9 +831,13 @@ string verdict = VouchRobotics.CheckSignedPhysicalAction(scope, "{\"speedMps\":0
 // a credential with the Ed25519 proof alone passes only with "{\"requirePostQuantum\":false}"
 
 // sign a file, then check it
-string record = (string)VouchMedia.SignImageNative(file, seedBytes,
-    new JsonObject { ["did"] = did, ["displayName"] = "Ana" })["record"]!;
-bool valid = (bool)VouchMedia.VerifyImageNative(file, record)["valid"]!;   // true
+string record = (string)VouchMedia.SignImageNative(file, seedBytes, new JsonObject
+{
+    ["did"] = did, ["displayName"] = "Ana",
+    ["mldsaSecretKey"] = (string)mldsa["secret_b64"]!, ["mldsaPublicKey"] = (string)mldsa["public_b64"]!,
+})["record"]!;
+bool valid = (bool)VouchMedia.VerifyImageNative(file, record,
+    new JsonObject { ["mldsaPublicKey"] = (string)mldsa["multikey"]! })["valid"]!;   // true
 
 // wrap a message, then try each way of delivering it in turn
 string wire = (string)VouchTransport.BuildEnvelope(new JsonObject

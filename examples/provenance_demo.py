@@ -22,7 +22,7 @@ from vouch.profiles.media.provenance import (
 
 def main() -> None:
     agent_kp = generate_identity(domain="agent.example.com")
-    agent = Signer(private_key=agent_kp.private_key_jwk, did=agent_kp.did)
+    agent = Signer.from_keypair(agent_kp)
 
     # The model the agent ran (in practice the hash is computed once at load).
     model_hash = weights_hash(b"...llama-3-8b-instruct weight bytes...")
@@ -48,7 +48,11 @@ def main() -> None:
     )
 
     # ---- Auditor ----
-    ok, subject = verify_inference_provenance(cred, agent_kp.public_key_jwk)
+    # The auditor has both of the agent's public keys.
+    ml_key = agent.public_key_mldsa_multikey()
+    ok, subject = verify_inference_provenance(
+        cred, agent_kp.public_key_jwk, mldsa_public_key=ml_key
+    )
     print("\ncredential verifies?      ", ok)
 
     # 1) Re-fetch the SAME sources -> context root reproduces.

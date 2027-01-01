@@ -79,7 +79,9 @@ public enum VouchMedia {
 
     /// Sign a file and get the record that goes beside it. `members` takes
     /// "did", "displayName" and, as you like, "email", "claim", "exif",
-    /// "parent", "credentialType" and "credentials".
+    /// "parent", "credentialType" and "credentials". The record carries two
+    /// signatures: give the ML-DSA key as "mldsaSecretKey" and "mldsaPublicKey"
+    /// (standard base64), or "postQuantum": false for the Ed25519 key alone.
     public static func signImageNative(_ data: Data, seed: Data, members: Members) throws -> Members {
         var all = members
         all["seedB64"] = seed.base64EncodedString()
@@ -88,7 +90,9 @@ public enum VouchMedia {
     }
 
     /// Check the record that goes beside `data`. `members` takes "publicKey" to
-    /// pin the signer's key and "minVersion". The answer has "valid", "reason",
+    /// pin the signer's key, "mldsaPublicKey" (a "u" Multikey) for the second
+    /// signature, "requirePostQuantum" false to read a record of 5.0.0, and
+    /// "minVersion". The answer has "valid", "reason",
     /// "did", "claimed", "keySource" and "warning".
     public static func verifyImageNative(
         _ data: Data, record: String, members: Members = [:], host: MediaHost = MediaHost()
@@ -331,7 +335,13 @@ public enum VouchTools {
         try VouchRules.tool(VouchRules.request(fn, members, needsNow: needsNow))
     }
 
+    /// Sign a tool description with both keys: give the publisher's
+    /// "mldsaSecretKey" and "mldsaPublicKey" beside its seed, or "postQuantum":
+    /// false for the Ed25519 key alone.
     public static func signTool(_ m: Members) throws -> Members { try run("toolSign", m, true) }
+    /// Check a signed tool. Both signatures are asked for: pin each publisher in
+    /// "publishers" as {DID: {"ed25519": key, "mldsa": "u" Multikey}}.
+    /// "requirePostQuantum": false reads a tool signed by 5.0.0 or older.
     public static func checkTool(_ m: Members) throws -> Members { try run("toolCheck", m, false) }
 
     /// Check a tool a person is approving. When allowed, keep its "digest" under its "name".

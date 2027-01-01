@@ -21,6 +21,8 @@ internal static class LimitShared
 
     internal static string Key(AgentIdentity who) => Multikey.EncodeEd25519Public(Convert.FromBase64String(who.PublicKeyB64));
 
+    internal static string MldsaKey(AgentIdentity who) => Multikey.EncodeMldsaPublic(Convert.FromBase64String(who.MldsaPublicKeyB64!));
+
     internal static string Folder() => Directory.CreateTempSubdirectory("vouch-limits").FullName;
 
     internal sealed class Down : ILimitStore
@@ -47,7 +49,7 @@ public class LimitBudgetsTests
         => Budgets.BuildBudgetCredential(_boss, new NewBudget(_agent.Did, "USD") { Daily = daily });
 
     private BudgetVerifier Verifier(string credential, ILimitStore store)
-        => new(credential, LimitShared.Key(_boss), _agent.Did, store);
+        => new(credential, LimitShared.Key(_boss), _agent.Did, store, mldsaPublicKey: LimitShared.MldsaKey(_boss));
 
     private static Payment Usd(string amount) => new(amount) { Currency = "USD" };
 
@@ -71,7 +73,7 @@ public class LimitBudgetsTests
                 int n = step.TryGetProperty("verifier", out JsonElement ni) ? ni.GetInt32() : 0;
                 if (!verifiers.TryGetValue($"{c}/{n}", out BudgetVerifier? v))
                     verifiers[$"{c}/{n}"] = v = new BudgetVerifier(credentials[c].GetRawText(),
-                        scenario.GetProperty("publicKey").GetString()!, agentDid, store);
+                        scenario.GetProperty("publicKey").GetString()!, agentDid, store, requirePostQuantum: false);
                 DateTimeOffset now = step.GetProperty("now").GetDateTimeOffset();
                 string op = step.GetProperty("op").GetString()!;
                 bool allowed = true;
@@ -204,10 +206,10 @@ public class LimitBudgetsTests
     {
         string credential = Budget(100);
         string key = LimitShared.Key(_boss);
-        Assert.True(Budgets.VerifyMandateWithinBudget(credential, """{"amount":"100","currency":"USD"}""", key, _agent.Did).Allowed);
-        Assert.False(Budgets.VerifyMandateWithinBudget(credential, """{"amount":"100.000000000000000001","currency":"USD"}""", key, _agent.Did).Allowed);
-        Assert.False(Budgets.VerifyMandateWithinBudget(credential, "not json", key, _agent.Did).Allowed);
-        Assert.False(Budgets.VerifyMandateWithinBudget(credential, """{"amount":"1","amount":"2","currency":"USD"}""", key, _agent.Did).Allowed);
+        Assert.True(Budgets.VerifyMandateWithinBudget(credential, """{"amount":"100","currency":"USD"}""", key, _agent.Did, budgetMldsaPublicKey: LimitShared.MldsaKey(_boss)).Allowed);
+        Assert.False(Budgets.VerifyMandateWithinBudget(credential, """{"amount":"100.000000000000000001","currency":"USD"}""", key, _agent.Did, budgetMldsaPublicKey: LimitShared.MldsaKey(_boss)).Allowed);
+        Assert.False(Budgets.VerifyMandateWithinBudget(credential, "not json", key, _agent.Did, budgetMldsaPublicKey: LimitShared.MldsaKey(_boss)).Allowed);
+        Assert.False(Budgets.VerifyMandateWithinBudget(credential, """{"amount":"1","amount":"2","currency":"USD"}""", key, _agent.Did, budgetMldsaPublicKey: LimitShared.MldsaKey(_boss)).Allowed);
     }
 
     [Fact]

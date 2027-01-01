@@ -64,12 +64,18 @@ logger = logging.getLogger(__name__)
 
 
 def end_worker_authority(
-    governor_signer: Any, worker_did: str, *, after_epoch: int, valid_seconds: int = 300
+    governor_signer: Any,
+    worker_did: str,
+    *,
+    after_epoch: int,
+    valid_seconds: int = 300,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """The worker's next AuthorityState, at epoch ``after_epoch + 1``,
     signed by the governor. Publish it to every tool's
     :class:`AuthorityEpochs`; a live pass the worker holds from an earlier epoch
-    is then refused on every tier that checks the epoch.
+    is then refused on every tier that checks the epoch. ``post_quantum=False``
+    signs the state with the Ed25519 key alone.
 
     Raises:
       ValueError: ``after_epoch`` is not a whole number of zero or more, or
@@ -80,7 +86,11 @@ def end_worker_authority(
     if not isinstance(worker_did, str) or not worker_did:
         raise ValueError("worker_did is required")
     return sign_authority_state(
-        governor_signer, after_epoch + 1, subject_did=worker_did, valid_seconds=valid_seconds
+        governor_signer,
+        after_epoch + 1,
+        subject_did=worker_did,
+        valid_seconds=valid_seconds,
+        post_quantum=post_quantum,
     )
 
 
@@ -239,6 +249,8 @@ class IssuingEpochs:
       store: where each worker's epoch is kept
         (:class:`vouch.limit_store.LimitStore`). Default: one memory store for
         the whole process.
+      post_quantum: False signs each state with the Ed25519 key alone. With
+        both, every tool needs the governor's ML-DSA key.
 
     Raises:
       ValueError: ``publish`` is not callable, or ``valid_seconds`` is not a
@@ -253,6 +265,7 @@ class IssuingEpochs:
         *,
         valid_seconds: int = 300,
         store: Optional[limit_store.LimitStore] = None,
+        post_quantum: bool = True,
     ) -> None:
         if not callable(publish):
             raise ValueError("publish delivers a state to every tool and raises on a failure")
@@ -261,6 +274,7 @@ class IssuingEpochs:
         if valid_seconds <= 0:
             raise ValueError("valid_seconds must be a whole number above zero")
         self._governor = governor_signer
+        self._post_quantum = post_quantum
         self._publish = publish
         self._valid_seconds = valid_seconds
         self._store = limit_store._store_or_default(store)
@@ -442,6 +456,15 @@ class IssuingEpochs:
         with _cancel_lock:
             self._seen[worker_did] = max(self._seen.get(worker_did, 0), epoch)
 
+    def _state(self, worker_did: str, epoch: int) -> Dict[str, Any]:
+        return sign_authority_state(
+            self._governor,
+            epoch,
+            subject_did=worker_did,
+            valid_seconds=self._valid_seconds,
+            post_quantum=self._post_quantum,
+        )
+
     def _past_the_tools(self, worker_did: str, epoch: int) -> int:
         """An epoch above every one the tools hold, from ``epoch`` up.
 
@@ -464,9 +487,7 @@ class IssuingEpochs:
         told = None if text is None else _read_epoch(text, key)["told"]
         if told is None:
             return epoch
-        state = sign_authority_state(
-            self._governor, told, subject_did=worker_did, valid_seconds=self._valid_seconds
-        )
+        state = self._state(worker_did, told)
         answers = _epochs_told(self._publish(state))  # raises: the record stays closed
         if answers is None:
             raise EpochNotConfirmed(f"epoch {told} was sent again, but {_RETURN_THEM}")
@@ -504,9 +525,7 @@ class IssuingEpochs:
         is ahead, it publishes again, one epoch higher.
         """
         for _ in range(3):
-            state = sign_authority_state(
-                self._governor, epoch, subject_did=worker_did, valid_seconds=self._valid_seconds
-            )
+            state = self._state(worker_did, epoch)
             told = _epochs_told(self._publish(state))  # raises: the record stays as it is
             if told is None and cancelling:
                 raise EpochNotConfirmed(f"epoch {epoch} was sent, but {_RETURN_THEM}")

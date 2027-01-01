@@ -3,13 +3,15 @@
 
 #![cfg(feature = "sdk")]
 
+mod common;
+
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 
 use vouch_core::sdk::media::*;
 use vouch_core::sdk::tools::*;
 use vouch_core::sdk::transport::*;
-use vouch_core::sdk::{AgentIdentity, BoxError};
+use vouch_core::sdk::{AgentIdentity, BoxError, OneSignature};
 use vouch_core::{media_rules, tool_rules, transport_rules};
 
 const VECTORS: [&str; 2] = [
@@ -30,7 +32,8 @@ fn every_vector_answers_as_the_reference_did() {
     for vector in VECTORS {
         let vector: Value = serde_json::from_str(vector).unwrap();
         for case in vector["cases"].as_array().unwrap() {
-            let request = &case["request"];
+            // The vectors hold records with one signature.
+            let request = &common::ed25519_only(&case["request"]);
             let answer = match case["rules"].as_str().unwrap() {
                 "media" => media_rules::rules_json(request).map(|a| (a, None)),
                 "transport" => transport_rules::rules_json(request).map(|a| (a, None)),
@@ -47,7 +50,10 @@ fn every_vector_answers_as_the_reference_did() {
             if case["error"] == true {
                 assert!(answer.is_err(), "{name}");
             } else {
-                let (answer, out) = answer.unwrap_or_else(|e| panic!("{name}: {e}"));
+                let (mut answer, out) = answer.unwrap_or_else(|e| panic!("{name}: {e}"));
+                // The answer names who was checked on one signature. The
+                // vectors are older than that member.
+                answer.as_object_mut().unwrap().remove("oneSignature");
                 assert_eq!(answer, case["expect"], "{name}");
                 if case["markFound"] == true {
                     let marked = out.unwrap();
@@ -70,10 +76,11 @@ fn every_vector_answers_as_the_reference_did() {
 fn a_record_is_signed_and_checked_and_tamper_or_another_key_is_refused() {
     let agent = AgentIdentity::create().unwrap();
     let other = AgentIdentity::create().unwrap();
-    let members = json!({"did": agent.did(), "displayName": "Ana"});
-    let signed = sign_image_native(b"picture", &agent.seed().unwrap(), members).unwrap();
+    let members = json!({"displayName": "Ana"});
+    let signed = sign_image_native_with(b"picture", &agent, members.clone()).unwrap();
     let record = signed["record"].as_str().unwrap();
-    let check = |data: &[u8], record: &str, members: Value| {
+    let check = |data: &[u8], record: &str, mut members: Value| {
+        members["mldsaPublicKey"] = json!(agent.public_key_mldsa_multikey());
         verify_image_native(data, record, members, &MediaHost::default()).unwrap()
     };
     assert_eq!(check(b"picture", record, json!({}))["valid"], true);
@@ -83,7 +90,28 @@ fn a_record_is_signed_and_checked_and_tamper_or_another_key_is_refused() {
     let renamed = record.replace("Ana", "Eve");
     assert_eq!(check(b"picture", &renamed, json!({}))["valid"], false);
     assert_eq!(check(b"picture", "{}", json!({}))["valid"], false);
-    let wrong = json!({"did": other.did(), "displayName": "Ana"});
+    // One key's name with another's ML-DSA key, no key, and one signature.
+    let host = MediaHost::default();
+    let ask = |record: &str, members: Value| {
+        verify_image_native(b"picture", record, members, &host).unwrap()
+    };
+    let wrong = json!({"mldsaPublicKey": other.public_key_mldsa_multikey()});
+    assert_eq!(ask(record, wrong)["valid"], false);
+    assert_eq!(ask(record, json!({}))["reason"], "mldsa_key_missing");
+    let once = sign_image_native_with(b"picture", &OneSignature(&agent), members).unwrap();
+    let once = once["record"].as_str().unwrap();
+    assert_eq!(ask(once, json!({}))["reason"], "post_quantum_required");
+    assert_eq!(
+        ask(once, json!({"requirePostQuantum": false}))["valid"],
+        true
+    );
+    let named = json!({"did": other.did(), "displayName": "Ana"});
+    assert!(sign_image_native_with(b"picture", &agent, named).is_err());
+    // A bare seed says nothing of the second key.
+    let members = json!({"did": agent.did(), "displayName": "Ana"});
+    assert!(sign_image_native(b"picture", &agent.seed().unwrap(), members).is_err());
+
+    let wrong = json!({"did": other.did(), "displayName": "Ana", "postQuantum": false});
     assert!(sign_image_native(b"picture", &agent.seed().unwrap(), wrong).is_err());
     assert!(sign_image_native(b"picture", &agent.seed().unwrap(), json!("no")).is_err());
 }
@@ -165,10 +193,16 @@ fn a_route_and_a_tool_are_signed_checked_and_refused_under_another_key() {
     assert!(replay["refused"].is_string());
 
     let tool = json!({"name": "read", "description": "Reads."}).to_string();
-    let signed = sign_tool(json!({"seedB64": seed, "did": agent.did(), "tool": tool})).unwrap();
+    let signed = sign_tool(json!({"seedB64": seed, "did": agent.did(), "tool": tool,
+                                "postQuantum": false}))
+    .unwrap();
     let signed = signed["tool"].as_str().unwrap();
     let publishers = json!({agent.did(): agent.did()});
-    let ask = |tool: &str| check_tool(json!({"tool": tool, "publishers": publishers})).unwrap();
+    let ask = |tool: &str| {
+        check_tool(json!({"tool": tool, "publishers": publishers,
+                                                 "requirePostQuantum": false}))
+        .unwrap()
+    };
     assert_eq!(ask(signed)["allowed"], true);
     assert_eq!(ask(&signed.replace("Reads.", "Sends."))["allowed"], false);
     assert_eq!(ask(&tool)["allowed"], false);

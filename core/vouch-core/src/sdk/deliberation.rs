@@ -6,6 +6,7 @@
 use serde_json::Value;
 
 use super::outcomes::reasoning;
+use super::second_signature::noted;
 use crate::error::Result;
 
 /// Announces an action before doing it.
@@ -15,7 +16,8 @@ pub fn commit_intent(params: &Value) -> Result<Value> {
 
 /// Why an announcement does not hold up, or null.
 pub fn verify_intent(params: &Value) -> Result<Value> {
-    reasoning("verifyIntent", params)
+    let answer = reasoning("verifyIntent", params);
+    noted(params, answer, &[("credential", "mldsaPublicKey")])
 }
 
 /// A person or a witness stops an announced action.
@@ -30,7 +32,16 @@ pub fn execute(params: &Value) -> Result<Value> {
 
 /// Whether an announced action may be done now.
 pub fn check_execution(params: &Value) -> Result<Value> {
-    reasoning("checkExecution", params)
+    let answer = reasoning("checkExecution", params);
+    let announcer = match params["intentPublicKey"].is_null() {
+        true => "executorMldsaPublicKey",
+        false => "intentMldsaPublicKey",
+    };
+    let records = [
+        ("executeCredential", "executorMldsaPublicKey"),
+        ("intentCredential", announcer),
+    ];
+    noted(params, answer, &records)
 }
 
 #[cfg(test)]

@@ -20,7 +20,11 @@ import * as crypto from 'crypto';
 
 import { core, coreMessage, toJsonText } from './core';
 import { buildProof, ed25519RawPublicKey, isStrictEd25519PublicKeyObject, type BuildProofOptions } from './data-integrity';
+import { buildProofSet, hybridVerificationMethodPair } from './data-integrity-hybrid';
 import { decode as decodeMultikey } from './multikey';
+import { requiresPostQuantum, signsPostQuantum } from './pq-defaults';
+import { mldsaMultikey } from './robotics/post-quantum-rule';
+import { checkMembers, type RecordChecking, type RecordSigning } from './record-proofs';
 import { checkClockSkew, parseProtocolTime } from './timefmt';
 import { lifetimeMs } from './lifetime';
 
@@ -140,14 +144,19 @@ function keyBase64(key: PublicKeyInput): string | null {
   return raw ? Buffer.from(raw).toString('base64') : null;
 }
 
-/** Trusted authorities as the core reads them: `{DID: base64 key}`. */
-export function trustedJson(
-  trusted: Map<string, crypto.KeyObject> | Record<string, PublicKeyInput | null> | readonly string[]
-): string {
-  const keys = trustedMap(trusted);
-  const out: Record<string, string> = {};
-  for (const [did, key] of keys) out[did] = keyBase64(key)!;
+/** Trusted authorities as the core reads them: `{DID: base64 key, or both its keys}`. */
+export function trustedJson(trusted: TrustedAuthorities): string {
+  const out: Record<string, unknown> = {};
+  for (const [did, { ed25519, mldsa }] of trustedPins(trusted)) {
+    const key = keyBase64(ed25519);
+    out[did] = mldsa === undefined ? key : { ed25519: key, mldsa };
+  }
   return JSON.stringify(out);
+}
+
+/** The second signature's key and rule, as the core's calls take them. */
+function secondKey(options: RecordChecking): { mldsaPublicKey?: string; requirePostQuantum: boolean } {
+  return checkMembers(options) as { mldsaPublicKey?: string; requirePostQuantum: boolean };
 }
 
 function isoString(value: string | Date): string {
@@ -191,17 +200,48 @@ export function buildAuthorityState(opts: BuildAuthorityStateOptions): Authority
   ) as AuthorityStateCredential;
 }
 
+/** The keys that sign an AuthorityState, and how. */
+export interface AuthorityStateSigning extends BuildProofOptions, RecordSigning {
+  /** The authority's ML-DSA secret key, raw bytes (new in 5.1.0 of Vouch Protocol). */
+  mldsaSecretKey?: Uint8Array;
+}
+
 /**
- * Build and sign an AuthorityState credential in one step (eddsa-jcs-2022).
- * Sign with `proofOpts.privateKey` (in process) or `proofOpts.sign` (a
- * callback that keeps the key outside this process).
+ * Build and sign an AuthorityState credential in one step, with two proofs:
+ * Ed25519 (`proofOpts.privateKey`) and ML-DSA (`proofOpts.mldsaSecretKey`).
+ * `postQuantum: false` signs with the Ed25519 key alone, as
+ * `proofOpts.sign` (a callback that keeps the key outside this process) must.
+ *
+ * @throws AuthorityStateError two proofs are asked for, and a key is missing.
  */
 export function signAuthorityState(
   opts: BuildAuthorityStateOptions,
-  proofOpts: BuildProofOptions
+  proofOpts: AuthorityStateSigning
 ): AuthorityStateCredential {
   const credential = buildAuthorityState(opts);
-  const proof = buildProof(credential as unknown as Record<string, unknown>, proofOpts);
+  const document = credential as unknown as Record<string, unknown>;
+  const { mldsaSecretKey, postQuantum, ...ed25519 } = proofOpts;
+  if (!signsPostQuantum(postQuantum)) return { ...credential, proof: buildProof(document, ed25519) };
+  if (ed25519.sign || !ed25519.privateKey) {
+    throw new AuthorityStateError(
+      `the key of ${opts.issuerDid} is held elsewhere, so it signs with the Ed25519 key alone: sign with postQuantum: false`
+    );
+  }
+  if (!mldsaSecretKey) {
+    throw new AuthorityStateError(
+      'an AuthorityState is signed with two keys: give mldsaSecretKey (`vouch init --add-post-quantum-key` adds one), ' +
+        'or sign with postQuantum: false'
+    );
+  }
+  const methods = hybridVerificationMethodPair(ed25519.verificationMethod);
+  const proof = buildProofSet(document, {
+    ed25519PrivateKey: ed25519.privateKey,
+    ed25519VerificationMethod: methods.ed25519,
+    mldsaSecretKey,
+    mldsaVerificationMethod: methods.mldsa,
+    proofPurpose: ed25519.proofPurpose,
+    created: ed25519.created,
+  });
   return { ...credential, proof };
 }
 
@@ -210,9 +250,9 @@ export function signAuthorityState(
  * temporal validity are reported separately so "bad signature" is
  * distinguished from "expired".
  *
- * `proofValid` also requires the proof to be bound to the issuer: a single
- * proof object with proofPurpose `assertionMethod` and a verificationMethod of
- * the issuer's DID, the issuer being a non-empty string.
+ * `proofValid` also requires each proof to be bound to the issuer: proofPurpose
+ * `assertionMethod` and a verificationMethod of the issuer's DID, the issuer
+ * being a non-empty string.
  */
 export interface AuthorityVerifyResult {
   proofValid: boolean;
@@ -223,10 +263,10 @@ export interface AuthorityVerifyResult {
 type AuthorityStateInput = AuthorityStateCredential | Record<string, unknown> | string;
 
 /**
- * Verify an AuthorityState credential's Data Integrity proof and validity
+ * Verify an AuthorityState credential's Data Integrity proofs and validity
  * window: the type MUST be, or include, `AuthorityState`, the
- * `eddsa-jcs-2022` proof is checked against `publicKey` and bound to the
- * issuer, and the temporal window is checked against `nowIso` with
+ * `eddsa-jcs-2022` proof is checked against `publicKey` and the ML-DSA proof
+ * against `options.mldsaPublicKey`, both bound to the issuer, and the temporal window is checked against `nowIso` with
  * `clockSkewSeconds` of tolerance.
  *
  * validFrom and validUntil must be strings, the subject an object, the status
@@ -240,17 +280,24 @@ type AuthorityStateInput = AuthorityStateCredential | Record<string, unknown> | 
  *
  * `publicKey` accepts a Node `KeyObject`, raw 32-byte Ed25519 key bytes, a
  * Multikey (`z`-prefixed) string, a JWK object, or a JWK JSON string.
+ *
+ * A state with one proof, made with 5.0.0 or older, is checked with
+ * `requirePostQuantum: false`.
  */
 export function verifyAuthorityState(
   credential: AuthorityStateInput,
   publicKey: crypto.KeyObject | Uint8Array | string | Record<string, unknown>,
   nowIso: string,
-  clockSkewSeconds = 30
+  clockSkewSeconds = 30,
+  options: RecordChecking = {}
 ): AuthorityVerifyResult {
+  const { mldsaPublicKey, requirePostQuantum } = secondKey(options);
   const text = credentialText(credential);
   const key = keyBase64(publicKey);
   if (!key) throw new AuthorityStateError('could not coerce public key to Ed25519');
-  const r = inCore(() => JSON.parse(core().verifyAuthorityState(text, key, nowIso, clockSkewSeconds))) as AuthorityVerifyResult;
+  const r = inCore(() =>
+    JSON.parse(core().verifyAuthorityState(text, key, nowIso, clockSkewSeconds, mldsaPublicKey, requirePostQuantum))
+  ) as AuthorityVerifyResult;
   return { proofValid: r.proofValid, timeValid: r.timeValid };
 }
 
@@ -421,45 +468,56 @@ function sameKey(a: crypto.KeyObject, b: crypto.KeyObject): boolean {
 export const EMPTY_TRUSTED_AUTHORITIES =
   'the trusted-authority list is empty: name at least one authority, or leave trusted_authorities out';
 
-/** A trusted-authority map as given, or normalised; never empty. */
-function trustedMap(
-  trusted: Map<string, crypto.KeyObject> | Record<string, PublicKeyInput | null> | readonly string[]
-): Map<string, crypto.KeyObject> {
-  if (trusted instanceof Map && [...trusted.values()].every((k) => k instanceof crypto.KeyObject)) {
-    if (trusted.size === 0) throw new AuthorityStateError(EMPTY_TRUSTED_AUTHORITIES);
-    return trusted as Map<string, crypto.KeyObject>;
-  }
-  return trustedAuthorityKeys(trusted as Record<string, PublicKeyInput | null> | readonly string[]);
+/**
+ * An authority's two keys, as in a policy's `trust.keys` (new in 5.1.0 of
+ * Vouch Protocol). A did:key may leave out `ed25519`: its DID names that key.
+ */
+export interface AuthorityKeys {
+  ed25519?: PublicKeyInput | null;
+  /** Raw bytes or a "u" Multikey. */
+  mldsa?: Uint8Array | string;
 }
 
-/**
- * Normalise trusted authorities to {authority DID: Ed25519 key}.
- *
- * Accepts a mapping {DID: key} (a KeyObject, raw bytes, a Multikey, a JWK, or
- * null for a did:key) or a list of did:key DIDs (each key is read from its
- * DID). An authority is always a DID bound to one key: a state counts only
- * when it verifies under the key of the DID it names as its issuer. Throws
- * `AuthorityStateError` for an empty map or list (a configuration error: it
- * would trust no one while looking set up), an entry that is not a DID with a
- * usable Ed25519 key, or a did:key given a key other than its own.
- */
-export function trustedAuthorityKeys(
-  trusted: Record<string, PublicKeyInput | null> | readonly string[] | Map<string, PublicKeyInput | null>
-): Map<string, crypto.KeyObject> {
-  let items: Array<[unknown, PublicKeyInput | null]>;
+/** The authorities a caller trusts: `{DID: its keys}`, or a list of did:key DIDs. */
+export type TrustedAuthorities =
+  | Map<string, PublicKeyInput | AuthorityKeys | null>
+  | Record<string, PublicKeyInput | AuthorityKeys | null>
+  | readonly string[];
+
+function isPin(given: unknown): given is AuthorityKeys {
+  return (
+    typeof given === 'object' &&
+    given !== null &&
+    !(given instanceof Uint8Array) &&
+    !(given instanceof crypto.KeyObject) &&
+    ('ed25519' in given || 'mldsa' in given)
+  );
+}
+
+/** {@link trustedAuthorityKeys} with each authority's ML-DSA key beside its Ed25519 one. */
+function trustedPins(trusted: TrustedAuthorities): Map<string, { ed25519: crypto.KeyObject; mldsa?: string }> {
+  let items: Array<[unknown, PublicKeyInput | AuthorityKeys | null]>;
   if (Array.isArray(trusted)) items = trusted.map((did) => [did, null]);
   else if (trusted instanceof Map) items = [...trusted.entries()];
-  else if (trusted !== null && typeof trusted === 'object') {
-    items = Object.entries(trusted as Record<string, PublicKeyInput | null>);
-  } else {
-    throw new AuthorityStateError('trusted authorities must be {DID: key} or a list of did:key DIDs');
-  }
+  else if (trusted !== null && typeof trusted === 'object') items = Object.entries(trusted);
+  else throw new AuthorityStateError('trusted authorities must be {DID: key} or a list of did:key DIDs');
   if (items.length === 0) throw new AuthorityStateError(EMPTY_TRUSTED_AUTHORITIES);
-  const out = new Map<string, crypto.KeyObject>();
-  for (const [did, key] of items) {
+  const out = new Map<string, { ed25519: crypto.KeyObject; mldsa?: string }>();
+  for (const [did, given] of items) {
     if (typeof did !== 'string' || !did.startsWith('did:')) {
       throw new AuthorityStateError(`trusted authority ${String(did)} is not a DID`);
     }
+    let key: PublicKeyInput | null | undefined;
+    let mldsa: string | undefined;
+    if (isPin(given)) {
+      const extra = Object.keys(given).find((name) => name !== 'ed25519' && name !== 'mldsa');
+      if (extra !== undefined) throw new AuthorityStateError(`trusted authority ${did}: unknown key '${extra}'`);
+      key = given.ed25519;
+      if (given.mldsa !== undefined && given.mldsa !== null) {
+        mldsa = mldsaMultikey(given.mldsa);
+        if (mldsa === undefined) throw new AuthorityStateError(`trusted authority ${did}: no usable ML-DSA key`);
+      }
+    } else key = given;
     const own = did.startsWith('did:key:') ? didKeyEd25519(did) : null;
     let resolved: crypto.KeyObject | null = own;
     if (key !== null && key !== undefined) {
@@ -474,9 +532,24 @@ export function trustedAuthorityKeys(
     if (own && !sameKey(own, resolved)) {
       throw new AuthorityStateError(`trusted authority ${did}: the key is not the one its DID names`);
     }
-    out.set(did, resolved);
+    out.set(did, { ed25519: resolved, mldsa });
   }
   return out;
+}
+
+/**
+ * Normalise trusted authorities to {authority DID: Ed25519 key}.
+ *
+ * Accepts a mapping {DID: key} (a KeyObject, raw bytes, a Multikey, a JWK, or
+ * null for a did:key), or both keys of the authority (`{ed25519, mldsa}`), or a list of did:key DIDs (each key is read from its
+ * DID). An authority is always a DID bound to one key: a state counts only
+ * when it verifies under the key of the DID it names as its issuer. Throws
+ * `AuthorityStateError` for an empty map or list (a configuration error: it
+ * would trust no one while looking set up), an entry that is not a DID with a
+ * usable Ed25519 key, or a did:key given a key other than its own.
+ */
+export function trustedAuthorityKeys(trusted: TrustedAuthorities): Map<string, crypto.KeyObject> {
+  return new Map([...trustedPins(trusted)].map(([did, { ed25519 }]) => [did, ed25519]));
 }
 
 /** The verified content of an AuthorityState credential. */
@@ -490,8 +563,8 @@ export interface AuthorityStatePassport {
 }
 
 /** Whose key an AuthorityState must verify under. See `verifyAuthorityStateBound`. */
-export interface AuthorityBinding {
-  trustedAuthorities?: Map<string, crypto.KeyObject> | Record<string, PublicKeyInput | null> | readonly string[];
+export interface AuthorityBinding extends RecordChecking {
+  trustedAuthorities?: TrustedAuthorities;
   publicKey?: PublicKeyInput;
   issuerDid?: string;
 }
@@ -509,7 +582,12 @@ export interface AuthorityBinding {
  *
  * A did:key issuer's state verifies only under its own key, whatever key is
  * passed. Returns the passport, or null for any refusal however malformed the
- * credential (text with a key named twice included). Throws only for a clock
+ * credential (text with a key named twice included).
+ *
+ * A state carries two proofs, so name both keys of the authority:
+ * `{ed25519, mldsa}` in `trustedAuthorities`, or `mldsaPublicKey` beside
+ * `publicKey`. `requirePostQuantum: false` takes a state with one, made with
+ * 5.0.0 or older. Throws only for a clock
  * skew outside 0 to 120, or malformed or empty `trustedAuthorities`.
  */
 export function verifyAuthorityStateBound(
@@ -519,6 +597,7 @@ export function verifyAuthorityStateBound(
   clockSkewSeconds = 30
 ): AuthorityStatePassport | null {
   checkClockSkew(clockSkewSeconds);
+  const { mldsaPublicKey, requirePostQuantum } = secondKey(binding);
   const trusted = binding.trustedAuthorities === undefined ? undefined : trustedJson(binding.trustedAuthorities);
   let text: string;
   try {
@@ -533,7 +612,18 @@ export function verifyAuthorityStateBound(
     key = b64;
   }
   const r = inCore(() =>
-    JSON.parse(core().verifyAuthorityStateBound(text, trusted, key, binding.issuerDid, nowIso, clockSkewSeconds))
+    JSON.parse(
+      core().verifyAuthorityStateBound(
+        text,
+        trusted,
+        key,
+        binding.issuerDid,
+        nowIso,
+        clockSkewSeconds,
+        mldsaPublicKey,
+        requirePostQuantum
+      )
+    )
   ) as { valid: boolean; passport: AuthorityStatePassport | null };
   return r.valid ? r.passport : null;
 }
@@ -623,13 +713,15 @@ export interface AttachedAuthorityVerdict {
  */
 export function checkAttachedAuthorityState(
   state: AuthorityStateInput | null | undefined,
-  trustedAuthorities: Map<string, crypto.KeyObject> | Record<string, PublicKeyInput | null> | readonly string[],
+  trustedAuthorities: TrustedAuthorities,
   livePass: unknown,
   caller: string | null | undefined,
   nowIso: string,
-  clockSkewSeconds = 30
+  clockSkewSeconds = 30,
+  options: { requirePostQuantum?: boolean } = {}
 ): AttachedAuthorityVerdict {
   checkClockSkew(clockSkewSeconds);
+  const both = requiresPostQuantum(options.requirePostQuantum);
   const trusted = trustedJson(trustedAuthorities);
   const no = (reason: string): AttachedAuthorityVerdict => ({ ok: false, reason, passport: null });
   if (state === null || state === undefined) return no(AUTHORITY_STATE_MISSING);
@@ -647,7 +739,7 @@ export function checkAttachedAuthorityState(
   }
   return inCore(() =>
     JSON.parse(
-      core().checkAttachedAuthorityState(text, trusted, livePassText, caller || undefined, nowIso, clockSkewSeconds)
+      core().checkAttachedAuthorityState(text, trusted, livePassText, caller || undefined, nowIso, clockSkewSeconds, both)
     )
   ) as AttachedAuthorityVerdict;
 }

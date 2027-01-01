@@ -37,6 +37,10 @@ public class LimitGovernorTests
     private Guard ToolGuard() => NewGuard(Governor.ToolPolicy(Person("owner").Did, "bank-tool",
         new Dictionary<string, string> { ["send_email"] = "routine", ["transfer"] = "routine" }, Pins));
 
+    // A trusted authority's pin with both keys; its did:key names the Ed25519 one.
+    private static string Trusted(AgentIdentity who)
+        => $"{{\"{who.Did}\":{{\"ed25519\":null,\"mldsa\":\"{LimitShared.MldsaKey(who)}\"}}}}";
+
     private static string? Text(JsonElement e, string name)
         => e.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
@@ -98,7 +102,8 @@ public class LimitGovernorTests
         {
             JsonElement record = one.GetProperty("record");
             DecisionCheck got = Governor.VerifyDecisionRecord(
-                record.ValueKind == JsonValueKind.String ? record.GetString()! : record.GetRawText(), Person("governor").Did);
+                record.ValueKind == JsonValueKind.String ? record.GetString()! : record.GetRawText(), Person("governor").Did,
+                requirePostQuantum: false);
             Assert.Equal(one.GetProperty("ok").GetBoolean(), got.Ok);
             Assert.Equal(Text(one, "reason"), got.Reason);
         }
@@ -150,8 +155,9 @@ public class LimitGovernorTests
             Timestamp = _now,
         });
         string proven = Governor.SignDecisionRecord(record, governor);
-        Assert.True(Governor.VerifyDecisionRecord(proven, governor.Did).Ok);
-        Assert.False(Governor.VerifyDecisionRecord(proven.Replace("req-1", "req-2"), governor.Did).Ok);
+        string mldsa = LimitShared.MldsaKey(governor);
+        Assert.True(Governor.VerifyDecisionRecord(proven, governor.Did, mldsaPublicKey: mldsa).Ok);
+        Assert.False(Governor.VerifyDecisionRecord(proven.Replace("req-1", "req-2"), governor.Did, mldsaPublicKey: mldsa).Ok);
     }
 
     [Fact]
@@ -160,7 +166,7 @@ public class LimitGovernorTests
         JsonElement c = _v.GetProperty("compile").GetProperty("request");
         AgentIdentity owner = Person("owner"), governor = Person("governor"), worker = Person("worker");
         _now = DateTimeOffset.UtcNow;
-        var tool = new AuthorityEpochs($"[\"{governor.Did}\"]");
+        var tool = new AuthorityEpochs(Trusted(governor));
         var epochs = new IssuingEpochs(governor, Governor.PublishTo(tool), new MemoryLimitStore());
         long epoch = epochs.Start(worker.Did);
 
@@ -189,7 +195,7 @@ public class LimitGovernorTests
     {
         AgentIdentity governor = Person("governor");
         string worker = Person("worker").Did;
-        var tool = new AuthorityEpochs($"[\"{governor.Did}\"]");
+        var tool = new AuthorityEpochs(Trusted(governor));
         string file = Path.Combine(LimitShared.Folder(), "epochs.json");
         var epochs = new IssuingEpochs(governor, Governor.PublishTo(tool), new FileLimitStore(file));
         long first = epochs.Start(worker);
@@ -206,7 +212,7 @@ public class LimitGovernorTests
         Assert.Throws<EpochNotConfirmedException>(() => deaf.Cancel(worker));
 
         // Tools that trust another key do not take the state.
-        var other = new AuthorityEpochs($"[\"{Person("mallory").Did}\"]");
+        var other = new AuthorityEpochs(Trusted(Person("mallory")));
         var wrong = new IssuingEpochs(governor, Governor.PublishTo(other), new MemoryLimitStore());
         Assert.Throws<EpochNotConfirmedException>(() => wrong.Start(worker));
     }

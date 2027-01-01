@@ -255,12 +255,13 @@ class TestLinkSecurity:
         assert r == REASON_EXPIRED
 
     def test_link_without_expiry_fails(self):
-        from vouch.profiles.reasoning.caveats import REASON_MALFORMED_LINK, _attach_proof
+        from vouch.crypto.record_proofs import sign_record
+        from vouch.profiles.reasoning.caveats import REASON_MALFORMED_LINK
 
         store, mgr, stranger, agent, keys = self._parties()
         root = self._root(store, mgr)
         undated = {k: v for k, v in root.items() if k not in ("proof", "validUntil")}
-        undated = _attach_proof(undated, store)
+        undated = sign_record(store, undated, post_quantum=False)
         r = verify_capability([undated], keys.get, {"amount": 10}, root_issuer=store.get_did())
         assert r == REASON_MALFORMED_LINK
 

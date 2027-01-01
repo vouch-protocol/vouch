@@ -257,7 +257,7 @@ class FamilyWatch:
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
         self._key = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(counter._seed))
-        self._signer = SimpleNamespace(_raw_priv=self._key)
+        self._signer = counter._signer
         #: Records refused or missing since the start, by file name.
         self._lost: set = set()
         self._anchors: Optional[str] = None
@@ -536,7 +536,13 @@ class FamilyWatch:
         # read, and the counter's own counts decide every call. After a
         # power cut a record that does not check out is set aside.
         return SignedLog(
-            path, self._signer, self._anchors, name=self._log_name(path), each=each, durable=False
+            path,
+            self._signer,
+            self._anchors,
+            name=self._log_name(path),
+            each=each,
+            durable=False,
+            **self.counter.log_rule,
         )
 
     def _parts(self, path: str) -> List[str]:
@@ -621,9 +627,17 @@ class FamilyWatch:
         does not check out (a line changed, added, moved or taken out, cut
         short, put back, or not signed by this vitals service) is set aside,
         every part renamed to end in ``.refused``, and never read: the card
-        starts a new record, and its view says so."""
+        starts a new record, and its view says so.
+
+        Raises:
+          OneSignatureError: the record has one signature.
+        """
+        from vouch.job.signed_log import OneSignatureError
+
         try:
             return self._read_record(path)
+        except OneSignatureError:
+            raise  # a record made with an older version: it says how to read it, and stays
         except (OSError, ValueError, KeyError, TypeError) as e:
             self._lost.add(os.path.basename(path))
             try:
@@ -955,7 +969,7 @@ class FamilyWatch:
             return None, refused
         if not isinstance(read, dict) or _issuer(read) != _issuer(card):
             return None, (403, _no("not_the_owners_read"))
-        # The owner's keys: pinned, or the ML-DSA key its card names.
+        # The owner's keys: pinned, or the ones its DID document lists.
         rules = counter.owner_rules(card, counter.vitals)
         if rules is None:
             return None, (403, _no("not_the_owners_read"))

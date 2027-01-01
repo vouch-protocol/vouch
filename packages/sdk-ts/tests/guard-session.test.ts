@@ -226,7 +226,7 @@ describe('authority state on the guard', () => {
     const recorded = livePass(vitals, agent.did, {
       extra: { authorityStateDigest: digest, authorityEpoch: 7, authorityStatus: 'active', authorityIssuer: authority.did },
     });
-    let facts: Record<string, unknown> = { state, trustedAuthorities: [authority.did], lastSeenEpoch: 7 };
+    let facts: Record<string, unknown> = { state, trustedAuthorities: [authority.did], requirePostQuantum: false, lastSeenEpoch: 7 };
     const g = sessionGuard(agent.did, [vitals.did], {}, 1, { authoritySource: () => facts });
     const send = async (livePass: unknown) =>
       g.check(await agent.sign({ ...CALL, target: TARGET }), { ...CALL, tier: 'sensitive', livePass });
@@ -234,13 +234,13 @@ describe('authority state on the guard', () => {
     expect((await send(recorded)).allowed).toBe(true);
 
     // A newer epoch seen since: the live pass's state is stale.
-    facts = { state, trustedAuthorities: [authority.did], lastSeenEpoch: 8 };
+    facts = { state, trustedAuthorities: [authority.did], requirePostQuantum: false, lastSeenEpoch: 8 };
     const stale = await send(recorded);
     expect(stale.reason).toBe('authority not fresh');
     expect(stale.note).toMatch(/authority_epoch_stale/);
 
     // The live pass records another state.
-    facts = { state, trustedAuthorities: [authority.did] };
+    facts = { state, trustedAuthorities: [authority.did], requirePostQuantum: false };
     const other = livePass(vitals, agent.did, {
       extra: { authorityStateDigest: 'uAAAA', authorityEpoch: 7, authorityStatus: 'active', authorityIssuer: authority.did },
     });
@@ -253,7 +253,7 @@ describe('authority state on the guard', () => {
     // A tampered state.
     const changed = JSON.parse(JSON.stringify(state));
     changed.credentialSubject.authorityEpoch = 9;
-    facts = { state: changed, trustedAuthorities: [authority.did] };
+    facts = { state: changed, trustedAuthorities: [authority.did], requirePostQuantum: false };
     expect((await send(recorded)).note).toBe('authority_state_missing');
   });
 

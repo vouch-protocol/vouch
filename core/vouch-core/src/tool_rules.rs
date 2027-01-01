@@ -25,7 +25,7 @@ const RULES: &[&str] = &[
 
 /// Every rule of this area as one JSON request, with the rule's name in `fn`.
 pub fn rules_json(request: &Value) -> Result<Value> {
-    match rule_name(request)? {
+    let answer = match rule_name(request)? {
         "toolSign" => signed_tool::tool_sign_json(request),
         "toolCheck" => signed_tool::tool_check_json(request),
         "toolDigest" => signed_tool::tool_digest_json(request),
@@ -39,7 +39,8 @@ pub fn rules_json(request: &Value) -> Result<Value> {
         "kernelNarrower" => kernel_rules::kernel_narrower_json(request),
         "scanText" => key_scan::scan_text_json(request),
         _ => unknown_rule(RULES),
-    }
+    }?;
+    Ok(crate::record_proof::say_one_signature(request, answer))
 }
 
 /// [`rules_json`] on a request text that may hold a secret. The text and the

@@ -183,7 +183,9 @@ def log_spec(entries) -> dict:
 
 
 def trusted(spec: dict):
-    return ordering.TrustedLog(public_key=spec["publicKey"], log_id="log-1", head=spec["head"])
+    return ordering.TrustedLog(
+        public_key=spec["publicKey"], log_id="log-1", head=spec["head"], require_post_quantum=False
+    )
 
 
 COMMIT = r.seed_commitment(SEED, period=PERIOD)

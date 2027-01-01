@@ -4,19 +4,42 @@
 
 use serde_json::{json, Map, Value};
 
+use super::second_signature::{note, SecondSignature};
+use crate::authority_state::parse_json_no_duplicates;
 use crate::error::{CoreError, Result};
 
 fn rule(request: Value) -> Result<Value> {
     crate::trail_file::rules_json(&request)
 }
 
-fn head_request(rule_name: &str, path: &str, head: Option<(&str, &str)>) -> Value {
+fn head_request(
+    rule_name: &str,
+    path: &str,
+    head: Option<(&str, &str)>,
+    second: SecondSignature,
+) -> Value {
     let mut request = json!({"fn": rule_name, "path": path});
     if let Some((signed_head, public_key)) = head {
         request["signedHead"] = json!(signed_head);
         request["publicKey"] = json!(public_key);
+        second.put_in(&mut request);
     }
     request
+}
+
+/// Say in the log what to do about a signed head refused for its second
+/// signature.
+fn noted(got: Result<Value>, head: Option<(&str, &str)>) -> Result<Value> {
+    let Some(signed) = head.and_then(|(h, _)| parse_json_no_duplicates(h).ok()) else {
+        return got;
+    };
+    let why = match &got {
+        Err(e) => Some(e.to_string()),
+        Ok(answer) if answer["ok"] == Value::Bool(false) => Some(answer["reasons"].to_string()),
+        Ok(_) => None,
+    };
+    note(&signed, why.as_deref());
+    got
 }
 
 /// One thing to record.
@@ -45,7 +68,16 @@ impl AuditTrail {
     /// a signed head and its signer's key, the file must hold at least what
     /// the head covers.
     pub fn open(path: &str, head: Option<(&str, &str)>) -> Result<Self> {
-        let got = rule(head_request("open", path, head))?;
+        Self::open_with(path, head, SecondSignature::default())
+    }
+
+    /// [`Self::open`] with what is asked of the head's second signature.
+    pub fn open_with(
+        path: &str,
+        head: Option<(&str, &str)>,
+        second: SecondSignature,
+    ) -> Result<Self> {
+        let got = noted(rule(head_request("open", path, head, second)), head)?;
         Ok(Self {
             path: path.into(),
             file: got["file"].as_str().unwrap_or_default().into(),
@@ -100,6 +132,15 @@ impl AuditTrail {
         Self::read(&self.path, head)
     }
 
+    /// [`Self::verify`] with what is asked of the head's second signature.
+    pub fn verify_with(
+        &self,
+        head: Option<(&str, &str)>,
+        second: SecondSignature,
+    ) -> Result<Value> {
+        Self::read_with(&self.path, head, second)
+    }
+
     /// Signs where the chain stands: keep it apart from the trail, so a trail
     /// that was cut short shows.
     pub fn signed_head(&self, signer: &Value) -> Result<Value> {
@@ -123,7 +164,16 @@ impl AuditTrail {
 
     /// Checks a trail you did not write.
     pub fn read(path: &str, head: Option<(&str, &str)>) -> Result<Value> {
-        rule(head_request("read", path, head))
+        Self::read_with(path, head, SecondSignature::default())
+    }
+
+    /// [`Self::read`] with what is asked of the head's second signature.
+    pub fn read_with(
+        path: &str,
+        head: Option<(&str, &str)>,
+        second: SecondSignature,
+    ) -> Result<Value> {
+        noted(rule(head_request("read", path, head, second)), head)
     }
 
     /// Cuts off a last line that a crash left half written.

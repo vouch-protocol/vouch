@@ -229,7 +229,7 @@ def test_h9_expired_and_future_credentials_denied(principal):
         exp["validUntil"] = (start + timedelta(seconds=secs)).strftime("%Y-%m-%dT%H:%M:%SZ")
         _ident, signer = principal
         exp["proof"] = data_integrity.build_proof(
-            exp, bud._raw_priv(signer), signer.verification_method_id()
+            exp, signer._raw_priv, signer.verification_method_id()
         )
         v = bud.verify_mandate_within_budget(
             exp,

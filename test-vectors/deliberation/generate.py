@@ -21,7 +21,7 @@ The cases pin:
   for a veto in that person's name signed by somebody else, or naming a key
   under another DID;
 - a veto with a proof set (a list of proofs, such as Ed25519 next to
-  ML-DSA-44): it counts when one of its ``eddsa-jcs-2022`` proofs verifies;
+  ML-DSA-44) and no ML-DSA key given: it counts when one of its ``eddsa-jcs-2022`` proofs verifies;
 - a veto already filed still counts when the same action is announced again
   without that person, as long as the checker gave that person's key;
 - a kept announcement the agent's key given does not verify, also one under
@@ -40,7 +40,9 @@ The cases pin:
   the same receipt with its ML-DSA proof taken off, with no ML-DSA key, or
   with the wrong one, is ``escrow_receipt_invalid``; a receipt with the
   Ed25519 proof alone holds only with ``requirePostQuantum`` false and no
-  ML-DSA key given;
+  ML-DSA key given. ``requirePostQuantum`` is for every record of the call, so
+  the cases about its default give an announcement and an execution with both
+  proofs, and every other case says ``requirePostQuantum`` false;
 - a costly action with a wait: it needs a witness when one is asked for;
 - the caller's own class rule (``minClass``): a safer-looking class is
   ``class_below_minimum``.
@@ -65,7 +67,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from vouch.accountability.transparency import TransparencyLog, sign_tree_head
 from vouch.crypto import data_integrity, multikey
 from vouch.crypto.data_integrity_hybrid import build_proof_set, generate_mldsa_keypair
-from vouch.heartbeat.intent import verify_escrow_receipt
+from vouch.crypto.record_proofs import issuer_problem
 from vouch.profiles.reasoning import build_escrow_receipt
 from vouch.profiles.reasoning import deliberation as d
 
@@ -117,8 +119,9 @@ def _iso(at: datetime) -> str:
 
 VECTOR = Path(__file__).resolve().parent / "vector.json"
 #: The parties with an ML-DSA key: the escrow, the agent (for an escrow that
-#: is the agent) and one more, whose key is the wrong one.
-MLDSA_PARTIES = ("escrow", "agent", "other")
+#: is the agent), one more whose key is the wrong one, and the agent's key for
+#: the records it signs with both proofs.
+MLDSA_PARTIES = ("escrow", "agent", "other", "executor")
 
 
 class _Fresh(Exception):
@@ -143,15 +146,19 @@ class _Mldsa:
                 self.secrets[name] = secret
             return
         self.public = dict(previous.get("mldsaKeys") or {})
-        if sorted(self.public) != sorted(MLDSA_PARTIES):
-            raise _Fresh()
+        # A party added since the last file gets its key now. The keys and
+        # proofs of the others stay.
+        for name in MLDSA_PARTIES:
+            if name not in self.public:
+                public, self.secrets[name] = generate_mldsa_keypair()
+                self.public[name] = multikey.encode_mldsa_public(public)
         for case in previous.get("cases", []):
-            receipt = case["request"].get("escrowReceipt")
-            proof = receipt.get("proof") if isinstance(receipt, dict) else None
-            if isinstance(proof, list):
-                for member in proof:
-                    if member.get("cryptosuite") != "eddsa-jcs-2022":
-                        self.proofs[receipt["id"]] = member
+            for member in ("escrowReceipt", "executeCredential", "intentCredential"):
+                record = case["request"].get(member)
+                proof = record.get("proof") if isinstance(record, dict) else None
+                for one in proof if isinstance(proof, list) else []:
+                    if one.get("cryptosuite") != "eddsa-jcs-2022":
+                        self.proofs[record["id"]] = one
 
     def sign(self, body: Dict[str, Any], by: "_Party", key: str, at: datetime) -> Dict[str, Any]:
         """``body`` with both proofs: Ed25519 and ML-DSA-44."""
@@ -169,12 +176,13 @@ class _Mldsa:
             raise _Fresh()
         ed = data_integrity.build_proof(body, by._raw_priv, by.verification_method_id(), created=at)
         signed = dict(body, proof=[ed, kept])
-        ok, _ = verify_escrow_receipt(
-            signed, by._raw_priv.public_key(), escrow_mldsa_public_key=self.public[key]
-        )
-        if not ok:
+        if issuer_problem(signed, by._raw_priv.public_key(), mldsa_public_key=self.public[key]):
             raise _Fresh()
         return signed
+
+
+def _unsigned(record: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: v for k, v in record.items() if k != "proof"}
 
 
 def _executed(agent: "_Party", intent: Dict[str, Any], tag: str) -> Dict[str, Any]:
@@ -184,6 +192,7 @@ def _executed(agent: "_Party", intent: Dict[str, Any], tag: str) -> Dict[str, An
         intent_credential=intent,
         closed_at=NOW,
         credential_id=f"urn:uuid:00000000-0000-4000-8000-0000000000{tag}",
+        post_quantum=False,
     )
     return _fixed(execution, agent, NOW)
 
@@ -217,6 +226,7 @@ def _build(mldsa: _Mldsa) -> Dict[str, Any]:
         veto_authorities=[BOSS],
         opens_at=opened,
         credential_id="urn:uuid:00000000-0000-4000-8000-000000000001",
+        post_quantum=False,
     )
     risky = _fixed(risky, agent, opened)
     done = _fixed(
@@ -225,6 +235,7 @@ def _build(mldsa: _Mldsa) -> Dict[str, Any]:
             intent_credential=risky,
             closed_at=NOW,
             credential_id="urn:uuid:00000000-0000-4000-8000-000000000002",
+            post_quantum=False,
         ),
         agent,
         NOW,
@@ -238,6 +249,7 @@ def _build(mldsa: _Mldsa) -> Dict[str, Any]:
         veto_authorities=[],
         opens_at=NOW,
         credential_id="urn:uuid:00000000-0000-4000-8000-000000000003",
+        post_quantum=False,
     )
     again = _fixed(again, agent, NOW)
     done_again = _fixed(
@@ -246,6 +258,7 @@ def _build(mldsa: _Mldsa) -> Dict[str, Any]:
             intent_credential=again,
             closed_at=NOW,
             credential_id="urn:uuid:00000000-0000-4000-8000-000000000004",
+            post_quantum=False,
         ),
         agent,
         NOW,
@@ -257,6 +270,7 @@ def _build(mldsa: _Mldsa) -> Dict[str, Any]:
             boss,
             intent_credential=risky,
             credential_id="urn:uuid:00000000-0000-4000-8000-0000000000a1",
+            post_quantum=False,
         ),
         boss,
         veto_at,
@@ -266,6 +280,7 @@ def _build(mldsa: _Mldsa) -> Dict[str, Any]:
             boss_2,
             intent_credential=risky,
             credential_id="urn:uuid:00000000-0000-4000-8000-0000000000a2",
+            post_quantum=False,
         ),
         boss_2,
         veto_at,
@@ -279,6 +294,9 @@ def _build(mldsa: _Mldsa) -> Dict[str, Any]:
             "intentCredential": intent,
             "executorPublicKey": _public_b64("agent"),
             "now": _iso(NOW),
+            # These records carry the Ed25519 proof alone. The escrow cases
+            # that are about the default give records with both proofs.
+            "requirePostQuantum": False,
         }
         out.update(extra)
         return out
@@ -388,6 +406,7 @@ def _build(mldsa: _Mldsa) -> Dict[str, Any]:
             intent_credential=risky,
             closed_at=NOW + timedelta(days=1),
             credential_id="urn:uuid:00000000-0000-4000-8000-000000000005",
+            post_quantum=False,
         ),
         agent,
         NOW + timedelta(days=1),
@@ -618,6 +637,7 @@ def _build(mldsa: _Mldsa) -> Dict[str, Any]:
             log_id="log-1",
             timestamp=at,
             credential_id=f"urn:uuid:00000000-0000-4000-8000-0000000000{tag}",
+            post_quantum=False,
         )
         return {"index": index, "proof": log.inclusion_proof(index), "sth": _fixed(head, by, at)}
 
@@ -659,6 +679,8 @@ def _build(mldsa: _Mldsa) -> Dict[str, Any]:
     # ML-DSA one under the escrow's ML-DSA key. A receipt with the Ed25519
     # proof alone is taken only with requirePostQuantum false and no ML-DSA
     # key given.
+    risky_both = mldsa.sign(_unsigned(risky), agent, "executor", opened)
+    done_both = mldsa.sign(_unsigned(done), agent, "executor", NOW)
     dual = escrow_receipt(escrow, deposited, "b5")
     stripped = dict(dual, proof=dual["proof"][0])
     ed25519_only = escrow_receipt(escrow, deposited, "b6", key=None)
@@ -709,17 +731,20 @@ def _build(mldsa: _Mldsa) -> Dict[str, Any]:
         members = {k: v for k, v in extra.items() if k != "mldsa"}
         if "mldsa" in extra:
             members["escrowMldsaPublicKey"] = mldsa.public[extra["mldsa"]]
-        add(
-            name,
-            call(
-                done,
-                risky,
-                escrowReceipt=receipt,
-                escrowPublicKey=_public_b64("escrow"),
-                **members,
-            ),
-            expected,
+        execution, intent = done, risky
+        if members.get("requirePostQuantum") is not False:
+            execution, intent = done_both, risky_both
+            members["executorMldsaPublicKey"] = mldsa.public["executor"]
+        request = call(
+            execution,
+            intent,
+            escrowReceipt=receipt,
+            escrowPublicKey=_public_b64("escrow"),
+            **members,
         )
+        if "requirePostQuantum" not in extra:
+            del request["requirePostQuantum"]  # the default, true
+        add(name, request, expected)
 
     add(
         "witness_log_two_days_ago",
@@ -766,6 +791,7 @@ def _build(mldsa: _Mldsa) -> Dict[str, Any]:
             veto_authorities=[BOSS],
             opens_at=on_time_opened,
             credential_id="urn:uuid:00000000-0000-4000-8000-00000000000c",
+            post_quantum=False,
         ),
         agent,
         on_time_opened,
@@ -777,6 +803,7 @@ def _build(mldsa: _Mldsa) -> Dict[str, Any]:
             intent_credential=on_time,
             closed_at=at,
             credential_id=f"urn:uuid:00000000-0000-4000-8000-0000000000{tag}",
+            post_quantum=False,
         )
         return _fixed(execution, agent, at)
 
@@ -862,6 +889,7 @@ def _build(mldsa: _Mldsa) -> Dict[str, Any]:
             veto_authorities=[BOSS],
             opens_at=later_opened,
             credential_id="urn:uuid:00000000-0000-4000-8000-00000000000f",
+            post_quantum=False,
         ),
         agent,
         later_opened,
@@ -873,6 +901,7 @@ def _build(mldsa: _Mldsa) -> Dict[str, Any]:
             intent_credential=later,
             closed_at=later_closed,
             credential_id="urn:uuid:00000000-0000-4000-8000-0000000000f1",
+            post_quantum=False,
         ),
         agent,
         later_closed,
@@ -898,6 +927,7 @@ def _build(mldsa: _Mldsa) -> Dict[str, Any]:
             veto_authorities=[BOSS],
             opens_at=opened,
             credential_id="urn:uuid:00000000-0000-4000-8000-000000000009",
+            post_quantum=False,
         ),
         agent,
         opened,

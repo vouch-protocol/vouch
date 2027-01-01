@@ -50,10 +50,14 @@ class Party:
     def __init__(self, domain):
         kp = generate_identity(domain=domain)
         self.key = kp.public_key_jwk
-        self.signer = Signer(private_key=kp.private_key_jwk, did=kp.did)
         self.did = kp.did
-        # The ML-DSA key an escrow signs its receipts with, next to Ed25519.
+        # The key each of them signs the second proof with.
         self.mldsa_public, self.mldsa_secret = generate_mldsa_keypair()
+        self.signer = Signer(
+            private_key=kp.private_key_jwk,
+            did=kp.did,
+            mldsa_keypair=(self.mldsa_public, self.mldsa_secret),
+        )
 
     def sign(self, credential):
         """Sign again after a member was changed by hand."""
@@ -1193,6 +1197,7 @@ def test_the_escrow_receipt_needs_both_proofs(agent, boss, other):
     require_post_quantum=False and no ML-DSA key given."""
     intent = announce(agent, boss)
     execution = run(agent, intent)
+    agents = {"executor_mldsa_public_key": agent.mldsa_public}
     when = ago(DAY + 5)
     dual = escrow_receipt(other, agent, intent, when)
     stripped = dict(dual, proof=dual["proof"][0])
@@ -1207,6 +1212,7 @@ def test_the_escrow_receipt_needs_both_proofs(agent, boss, other):
             escrow_receipt=receipt,
             escrow_public_key=other.key,
             escrow_mldsa_public_key=ml,
+            **agents,
             **extra,
         )
 
@@ -1237,9 +1243,16 @@ def test_the_escrow_receipt_needs_both_proofs(agent, boss, other):
         escrow_receipt=alone,
         escrow_public_key=other.key,
         require_post_quantum=False,
+        **agents,
     ) == (True, execution["credentialSubject"])
     assert d.verify_execution(
-        execution, intent, agent.key, now=NOW, escrow_receipt=alone, escrow_public_key=other.key
+        execution,
+        intent,
+        agent.key,
+        now=NOW,
+        escrow_receipt=alone,
+        escrow_public_key=other.key,
+        **agents,
     ) == (False, None)
 
 

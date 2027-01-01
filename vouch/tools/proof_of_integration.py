@@ -13,7 +13,8 @@ Before recognizing a candidate, the authority generates a fresh nonce
 to demonstrate. The candidate answers over its own protocol surface
 (:func:`answer_integration_challenge`) with an eddsa-jcs-2022 Verifiable
 Credential whose subject binds the nonce, the responder DID, and a digest of the
-probed artifact, signed by the key bound to the candidate's claimed DID. The
+probed artifact, signed by the key bound to the candidate's claimed DID (and,
+its ML-DSA key too, unless it says ``post_quantum=False``). The
 authority verifies the response against the candidate's key
 (:func:`verify_integration_response`), confirms the nonce and DID, and, when an
 artifact was probed, recomputes and compares its digest.
@@ -36,10 +37,16 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional, Tuple
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
-from vouch.crypto import data_integrity
 from vouch.accountability.outcomes import _mb64, commitment_digest
+from vouch.crypto import data_integrity
+from vouch.crypto.record_proofs import (
+    check_rule,
+    need_keypair,
+    proofs_of,
+    sign_record,
+    signature_problem,
+    signer_keys,
+)
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
 VOUCH_CONTEXT_V1 = "https://vouch-protocol.com/contexts/v1"
@@ -62,8 +69,8 @@ def _iso(dt: datetime) -> str:
     return "%04d-%02d-%02dT%02d:%02d:%02dZ" % dt.astimezone(timezone.utc).timetuple()[:6]
 
 
-def _raw_priv_from_jwk(private_key: str) -> Ed25519PrivateKey:
-    """Derive the raw Ed25519 private key from a JWK JSON string.
+def _signer(private_key: str, did: str, mldsa_keypair: Optional[Tuple[bytes, bytes]]) -> Any:
+    """The candidate's signer, from its Ed25519 JWK JSON string and ML-DSA keys.
 
     The response is signed by the candidate's own DID-bound key, so this module
     accepts the private JWK directly rather than a constructed Signer.
@@ -73,6 +80,8 @@ def _raw_priv_from_jwk(private_key: str) -> Ed25519PrivateKey:
     from jwcrypto import jwk
     from jwcrypto.common import base64url_decode
 
+    from vouch.signer import Signer
+
     try:
         key = jwk.JWK.from_json(private_key)
         if key.get("kty") != "OKP" or key.get("crv") != "Ed25519":
@@ -80,11 +89,12 @@ def _raw_priv_from_jwk(private_key: str) -> Ed25519PrivateKey:
         seed = key.get("d")
         if not seed:
             raise ProofOfIntegrationError("private_key JWK has no private component 'd'")
-        return Ed25519PrivateKey.from_private_bytes(base64url_decode(seed))
+        base64url_decode(seed)
+        return Signer(private_key=private_key, did=did, mldsa_keypair=mldsa_keypair)
     except ProofOfIntegrationError:
         raise
     except Exception as exc:
-        raise ProofOfIntegrationError(f"invalid Ed25519 private JWK: {exc}") from exc
+        raise ProofOfIntegrationError(f"these keys cannot sign: {exc}") from exc
 
 
 def _artifact_digest(artifact: Optional[Dict[str, Any]]) -> str:
@@ -98,12 +108,6 @@ def _artifact_digest(artifact: Optional[Dict[str, Any]]) -> str:
     if not isinstance(subject, dict):
         raise ProofOfIntegrationError("artifact must be a JSON object")
     return _mb64(commitment_digest(subject))
-
-
-def _verification_method_id(did: str) -> str:
-    from vouch.crypto.data_integrity import signer_verification_method
-
-    return signer_verification_method(did)
 
 
 # ---------------------------------------------------------------------------
@@ -149,6 +153,8 @@ def answer_integration_challenge(
     private_key: str,
     did: str,
     artifact: Optional[Dict[str, Any]] = None,
+    mldsa_keypair: Optional[Tuple[bytes, bytes]] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """Answer an integration challenge with a signed response credential.
 
@@ -162,6 +168,9 @@ def answer_integration_challenge(
         did: The candidate's claimed DID.
         artifact: Optional protocol artifact of the recognized type. Its
             multibase SHA-256 (over the JCS form) is bound into the response.
+        mldsa_keypair: The candidate's ML-DSA key as raw (public, secret)
+            bytes, as ``KeyPair.mldsa_keypair()`` gives it.
+        post_quantum: False signs with the Ed25519 key alone.
 
     Returns:
         The signed IntegrationResponseCredential.
@@ -174,7 +183,8 @@ def answer_integration_challenge(
     if not did or not isinstance(did, str):
         raise ProofOfIntegrationError("did is required")
 
-    raw_priv = _raw_priv_from_jwk(private_key)
+    need_keypair(did, post_quantum, mldsa_keypair, ProofOfIntegrationError)
+    signer = _signer(private_key, did, mldsa_keypair)
     issued = datetime.now(timezone.utc)
 
     subject: Dict[str, Any] = {
@@ -193,12 +203,7 @@ def answer_integration_challenge(
         "validFrom": _iso(issued),
         "credentialSubject": subject,
     }
-    credential["proof"] = data_integrity.build_proof(
-        credential,
-        private_key=raw_priv,
-        verification_method=_verification_method_id(did),
-    )
-    return credential
+    return sign_record(signer, credential, post_quantum=post_quantum, error=ProofOfIntegrationError)
 
 
 def verify_integration_response(
@@ -207,6 +212,8 @@ def verify_integration_response(
     *,
     public_key: str,
     artifact: Optional[Dict[str, Any]] = None,
+    mldsa_public_key: Any = None,
+    require_post_quantum: bool = True,
 ) -> Tuple[bool, Dict[str, Any]]:
     """Verify an integration response against a challenge.
 
@@ -220,6 +227,11 @@ def verify_integration_response(
         challenge: The originating challenge.
         public_key: The candidate's public key (Multikey or JWK string).
         artifact: Optional probed artifact to recompute the digest against.
+        mldsa_public_key: The candidate's ML-DSA key (raw bytes or a "u"
+            Multikey), pinned or from its DID document. The response must
+            carry both proofs.
+        require_post_quantum: Both proofs are needed. False checks the
+            Ed25519 one alone, for a record made with an older version.
 
     Returns:
         ``(ok, details)``. `details` carries ``nonce``, ``did``, ``surface``,
@@ -236,17 +248,26 @@ def verify_integration_response(
     if RESPONSE_TYPE not in types:
         return False, details
 
-    resolved = _coerce_ed25519_public_key(public_key) if public_key is not None else None
+    subject = response.get("credentialSubject") or {}
+    if not isinstance(subject, dict):
+        return False, details
+    key, mldsa = signer_keys(public_key, mldsa_public_key, subject.get("id"))
+    check_rule(require_post_quantum)
+    resolved = _coerce_ed25519_public_key(key) if key is not None else None
     if resolved is None:
         return False, details
     try:
-        if not data_integrity.verify_proof(response, resolved):
-            return False, details
-    except ValueError:
+        problem = signature_problem(
+            response,
+            subject.get("id"),
+            resolved,
+            mldsa_public_key=mldsa,
+            require_post_quantum=require_post_quantum,
+        )
+    except (ValueError, TypeError, RecursionError):
         return False, details
-
-    subject = response.get("credentialSubject") or {}
-    if not isinstance(subject, dict):
+    # A proof of another DID is told apart below, with the details.
+    if problem not in (None, "proof_not_by_party"):
         return False, details
 
     nonce = subject.get("nonce")
@@ -267,10 +288,13 @@ def verify_integration_response(
     if not nonce or nonce != challenge.get("nonce"):
         return False, details
 
-    # The proof must be for assertionMethod and name the responder DID, so
-    # the response proves control of the claimed DID's key.
-    proof = response.get("proof") or {}
-    if not did or not data_integrity._proof_bound_to_issuer(proof, did):
+    # Each proof must be for assertionMethod and name the responder DID, so
+    # the response proves control of the claimed DID's keys.
+    if (
+        not did
+        or problem is not None
+        or not all(data_integrity._proof_bound_to_issuer(p, did) for p in proofs_of(response))
+    ):
         return False, details
 
     # The response is signed over the issuer field too; keep it consistent.
@@ -315,8 +339,14 @@ def proof_of_integration_block(
     if not isinstance(response, dict) or not isinstance(challenge, dict):
         raise ProofOfIntegrationError("response and challenge must be JSON objects")
 
-    proof = response.get("proof") or {}
-    vm = proof.get("verificationMethod") if isinstance(proof, dict) else None
+    vm = next(
+        (
+            proof.get("verificationMethod")
+            for proof in proofs_of(response)
+            if isinstance(proof, dict) and proof.get("cryptosuite") == data_integrity.CRYPTOSUITE_ID
+        ),
+        None,
+    )
     subject = response.get("credentialSubject") or {}
 
     return {

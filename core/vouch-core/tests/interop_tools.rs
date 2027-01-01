@@ -5,8 +5,10 @@
 
 #![cfg(feature = "std")]
 
+mod common;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
+use common::ed25519_only;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256, Sha512};
 
@@ -16,7 +18,7 @@ use vouch_core::multikey::encode_ed25519_public;
 use vouch_core::tool_rules::rules_json_text;
 
 fn call(request: Value) -> Result<Value, String> {
-    rules_json_text(request.to_string()).map_err(|e| e.to_string())
+    rules_json_text(ed25519_only(&request).to_string()).map_err(|e| e.to_string())
 }
 
 fn ok(request: Value) -> Value {

@@ -96,13 +96,13 @@ final class VouchDecisionTests: XCTestCase {
             {"issuerDid":"\(kp.didKey)","credentialId":"urn:uuid:00000000-0000-4000-8000-000000000001",\
             "authorityEpoch":3,"status":"active","validFrom":"2026-12-04T00:00:00Z",\
             "validUntil":"2026-12-04T01:00:00Z","seed":"\(kp.seed.base64EncodedString())",\
-            "verificationMethod":"\(kp.didKey)#key-1","created":"2026-12-04T00:00:00Z"}
+            "verificationMethod":"\(kp.didKey)#key-1","created":"2026-12-04T00:00:00Z","postQuantum":false}
             """
         let state = try Vouch.signAuthorityState(request)
         let stateText = String(data: try JSONSerialization.data(withJSONObject: [state], options: [.fragmentsAllowed]), encoding: .utf8)!
         let quoted = String(stateText.dropFirst().dropLast())
         let verdict = try object(try Vouch.authorityStateRules(
-            "{\"fn\":\"verify\",\"credential\":\(quoted),\"publicKey\":\"\(kp.publicKey.base64EncodedString())\",\"now\":\"2026-12-04T00:30:00Z\",\"clockSkewSeconds\":30}"))
+            "{\"fn\":\"verify\",\"credential\":\(quoted),\"publicKey\":\"\(kp.publicKey.base64EncodedString())\",\"now\":\"2026-12-04T00:30:00Z\",\"clockSkewSeconds\":30,\"requirePostQuantum\":false}"))
         XCTAssertEqual(verdict["valid"] as? Bool, true)
         XCTAssertThrowsError(try Vouch.signAuthorityState(request.replacingOccurrences(of: "\"authorityEpoch\":3", with: "\"authorityEpoch\":-1")))
         XCTAssertNotNil(try Vouch.livePassAuthorityProblem("{\"authorityStatus\":\"active\"}"))

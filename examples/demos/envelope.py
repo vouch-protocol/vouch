@@ -15,8 +15,9 @@ from vouch.profiles.reasoning.caveats import (
 ids = {
     name: generate_identity(domain=f"{name}.example.com") for name in ("ceo", "manager", "agent")
 }
-people = {name: Signer(private_key=kp.private_key_jwk, did=kp.did) for name, kp in ids.items()}
+people = {name: Signer.from_keypair(kp) for name, kp in ids.items()}
 keys = {kp.did: kp.public_key_jwk for kp in ids.values()}
+ml_keys = {who.get_did(): who.public_key_mldsa_multikey() for who in people.values()}
 refunds = {"action": "refund", "target": "store"}
 
 # The CEO lets the manager refund, but only for shipped orders.
@@ -46,6 +47,7 @@ def refund(label, chain, amount, hour, shipped, expect_ok):
         keys.get,
         {**refunds, "amount": amount, "hour": hour, "shipped": shipped},
         root_issuer=people["ceo"].get_did(),
+        mldsa_key_resolver=ml_keys.get,
     )
     assert (why is None) == expect_ok, why
     print(f"{label}: {'allowed' if why is None else 'refused (' + why + ')'}")

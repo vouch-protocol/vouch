@@ -922,7 +922,7 @@ describe('a status list or an authority state that stops counting during the che
     };
     livePass.proof = buildProof(livePass, { privateKey: vitals.priv, verificationMethod: vitals.method, created: at(0) });
     const { store, mark } = slowStore();
-    const facts = { state, trustedAuthorities: [authority.did], lastSeenEpoch: 3 };
+    const facts = { state, trustedAuthorities: [authority.did], requirePostQuantum: false, lastSeenEpoch: 3 };
     const g = guard(
       { issuers: [agent.did] },
       { replayStore: store, authoritySource: () => facts as never },

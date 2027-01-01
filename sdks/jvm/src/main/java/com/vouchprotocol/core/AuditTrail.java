@@ -1,5 +1,6 @@
 package com.vouchprotocol.core;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.StringJoiner;
 
@@ -21,8 +22,18 @@ public final class AuditTrail {
 
     /** Open, checking that the file holds at least what a signed head covers. */
     public AuditTrail(String path, String signedHead, String publicKey) {
+        this(path, signedHead, publicKey, null);
+    }
+
+    /**
+     * {@link #AuditTrail(String, String, String)}, checking both signatures of the signed head (new in 5.1.0).
+     * A head carries two signatures, Ed25519 and ML-DSA, so without the signer's ML-DSA key it is refused.
+     *
+     * @param checking the signer's ML-DSA key, or the opt-out for a head of 5.0.0
+     */
+    public AuditTrail(String path, String signedHead, String publicKey, RecordChecking checking) {
         this.path = path;
-        String answer = AccountabilityCore.trail("open", request(path, signedHead, publicKey));
+        String answer = AccountabilityCore.trail("open", request(path, signedHead, publicKey, checking));
         Map<String, Object> got = JsonReader.object(answer);
         file = (String) got.get("file");
         state = state(got);
@@ -80,13 +91,15 @@ public final class AuditTrail {
         return read(path, null, null);
     }
 
-    /** The state, signed: keep it apart from the trail, so a trail that was cut short shows. */
+    /**
+     * The state, signed with both keys (the signer's "mldsaSecretKey" and "mldsaPublicKey", or
+     * "postQuantum": false): keep it apart from the trail, so a trail that was cut short shows. */
     public String signedHead(String signerJson) {
         return AccountabilityCore.accountability("signedHead",
                 "{\"state\":" + state() + ",\"signer\":" + signerJson + "}");
     }
 
-    /** The whole trail as one signed document. */
+    /** The whole trail as one signed document, signed as {@link #signedHead} signs. */
     public String signedExport(String signerJson) {
         Object text = JsonReader.object(verify()).get("text");
         if (!(text instanceof String)) {
@@ -98,12 +111,21 @@ public final class AuditTrail {
 
     /** Check a trail you did not write: {"ok", "reasons", "brokenAt", "state", "text", ...}. */
     public static String read(String path, String signedHead, String publicKey) {
-        return AccountabilityCore.trail("read", request(path, signedHead, publicKey));
+        return read(path, signedHead, publicKey, null);
+    }
+
+    /**
+     * {@link #read(String, String, String)}, checking both signatures of the signed head (new in 5.1.0).
+     *
+     * @param checking the signer's ML-DSA key, or the opt-out for a head of 5.0.0
+     */
+    public static String read(String path, String signedHead, String publicKey, RecordChecking checking) {
+        return AccountabilityCore.trail("read", request(path, signedHead, publicKey, checking));
     }
 
     /** Cut off a last line that a crash left half written. {"removed"}. */
     public static String truncateTornTail(String path) {
-        return AccountabilityCore.trail("truncateTornTail", request(path, null, null));
+        return AccountabilityCore.trail("truncateTornTail", request(path, null, null, null));
     }
 
     private static String state(Map<String, Object> got) {
@@ -119,11 +141,14 @@ public final class AuditTrail {
         }
     }
 
-    private static String request(String path, String signedHead, String publicKey) {
+    private static String request(String path, String signedHead, String publicKey, RecordChecking checking) {
         StringJoiner out = new StringJoiner(",", "{", "}");
         put(out, "path", path);
         put(out, "signedHead", signedHead);
         put(out, "publicKey", publicKey);
+        Map<String, Object> second = new LinkedHashMap<>();
+        RecordChecking.addTo(checking, second);
+        second.forEach((name, value) -> out.add(AccountabilityCore.quote(name) + ":" + GuardNative.write(value)));
         return out.toString();
     }
 }

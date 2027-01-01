@@ -8,6 +8,14 @@
 // seed in standard base64. A request that cannot be used, or a rule that
 // refuses to sign, throws VouchError.
 //
+// New in 5.1.0: signed records carry two signatures, Ed25519 and ML-DSA. A
+// signer adds "mldsaSecretKey" and "mldsaPublicKey" (standard base64), or says
+// "postQuantum": false to sign with the Ed25519 key alone; without either it is
+// refused. A check takes "mldsaPublicKey" (a "u" Multikey) from you, never from
+// the record, and "requirePostQuantum": false reads a record with one
+// signature, made with 5.0.0 or older. Tree heads take "logMldsaPublicKey",
+// and an attestation's commitment "committerMldsaPublicKey".
+//
 //   vouch::AuditTrail trail("audit.jsonl");
 //   trail.append("tool_call", "did:web:agent", "files/a", "allow");
 //   std::string head = trail.signed_head(signer_json);
@@ -223,6 +231,9 @@ inline std::string check_execution(const std::string& params_json) {
 // "reason"}. key_of gives an issuer's key (a Multikey, or "" for none: a
 // did:key then uses the key it holds). revoked says whether a link id or a
 // DID is revoked; left out, nothing is. A lookup that throws refuses.
+// Each link carries two signatures (new in 5.1.0): for an issuer, key_of gives
+// the JSON text {"ed25519": Multikey or null, "mldsa": "u" Multikey}.
+// "requirePostQuantum": false in the request reads links with one signature.
 inline std::string verify_capability(
     const std::string& params_json,
     const std::function<std::string(const std::string&)>& key_of = nullptr,
@@ -279,15 +290,19 @@ inline std::string verify_capability(
 class AuditTrail {
  public:
   // Open (a missing file is a new trail) and check every line. With a signed
-  // head and its signer's key, the file must hold at least what the head
-  // covers.
+  // head and its signer's keys, the file must hold at least what the head
+  // covers. The head carries two signatures: give the signer's ML-DSA key, a
+  // "u" Multikey, or require_post_quantum = false for a head with one, made
+  // with 5.0.0 or older (both new in 5.1.0).
   explicit AuditTrail(const std::string& path, const std::string& signed_head = std::string(),
-                      const std::string& public_key = std::string())
+                      const std::string& public_key = std::string(),
+                      const std::string& mldsa_public_key = std::string(), bool require_post_quantum = true)
       : path_(path) {
     detail::Json request = detail::Json::object();
     put(request, "path", path);
     put(request, "signedHead", signed_head);
     put(request, "publicKey", public_key);
+    put_checking(request, mldsa_public_key, require_post_quantum);
     const detail::Json got = call("open", request);
     file_ = got.at("file").as_text();
     state_ = got.at("state").dump();
@@ -337,8 +352,9 @@ class AuditTrail {
 
   // Read the file and check every line now.
   std::string verify(const std::string& signed_head = std::string(),
-                     const std::string& public_key = std::string()) const {
-    return read(path_, signed_head, public_key);
+                     const std::string& public_key = std::string(),
+                     const std::string& mldsa_public_key = std::string(), bool require_post_quantum = true) const {
+    return read(path_, signed_head, public_key, mldsa_public_key, require_post_quantum);
   }
 
   // The state, signed: keep it apart from the trail, so a trail that was cut
@@ -364,11 +380,13 @@ class AuditTrail {
   // Check a trail you did not write: {"ok", "reasons", "brokenAt", "state",
   // "provenCount", "text", ...}.
   static std::string read(const std::string& path, const std::string& signed_head = std::string(),
-                          const std::string& public_key = std::string()) {
+                          const std::string& public_key = std::string(),
+                          const std::string& mldsa_public_key = std::string(), bool require_post_quantum = true) {
     detail::Json request = detail::Json::object();
     put(request, "path", path);
     put(request, "signedHead", signed_head);
     put(request, "publicKey", public_key);
+    put_checking(request, mldsa_public_key, require_post_quantum);
     return call("read", request).dump();
   }
 
@@ -382,6 +400,10 @@ class AuditTrail {
  private:
   static void put(detail::Json& object, const char* name, const std::string& value) {
     if (!value.empty()) object.set(name, detail::Json::text(value));
+  }
+  static void put_checking(detail::Json& request, const std::string& mldsa_public_key, bool require_post_quantum) {
+    put(request, "mldsaPublicKey", mldsa_public_key);
+    request.set("requirePostQuantum", detail::Json::boolean(require_post_quantum));
   }
   static detail::Json call(const char* rule, detail::Json request) {
     request.set("fn", detail::Json::text(rule));

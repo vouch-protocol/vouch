@@ -17,6 +17,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyString};
 use serde_json::{json, Value};
 use vouch_core::error::{CoreError as RustError, Result};
+use vouch_core::record_proof::SecondProof;
 
 create_exception!(
     _core,
@@ -39,15 +40,13 @@ fn webvh_system_clock(request: &Value) -> Result<Value> {
 fn authority_request(
     request: &Value,
 ) -> Result<(
-    Option<std::collections::BTreeMap<String, Vec<u8>>>,
+    Option<std::collections::BTreeMap<String, vouch_core::authority_state::AuthorityKeys>>,
     String,
     i64,
 )> {
     let trusted = match request.get("trustedAuthorities") {
         None | Some(Value::Null) => None,
-        Some(t) => Some(vouch_core::authority_state::trusted_authorities_from_json(
-            t,
-        )?),
+        Some(t) => Some(vouch_core::authority_state::trusted_authority_pins_from_json(t)?),
     };
     let now = request
         .get("nowIso")
@@ -78,7 +77,8 @@ fn authority_state_digest(request: &Value) -> Result<Value> {
 }
 
 /// {"credential": JSON text, "trustedAuthorities"?, "publicKeyB64"?,
-/// "issuerDid"?, "nowIso", "clockSkewSeconds"?} to {"valid", "passport"}.
+/// "mldsaPublicKey"?, "requirePostQuantum"?, "issuerDid"?, "nowIso",
+/// "clockSkewSeconds"?} to {"valid", "passport"}.
 fn verify_authority_state_bound(request: &Value) -> Result<Value> {
     use base64::{engine::general_purpose::STANDARD, Engine};
     let (trusted, now, skew) = authority_request(request)?;
@@ -90,18 +90,21 @@ fn verify_authority_state_bound(request: &Value) -> Result<Value> {
         ),
         None => None,
     };
-    let passport = vouch_core::authority_state::verify_authority_state_bound_text(
+    let mldsa = vouch_core::hybrid::mldsa_public_of(request, "mldsaPublicKey")?;
+    let second = SecondProof::from_json(request.get("requirePostQuantum"))?;
+    let passport = vouch_core::authority_state::verify_authority_state_bound_text_with(
         text_field(request, "credential")?,
         key.as_deref(),
         trusted.as_ref(),
         request.get("issuerDid").and_then(Value::as_str),
+        second.with_key(mldsa.as_deref()),
         &now,
         skew,
     )?;
-    Ok(json!({
-        "valid": passport.is_some(),
-        "passport": passport.map(|p| p.to_json()),
-    }))
+    Ok(vouch_core::authority_state::bound_answer(
+        passport.as_ref(),
+        second,
+    ))
 }
 
 /// {"livePass"} to {"authority", "problem"}.
@@ -117,23 +120,26 @@ fn live_pass_authority(request: &Value) -> Result<Value> {
 }
 
 /// {"state": JSON text or null, "trustedAuthorities", "livePass"?, "caller"?,
-/// "nowIso", "clockSkewSeconds"?} to {"ok", "reason", "passport"}.
+/// "requirePostQuantum"?, "nowIso", "clockSkewSeconds"?} to {"ok", "reason",
+/// "passport"}.
 fn check_attached_authority_state(request: &Value) -> Result<Value> {
     let (trusted, now, skew) = authority_request(request)?;
     let trusted =
         trusted.ok_or_else(|| RustError::Json("trustedAuthorities is required".into()))?;
-    let verdict = vouch_core::authority_state::check_attached_authority_state_text(
+    let second = SecondProof::from_json(request.get("requirePostQuantum"))?;
+    let verdict = vouch_core::authority_state::check_attached_authority_state_text_with(
         request.get("state").and_then(Value::as_str),
         &trusted,
         request.get("livePass").filter(|v| !v.is_null()),
         request.get("caller").and_then(Value::as_str),
+        second,
         &now,
         skew,
     )?;
-    Ok(match verdict {
-        Ok(p) => json!({"ok": true, "reason": null, "passport": p.to_json()}),
-        Err(reason) => json!({"ok": false, "reason": reason, "passport": null}),
-    })
+    Ok(vouch_core::authority_state::attached_answer(
+        verdict.as_ref().map_err(|e| *e),
+        second,
+    ))
 }
 
 /// An issuance request that carries no key, so nothing secret passes
@@ -519,8 +525,10 @@ fn mldsa_sign_proof<'py>(
     let message = signing_input.to_vec();
     let signature = py
         .detach(|| {
-            let public = vouch_core::mldsa_check::mldsa_public_from_secret(&secret)
-                .ok_or_else(|| "the ML-DSA secret key is not one key generation makes".to_string())?;
+            let public =
+                vouch_core::mldsa_check::mldsa_public_from_secret(&secret).ok_or_else(|| {
+                    "the ML-DSA secret key is not one key generation makes".to_string()
+                })?;
             vouch_core::pq::MlDsaKeyPair::from_bytes(&secret, &public)
                 .and_then(|pair| pair.sign(&message))
                 .map_err(|e| e.to_string())

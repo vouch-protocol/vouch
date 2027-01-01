@@ -230,7 +230,7 @@ public final class Vouch {
         return take(LIB.vouch_authority_state_digest(credentialJson, err), err);
     }
 
-    /** Verify an AuthorityState under its own issuer's key. requestJson is {trustedAuthorities?, publicKeyB64?, issuerDid?, nowIso, clockSkewSeconds?}: trustedAuthorities is {DID: base64 key, or null for a did:key} or a list of did:key DIDs. Returns JSON {valid, passport}. */
+    /** Verify an AuthorityState under its own issuer's key. requestJson is {trustedAuthorities?, publicKeyB64?, issuerDid?, mldsaPublicKey?, requirePostQuantum?, nowIso, clockSkewSeconds?}: trustedAuthorities is {DID: base64 key, or null for a did:key, or both keys as {"ed25519": ..., "mldsa": "u" Multikey}} or a list of did:key DIDs. Both signatures are checked unless requirePostQuantum is false (states of 5.0.0). Returns JSON {valid, passport}. */
     public static String verifyAuthorityStateBound(String credentialJson, String requestJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_verify_authority_state_bound(credentialJson, requestJson, err), err);
@@ -242,7 +242,7 @@ public final class Vouch {
         return take(LIB.vouch_live_pass_authority(livePassJson, err), err);
     }
 
-    /** Check the AuthorityState attached to a call (null for none) against requestJson {trustedAuthorities, livePass?, caller?, nowIso, clockSkewSeconds?}. Returns JSON {ok, reason, passport}; reasons authority_state_missing, authority_issuer_untrusted, authority_state_digest_mismatch. */
+    /** Check the AuthorityState attached to a call (null for none) against requestJson {trustedAuthorities, livePass?, caller?, mldsaPublicKey?, requirePostQuantum?, nowIso, clockSkewSeconds?}, with the same keys as {@link #verifyAuthorityStateBound}. Returns JSON {ok, reason, passport}; reasons authority_state_missing, authority_issuer_untrusted, authority_state_digest_mismatch. */
     public static String checkAttachedAuthorityState(String stateJson, String requestJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_check_attached_authority_state(stateJson, requestJson, err), err);
@@ -610,7 +610,7 @@ public final class Vouch {
         return take(LIB.vouch_evaluate_authority_freshness(requestJson, err), err);
     }
 
-    /** Build and sign an AuthorityState (seed base64). */
+    /** Build and sign an AuthorityState (seed base64) with both keys: the ML-DSA pair as mldsaSecretKey and mldsaPublicKey, or postQuantum false for the Ed25519 key alone. */
     public static String signAuthorityState(String requestJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_sign_authority_state(requestJson, err), err);

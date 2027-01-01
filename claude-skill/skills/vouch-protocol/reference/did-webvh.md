@@ -52,7 +52,7 @@ In short, each entry must pass these checks:
 - **Version id.** `versionId` is `<n>-<entryHash>`, counting up from 1 by one. The entry hash must match. It's the base58btc multihash of the JCS form of the entry without its proof, with `versionId` set to the previous entry's `versionId`.
 - **Time.** `versionTime` is UTC, later than the one before, and at most 300 seconds ahead of the verifier's clock.
 - **Parameters.** Parameters hold only defined members, and no `null`. Entry 1 sets `method` (`did:webvh:1.0`), `scid` and `updateKeys`.
-- **Proofs.** Every proof is a `DataIntegrityProof` with cryptosuite `eddsa-jcs-2022` and purpose `assertionMethod`. It's made by a `did:key:<multikey>#<multikey>` key that's listed in the `updateKeys` in force. Signatures are checked as strict Ed25519.
+- **Proofs.** Every proof is a `DataIntegrityProof` with cryptosuite `eddsa-jcs-2022` and purpose `assertionMethod`. It's made by a `did:key:<multikey>#<multikey>` key that's listed in the `updateKeys` in force. Signatures are checked as strict Ed25519. The standard allows this one cryptosuite for log entries, so an entry carries no post-quantum signature.
 - **Pre-rotation** (announcing the next keys ahead of time, as hashes). When the previous entry set `nextKeyHashes`, this entry must list `updateKeys` explicitly, every key must hash into the previous `nextKeyHashes`, and a new `nextKeyHashes` must be given. An empty list switches pre-rotation off.
 - **Identity.** `state.id` is the DID exactly.
 

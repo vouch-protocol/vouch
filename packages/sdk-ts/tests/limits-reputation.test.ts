@@ -54,7 +54,10 @@ describe('reputation', () => {
   it('holds the shared vectors', () => {
     const stores = new Map<string, Map<string, string>>();
     for (const { name, request, store: storeName, expect: want } of vector.cases) {
-      let answer = limitsCall<any>(request);
+      // The vectors hold receipts with one signature.
+      let answer = limitsCall<any>(
+        /score|admit|verify|evaluate/.test(request.fn) ? { requirePostQuantum: false, ...request } : request,
+      );
       if (storeName) {
         const store = stores.get(storeName) ?? new Map<string, string>();
         stores.set(storeName, store);

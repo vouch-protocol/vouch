@@ -288,7 +288,7 @@ When it runs:
 from vouch.guard import Guard
 from vouch.status.authority import AuthorityEpochs, sign_authority_state
 
-epochs = AuthorityEpochs({authority.did: authority.get_public_key_multikey()})
+epochs = AuthorityEpochs({authority.did: authority})
 epochs.publish(sign_authority_state(authority, 0, subject_did=worker.did))
 guard = Guard(policy, authority_source=epochs)  # grant epochs always on
 

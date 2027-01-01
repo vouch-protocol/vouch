@@ -28,13 +28,18 @@ class LimitBudgetsTest {
     private final AgentIdentity agent = AgentIdentity.create(null);
     private final String key = Multikey.encodeEd25519Public(java.util.Base64.getDecoder().decode(boss.publicKeyB64()));
 
+    private RecordChecking checking() {
+        return new RecordChecking().mldsaPublicKey(
+                Multikey.encodeMldsaPublic(java.util.Base64.getDecoder().decode(boss.mldsaPublicKeyB64())));
+    }
+
     private String budget(String daily) {
         return Budgets.buildBudgetCredential(boss,
                 new Budgets.NewBudget(agent.did(), "USD").daily(daily));
     }
 
     private BudgetVerifier verifier(String credential, LimitStore store) {
-        return new BudgetVerifier(credential, key, agent.did(), store);
+        return new BudgetVerifier(credential, key, agent.did(), store, null, checking());
     }
 
     private static BudgetVerifier.Payment usd(String amount) {
@@ -60,7 +65,9 @@ class LimitBudgetsTest {
                 BudgetVerifier v = verifiers.computeIfAbsent(c + "/" + step.getOrDefault("verifier", 0L),
                         k -> new BudgetVerifier(
                                 GuardNative.write(credentials.get(((Number) c).intValue())),
-                                (String) scenario.get("publicKey"), agentDid, store));
+                                // The shared budgets have the Ed25519 signature alone.
+                                (String) scenario.get("publicKey"), agentDid, store, null,
+                                new RecordChecking().requirePostQuantum(false)));
                 Instant now = Instant.parse((String) step.get("now"));
                 String op = (String) step.get("op");
                 boolean allowed = true;
@@ -209,11 +216,11 @@ class LimitBudgetsTest {
     void anOutsideMandateIsHeldToTheLimits() {
         String credential = budget("100");
         assertTrue(Budgets.verifyMandateWithinBudget(
-                credential, "{\"amount\":\"100\",\"currency\":\"USD\"}", key, agent.did()).allowed());
+                credential, "{\"amount\":\"100\",\"currency\":\"USD\"}", key, agent.did(), null, null, checking()).allowed());
         assertFalse(Budgets.verifyMandateWithinBudget(
-                credential, "{\"amount\":\"100.000000000000000001\",\"currency\":\"USD\"}", key, agent.did())
-                .allowed());
-        assertFalse(Budgets.verifyMandateWithinBudget(credential, "not json", key, agent.did()).allowed());
+                credential, "{\"amount\":\"100.000000000000000001\",\"currency\":\"USD\"}", key, agent.did(), null, null,
+                checking()).allowed());
+        assertFalse(Budgets.verifyMandateWithinBudget(credential, "not json", key, agent.did(), null, null, checking()).allowed());
     }
 
     @Test

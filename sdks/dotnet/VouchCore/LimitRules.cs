@@ -294,16 +294,40 @@ internal static class LimitRules
         return TrustNative.Ask(TrustNative.Proof, request, m => new VouchException(m));
     }
 
-    /// <summary>The credential of a rule that answered "prepared" and "signingInput".</summary>
-    internal static JsonObject Attach(AgentIdentity signer, JsonObject step) => Attach(signer, step, false);
+    /// <summary>
+    /// The record signed with both keys, Ed25519 and ML-DSA, or with the Ed25519 key alone
+    /// when <paramref name="postQuantum"/> is false. Never with one by itself: a signer
+    /// that cannot give both is refused.
+    /// </summary>
+    /// <exception cref="VouchException">Two signatures are asked for and the signer cannot make them.</exception>
+    internal static JsonObject SignRecord(AgentIdentity signer, JsonObject document, DateTimeOffset now, bool postQuantum)
+    {
+        if (!postQuantum) return WithProof(signer, document, now);
+        var (secret, open) = SecondKey(signer);
+        return Object(Vouch.SignDual(document.ToJsonString(TrustNative.Writing), signer.SeedB64, secret, open,
+            AgentIdentity.SignerMethod(signer.Did), signer.Did + "#key-2", AgentIdentity.Iso(now)), "record");
+    }
+
+    /// <summary>The ML-DSA key pair of a signer, or a refusal that says what to do.</summary>
+    internal static (string Secret, string Public) SecondKey(AgentIdentity signer)
+    {
+        const string one = "To sign with the Ed25519 key alone, turn post-quantum signing off (postQuantum: false, or PostQuantum = false in the options).";
+        if (signer.HeldElsewhere)
+            throw new VouchException($"the key of {signer.Did} is held elsewhere, so this identity signs with the Ed25519 key alone, and this record needs two signatures. {one}");
+        if (signer.MldsaSecretKeyB64 is not string secret || signer.MldsaPublicKeyB64 is not string open)
+            throw new VouchException($"{signer.Did} holds no ML-DSA key, and this record needs two signatures. Add one with: vouch init --add-post-quantum-key. {one}");
+        return (secret, open);
+    }
 
     /// <summary>
-    /// <see cref="Attach(AgentIdentity, JsonObject)"/>, and with <paramref name="withMldsa"/>
-    /// the signer's ML-DSA proof beside the Ed25519 one when it holds an ML-DSA key: the
-    /// governor's records, checked under the default rule that both proofs are there.
+    /// The credential of a rule that answered "prepared" and "signingInput", with the
+    /// signer's Ed25519 proof and, unless <paramref name="postQuantum"/> is false, its
+    /// ML-DSA proof beside it.
     /// </summary>
-    internal static JsonObject Attach(AgentIdentity signer, JsonObject step, bool withMldsa)
+    /// <exception cref="VouchException">Two signatures are asked for and the signer cannot make them.</exception>
+    internal static JsonObject Attach(AgentIdentity signer, JsonObject step, bool postQuantum)
     {
+        (string Secret, string Public)? second = postQuantum ? SecondKey(signer) : null;
         var request = new JsonObject
         {
             ["fn"] = "attach",
@@ -311,10 +335,10 @@ internal static class LimitRules
             ["publicKey"] = signer.PublicKeyB64,
             ["signature"] = Signature(signer, step["signingInput"]),
         };
-        if (withMldsa && signer.MldsaSecretKeyB64 is string secret && signer.MldsaPublicKeyB64 is string mldsaPublic)
+        if (second is { } keys)
         {
-            request["mldsaSecretKey"] = secret;
-            request["mldsaPublicKey"] = mldsaPublic;
+            request["mldsaSecretKey"] = keys.Secret;
+            request["mldsaPublicKey"] = keys.Public;
         }
         JsonObject answer = AgentIdentity.IdentityRule(request);
         return Obj(answer["credential"]?.DeepClone());

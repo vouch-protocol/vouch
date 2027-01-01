@@ -489,12 +489,13 @@ public final class RobotTools: @unchecked Sendable {
         return trail
     }
 
-    /// The whole audit trail, signed by the robot (a VouchAuditTrailExport, JSON).
+    /// The whole audit trail, signed by the robot (a VouchAuditTrailExport, JSON),
+    /// with both its keys. With `postQuantum` false in the options it is signed
+    /// with the Ed25519 key alone.
     public func signedRecord() throws -> String {
         var request = base("signedRecord")
         request.append(Member("text", .string(trailText)))
-        // The record is signed with the Ed25519 key alone.
-        return get(try signedRobotRules(request, who: "robot", did: robotDid, seed: seed), "export").text
+        return get(try signedRules(request), "export").text
     }
 
     // MARK: Inside

@@ -6,6 +6,8 @@
 
 #![cfg(feature = "std")]
 
+mod common;
+use common::ed25519_only;
 use std::collections::HashMap;
 
 use serde_json::{json, Value};
@@ -16,11 +18,11 @@ const VECTOR: &str = include_str!("../../../test-vectors/reputation/vector.json"
 /// Run one request on a store, as a wrapper does.
 fn run(request: &Value, store: &mut HashMap<String, String>) -> Value {
     let mut request = request.clone();
-    let mut answer = rules_json(&request).expect("the request is taken");
+    let mut answer = rules_json(&ed25519_only(&request)).expect("the request is taken");
     if answer["next"] == "read" {
         let key = answer["key"].as_str().expect("a key").to_string();
         request["stored"] = json!({ key.clone(): store.get(&key) });
-        answer = rules_json(&request).expect("the request is taken");
+        answer = rules_json(&ed25519_only(&request)).expect("the request is taken");
     }
     match answer["next"].as_str() {
         Some("done") => answer["answer"].clone(),
@@ -62,7 +64,7 @@ fn reputation_answers_as_python_does() {
         let request = &case["request"];
         let got = match case["store"].as_str() {
             Some(name) => run(request, stores.entry(name.to_string()).or_default()),
-            None => match rules_json(request) {
+            None => match rules_json(&ed25519_only(request)) {
                 Ok(answer) => answer,
                 Err(error) => json!({ "error": error.to_string() }),
             },
@@ -85,7 +87,7 @@ fn standing(op: &str, stored: Option<Value>) -> Value {
     if let Some(stored) = stored {
         request["stored"] = stored;
     }
-    rules_json(&request).unwrap()
+    rules_json(&ed25519_only(&request)).unwrap()
 }
 
 #[test]

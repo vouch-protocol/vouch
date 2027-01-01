@@ -65,7 +65,9 @@ public final class VouchMedia {
     /**
      * Sign a file and get the record that goes beside it. {@code members} takes
      * "did", "displayName" and, as you like, "email", "claim", "exif", "parent",
-     * "credentialType" and "credentials".
+     * "credentialType" and "credentials". The record carries two signatures: give the ML-DSA key as
+     * "mldsaSecretKey" and "mldsaPublicKey" (standard base64), or "postQuantum": false for the
+     * Ed25519 key alone.
      */
     public static Map<String, Object> signImageNative(byte[] data, byte[] seed, Map<String, ?> members) {
         Map<String, Object> all = new LinkedHashMap<>(members);
@@ -76,7 +78,8 @@ public final class VouchMedia {
 
     /**
      * Check the record that goes beside {@code data}. {@code members} takes
-     * "publicKey" to pin the signer's key and "minVersion". The answer has
+     * "publicKey" to pin the signer's key, "mldsaPublicKey" (a "u" Multikey) for the second
+     * signature, "requirePostQuantum" false to read a record of 5.0.0, and "minVersion". The answer has
      * "valid", "reason", "did", "claimed", "keySource" and "warning".
      */
     public static Map<String, Object> verifyImageNative(

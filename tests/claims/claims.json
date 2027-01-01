@@ -223,6 +223,20 @@
       ]
     },
     {
+      "id": "changelog-records-two-signatures-need-mldsa-key",
+      "source": "CHANGELOG.md",
+      "text": "**A record with two signatures needs the ML-DSA key.** Without it the check refuses with `mldsa_key_missing`, and the log says which key to give.",
+      "tests": [
+        "tests/test_record_proofs.py::test_the_check_of_each_record",
+        "tests/test_record_proofs.py::test_the_core_rule_of_each_record",
+        "tests/test_record_proofs.py::test_a_refusal_for_the_second_signature_says_what_to_do"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "cl-refusals-same-in-every-binding",
       "source": "CHANGELOG.md",
       "text": "**A refusal now reads the same in Python, TypeScript and the native SDKs.** The core takes `json error: ` off before any language sees the text.",
@@ -270,6 +284,17 @@
         "rust",
         "python",
         "go"
+      ]
+    },
+    {
+      "id": "cl-reputation-receipt-reason-python",
+      "source": "CHANGELOG.md",
+      "text": "**A refused reputation receipt says why in Python too.** `verify_state_receipt` and `verify_penalty_receipt` still unpack as `(ok, subject)`, and now also carry `.reason`, such as `reputation_post_quantum_required` or `reputation_mldsa_key_missing`, the same words Go and TypeScript use.",
+      "tests": [
+        "tests/test_receipts.py::test_a_refused_receipt_says_why_in_the_words_of_the_other_languages"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -655,6 +680,19 @@
       ]
     },
     {
+      "id": "changelog-records-both-keys-both-signatures",
+      "source": "CHANGELOG.md",
+      "text": "**If you stored records made with an older version,** they have one signature, and a check now refuses them with `post_quantum_required`.",
+      "tests": [
+        "tests/test_record_proofs.py::test_the_check_of_each_record",
+        "tests/test_record_proofs.py::test_the_core_rule_of_each_record"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "cl-robot-7-in-typescript-a-limit-set-to-undefined-i",
       "source": "CHANGELOG.md",
       "text": "**In TypeScript, a limit set to `undefined` is refused the same way as Python's `None`.** A member set to `undefined` inside a scope, a domain, an envelope or any other limit goes to the shared core as `null`, for a plain object or a class instance alike.",
@@ -690,6 +728,21 @@
         "packages/sdk-ts/tests/vitals-session-default.test.ts::a policy built in code with no tiers still asks for a live pass",
         "go-sidecar/signer::TestGuardVitalsServiceAsksForALivePass",
         "go-sidecar/signer::TestATierLeftOutAsksForALivePassWhenVitalsAreNamed"
+      ]
+    },
+    {
+      "id": "cl-one-signature-enough-checks-second-present",
+      "source": "CHANGELOG.md",
+      "text": "**One signature enough still checks a second one that is there.** With `require_post_quantum=False` and the signer's ML-DSA key given, a record whose ML-DSA signature is broken, or made by another key, is refused.",
+      "tests": [
+        "tests/test_receipts.py::test_one_signature_enough_still_checks_an_ml_dsa_proof_that_is_there",
+        "tests/test_signed_log.py::test_one_signature_enough_still_checks_a_second_one_that_is_there",
+        "tests/test_record_proofs.py::test_the_check_of_each_record",
+        "core/vouch-core/src/record_proof.rs::an_ml_dsa_proof_that_is_there_must_hold_under_a_known_key"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -2382,6 +2435,19 @@
       ]
     },
     {
+      "id": "cl-record-own-key-never-counts",
+      "source": "CHANGELOG.md",
+      "text": "A key that only the record names never counts.",
+      "tests": [
+        "tests/test_record_proofs.py::test_the_check_of_each_record",
+        "tests/test_record_proofs_more.py::test_a_vitals_service_takes_a_state_with_both_proofs",
+        "tests/test_vitals_count_post_quantum.py::test_a_card_naming_a_forgers_ml_dsa_key_gives_no_read"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-82-a-key-typed-on-the-command-line-a-jwk-a-private",
       "source": "CHANGELOG.md",
       "text": "A key typed on the command line (a JWK, a private Multikey or raw key material) is refused, since it would be kept in shell history and shown in the process list; the refusal never repeats it.",
@@ -4033,6 +4099,17 @@
       ]
     },
     {
+      "id": "changelog-quorum-refuses-infinite-and-nan-weights",
+      "source": "CHANGELOG.md",
+      "text": "A weight that is infinite, or not a number at all (NaN), is refused.",
+      "tests": [
+        "tests/test_quorum.py::TestQuorumConstruction::test_weights_and_thresholds_are_positive_finite_numbers"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-127-a-whole-number-outside-the-64-bit-range-has-no-e",
       "source": "CHANGELOG.md",
       "text": "A whole number outside the 64-bit range has no exact reading, so a credential that carries one is refused.",
@@ -5618,6 +5695,17 @@
         "python",
         "rust",
         "typescript"
+      ]
+    },
+    {
+      "id": "changelog-records-failed-mldsa-lookup-refused",
+      "source": "CHANGELOG.md",
+      "text": "If the lookup fails, the record is refused.",
+      "tests": [
+        "tests/test_record_proofs_more.py::test_a_policy_reads_a_snapshot_with_both_keys"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -8683,6 +8771,17 @@
       "text": "The log line shows a digest of the call's arguments, never the arguments.",
       "tests": [
         "tests/test_guard_mcp.py::test_the_log_line_carries_a_digest_never_argument_values"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-vitals-owner-word-pin-line",
+      "source": "CHANGELOG.md",
+      "text": "The log prints the exact line when a word is refused.",
+      "tests": [
+        "tests/test_vitals_count_post_quantum.py::test_a_key_only_the_card_names_gives_no_read"
       ],
       "languages": [
         "python"

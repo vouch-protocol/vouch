@@ -6,7 +6,7 @@ Native Vouch Media Signing (Certificate-Free)
     C2PA-compliant signing interoperable with Adobe Verify and other industry tools.
     Use `from vouch.profiles.media.c2pa import sign_image, verify_image` instead.
 
-This module provides Ed25519-based image signing without requiring CA certificates.
+This module signs images with Ed25519 and ML-DSA, without requiring CA certificates.
 Uses EXIF/XMP metadata or sidecar files to embed signatures.
 
 Key Benefits:
@@ -20,12 +20,16 @@ Claim Types:
 - SIGNED: Person vouches for this image (weaker claim)
 - SHARED: Resharing someone else's image (links to chain)
 
-Signature format 3.2: the Ed25519 signature covers every field of the
-signature record except the signature itself (DID, name, email, key, time,
+Signature format 3.2: a record has two signatures, Ed25519 (``signature``) and
+ML-DSA (``mldsa_signature``). Each covers every field of the
+signature record except the two signatures (DID, name, email, key, time,
 pixel digest, tier, claim type, chain fields and organisation credentials),
 in JCS canonical form under a version label. A verifier takes the public key
 from the signer's DID (did:key offline, did:web through its DID document) and
-refuses a record whose key is not the DID's key.
+refuses a record whose key is not the DID's key. The ML-DSA key is one you
+give, or one the did:web document lists. The record never names it. A record
+made with an older version has the Ed25519 signature alone: read it with
+``require_post_quantum=False``.
 
 The digest in a 3.2 record covers the whole file, byte for byte, so any
 change to the file, including any change to what a browser or viewer could
@@ -52,13 +56,17 @@ import base64
 import struct
 import uuid
 from pathlib import Path
-from typing import Any, BinaryIO, Dict, List, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, BinaryIO, Callable, Dict, List, Optional, Tuple, Union
 from dataclasses import dataclass, asdict, field
 from datetime import datetime, timezone, timedelta
 from enum import Enum
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+
+if TYPE_CHECKING:
+    from vouch.agent import AgentIdentity
+    from vouch.signer import Signer
 
 # Try to import PIL for image manipulation
 try:
@@ -259,10 +267,16 @@ class VouchMediaSignature:
     chain_depth: int = 0  # 0 = original, 1+ = reshares
     parent_hash: Optional[str] = None  # For shared: parent signature hash
     credentials: Optional[List[Dict[str, Any]]] = None  # Employment credentials from org
+    # Base64-encoded ML-DSA signature; None in a record signed with Ed25519 alone
+    mldsa_signature: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
-        """Convert to dictionary."""
-        return asdict(self)
+        """Convert to dictionary. ``mldsa_signature`` is left out of a record
+        that has none."""
+        data = asdict(self)
+        if data["mldsa_signature"] is None:
+            del data["mldsa_signature"]
+        return data
 
     def to_json(self) -> str:
         """Convert to JSON string."""
@@ -322,7 +336,15 @@ _OPTIONAL_STRING_FIELDS = ("email", "chain_id", "parent_hash")
 
 
 def _check_record_types(data: Dict[str, Any]) -> None:
-    known = set(_STRING_FIELDS) | set(_OPTIONAL_STRING_FIELDS) | {"chain_depth", "credentials"}
+    known = (
+        set(_STRING_FIELDS)
+        | set(_OPTIONAL_STRING_FIELDS)
+        | {
+            "chain_depth",
+            "credentials",
+            "mldsa_signature",
+        }
+    )
     unknown = set(data) - known
     if unknown:
         raise ValueError("the media signature record has unknown fields")
@@ -332,6 +354,8 @@ def _check_record_types(data: Dict[str, Any]) -> None:
     for name in _OPTIONAL_STRING_FIELDS:
         if data.get(name) is not None and not isinstance(data[name], str):
             raise ValueError(f"the media signature field {name} is not a string")
+    if "mldsa_signature" in data and not isinstance(data["mldsa_signature"], str):
+        raise ValueError("the media signature field mldsa_signature is not a string")
     depth = data.get("chain_depth")
     if isinstance(depth, bool) or not isinstance(depth, int) or depth < 0:
         raise ValueError("the media signature field chain_depth is not a whole number")
@@ -535,13 +559,14 @@ def _transparency(value: Any) -> Any:
 
 
 def signature_payload(signature: VouchMediaSignature) -> bytes:
-    """The bytes a format 3.0, 3.1 or 3.2 signature covers: a version label,
-    then every field of the record except ``signature``, in JCS canonical
-    form."""
+    """The bytes each signature of a format 3.0, 3.1 or 3.2 record covers: a
+    version label, then every field of the record except ``signature`` and
+    ``mldsa_signature``, in JCS canonical form."""
     from vouch.crypto import jcs
 
     fields = signature.to_dict()
     fields.pop("signature", None)
+    fields.pop("mldsa_signature", None)
     return _PAYLOAD_DOMAIN + jcs.canonicalize(fields)
 
 
@@ -556,21 +581,109 @@ def _did_key_public_bytes(did: str) -> Optional[bytes]:
     )
 
 
-def _did_web_has_key(did: str, raw: bytes, timeout: float) -> bool:
-    """True when the did:web document lists ``raw`` as one of the DID's
-    Ed25519 assertion keys."""
+def _did_web_keys(did: str, algorithm: str, timeout: float) -> List[bytes]:
+    """The keys of ``algorithm`` the did:web document lists for assertions."""
     from vouch.did import web as did_web
 
     doc = did_web.resolve_did_web_sync(did, timeout=timeout)
     if doc is None or doc.id != did:
-        return False
+        return []
+    keys = []
     for vm_id in doc._assertion_ids(did):
         try:
-            if doc.assertion_key(did, vm_id, "Ed25519") == raw:
-                return True
+            keys.append(doc.assertion_key(did, vm_id, algorithm))
         except ValueError:
             continue
-    return False
+    return keys
+
+
+def _did_web_has_key(did: str, raw: bytes, timeout: float) -> bool:
+    """True when the did:web document lists ``raw`` as one of the DID's
+    Ed25519 assertion keys."""
+    return raw in _did_web_keys(did, "Ed25519", timeout)
+
+
+def _mldsa_verifies(raw: bytes, payload: bytes, signature: str) -> bool:
+    """Whether ``signature`` (standard base64) is the ML-DSA signature of the
+    key ``raw`` over ``payload``."""
+    from vouch import _core
+    from vouch.crypto.data_integrity_hybrid import MLDSA_SIZES, mldsa87_on
+
+    if len(raw) == MLDSA_SIZES[87][0] and not mldsa87_on():
+        return False
+    try:
+        signed = base64.b64decode(signature, validate=True)
+    except ValueError:
+        return False
+    if base64.b64encode(signed).decode("ascii") != signature:
+        return False
+    return _core.mldsa_verify_proof(raw, payload, signed)
+
+
+def _second_signature_problem(
+    signature: VouchMediaSignature,
+    mldsa_key: Optional[bytes],
+    allow_did_resolution: bool,
+    timeout: float,
+) -> Optional[str]:
+    """Why the record's ML-DSA signature does not hold, or None. The key is the
+    one given, else one the signer's did:web document lists. The record never
+    names it, and a did:key names the Ed25519 key alone."""
+    from vouch.crypto.record_proofs import MLDSA_KEY_MISSING, POST_QUANTUM_REQUIRED
+
+    if signature.mldsa_signature is None:
+        return POST_QUANTUM_REQUIRED
+    keys = [] if mldsa_key is None else [mldsa_key]
+    if not keys and allow_did_resolution and signature.did.startswith("did:web:"):
+        try:
+            keys = _did_web_keys(signature.did, "ML-DSA", timeout)
+        except Exception:  # noqa: BLE001 - an unresolvable DID has no key
+            return "the signer's DID document could not be read"
+    if not keys:
+        return MLDSA_KEY_MISSING
+    payload = signature_payload(signature)
+    if any(_mldsa_verifies(raw, payload, signature.mldsa_signature) for raw in keys):
+        return None
+    return "Signature verification failed"
+
+
+def _signing_keys(
+    private_key: Any, did: str, mldsa_keypair: Any, post_quantum: Any
+) -> Tuple[Ed25519PrivateKey, Optional[Tuple[bytes, bytes]]]:
+    """The Ed25519 key and the ML-DSA key pair (None with
+    ``post_quantum=False``) to sign with. ``private_key`` is the Ed25519 key, or
+    what holds both: a :class:`vouch.Signer` or a :class:`vouch.AgentIdentity`.
+
+    Raises:
+        ValueError: a key is missing or held elsewhere, or is another DID's.
+    """
+    from vouch.crypto import data_integrity_hybrid, record_proofs
+
+    record_proofs.check_rule(post_quantum, "post_quantum")
+    signer = getattr(private_key, "signer", private_key)
+    if callable(getattr(signer, "_ensure_mldsa_keypair", None)):
+        if signer.get_did() != did:
+            raise ValueError(f"the signer is {signer.get_did()}, and the record names {did}")
+        if mldsa_keypair is not None:
+            raise ValueError("the signer holds its own ML-DSA key: leave mldsa_keypair out")
+        if signer._raw_priv is None:
+            raise ValueError(
+                f"the key of {did} is held elsewhere, and a picture is signed with a key in "
+                "this process"
+            )
+        private_key = signer._raw_priv
+        if post_quantum:
+            signer._ensure_mldsa_keypair()  # no key: says how to add one, or to opt out
+            mldsa_keypair = (signer._mldsa_public, signer._mldsa_secret)
+    record_proofs.need_keypair(did, post_quantum, mldsa_keypair, ValueError)
+    if not post_quantum:
+        return private_key, None
+    public, _secret = mldsa_keypair
+    if len(public) == data_integrity_hybrid.MLDSA_SIZES[87][0] and (
+        not data_integrity_hybrid.mldsa87_on()
+    ):
+        raise ValueError(data_integrity_hybrid.REASON_SUITE_NOT_DEFINED)
+    return private_key, mldsa_keypair
 
 
 def _key_problem(
@@ -616,7 +729,7 @@ def _key_problem(
 
 def sign_image_native(
     source_path: Union[str, Path],
-    private_key: Ed25519PrivateKey,
+    private_key: Union[Ed25519PrivateKey, "Signer", "AgentIdentity"],
     did: str,
     display_name: str,
     email: Optional[str] = None,
@@ -627,13 +740,17 @@ def sign_image_native(
     claim_type: Optional[ClaimType] = None,
     parent_signature: Optional[VouchMediaSignature] = None,
     credentials: Optional[List[Dict[str, Any]]] = None,  # Org credentials
+    *,
+    mldsa_keypair: Optional[Tuple[bytes, bytes]] = None,
+    post_quantum: bool = True,
 ) -> NativeSignResult:
     """
-    Sign an image with Ed25519 (no certificates needed).
+    Sign an image with both keys, Ed25519 and ML-DSA (no certificates needed).
 
     Args:
         source_path: Path to source image
-        private_key: Ed25519 private key
+        private_key: The signer (a ``vouch.Signer`` or ``vouch.AgentIdentity``),
+            which holds both keys, or its Ed25519 private key alone
         did: Signer's DID (e.g., "did:key:z6Mk...")
         display_name: Human-readable name
         email: Optional email address
@@ -644,9 +761,15 @@ def sign_image_native(
         claim_type: Type of claim (captured/signed/shared) - auto-detected if None
         parent_signature: For SHARED claims, the parent signature
         credentials: List of org credentials (EmploymentCredential dicts)
+        mldsa_keypair: The signer's ML-DSA key pair ``(public, secret)``, when
+            ``private_key`` is the Ed25519 key alone
+        post_quantum: Sign with both keys (the default). False signs with the
+            Ed25519 key alone, and a reader then needs
+            ``require_post_quantum=False``
 
     Returns:
-        NativeSignResult with signature details
+        NativeSignResult with signature details. A signer with no ML-DSA key is
+        refused: ``error`` says how to add one.
     """
     source_path = Path(source_path)
     warning = None
@@ -657,6 +780,13 @@ def sign_image_native(
             source_path=str(source_path),
             output_path="",
             error=f"File not found: {source_path}",
+        )
+
+    try:
+        private_key, mldsa_keypair = _signing_keys(private_key, did, mldsa_keypair, post_quantum)
+    except ValueError as e:
+        return NativeSignResult(
+            success=False, source_path=str(source_path), output_path="", error=str(e)
         )
 
     if isinstance(did, str) and did.startswith("did:key:"):
@@ -735,7 +865,7 @@ def sign_image_native(
         )
         public_key_b64 = base64.b64encode(public_key_bytes).decode("ascii")
 
-        # Build the record, then sign every field of it.
+        # Build the record, then sign every field of it with each key.
         vouch_sig = VouchMediaSignature(
             version=VOUCH_SIGNATURE_VERSION,
             did=did,
@@ -753,8 +883,15 @@ def sign_image_native(
             credentials=credentials,
         )
         _check_record_types(vouch_sig.to_dict())
-        signature_bytes = private_key.sign(signature_payload(vouch_sig))
-        vouch_sig.signature = base64.b64encode(signature_bytes).decode("ascii")
+        payload = signature_payload(vouch_sig)
+        vouch_sig.signature = base64.b64encode(private_key.sign(payload)).decode("ascii")
+        if mldsa_keypair is not None:
+            from vouch import _core
+
+            second = _core.mldsa_sign_proof(mldsa_keypair[1], payload)
+            vouch_sig.mldsa_signature = base64.b64encode(second).decode("ascii")
+            if not _mldsa_verifies(mldsa_keypair[0], payload, vouch_sig.mldsa_signature):
+                raise ValueError("mldsa_keypair is not one ML-DSA key pair (public, secret)")
 
         sidecar_path = None
 
@@ -796,10 +933,12 @@ def verify_image_native(
     image_path: Union[str, Path],
     sidecar_path: Optional[Union[str, Path]] = None,
     *,
-    public_key: Optional[Ed25519PublicKey] = None,
+    public_key: Optional[Union[Ed25519PublicKey, "Signer", "AgentIdentity"]] = None,
     allow_did_resolution: bool = True,
     timeout: float = 10.0,
     min_version: Optional[str] = None,
+    mldsa_public_key: Optional[Union[bytes, str]] = None,
+    require_post_quantum: bool = True,
 ) -> NativeVerifyResult:
     """
     Verify a natively-signed image.
@@ -807,8 +946,8 @@ def verify_image_native(
     Checks both embedded signature and sidecar file. The record must be in
     format 3.2, 3.1 or 3.0; its public key must be the signer DID's key
     (did:key offline, did:web through its DID document, or ``public_key``
-    when you pin one); the signature must cover the whole record; and the
-    image must still match the signed digest. A 3.2 digest covers the whole
+    when you pin one); both signatures, Ed25519 and ML-DSA, must cover the
+    whole record; and the image must still match the signed digest. A 3.2 digest covers the whole
     file byte for byte. A 3.1 digest covers the pixels and a listed set of
     display settings, and a 3.0 digest covers the pixels only, so a 3.1 or
     3.0 record that verifies comes back with ``warning`` set.
@@ -823,19 +962,66 @@ def verify_image_native(
         image_path: Path to image
         sidecar_path: Optional path to sidecar file
         public_key: Optional pinned Ed25519 key for the signer (for a did:web
-            signer checked offline). The record's key must equal it.
-        allow_did_resolution: Fetch a did:web document to find the key
+            signer checked offline). The record's key must equal it. The signer
+            itself (a ``vouch.Signer`` or ``vouch.AgentIdentity``) gives both
+            its keys.
+        allow_did_resolution: Fetch a did:web document to find the keys
             (default True).
         timeout: Seconds to wait for a DID document.
         min_version: The oldest record format accepted ("3.0", "3.1" or
             "3.2"). None (the default) accepts all three.
+        mldsa_public_key: The signer's ML-DSA key (raw bytes or a "u"
+            Multikey). A did:key names the Ed25519 key alone, so for one it is
+            needed: the signer prints it with ``vouch whoami --mldsa-key``. A
+            did:web document lists its own.
+        require_post_quantum: Ask for both signatures (the default). False
+            checks the Ed25519 signature alone, which reads a record made with
+            an older version.
 
     Returns:
-        NativeVerifyResult with verification status
+        NativeVerifyResult with verification status. ``error`` is
+        ``post_quantum_required`` for a record with one signature, and
+        ``mldsa_key_missing`` when there is no key to check the second with.
 
     Raises:
-        ValueError: ``min_version`` is not a known record format.
+        ValueError: ``min_version`` is not a known record format,
+            ``require_post_quantum`` is not True or False, or
+            ``mldsa_public_key`` is not an ML-DSA public key.
     """
+    from vouch.crypto import record_proofs
+
+    record_proofs.check_rule(require_post_quantum)
+    mldsa_raw = record_proofs.mldsa_raw(mldsa_public_key)
+    return _verify_image(
+        image_path,
+        sidecar_path,
+        public_key=public_key,
+        allow_did_resolution=allow_did_resolution,
+        timeout=timeout,
+        min_version=min_version,
+        mldsa_key_of=lambda did: mldsa_raw,
+        require_post_quantum=require_post_quantum,
+        option=record_proofs.READ_ONE_SIGNATURE,
+    )
+
+
+def _verify_image(
+    image_path: Union[str, Path],
+    sidecar_path: Optional[Union[str, Path]],
+    *,
+    public_key: Any,
+    allow_did_resolution: bool,
+    timeout: float,
+    min_version: Optional[str],
+    mldsa_key_of: Callable[[str], Optional[bytes]],
+    require_post_quantum: bool,
+    option: str,
+) -> NativeVerifyResult:
+    """:func:`verify_image_native`, with the ML-DSA key looked up by the
+    signer's DID (``mldsa_key_of``) and ``option`` as how this caller reads a
+    record with one signature."""
+    from vouch.crypto import record_proofs
+
     if min_version is not None and min_version not in _RECORD_PIXEL_VERSIONS:
         raise ValueError(
             f"min_version must be one of {sorted(_RECORD_PIXEL_VERSIONS)}, not {min_version!r}"
@@ -906,6 +1092,22 @@ def verify_image_native(
                 source=source,
                 error="the signature's public key is not a usable Ed25519 key",
             )
+        if public_key is not None and not isinstance(public_key, Ed25519PublicKey):
+            # The signer names both its keys, for its own DID only.
+            from vouch.verifier import _coerce_ed25519_public_key
+
+            own_key, own_mldsa = record_proofs.signer_keys(public_key, party=vouch_sig.did)
+            public_key = None if own_key is None else _coerce_ed25519_public_key(own_key)
+            if public_key is None:
+                return NativeVerifyResult(
+                    is_valid=False,
+                    signature=vouch_sig,
+                    source=source,
+                    error="the signature's key is not the public key given",
+                )
+            own_raw = record_proofs.mldsa_raw(own_mldsa)
+        else:
+            own_raw = None
         problem, key_source = _key_problem(
             vouch_sig, raw, public_key, allow_did_resolution, timeout
         )
@@ -914,8 +1116,20 @@ def verify_image_native(
                 is_valid=False, signature=vouch_sig, source=source, error=problem
             )
 
-        # Verify the signature
+        # Verify the signatures
         is_valid = _verify_signature(image_path, vouch_sig)
+        if is_valid and require_post_quantum:
+            problem = _second_signature_problem(
+                vouch_sig,
+                mldsa_key_of(vouch_sig.did) or own_raw,
+                allow_did_resolution,
+                timeout,
+            )
+            if problem is not None:
+                record_proofs.note(problem, vouch_sig.did, option=option)
+                return NativeVerifyResult(
+                    is_valid=False, signature=vouch_sig, source=source, error=problem
+                )
 
         warning = _RECORD_WARNINGS.get(vouch_sig.version) if is_valid else None
         return NativeVerifyResult(
@@ -1029,7 +1243,10 @@ def _verify_signature(image_path: Path, signature: VouchMediaSignature) -> bool:
 
 def generate_keypair() -> Tuple[Ed25519PrivateKey, str]:
     """
-    Generate a new Ed25519 keypair and DID.
+    Generate a new Ed25519 keypair and DID. It has no ML-DSA key, so
+    :func:`sign_image_native` takes it with ``post_quantum=False`` only. For an
+    identity with both keys, use
+    ``vouch.AgentIdentity.from_keypair(vouch.generate_identity())``.
 
     Returns:
         Tuple of (private_key, did)

@@ -48,6 +48,8 @@ pub(crate) const REASONS: &[&str] = &[
     MISSING_PROOF,
     BAD_PROOF,
     BAD_SIGNATURE,
+    crate::record_proof::POST_QUANTUM_REQUIRED,
+    crate::record_proof::MLDSA_KEY_MISSING,
 ];
 
 fn text(value: &Value, limit: usize) -> bool {
@@ -357,7 +359,12 @@ pub(crate) fn record_json(request: &Value) -> Result<Value> {
     Ok(json!({ "record": record }))
 }
 
-fn refusal_of(record: &Value, governor: &str, public_key: Option<&Value>) -> Option<String> {
+fn refusal_of(
+    record: &Value,
+    governor: &str,
+    public_key: Option<&Value>,
+    rule: crate::signed_record::ProofRule<'_>,
+) -> Option<String> {
     let Some(members) = record.as_object() else {
         return Some(MALFORMED.into());
     };
@@ -369,13 +376,26 @@ fn refusal_of(record: &Value, governor: &str, public_key: Option<&Value>) -> Opt
     if members.get("governor").and_then(Value::as_str) != Some(governor) {
         return Some(WRONG_GOVERNOR.into());
     }
-    let Some(proof) = members.get("proof").and_then(Value::as_object) else {
+    let Some(proofs) = crate::signed_record::proofs(record) else {
         return Some(MISSING_PROOF.into());
     };
-    let shape = only(proof, &PROOF_KEYS)
-        && proof.get("type").and_then(Value::as_str) == Some(data_integrity::PROOF_TYPE)
-        && proof.get("cryptosuite").and_then(Value::as_str) == Some(data_integrity::CRYPTOSUITE_ID)
-        && crate::credentials::proof_bound_to_issuer(&members["proof"], governor);
+    let suites: &[&str] = match &members["proof"] {
+        Value::Array(_) => &[
+            data_integrity::CRYPTOSUITE_ID,
+            crate::hybrid::MLDSA44_CRYPTOSUITE_ID,
+            crate::hybrid::MLDSA65_CRYPTOSUITE_ID,
+        ],
+        _ => &[data_integrity::CRYPTOSUITE_ID],
+    };
+    let shape = proofs.iter().all(|proof| {
+        proof.as_object().is_some_and(|p| only(p, &PROOF_KEYS))
+            && proof.get("type").and_then(Value::as_str) == Some(data_integrity::PROOF_TYPE)
+            && proof
+                .get("cryptosuite")
+                .and_then(Value::as_str)
+                .is_some_and(|suite| suites.contains(&suite))
+            && crate::credentials::proof_bound_to_issuer(proof, governor)
+    });
     if !shape {
         return Some(BAD_PROOF.into());
     }
@@ -383,12 +403,9 @@ fn refusal_of(record: &Value, governor: &str, public_key: Option<&Value>) -> Opt
         Some(given) => crate::signed_record::public_key(given),
         None => crate::authority_state::did_key_ed25519(governor).and_then(|k| k.try_into().ok()),
     };
-    let signed = key.is_some_and(|key| {
-        crate::signed_record::did_key_allows(governor, &key)
-            && matches!(data_integrity::verify_proof(record, &key), Ok(true))
-    });
-    if !signed {
-        return Some(BAD_SIGNATURE.into());
+    let problem = crate::signed_record::record_problem(record, Some(governor), key.as_ref(), rule);
+    if let Some(problem) = problem {
+        return Some(problem.reason(BAD_SIGNATURE).into());
     }
     let mut unsecured = members.clone();
     unsecured.remove("proof");
@@ -396,13 +413,28 @@ fn refusal_of(record: &Value, governor: &str, public_key: Option<&Value>) -> Opt
 }
 
 /// `governor.verifyRecord`: `{"fn", "record": text, "governor",
-/// "publicKey"?}` to `{"ok", "reason"}`. The key is `publicKey`, or the one a
-/// did:key governor names.
+/// "publicKey"?, "mldsaPublicKey"?, "requirePostQuantum"?}` to `{"ok",
+/// "reason"}`. The key is `publicKey`, or the one a did:key governor names.
+/// Proofs that are not the governor's are `bad_signature`, and so is a record
+/// with the Ed25519 proof alone, unless `requirePostQuantum` is false.
 pub(crate) fn verify_record_json(request: &Value) -> Result<Value> {
-    let m = object(request, &["fn", "record", "governor", "publicKey"])?;
+    let m = object(
+        request,
+        &[
+            "fn",
+            "record",
+            "governor",
+            "publicKey",
+            "mldsaPublicKey",
+            "requirePostQuantum",
+        ],
+    )?;
+    let mldsa = crate::hybrid::mldsa_public_of(request, "mldsaPublicKey")?;
+    let rule = crate::signed_record::SecondProof::from_json(m.get("requirePostQuantum"))?
+        .with_key(mldsa.as_deref());
     let governor = text_member(m, "governor")?;
     let reason = match read_json_text(text_member(m, "record")?) {
-        Ok(record) => refusal_of(&record, governor, present(m, "publicKey")),
+        Ok(record) => refusal_of(&record, governor, present(m, "publicKey"), rule),
         Err(_) => Some(MALFORMED.into()),
     };
     Ok(json!({"ok": reason.is_none(), "reason": reason}))

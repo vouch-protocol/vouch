@@ -212,7 +212,8 @@ describe('an escrow receipt in checkExecution', () => {
   async function asked(more: Record<string, unknown>): Promise<string | null> {
     const keys = await generateIdentity('agent.example');
     const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
-    const signer = { did: AGENT, verificationMethod: `${AGENT}#key-1`, created: '2026-01-01T00:00:00Z', seed };
+    const [mldsa] = keys.additionalKeys;
+    const signer = { did: AGENT, verificationMethod: `${AGENT}#key-1`, created: '2026-01-01T00:00:00Z', seed, mldsaSecretKey: mldsa.privateKey, mldsaPublicKey: mldsa.publicKey };
     const { document: intentCredential } = commitIntent({
       signer,
       intent: { action: 'transfer_funds', target: 'acct:vendor-1' },
@@ -225,6 +226,7 @@ describe('an escrow receipt in checkExecution', () => {
       executeCredential,
       intentCredential,
       executorPublicKey: keys.publicKeyMultikey,
+      executorMldsaPublicKey: mldsa.publicKey,
       now: '2026-01-01T01:00:00Z',
       escrowPublicKey,
     };

@@ -583,7 +583,7 @@ def edited(line: str, **changes: Any) -> str:
 
 def head_text(trail: audit_trail.AuditTrail, key: Key = KEEPER) -> str:
     with fixed_clock():
-        return json.dumps(audit_trail.signed_head(trail, key))
+        return json.dumps(audit_trail.signed_head(trail, key, post_quantum=False))
 
 
 _DROP = object()
@@ -628,7 +628,9 @@ def answer(
     if ok:
         out["state"] = reached
     if head is not None:
-        out["reasons"] = audit_trail.verify_against_head(entries, json.loads(head), public_key)[1]
+        out["reasons"] = audit_trail.verify_against_head(
+            entries, json.loads(head), public_key, require_post_quantum=False
+        )[1]
     elif not ok:
         out["reasons"] = [f"chain_broken_at_seq:{broken}"]
     elif must_hold:
@@ -979,12 +981,14 @@ def rehashed_from(lines: List[str], genesis: str) -> List[str]:
 
 def export_text(trail: audit_trail.AuditTrail, key: Key = KEEPER) -> str:
     with fixed_clock():
-        return json.dumps(audit_trail.signed_export(trail, key))
+        return json.dumps(audit_trail.signed_export(trail, key, post_quantum=False))
 
 
 def oversight_text(key: Key = KEEPER, **fields: Any) -> str:
     with fixed_clock():
-        return json.dumps(audit_trail.build_human_oversight_attestation(key, **fields))
+        return json.dumps(
+            audit_trail.build_human_oversight_attestation(key, post_quantum=False, **fields)
+        )
 
 
 def resigned(doc_text: str, key: Key = KEEPER, **changes: Any) -> str:
@@ -1176,7 +1180,9 @@ def build_signed() -> Dict[str, Any]:
                 "document": d,
                 "publicKey": k,
                 "expected": {
-                    "ok": audit_trail.verify_human_oversight_attestation(json.loads(d), k)
+                    "ok": audit_trail.verify_human_oversight_attestation(
+                        json.loads(d), k, require_post_quantum=False
+                    )
                 },
             }
             for n, d, k in oversight_checks
@@ -1185,7 +1191,9 @@ def build_signed() -> Dict[str, Any]:
 
 
 def _export_answer(document: str, public_key: Optional[str]) -> Dict[str, Any]:
-    ok, reasons = audit_trail.verify_export(json.loads(document), public_key)
+    ok, reasons = audit_trail.verify_export(
+        json.loads(document), public_key, require_post_quantum=False
+    )
     return {"ok": ok, "reasons": reasons}
 
 

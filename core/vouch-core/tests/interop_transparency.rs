@@ -9,7 +9,9 @@
 
 #![cfg(feature = "std")]
 
+mod common;
 use base64::{engine::general_purpose::STANDARD, Engine};
+use common::ed25519_only;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -18,6 +20,7 @@ use vouch_core::data_integrity::{self, BuildProofOptions};
 use vouch_core::jcs::canonicalize_to_string;
 use vouch_core::keys::Ed25519KeyPair;
 use vouch_core::merkle::{self, Hash};
+use vouch_core::record_proof::SecondProof;
 use vouch_core::transparency::{
     self, REASON_CONSISTENCY_FAILED, REASON_INCLUSION_FAILED, REASON_INVALID_STH,
     REASON_STH_MISMATCH, REASON_TREE_SHRANK,
@@ -54,11 +57,14 @@ fn b64(bytes: &[u8]) -> String {
 }
 
 fn call(request: Value) -> Value {
-    rules_json(&request).unwrap_or_else(|e| panic!("{request}: {e}"))
+    rules_json(&ed25519_only(&request)).unwrap_or_else(|e| panic!("{request}: {e}"))
 }
 
 fn refused(request: Value) {
-    assert!(rules_json(&request).is_err(), "{request} was not refused");
+    assert!(
+        rules_json(&ed25519_only(&request)).is_err(),
+        "{request} was not refused"
+    );
 }
 
 /// `n` entry digests, one per entry "tag-i".
@@ -173,6 +179,7 @@ fn a_head_python_signed_verifies_and_the_core_signs_the_same() {
         json!({
             "ok": true, "reason": null, "issuer": k.did, "logId": "log-a", "treeSize": 5,
             "rootHash": "ulJDoziv-JsI0VacDB9-Mse2wutNfZskAprPKK9AyugY",
+            "oneSignature": [k.did],
         })
     );
     assert_eq!(
@@ -211,9 +218,10 @@ fn every_entry_of_every_log_is_included_at_its_place_only() {
     for n in 1..=17 {
         let all = digests(n, "e");
         let head = head(&k, &all, "log-a");
-        let checked = transparency::verify_tree_head_text(
+        let checked = transparency::verify_tree_head_text_with(
             &head,
             &STANDARD.decode(&k.public).unwrap(),
+            SecondProof::Skipped.with_key(None),
             Some("log-a"),
         )
         .unwrap();
@@ -368,7 +376,7 @@ fn an_empty_credential_id_makes_a_new_one_as_python_does() {
     let signed = |id: Value| {
         let request = json!({"fn": "signTreeHead", "digests": all, "logId": "log-a",
                              "signer": signer(&k), "credentialId": id});
-        rules_json(&request).map(|answer| {
+        rules_json(&ed25519_only(&request)).map(|answer| {
             let head: Value = serde_json::from_str(answer["document"].as_str().unwrap()).unwrap();
             head["id"].as_str().unwrap().to_owned()
         })

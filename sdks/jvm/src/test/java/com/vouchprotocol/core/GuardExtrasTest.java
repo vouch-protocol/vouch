@@ -579,6 +579,7 @@ class GuardExtrasTest {
         request.put("seed", authority.get("seed"));
         request.put("verificationMethod", authority.get("did") + "#" + authority.get("did").substring("did:key:".length()));
         request.put("created", now.toString());
+        request.put("postQuantum", false);
         return Vouch.signAuthorityState(GuardNative.write(request));
     }
 
@@ -588,7 +589,11 @@ class GuardExtrasTest {
         assertThrows(IllegalArgumentException.class, () -> new AuthorityEpochs(Collections.<String>emptyList()));
         assertThrows(IllegalArgumentException.class, () -> new AuthorityEpochs(Collections.<String, String>emptyMap()));
         assertThrows(IllegalArgumentException.class, () -> new AuthorityEpochs("did:web:no.key.example"));
-        AuthorityEpochs epochs = new AuthorityEpochs(authority.get("did"), second.get("did"));
+        // These states have the Ed25519 signature alone: the test is about epochs.
+        Map<String, String> both = new LinkedHashMap<>();
+        both.put(authority.get("did"), null);
+        both.put(second.get("did"), null);
+        AuthorityEpochs epochs = new AuthorityEpochs(both, null, false);
         String subject = "did:web:agent.example";
         assertEquals(OptionalLong.empty(), epochs.epoch(subject));
         String five = state(authority, subject, 5);
