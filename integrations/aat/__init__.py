@@ -92,8 +92,6 @@ __all__ = sorted(
         "AAT_POP_TYP",
         "AAT_SPEC",
         "AAT_TYP",
-        "AatVouchBridge",
-        "BridgeDecision",
         "DEFAULT_ALLOWED_ALGS",
         "DEFAULT_MAX_CHAIN_SIZE",
         "DEFAULT_MAX_CONSTRAINT_DEPTH",

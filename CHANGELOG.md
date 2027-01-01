@@ -19,7 +19,7 @@ Also new in 5.1.0:
 - **A credential can travel in a JSON body,** so a call under a job card fits past the 8 KB header limit of many web servers.
 - **Robots.** The operator's grant can name the tools that need a person, and a step handed to the robot's controller can only do what the tools without a person may do.
 
-Package numbers: PyPI `vouch-protocol` 5.1.0, npm `@vouch-protocol-official/sdk` 6.1.0, `mcp-guard` 5.1.0 and `core-wasm` 5.1.0, crates.io `vouch-core` 5.1.0, NuGet `VouchProtocol.Core` 5.1.0, Swift 5.1.0, the Go sidecar 1.1.0 and the Gemini extension 5.0.1. Programs that share a limit file, a list of stopped agents, a job counter or an audit trail should all move to this version together (see Changed).
+Package numbers: PyPI `vouch-protocol` 5.1.0, npm `@vouch-protocol-official/sdk` 6.1.0, `mcp-guard` 5.1.0 and `core-wasm` 5.1.0, crates.io `vouch-core` and `vouch-core-uniffi` 5.1.0, NuGet `VouchProtocol.Core` 5.1.0, Swift 5.1.0, Java 5.1.0 (from source), the Go sidecar 1.1.0 and the Gemini extension 5.0.1. Programs that share a limit file, a list of stopped agents, a job counter or an audit trail should all move to this version together (see Changed).
 
 ### Added
 
