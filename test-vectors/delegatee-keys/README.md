@@ -26,7 +26,11 @@ check every agent below it, with nothing more to set up.
 - `guards`: a policy, a signed call and the DIDs that the server's own code
   names (`callersByName`), and what a whole guard says. Most are under a job
   card. There the core answers without the names, so a guard that forgets to
-  send them allows a call that must be refused.
+  send them allows a call that must be refused. `documents`, where it is
+  there, is what the guard's fetch of a DID document gives for each DID. It
+  may be anything, an empty object or another DID's document included. An
+  answer that is not the agent's own document is refused, also when both of
+  the agent's keys are pinned.
 
 The Python reference writes the file (`generate.py`) and replays it in
 `tests/test_delegatee_keys_vector.py`. The Rust core replays it in

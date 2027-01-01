@@ -44,9 +44,12 @@ fn the_shared_guards_get_the_same_answers() {
         let now = vouch_core::time::iso_to_epoch_seconds(case["now"].as_str().unwrap()).unwrap();
         let at = SystemTime::UNIX_EPOCH + Duration::from_secs(now as u64);
         let store = MemoryJobStore::with_id(case["storeId"].as_str().unwrap()).unwrap();
-        let options = GuardOptions::new()
+        let mut options = GuardOptions::new()
             .job_store(Arc::new(store))
             .clock(move || at);
+        if let Some(documents) = case.get("documents").cloned() {
+            options = options.fetch_document(move |did| Ok(documents[did].to_string()));
+        }
         let request = json!({
             "action": case["action"],
             "arguments": case["arguments"],

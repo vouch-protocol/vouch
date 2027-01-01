@@ -62,6 +62,9 @@ static void shared_guards() {
     options.job_store = std::make_shared<vouch::job::MemoryJobStore>(c.at("storeId").as_text());
     const auto at = vouch::parse_protocol_time(c.at("now").as_text()).epoch_seconds;
     options.clock = [at] { return std::chrono::system_clock::from_time_t(static_cast<std::time_t>(at)); };
+    if (const Json* documents = c.find("documents")) {
+      options.fetch_document = [answers = *documents](const std::string& did) { return answers.at(did).dump(); };
+    }
     const vouch::Guard guard(vouch::Policy::from_json(policy.dump()), options);
     Json request = Json::object();
     for (const char* member : {"action", "arguments", "credential"}) request.set(member, c.at(member));

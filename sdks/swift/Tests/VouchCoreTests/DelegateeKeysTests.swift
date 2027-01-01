@@ -35,8 +35,13 @@ final class DelegateeKeysTests: XCTestCase {
         for given in guards {
             let name = try XCTUnwrap(given["name"]?.string)
             let now = try ProtocolTime.parseProtocolTime(XCTUnwrap(given["now"]?.string)).date
+            var fetch: Guard.Fetch?
+            if let documents = given["documents"] {
+                fetch = { did in try XCTUnwrap(documents[did]).text }
+            }
             let gate = try Guard(
-                Policy.parse(XCTUnwrap(given["policy"]).text), replayStore: MemoryReplayStore(), clock: { now },
+                Policy.parse(XCTUnwrap(given["policy"]).text), replayStore: MemoryReplayStore(),
+                fetchDocument: fetch, clock: { now },
                 log: { _ in }, audit: .off, jobStore: MemoryJobStore(storeId: XCTUnwrap(given["storeId"]?.string)))
             var members: [Json.Member] = []
             for member in ["action", "arguments", "credential"] {

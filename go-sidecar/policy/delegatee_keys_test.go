@@ -3,6 +3,7 @@ package policy
 import (
 	"crypto/ed25519"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -24,11 +25,24 @@ type guardVectorCase struct {
 	Arguments     map[string]any `json:"arguments"`
 	CallersByName []string       `json:"callersByName"`
 	Credential    map[string]any `json:"credential"`
-	Expect        struct {
+	// Documents is what the fetch of each DID's document gives, when it is there.
+	Documents map[string]json.RawMessage `json:"documents"`
+	Expect    struct {
 		Allowed    bool    `json:"allowed"`
 		Reason     *string `json:"reason"`
 		KeyNamedBy *string `json:"keyNamedBy"`
 	} `json:"expect"`
+}
+
+// fetch reads the answer at url as a fetcher does: no object is an error.
+func (g guardVectorCase) fetch(url string) (doc map[string]any, err error) {
+	for did, answer := range g.Documents {
+		if at, _ := signer.DIDWebDocumentURL(did); at == url {
+			err = json.Unmarshal(answer, &doc)
+			return doc, err
+		}
+	}
+	return nil, errors.New("no such document")
 }
 
 func parsed(t *testing.T, document map[string]any) *Policy {
@@ -75,8 +89,12 @@ func TestKeysInGrantsVectorGuards(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			guard := guardFrom(t, given.Policy, signer.WithGuardJobStore(store),
-				signer.WithGuardClock(func() time.Time { return at }))
+			options := []signer.GuardOption{signer.WithGuardJobStore(store),
+				signer.WithGuardClock(func() time.Time { return at })}
+			if given.Documents != nil {
+				options = append(options, signer.WithGuardDIDDocumentFetcher(given.fetch))
+			}
+			guard := guardFrom(t, given.Policy, options...)
 			d := guard.CheckCall(
 				map[string]any{"action": given.Action, "arguments": given.Arguments, "credential": given.Credential},
 				signer.CheckCallOptions{CallersByName: given.CallersByName},

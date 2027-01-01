@@ -11,6 +11,7 @@
 package signer
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 )
@@ -22,7 +23,10 @@ import (
 // a document that names a member twice is refused. encoding/json keeps the
 // last copy of a repeated member without a word, so read the body, call
 // CheckNoDuplicateKeys(body), and only then json.Unmarshal it. An error, or a nil
-// document, means the document could not be fetched. A function that reads a
+// document, means the document could not be fetched, and a DID whose keys are
+// all pinned is then checked with them. The error of json.Unmarshal (a
+// *json.SyntaxError or *json.UnmarshalTypeError) says that the answer was no
+// JSON object: return it, or wrap it with %w, and the DID is refused. A function that reads a
 // JSON object from a URL can serve as this and as a StatusListFetcher.
 type DIDDocumentFetcher func(url string) (map[string]any, error)
 
@@ -118,8 +122,16 @@ func (s *didDocumentSource) document(did string) map[string]any {
 			doc = result.Document
 		}
 	} else if url, err := DIDWebDocumentURL(did); err == nil {
-		if fetched, err := s.fetch(url); err == nil {
+		fetched, err := s.fetch(url)
+		var broken *json.SyntaxError
+		var other *json.UnmarshalTypeError
+		switch {
+		case err == nil:
 			doc = fetched
+		case errors.As(err, &broken), errors.As(err, &other):
+			// An answer that is no JSON object: the core refuses an empty
+			// document, whatever keys are pinned.
+			doc = map[string]any{}
 		}
 	}
 	s.docs[did] = doc

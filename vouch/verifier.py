@@ -729,7 +729,10 @@ class _KeySource:
                     )
             except Exception as e:  # noqa: BLE001 - an unresolvable DID has no key
                 logger.debug("DID resolution failed: %s", type(e).__name__)
-                self._documents[did] = None
+                # An answer that is no document is handed to the core as an empty
+                # one, which it refuses, whatever keys are pinned.
+                unusable = isinstance(e, (did_web.UnusableDocumentError, json.JSONDecodeError))
+                self._documents[did] = did_web.DIDDocument.from_json({}) if unusable else None
                 # A deactivated DID was read: it lists no key any more.
                 if getattr(e, "code", None) != did_webvh.DEACTIVATED:
                     self._unread = True

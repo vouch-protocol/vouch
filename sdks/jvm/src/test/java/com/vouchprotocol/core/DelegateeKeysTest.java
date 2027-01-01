@@ -68,9 +68,14 @@ class DelegateeKeysTest {
         for (Object one : guards) {
             Map<String, Object> given = map(one);
             String name = (String) given.get("name");
-            Guard guard = new Guard(Policy.fromJson(GuardNative.write(given.get("policy"))), alone()
+            Guard.Options options = alone()
                     .jobStore(new MemoryJobStore((String) given.get("storeId")))
-                    .clock(Clock.fixed(ProtocolTime.parseProtocolTime((String) given.get("now")), ZoneOffset.UTC)));
+                    .clock(Clock.fixed(ProtocolTime.parseProtocolTime((String) given.get("now")), ZoneOffset.UTC));
+            if (given.get("documents") != null) {
+                Map<String, Object> documents = map(given.get("documents"));
+                options.fetchDocument(did -> GuardNative.write(documents.get(did)));
+            }
+            Guard guard = new Guard(Policy.fromJson(GuardNative.write(given.get("policy"))), options);
             Map<String, Object> request = new LinkedHashMap<>();
             for (String member : new String[] {"action", "arguments", "credential"}) {
                 request.put(member, given.get(member));

@@ -1820,7 +1820,8 @@ class Guard:
             if fetch is not None:
                 from vouch.did.web import DIDDocument
 
-                return DIDDocument.from_json(fetch(did))
+                answer = fetch(did)
+                return None if answer is None else DIDDocument.from_json(answer)
             if did.startswith("did:webvh:"):
                 return v._fetch_document(did, timeout, v._webvh_record(None), None)
             return documents.load(did, timeout)

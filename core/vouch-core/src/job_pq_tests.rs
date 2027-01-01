@@ -1537,15 +1537,40 @@ fn a_did_document_that_is_not_here_is_no_word_that_it_names_no_key() {
     };
     let part = crate::issuance::issue_credential(&req, &web.seed).unwrap();
     let below = call_cred(&helper.who, &[card, part], "crm_lookup", &args);
-    for (call, reason) in [
-        (&call, crate::decision::REASON_NO_DOCUMENT),
-        (&below, "delegation_issuer_key_unresolved"),
+    let unresolved = "delegation_issuer_key_unresolved";
+    for (call, reason, not_own) in [
+        (
+            &call,
+            crate::decision::REASON_NO_DOCUMENT,
+            crate::decision::REASON_NO_KEY,
+        ),
+        (&below, unresolved, unresolved),
     ] {
         let said = ask(call, json!({}));
         assert_eq!(said["reason"], reason, "{said}");
         assert_eq!(said["cause"], crate::decision::REASON_NO_DOCUMENT);
-        // The document is here and names no ML-DSA key: Ed25519 decides.
         let plain = document(vec![method("key-1", &ed)]);
+        // An answer that is not the DID's own document is refused.
+        let mut other = plain[WEB].clone();
+        other["id"] = json!("did:web:other.example");
+        let mut unnamed = plain[WEB].clone();
+        unnamed.as_object_mut().unwrap().remove("id");
+        let mut odd = plain[WEB].clone();
+        odd["id"] = json!([WEB]);
+        for answer in [json!({}), json!([]), json!(WEB), other, unnamed, odd] {
+            // Also with both keys pinned.
+            for pins in [
+                json!({}),
+                json!({"mldsaKeys": {o.who.did.clone(): o.key, WEB: lead.key}}),
+            ] {
+                let mut extra = pins;
+                extra["documents"] = json!({WEB: answer});
+                let said = ask(call, extra);
+                assert_eq!(said["reason"], not_own, "{answer}: {said}");
+                assert_eq!(said["valid"], false, "{answer}");
+            }
+        }
+        // The document is here and names no ML-DSA key: Ed25519 decides.
         let said = ask(call, json!({ "documents": plain }));
         assert_eq!(said["valid"], true, "{said}");
         assert_eq!(said["oneSignature"][0], WEB);

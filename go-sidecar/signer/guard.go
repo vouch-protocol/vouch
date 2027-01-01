@@ -520,7 +520,7 @@ func WithGuardKeyResolver(resolver KeyResolver) GuardOption {
 // while when calls come often, and for at most 300 seconds, as the other
 // guards do: a key removed from a document is then refused within five
 // minutes. A DID is refused when its document is not its
-// own: one with another id, or with none. When a document cannot be fetched, a
+// own: one with another id, with none, or no JSON object. When a document cannot be fetched, a
 // DID that is not pinned is refused, and a pinned one is checked with the keys
 // that are pinned: pin its post-quantum key too (GuardKey) to ask for that
 // signature every time.

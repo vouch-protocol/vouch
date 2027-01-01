@@ -4105,6 +4105,19 @@
       ]
     },
     {
+      "id": "changelog-an-answer-that-is-no-own-did-document-is-refused",
+      "source": "CHANGELOG.md",
+      "text": "An answer that is not the agent's own document is always refused, also when both keys are pinned.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::a_did_document_that_is_not_here_is_no_word_that_it_names_no_key",
+        "tests/test_delegatee_keys_vector.py::test_the_guard_gives_the_answer"
+      ],
+      "languages": [
+        "rust",
+        "python"
+      ]
+    },
+    {
       "id": "cl-fetch-log-and-status-list-need-a-stated-end",
       "source": "CHANGELOG.md",
       "text": "An answer that only ends when the connection closes is refused with \"the answer has no Content-Length and is not chunked\".",
@@ -14687,6 +14700,19 @@
       "languages": [
         "python",
         "rust"
+      ]
+    },
+    {
+      "id": "spec-an-answer-that-is-no-own-did-document-is-refused",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "When what it got for that document is not a JSON object whose `id` is that DID, a verifier MUST refuse the call, also when it holds both keys.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::a_did_document_that_is_not_here_is_no_word_that_it_names_no_key",
+        "tests/test_delegatee_keys_vector.py::test_the_guard_gives_the_answer"
+      ],
+      "languages": [
+        "rust",
+        "python"
       ]
     },
     {

@@ -881,12 +881,9 @@ impl KeySource<'_> {
             pinned = true;
         }
         if has_did_document(did) {
-            let Some(doc) = self.documents.get(did) else {
+            let Some(doc) = own_document(self.documents, did) else {
                 return found;
             };
-            if doc.get("id").and_then(Value::as_str) != Some(did) {
-                return found;
-            }
             found.publishes_mldsa = did_document::publishes_mldsa_assertion_key(doc, did);
             if let (Some(vm), false) = (ed_vm, pinned) {
                 found.ed25519 = did_document::assertion_key(doc, did, vm, did_document::ED25519)
@@ -1187,16 +1184,24 @@ fn may_leave_mldsa_unchecked(input: &DecisionInput) -> bool {
         })
 }
 
+/// The DID document handed over for `did`, when it is its own: a JSON object
+/// whose `id` is the DID.
+fn own_document<'a>(documents: &'a BTreeMap<String, Value>, did: &str) -> Option<&'a Value> {
+    documents
+        .get(did)
+        .filter(|doc| doc.get("id").and_then(Value::as_str) == Some(did))
+}
+
 /// Whether `did` publishes its keys in a DID document that is not at hand, and
-/// no ML-DSA key was given for it. Whoever stopped the fetch must not hide the
-/// ML-DSA key in it.
+/// no ML-DSA key was given for it. Whoever stopped the fetch, or answered it
+/// with something else, must not hide the ML-DSA key in it.
 pub(crate) fn document_missing(
     did: &str,
     documents: Option<&BTreeMap<String, Value>>,
     mldsa_keys: Option<&BTreeMap<String, Vec<u8>>>,
 ) -> bool {
     has_did_document(did)
-        && !documents.is_some_and(|all| all.contains_key(did))
+        && documents.and_then(|all| own_document(all, did)).is_none()
         && !mldsa_keys.is_some_and(|all| all.contains_key(did))
 }
 
@@ -2081,13 +2086,6 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
             // still counts, and so does one the issuer's DID document
             // publishes: handing over the Ed25519 key does not turn the
             // post-quantum requirement off.
-            if has_did_document(&issuer) {
-                if let Some(doc) = input.documents.get(&issuer) {
-                    if doc.get("id").and_then(Value::as_str) != Some(issuer.as_str()) {
-                        return Ok(Decision::refuse(REASON_NO_KEY));
-                    }
-                }
-            }
             let (ml_vm, slh_vm) = if proofs.kind != "single" {
                 (proofs.ml_vm(), proofs.slh_vm())
             } else {
@@ -2120,6 +2118,14 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
             found
         }
     };
+    // An answer that is not the signer's own document is a sign that something
+    // is wrong, whatever keys are held: refused, as it is for a grant.
+    if has_did_document(&issuer)
+        && input.documents.contains_key(&issuer)
+        && own_document(&input.documents, &issuer).is_none()
+    {
+        return Ok(Decision::refuse(REASON_NO_KEY));
+    }
     if let Some(given) = &input.mldsa_public_key {
         match given {
             Some(k) if pq::MlDsaLevel::of_public_len(k.len()).is_some() => {

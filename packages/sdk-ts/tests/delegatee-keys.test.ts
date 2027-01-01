@@ -16,8 +16,10 @@ import {
   Guard,
   HasuraWebhook,
   MemoryJobStore,
+  MemoryReplayStore,
   Signer,
   agentLine,
+  didWebToUrl,
   generateMLDSAKeyPair,
   grantChain,
   policyFromObject,
@@ -133,12 +135,37 @@ describe('the shared vector', () => {
       now: () => new Date(entry.now),
       audit: false,
       log: false,
+      ...(entry.documents && {
+        didFetch: async (url: string) =>
+          structuredClone(Object.entries(entry.documents).find(([did]) => didWebToUrl(did) === url)![1]) as never,
+      }),
     });
     const { action, arguments: args, credential, callersByName: names } = entry;
     const decision = await guard.checkCall({ action, arguments: args, credential }, { callersByName: names });
     expect(decision.allowed).toBe(entry.expect.allowed);
     if (decision.allowed) expect((decision.passport as Entry).keyNamedBy ?? null).toBe(entry.expect.keyNamedBy);
     else expect(decision.reason).toBe(entry.expect.reason);
+  });
+
+  // An answer that came and is no document is refused, whatever is pinned.
+  it.each([
+    ['a timeout', new Error('too slow'), true],
+    ['no JSON', new SyntaxError('not JSON'), false],
+  ])('both pins when the fetch of the document gives: %s', async (_name, error, allowed) => {
+    const name = 'a-did-document-of-another-did-and-both-pins';
+    const entry = (VECTOR.guards as Entry[]).find((g) => g.name === name)!;
+    const guard = new Guard(policyFromObject(entry.policy), {
+      jobStore: new MemoryJobStore(entry.storeId),
+      now: () => new Date(entry.now),
+      audit: false,
+      log: false,
+      replayStore: new MemoryReplayStore(),
+      didFetch: async () => {
+        throw error;
+      },
+    });
+    const { action, arguments: args, credential } = entry;
+    expect((await guard.checkCall({ action, arguments: args, credential })).allowed).toBe(allowed);
   });
 
   it.each(VECTOR.webhooks.map((w) => [w.name, w]))('webhook: %s', async (_name, w) => {

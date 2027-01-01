@@ -25,7 +25,10 @@ the DIDs its adapter names, and the answer. All are under a job card, with the
 owner alone pinned unless the name says otherwise. A guard asks for both
 signatures there too, and takes each agent's ML-DSA key from the card or the
 grant above it. An agent whose key none of them names is checked on its
-Ed25519 proof, under the card of a pinned owner alone.
+Ed25519 proof, under the card of a pinned owner alone. An entry with
+``documents`` says what the guard's fetch of a DID document gives, for each
+DID. What it gives may be anything: ``{}``, another DID's document, a document
+without an ``id``, or no object at all.
 
 ``webhooks``: a request to a Hasura webhook that gives roles to DIDs: the
 policy, the roles, the header lines and the answer. A DID with a role is one
@@ -339,16 +342,26 @@ def fleets() -> List[Dict[str, Any]]:
     return out
 
 
-def replay_guard(entry: Dict[str, Any]) -> Dict[str, Any]:
-    """The Python guard's answer to a guard entry."""
+def replay_guard(entry: Dict[str, Any], did_fetch: Any = None) -> Dict[str, Any]:
+    """The Python guard's answer to a guard entry. ``did_fetch`` stands in for
+    the fetch the entry describes."""
     from vouch import Guard
     from vouch.job import MemoryJobStore
     from vouch.policy import Policy
+    from vouch.replay import MemoryReplayStore
     from vouch.timefmt import parse_protocol_time
+
+    fetched = entry.get("documents")
+    if did_fetch is None and fetched is not None:
+
+        def did_fetch(did: str) -> Any:
+            return copy.deepcopy(fetched[did])
 
     guard = Guard(
         Policy.from_dict(copy.deepcopy(entry["policy"]), env={}),
         job_store=MemoryJobStore(entry["storeId"]),
+        replay_store=MemoryReplayStore(),
+        did_fetch=did_fetch,
         clock=lambda: parse_protocol_time(entry["now"]),
         audit=False,
     )
@@ -405,6 +418,8 @@ def guards() -> List[Dict[str, Any]]:
             "callersByName": [who.did for who in also],
             "credential": credential,
         }
+        if "documents" in with_:
+            entry["documents"] = with_["documents"]
         out.append({**entry, "expect": replay_guard(entry)})
 
     part, borrowed = grant(lead, helper, card, **job), helper.forged()
@@ -477,6 +492,37 @@ def guards() -> List[Dict[str, Any]]:
     add("a-grant-whose-did-document-is-not-there", call(helper, below, **under), more=half)
     below = call(helper, below, **under)
     add("good-a-grant-whose-did-document-is-not-there-and-both-pins", below, pinned=[web], **away)
+    # The fetch gives an answer. Only the agent's own document counts.
+    method = {
+        "id": f"{web.did}#key-1",
+        "type": "Multikey",
+        "controller": web.did,
+        "publicKeyMultibase": web.pin(mldsa=False)["ed25519"],
+    }
+    own = {
+        "id": web.did,
+        "verificationMethod": [method],
+        "assertionMethod": [method["id"]],
+    }
+    answers = {
+        "that-is-an-empty-object": {},
+        "of-another-did": {**own, "id": "did:web:other.example"},
+        "that-is-not-an-object": [own],
+        "without-an-id": {k: v for k, v in own.items() if k != "id"},
+    }
+    halves = {"more": {"trust": half["trust"]}}
+    for name, answer in answers.items():
+        given = {"documents": {web.did: answer}}
+        add(f"a-did-document-{name}", made_both, **halves, **given)
+        add(f"a-grant-with-a-did-document-{name}", below, **halves, **given)
+        # Something is wrong there, so both pins do not help.
+        add(f"a-did-document-{name}-and-both-pins", made_both, pinned=[web], **given)
+        add(f"a-grant-with-a-did-document-{name}-and-both-pins", below, pinned=[web], **given)
+    given = {"documents": {web.did: own}}
+    made = call(web, for_web, **under)
+    add("good-a-did-document-that-names-no-second-key", made, **halves, **given)
+    made = call(helper, grant(web, helper, for_web, **job), **under)
+    add("good-a-grant-with-a-did-document-that-names-no-second-key", made, **halves, **given)
     # One signature is enough where no grant names a key: under a pinned
     # owner's card, or where the policy says so.
     lax = {"credential": {"requirePostQuantum": False}}

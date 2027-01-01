@@ -32,7 +32,7 @@ import * as crypto from 'crypto';
 import { core, coreJson, coreMessage, toJsonText, WholeNumberError } from './core';
 import { CRYPTOSUITE_ID, ed25519PublicKeyFromRaw, ed25519RawPublicKey, isStrictEd25519PublicKeyObject } from './data-integrity';
 import { DEFAULT_WEBVH_RECORD, DID_WEBVH_ACCEPT, isDidWebvh, resolveDidWebvhForVerifier, type DidLogFetcher, type VersionRecord } from './did-webvh';
-import { fetchDidWebDocument } from './did-resolve';
+import { UnusableDocumentError, fetchDidWebDocument } from './did-resolve';
 import {
   decode as decodeMultikey,
   encodeEd25519Public,
@@ -761,7 +761,11 @@ class KeySource {
             keep: this.webvh.fetchLog === undefined,
           }).then((resolution) => resolution.document)
         : fetchDidWebDocument(did, this.fetchDoc);
-      doc = found.then((d) => (d as Obj | null) ?? null).catch(() => null);
+      // An answer that is no document is handed to the core as an empty one,
+      // which it refuses, whatever keys are pinned.
+      doc = found
+        .then((d) => (d as Obj | null) ?? null)
+        .catch((error) => (error instanceof UnusableDocumentError ? {} : null));
       this.documents.set(did, doc);
     }
     return doc;

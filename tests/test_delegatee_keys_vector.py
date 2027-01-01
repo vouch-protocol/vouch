@@ -122,6 +122,27 @@ def test_the_guard_gives_the_answer(entry):
     assert GENERATE.replay_guard(entry) == entry["expect"]
 
 
+@pytest.mark.parametrize(
+    "error, allowed",
+    [
+        (TimeoutError("too slow"), True),
+        (ValueError("offline"), True),
+        (json.JSONDecodeError("not JSON", "<html>", 0), False),
+    ],
+    ids=["a-timeout", "offline", "no-json"],
+)
+def test_both_pins_stand_in_for_a_document_that_did_not_come(error, allowed):
+    """An answer that came and is no document is refused all the same."""
+    (entry,) = [
+        e for e in VECTOR["guards"] if e["name"] == "a-did-document-of-another-did-and-both-pins"
+    ]
+
+    def did_fetch(did):
+        raise error
+
+    assert GENERATE.replay_guard(entry, did_fetch)["allowed"] is allowed
+
+
 @pytest.mark.parametrize("entry", **_named(VECTOR["webhooks"]))
 def test_the_webhook_gives_the_answer(entry):
     assert GENERATE.replay_webhook(entry) == entry["expect"]
