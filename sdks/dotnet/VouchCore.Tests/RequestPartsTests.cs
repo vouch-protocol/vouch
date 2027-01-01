@@ -11,9 +11,22 @@ namespace VouchProtocol.Core.Tests;
 
 public class RequestPartsTests
 {
-    private const string Signer =
-        "{\"did\":\"did:web:agent.example\",\"verificationMethod\":\"did:web:agent.example#key-1\"," +
-        "\"created\":\"2026-01-01T00:00:00Z\",\"seed\":\"FRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRU=\"}";
+    // A signer with both keys, as audit heads are signed with two signatures.
+    private static readonly string Signer = MakeSigner();
+
+    private static string MakeSigner()
+    {
+        AgentIdentity agent = AgentIdentity.Create("agent.example");
+        return new System.Text.Json.Nodes.JsonObject
+        {
+            ["did"] = agent.Did,
+            ["verificationMethod"] = agent.Did + "#key-1",
+            ["created"] = "2026-01-01T00:00:00Z",
+            ["seed"] = agent.SeedB64,
+            ["mldsaSecretKey"] = agent.MldsaSecretKeyB64,
+            ["mldsaPublicKey"] = agent.MldsaPublicKeyB64,
+        }.ToJsonString();
+    }
 
     private static bool Valid(string answer)
     {

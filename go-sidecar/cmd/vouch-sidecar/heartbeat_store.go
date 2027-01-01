@@ -32,7 +32,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
@@ -92,14 +91,13 @@ func openBeatStore(dir, did string) (*beatStore, error) {
 			"would fork its session chain, so this sidecar does not start; stop the other one first", did)
 	}
 	s := &beatStore{did: did, path: path, lock: lock}
-	// A temporary file a crash left behind may hold a restart secret. Only
-	// this DID's own temporary files are removed, and only old ones: the
-	// folder is shared, and another DID's sidecar may be writing its own.
+	// A temporary file a crash left behind may hold a restart secret. This
+	// DID's lock is held, so no live writer owns its temporary files: every
+	// one of them is removed. The folder is shared, so other DIDs' files are
+	// left alone.
 	if left, err := filepath.Glob(filepath.Join(dir, beatTempPrefix(path)+"*")); err == nil {
 		for _, name := range left {
-			if info, err := os.Lstat(name); err == nil && time.Since(info.ModTime()) > staleBeatTempAge {
-				_ = os.Remove(name)
-			}
+			_ = os.Remove(name)
 		}
 	}
 	if s.lineage, err = readBeatFile(path); err != nil {
@@ -189,10 +187,6 @@ func (s *beatStore) save(saved signer.HeartbeatSaved) error {
 	}
 	return nil
 }
-
-// staleBeatTempAge is how old a temporary file must be before a new start
-// removes it. A write takes far less, so no live writer still owns it.
-const staleBeatTempAge = 10 * time.Minute
 
 // beatTempPrefix is the name prefix of the temporary files written for
 // path. It carries the DID's file stem, so each DID sweeps only its own.

@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -226,10 +225,6 @@ func TestADamagedLineageFileStopsTheStartAndAStaleTempFileIsRemoved(t *testing.T
 	if err := os.WriteFile(stale, []byte("a secret"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	old := time.Now().Add(-2 * staleBeatTempAge)
-	if err := os.Chtimes(stale, old, old); err != nil {
-		t.Fatal(err)
-	}
 	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +236,7 @@ func TestADamagedLineageFileStopsTheStartAndAStaleTempFileIsRemoved(t *testing.T
 	}
 }
 
-func TestOpeningAStoreRemovesOnlyItsOwnOldTempFiles(t *testing.T) {
+func TestARestartRightAfterACrashRemovesOnlyItsOwnTempFiles(t *testing.T) {
 	dir := t.TempDir()
 	mine := newDIDKeySigner(t).DID()
 	other := newDIDKeySigner(t).DID()
@@ -251,45 +246,41 @@ func TestOpeningAStoreRemovesOnlyItsOwnOldTempFiles(t *testing.T) {
 	}
 	otherPrefix := beatTempPrefix(otherStore.path)
 	otherStore.close()
-	sum := sha256.Sum256([]byte(mine))
-	minePrefix := beatTempPrefix(filepath.Join(dir, fmt.Sprintf("%x", sum[:])[:32]+".json"))
-	if minePrefix == otherPrefix {
-		t.Fatal("two DIDs share a temporary file prefix")
-	}
-	otherFresh := filepath.Join(dir, otherPrefix+"1")
-	mineFresh := filepath.Join(dir, minePrefix+"2")
-	mineOld := filepath.Join(dir, minePrefix+"3")
-	for _, name := range []string{otherFresh, mineFresh, mineOld} {
-		if err := os.WriteFile(name, []byte("a write in flight"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	old := time.Now().Add(-2 * staleBeatTempAge)
-	if err := os.Chtimes(mineOld, old, old); err != nil {
-		t.Fatal(err)
-	}
 	store, err := openBeatStore(dir, mine)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.close()
-	if beatTempPrefix(store.path) != minePrefix {
-		t.Fatalf("prefix %s, want %s", beatTempPrefix(store.path), minePrefix)
+	minePrefix := beatTempPrefix(store.path)
+	if minePrefix == otherPrefix {
+		t.Fatal("two DIDs share a temporary file prefix")
 	}
-	for _, name := range []string{otherFresh, mineFresh} {
-		if _, err := os.Stat(name); err != nil {
-			t.Fatalf("%s was removed: %v", filepath.Base(name), err)
+	// The sidecar crashes in the middle of a write: its temporary file, just
+	// written, stays behind. Another DID's sidecar is writing its own.
+	store.close()
+	crashLeft := filepath.Join(dir, minePrefix+"1")
+	otherInFlight := filepath.Join(dir, otherPrefix+"2")
+	for _, name := range []string{crashLeft, otherInFlight} {
+		if err := os.WriteFile(name, []byte("a restart secret"), 0o600); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if _, err := os.Stat(mineOld); !os.IsNotExist(err) {
-		t.Fatal("the old temporary file was kept")
+	// It starts again at once.
+	store, err = openBeatStore(dir, mine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.close()
+	if _, err := os.Stat(crashLeft); !os.IsNotExist(err) {
+		t.Fatal("the temporary file a crash left was kept")
+	}
+	if _, err := os.Stat(otherInFlight); err != nil {
+		t.Fatalf("another DID's temporary file was removed: %v", err)
 	}
 	// A write uses the DID's own prefix and leaves no temporary file.
 	if err := writeBeatFile(store.path, []byte("{}")); err != nil {
 		t.Fatal(err)
 	}
-	left, _ := filepath.Glob(filepath.Join(dir, minePrefix+"*"))
-	if len(left) != 1 || left[0] != mineFresh {
+	if left, _ := filepath.Glob(filepath.Join(dir, minePrefix+"*")); len(left) != 0 {
 		t.Fatalf("temporary files left %v", left)
 	}
 }

@@ -14,9 +14,15 @@ import org.junit.jupiter.api.io.TempDir;
 /** Caller text goes into a core request only as one JSON value: text with more after it is refused. */
 class RequestPartsTest {
 
-    private static final String SIGNER = "{\"did\":\"did:web:agent.example\",\"verificationMethod\":"
-            + "\"did:web:agent.example#key-1\",\"created\":\"2026-01-01T00:00:00Z\","
-            + "\"seed\":\"FRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRU=\"}";
+    // A signer with both keys, as audit heads are signed with two signatures.
+    private static final String SIGNER = signer();
+
+    private static String signer() {
+        AgentIdentity agent = AgentIdentity.create((String) null);
+        return GuardNative.write(TrustNative.map("did", agent.did(), "verificationMethod", agent.did() + "#key-1",
+                "created", "2026-01-01T00:00:00Z", "seed", agent.seedB64(),
+                "mldsaSecretKey", agent.mldsaSecretKeyB64(), "mldsaPublicKey", agent.mldsaPublicKeyB64()));
+    }
 
     private static String verdict(String text, VerifyOptions options) {
         try {

@@ -7,9 +7,18 @@ import XCTest
 @testable import VouchCore
 
 final class RequestPartsTests: XCTestCase {
-    private let signer =
-        "{\"did\":\"did:web:agent.example\",\"verificationMethod\":\"did:web:agent.example#key-1\","
-        + "\"created\":\"2026-01-01T00:00:00Z\",\"seed\":\"FRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRU=\"}"
+    // A signer with both keys, as audit heads are signed with two signatures.
+    private lazy var signer: String = {
+        let agent = try! AgentIdentity.create(domain: "agent.example")
+        let members: [String: Any] = [
+            "did": agent.did, "verificationMethod": agent.did + "#key-1", "created": "2026-01-01T00:00:00Z",
+            "seed": (try! agent.seedData).base64EncodedString(),
+            "mldsaSecretKey": agent.mldsaSecretKeyB64!,
+            "mldsaPublicKey": agent.mldsaPublicKey!.base64EncodedString(),
+        ]
+        let data = try! JSONSerialization.data(withJSONObject: members, options: [.sortedKeys])
+        return String(decoding: data, as: UTF8.self)
+    }()
 
     func testVerifyWithKeysRefusesTextAfterTheCredential() throws {
         let root = try AgentIdentity.create(domain: "root.example")
@@ -50,7 +59,7 @@ final class RequestPartsTests: XCTestCase {
             signer + ",\"extra\":1",
             signer + " x",
             "[" + signer + "]",
-            signer.replacingOccurrences(of: "{\"did\"", with: "{\"seed\":\"AA==\",\"did\""),
+            "{\"seed\":\"AA==\"," + signer.dropFirst(),
         ] {
             XCTAssertThrowsError(try trail.signedHead(bad), bad) { error in
                 XCTAssertTrue("\(error)".contains("signer_json must be a JSON object"), "\(error)")
