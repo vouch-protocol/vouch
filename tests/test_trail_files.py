@@ -1,7 +1,8 @@
 """An audit trail as a file, on Linux, macOS and Windows.
 
 These tests use the real file lock and the real line ends of the system they run
-on, so the workflow runs them on all three (``.github/workflows/test.yml``).
+on. The workflow (``.github/workflows/test.yml``) runs them on Linux and Windows
+for every change, and on macOS when it is run by hand.
 ``tests/test_signed_records.py`` checks the Windows calls on Linux.
 """
 

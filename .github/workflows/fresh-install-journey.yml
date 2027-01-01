@@ -5,9 +5,11 @@
 # outside the grant refused, and the signing sidecar downloaded, checked
 # against its SHA-256 and run.
 #
-# It runs after every publish, every night, and on request. It tests the
-# packages as published, so nothing here is built from this checkout: the
-# checkout only supplies the journey scripts in tests/journey.
+# It runs after every publish, every night, and on request. Nightly runs
+# skip macOS, because few macOS runners can run at once; the runs after a
+# release (and runs by hand) include it. It tests the packages as published,
+# so nothing here is built from this checkout: the checkout only supplies the
+# journey scripts in tests/journey.
 name: Fresh-install journey
 
 on:
@@ -46,7 +48,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # macOS joins only after a release is published or on a manual run,
+        # because few macOS runners can run at once.
+        os: ${{ fromJSON(github.event_name == 'schedule' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "macos-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:

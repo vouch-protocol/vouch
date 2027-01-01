@@ -128,6 +128,9 @@
                                 <a class="function" href="#RuleSet.check">check</a>
                         </li>
                         <li>
+                                <a class="function" href="#RuleSet.strictest_tier">strictest_tier</a>
+                        </li>
+                        <li>
                                 <a class="function" href="#RuleSet.fence_hit">fence_hit</a>
                         </li>
                 </ul>
@@ -737,6 +740,26 @@ from the Host header, so an <code>except</code> covers its path on every host.</
 <ul>
 <li><strong>TypeError:</strong>  <code>chain</code> is one string, not a list of DIDs.</li>
 </ul>
+</div>
+
+
+                            </div>
+                            <div id="RuleSet.strictest_tier" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">strictest_tier</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">own</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">chain</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">default</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#RuleSet.strictest_tier"></a>
+    
+            <div class="docstring"><p>The tier of an allowed call: <code>own</code>, the caller's, or a stricter
+one that the policy asks of an agent in its <code>chain</code>. An agent whose
+own block names a tier for this call keeps it when it hands the call
+on. <code>*</code> blocks are left out: they say nothing of an agent of the
+chain that they do not say of the caller. None stands for
+<code>default</code>. New in 5.1.0.</p>
 </div>
 
 

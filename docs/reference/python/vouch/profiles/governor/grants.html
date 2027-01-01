@@ -468,6 +468,8 @@ chain.</p>
 <p><code>tools</code> is the task policy (see the module docs). Each grant carries
 the standing grant's policy forward unchanged and adds the task's keys,
 and allows the tool's count of calls as its <code>rate</code>.
+<code>worker_did</code> is the worker's DID or its line (<code>AgentIdentity.agent_line</code>),
+which also names its post-quantum keys, so the tools need no pin for it.
 With <code>worker_epoch</code> (the worker's current authority epoch, as the
 governor last published it), each grant records it as
 <code>intent.delegateeEpoch</code>, so a tool that checks grant epochs (a guard

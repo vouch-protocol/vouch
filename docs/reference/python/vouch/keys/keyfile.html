@@ -134,6 +134,9 @@
                     <a class="function" href="#from_pem">from_pem</a>
             </li>
             <li>
+                    <a class="function" href="#further_keys">further_keys</a>
+            </li>
+            <li>
                     <a class="function" href="#to_key_pair">to_key_pair</a>
             </li>
     </ul>
@@ -680,6 +683,22 @@ identity file, or a bare JWK given a DID).</p>
     
             <div class="docstring"><p>A key file for a PEM Ed25519 private key, as the old signing daemon kept
 in the keyring. Without <code>did</code> the identity is the key's did:key.</p>
+</div>
+
+
+                </section>
+                <section id="further_keys">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">further_keys</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">mldsa</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]</span>,</span><span class="param">	<span class="n">slhdsa128</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]</span></span><span class="return-annotation">) -> <span class="n">List</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#further_keys"></a>
+    
+            <div class="docstring"><p>The <code>additional_keys</code> of a <code><a href="../../vouch.html#KeyPair">vouch.keys.KeyPair</a></code> for the post-quantum
+keys of a key file, each raw (public, secret) bytes or None.</p>
 </div>
 
 

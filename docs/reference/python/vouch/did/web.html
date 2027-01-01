@@ -32,6 +32,12 @@
             <h2>API Documentation</h2>
                 <ul class="memberlist">
             <li>
+                    <a class="class" href="#UnusableDocumentError">UnusableDocumentError</a>
+                            <ul class="memberlist">
+                </ul>
+
+            </li>
+            <li>
                     <a class="class" href="#VerificationMethod">VerificationMethod</a>
                             <ul class="memberlist">
                         <li>
@@ -177,6 +183,22 @@ The domain itself is the root of trust.</p>
                 
                 
             </section>
+                <section id="UnusableDocumentError">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">UnusableDocumentError</span><wbr>(<span class="base">builtins.ValueError</span>):
+
+        
+    </div>
+    <a class="headerlink" href="#UnusableDocumentError"></a>
+    
+            <div class="docstring"><p>An answer came for a DID document, and it is not a JSON object that can
+be read. A document that could not be fetched raises something else.</p>
+</div>
+
+
+                </section>
                 <section id="VerificationMethod">
                     <div class="attr class">
                     <div class="decorator decorator-dataclass">@dataclass</div>
@@ -360,7 +382,8 @@ The domain itself is the root of trust.</p>
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>ValueError:</strong>  the document is not a JSON object.</li>
+<li><strong>UnusableDocumentError:</strong>  (a ValueError) the document is not a JSON
+object.</li>
 </ul>
 </div>
 

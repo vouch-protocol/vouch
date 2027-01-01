@@ -192,8 +192,7 @@ signs with the Ed25519 key alone, for a verifier that takes it.</p>
 
 <p>Pass a helper made with <code><a href="../../vouch.html#AgentIdentity.helper">vouch.AgentIdentity.helper()</a></code> itself as
 <code>signer</code>, and each call is signed under the job card it holds: for the
-hash of its arguments (<code>resource</code> is not used), with the Ed25519 proof
-alone unless you pass <code>post_quantum=True</code>.
+hash of its arguments (<code>resource</code> is not used).
 <code>guard</code> checks each call under a job card right here, before the tool
 runs (see <code><a href="../../vouch.html#signed">vouch.autosign.signed()</a></code>). Leave it out when a server with
 its own guard checks the call.</p>
@@ -245,8 +244,7 @@ default the target of the grant <code>signer</code> holds, or the one
 receiver must compute the same string). Not used under a job card,
 where a call is signed for the hash of its arguments.</li>
 <li><strong>post_quantum:</strong>  True signs with both proofs, Ed25519 and ML-DSA, False
-with the Ed25519 key alone. Default: both proofs, or Ed25519 alone
-for a helper under its job card.</li>
+with the Ed25519 key alone. Default: both proofs.</li>
 </ul>
 
 <p>Returns None only when the call cannot be signed and the computer's

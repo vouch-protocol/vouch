@@ -10,7 +10,7 @@ Build `vouch-core` with the `alloc` feature and without its default `std` featur
 
 ```toml
 [dependencies]
-vouch-core = { version = "4", default-features = false, features = ["alloc"] }
+vouch-core = { version = "5", default-features = false, features = ["alloc"] }
 ```
 
 The chip needs a heap (any global allocator works), and nothing else from an operating system. In that build the core can:

@@ -331,7 +331,7 @@ lead = AgentIdentity(persist=False)
 store = MemoryJobStore()
 job_card = owner.job_card(
     "Look up two customers",
-    to=lead.did,
+    to=lead,
     tools=[{"name": "look_up_customer", "arguments": ["customer_id"]}],
     limits="limited:\n  - look_up_customer: { max: 2 }\n",
     target=AGENT_URL,
