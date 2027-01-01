@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **The browser build checks the type of every argument, as the native SDKs do.** A flag must be `true`, `false` or left out, and a count or a tier must be a whole number. Anything else is refused with the same words the other languages use. For example, `reasoningVerifyIntentFreshness` refuses `"critical"` as the tier with `tier must be a whole number`, and `thresholdGenerateKey(70000, 3)` says which counts it takes.
+- **A signed OpenAI Agents tool keeps the SDK's approval and argument handling.** `sign_tools()` now signs inside the runner the SDK made for the tool, and keeps that runner. For a tool the SDK runs in a way Vouch Protocol does not know, `sign_tools()` signs nothing and the error says what to do: sign the function first, as in `function_tool(signed_tool(fn))`.
+- **A signed CrewAI tool is not restored from a checkpoint.** CrewAI would bring it back without its signer, or with the wrong one. Restoring it is now refused, with an error that says so. Make the tool again after you load the checkpoint, and sign it again. A tool you didn't sign restores as before.
+- **A signed AutoGen `FunctionTool` is not saved.** AutoGen saves a tool as its source code, and would load it back unsigned. So `dump_component()` now refuses and says why. This covers a tool made from a function you signed with `@signed`, and an agent that holds one. Save the tool before you sign it, and sign it again after you load it.
 - **A task grant's call is used up only when the call is allowed, in every language.** Before, a call refused at the last step still used up one of the grant's calls, so the owner got fewer calls than they gave. Now the call is counted after every other check. This holds in every language: Python, TypeScript, Go, Rust, C++, .NET, Java and Swift.
 
 ## [5.1.0] - 2027-01-01
