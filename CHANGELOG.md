@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.0] - 2027-01-01
+
+Every signed record now carries two signatures by default: budgets and reputation records, audit exports, authority states, job logs and the calls helpers make under a job card. A server also learns each agent's second key from its grant, so you no longer copy keys around by hand.
+
+Also new in 5.1.0:
+
+- **Vouch Protocol is an A2A extension.** Sign and check agent cards in every language. There is [a guide](docs/interop/a2a-extension-v1.md) with examples you can run.
+- **Job cards work in every framework.** Helpers under a job card work the same way in LangChain, CrewAI, AutoGen and the other wrappers. There is a new [LangChain and LangGraph guide](docs/interop/langchain-middleware.md).
+- **Every language shares one limit file.** A Python program and a Go program on the same computer now count against the same limit.
+- **A credential can travel in a JSON body,** so a call under a job card fits past the 8 KB header limit of many web servers.
+- **Robots.** The operator's grant can name the tools that need a person, and a step handed to the robot's controller can only do what the tools without a person may do.
+
+Package numbers: PyPI `vouch-protocol` 5.1.0, npm `@vouch-protocol-official/sdk` 6.1.0, `mcp-guard` 5.1.0 and `core-wasm` 5.1.0, crates.io `vouch-core` 5.1.0, NuGet `VouchProtocol.Core` 5.1.0, Swift 5.1.0, the Go sidecar 1.1.0 and the Gemini extension 5.0.1. Programs that share a limit file, a list of stopped agents, a job counter or an audit trail should all move to this version together (see Changed).
+
 ### Added
 
 - **A server needs to know the company's keys and nothing else.** Every agent signs with two keys, and the usual kind of name (`did:key`) shows only one of them. So a server had to be told the second key of each agent by hand. Now the grant says it. It works in every language. Both the one who gives the grant and the server need this version. The agent does not.
@@ -133,6 +147,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The AAT examples run with the package from PyPI.** `run_aat02_vectors.py` now uses the installed `vouch-protocol`, and importing the AAT checks no longer loads the Vouch Protocol bridge until you use it. The A2A guide's job card example checks both signatures on every step.
 - **An owner with the larger ML-DSA-65 key can sign job cards, approvals and stops.** Before, `job_card` stopped with an error. This works in Python, TypeScript, Go and the shared Rust core. The server that reads the card needs this version too.
 - **A key file given through `VOUCH_KEY` keeps all its keys.** `AgentIdentity.load()` used the first key in the file and left the second one behind, so signing with both stopped with an error. Now every key in the file comes along, from its path or its text, in every language. TypeScript also reads and writes a key file's SLH-DSA key.
 - **The log says why the job counter gave no answer.** Before, a call under a job card was refused with "job counter unavailable" and no cause. Now the guard's log line ends with it, such as a service that is down or a full disk. The caller is not told.

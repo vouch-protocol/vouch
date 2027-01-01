@@ -55,9 +55,11 @@ from .aat_jws import (
     verify_root_token,
 )
 
-from .aat_jws_bridge import AatVouchBridge, BridgeDecision
 
 _LAZY = {
+    # The bridge to the Vouch Protocol guard, loaded only when it is used
+    "AatVouchBridge": "integrations.aat.aat_jws_bridge",
+    "BridgeDecision": "integrations.aat.aat_jws_bridge",
     # Legacy Tenuo CBOR adapter (optional `tenuo` dependency)
     "AatBadSignature": "integrations.aat.aat_chain",
     "AatBrokenChain": "integrations.aat.aat_chain",
