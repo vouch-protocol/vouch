@@ -19,6 +19,10 @@ be run by hand from the Actions tab (workflow_dispatch).
 
 Example: `git tag rust-v0.1.1 && git push origin rust-v0.1.1`.
 
+Before tagging, fold the changelog entries into `CHANGELOG.md` with
+`python scripts/changelog/gather.py X.Y.Z`: it puts each `changelog.d/` file
+under the new release and deletes the files.
+
 Bump the version in the relevant manifest (Cargo.toml, .csproj, build.gradle.kts,
 package.json, pyproject.toml) before tagging. The npm and PyPI workflows skip
 versions that already exist, so re-running is safe.

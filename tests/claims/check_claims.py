@@ -8,6 +8,10 @@ A security claim is a sentence that promises a refusal or a rule:
   every sentence under "Security-relevant behaviour", and every sentence of
   the other sections (not "Removed" or "Upgrading to 4.0") that says what is
   refused, rejected, denied or never done;
+* in the changelog.d/*.md entry files, which the release folds into
+  CHANGELOG.md, the same sentences, read under the section the file names.
+  Their source is "CHANGELOG.md" too, so folding them in changes nothing in
+  claims.json;
 * in the specification (docs/specs/w3c-cg-report.md): every sentence with a
   MUST or MUST NOT, every REQUIRED field (a table row or a sentence), every
   sentence that says something "is refused", "are refused", "stays refused"
@@ -47,6 +51,7 @@ at different places and do not clash, even when they pick similar ids.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import re
 import sys
@@ -56,6 +61,19 @@ from typing import Dict, List, Optional, Tuple
 ROOT = Path(__file__).resolve().parents[2]
 INDEX = Path(__file__).resolve().parent / "claims.json"
 CHANGELOG = "CHANGELOG.md"
+
+
+def _load_gather():
+    """scripts/changelog/gather.py, which reads the changelog.d entry files."""
+    path = ROOT / "scripts" / "changelog" / "gather.py"
+    spec = importlib.util.spec_from_file_location("changelog_gather", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+gather = _load_gather()
 SPEC = "docs/specs/w3c-cg-report.md"
 
 CHANGELOG_WORDS = re.compile(r"\b(refus\w*|reject\w*|never|fails? closed|deleted|denies)\b", re.I)
@@ -159,12 +177,15 @@ def _release(heading: str) -> Optional[Tuple[int, ...]]:
     return tuple(int(x) for x in m.groups()) if m else None
 
 
-def changelog_claims(root: Path = ROOT) -> List[Dict[str, object]]:
-    """Every claim of the list items in scope, each item joined over the
-    lines it wraps onto."""
+def _changelog_item_claims(
+    lines: List[Tuple[int, str]], where: str, scoped: bool
+) -> List[Dict[str, object]]:
+    """Every claim of the list items in ``lines`` (numbered), each item joined
+    over the lines it wraps onto. With ``scoped``, only releases from
+    FIRST_RELEASE on count; otherwise every item counts. A claim's source is
+    CHANGELOG.md; ``file`` and ``line`` say where it was read."""
     out: List[Dict[str, object]] = []
-    lines = (root / CHANGELOG).read_text(encoding="utf-8").splitlines()
-    in_scope = False
+    in_scope = not scoped
     section = ""
     item: List[Tuple[int, str]] = []
 
@@ -173,10 +194,10 @@ def changelog_claims(root: Path = ROOT) -> List[Dict[str, object]]:
         if item and in_scope and section not in SKIPPED_SECTIONS:
             for n, s in block_sentences(item):
                 if section == "Security-relevant behaviour" or CHANGELOG_WORDS.search(s):
-                    out.append({"source": CHANGELOG, "line": n, "text": s})
+                    out.append({"source": CHANGELOG, "file": where, "line": n, "text": s})
         item = []
 
-    for n, line in enumerate(lines, 1):
+    for n, line in lines:
         if line.startswith("#"):
             flush()
             if line.startswith("## "):
@@ -195,6 +216,22 @@ def changelog_claims(root: Path = ROOT) -> List[Dict[str, object]]:
         else:
             flush()
     flush()
+    return out
+
+
+def changelog_claims(root: Path = ROOT) -> List[Dict[str, object]]:
+    """Every claim of CHANGELOG.md, then of each changelog.d entry file read
+    under the section it names. A file that is not well formed is left out
+    here; check() reports it."""
+    text = (root / CHANGELOG).read_text(encoding="utf-8")
+    out = _changelog_item_claims(list(enumerate(text.splitlines(), 1)), CHANGELOG, True)
+    for path in gather.fragment_paths(root):
+        try:
+            section, body = gather.read_fragment(path)
+        except gather.FragmentError:
+            continue
+        where = f"{gather.FOLDER}/{path.name}"
+        out += _changelog_item_claims([(1, f"### {section}")] + body, where, False)
     return out
 
 
@@ -404,7 +441,7 @@ def _order(entry: Dict[str, object]) -> Tuple[str, str]:
 
 
 def check(write: bool = False, index_path: Path = INDEX, root: Path = ROOT) -> List[str]:
-    problems: List[str] = []
+    problems: List[str] = gather.check_fragments(root)
     found = all_claims(root)
     index = json.loads(index_path.read_text(encoding="utf-8"))
     entries = index["claims"]
@@ -418,7 +455,7 @@ def check(write: bool = False, index_path: Path = INDEX, root: Path = ROOT) -> L
     for c in found:
         key = (c["source"], normalize(str(c["text"])))
         seen.add(key)
-        where = f"{c['source']}:{c['line']}"
+        where = f"{c.get('file', c['source'])}:{c['line']}"
         e = by_text.get(key)
         if e is None:
             problems.append(f"{where}: claim has no entry in claims.json: {c['text']}")
@@ -457,7 +494,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = ap.parse_args(argv)
     if args.list:
         for c in all_claims():
-            print(f"{c['source']}:{c['line']}: {c['text']}")
+            print(f"{c.get('file', c['source'])}:{c['line']}: {c['text']}")
         return 0
     problems = check(write=args.write)
     for p in problems:

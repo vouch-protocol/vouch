@@ -22,7 +22,7 @@ Vouch Protocol follows [Semantic Versioning](https://semver.org/):
 
 1. [ ] All tests passing (`pytest tests/`)
 2. [ ] Coverage meets threshold (90%+)
-3. [ ] CHANGELOG.md updated
+3. [ ] CHANGELOG.md updated: `python scripts/changelog/gather.py X.Y.Z` folds the `changelog.d/` files in
 4. [ ] Version bumped in `vouch/__init__.py`
 5. [ ] Version bumped in `pyproject.toml`
 6. [ ] Documentation updated
