@@ -4686,6 +4686,22 @@
       ]
     },
     {
+      "id": "cl-wasm-arg-types-refused",
+      "source": "CHANGELOG.md",
+      "text": "Anything else is refused with the same words the other languages use.",
+      "tests": [
+        "packages/sdk-ts/tests/wasm-arg-types.test.ts::evaluateAuthorityFreshness refuses a co-sign that is not true, false or null",
+        "packages/sdk-ts/tests/wasm-arg-types.test.ts::evaluateAuthorityFreshness refuses an epoch that is not a whole number",
+        "packages/sdk-ts/tests/wasm-arg-types.test.ts::reasoningVerifyIntentFreshness refuses a tier that is not a whole number",
+        "packages/sdk-ts/tests/wasm-arg-types.test.ts::roboticsVerifyRobotCredential refuses requirePostQuantum that is not a boolean",
+        "packages/sdk-ts/tests/wasm-arg-types.test.ts::signAuthorityState refuses postQuantum that is not a boolean",
+        "packages/sdk-ts/tests/wasm-arg-types.test.ts::thresholdGenerateKey and the recovery splits refuse counts that wrap or are not numbers"
+      ],
+      "languages": [
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-37-anything-less-is-refused-as-malformed-de",
       "source": "CHANGELOG.md",
       "text": "Anything less is refused as `malformed_delegation`.",
@@ -5314,6 +5330,18 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-wasm-arg-types-examples",
+      "source": "CHANGELOG.md",
+      "text": "For example, `reasoningVerifyIntentFreshness` refuses `\"critical\"` as the tier with `tier must be a whole number`, and `thresholdGenerateKey(70000, 3)` says which counts it takes.",
+      "tests": [
+        "packages/sdk-ts/tests/wasm-arg-types.test.ts::reasoningVerifyIntentFreshness refuses a tier that is not a whole number",
+        "packages/sdk-ts/tests/wasm-arg-types.test.ts::thresholdGenerateKey and the recovery splits refuse counts that wrap or are not numbers"
+      ],
+      "languages": [
+        "typescript"
       ]
     },
     {

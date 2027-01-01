@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 
 import { budgetWords, runLimit } from '../_shared/limits';
 import { Button, Buttons, Card, Lab, Said, Step, Verdicts, type Row } from '../_shared/Steps';
-import { KEY_CALLS, ask, iso, newIdentity, short, signOne, type Core, type Identity, type Json } from '../_shared/wasm';
+import { KEY_CALLS, ask, iso, newIdentity, short, signBoth, type Core, type Identity, type Json } from '../_shared/wasm';
 
 /**
  * A budget with a cap for one payee. An AP2 style mandate is checked with
@@ -31,12 +31,13 @@ function begin(core: Core): World {
     perCounterparty: { [SHOP]: '80' },
     now,
   });
-  return { owner, agent, budget: signOne(core, credential, owner, now), store: new Map() };
+  return { owner, agent, budget: JSON.stringify(signBoth(core, credential, owner, now)), store: new Map() };
 }
 
 const base = (world: World) => ({
   credential: world.budget,
   publicKey: world.owner.multikey,
+  mldsaPublicKey: world.owner.mldsa.multikey,
   agentDid: world.agent.did_key,
   now: iso(new Date()),
 });
@@ -128,7 +129,7 @@ function Demo({ core, run }: { core: Core | null; run: (f: () => void) => () => 
 
 export default function PaymentDemo() {
   return (
-    <Lab heading="The request asks, the budget decides" note="Three steps · AP2 and x402" needs={[...KEY_CALLS, 'attachProof', 'limitsRules']}>
+    <Lab heading="The request asks, the budget decides" note="Three steps · AP2 and x402" needs={[...KEY_CALLS, 'signDual', 'limitsRules']}>
       {(core, run) => <Demo core={core} run={run} />}
     </Lab>
   );
