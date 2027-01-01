@@ -38,6 +38,7 @@ import type { VouchCredential } from '../src';
 import { encodedSize } from '../src/attenuation';
 import { b58encode } from '../src/multikey';
 import { generateMLDSAKeyPair } from '../src/data-integrity-hybrid';
+import { newEd25519KeyPair } from '../src/ed25519-key';
 
 type Obj = Record<string, unknown>;
 
@@ -50,7 +51,7 @@ interface Party {
 }
 
 function party(): Party {
-  const { privateKey } = crypto.generateKeyPairSync('ed25519');
+  const { privateKey } = newEd25519KeyPair();
   const jwk = privateKey.export({ format: 'jwk' }) as { x: string };
   const multikey = encodeEd25519Public(new Uint8Array(Buffer.from(jwk.x, 'base64url')));
   const did = `did:key:${multikey}`;
@@ -728,7 +729,7 @@ describe('fleet chains', () => {
     const grant = await signAs(root, grantIntent(a.did), { validSeconds: 3600 });
     const evilDid = 'did:web:evil.example';
     const evilSigner = new Signer({
-      privateKey: crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' }) as never,
+      privateKey: newEd25519KeyPair().privateKey.export({ format: 'jwk' }) as never,
       did: evilDid,
     });
     const unsigned = buildVouchCredential({

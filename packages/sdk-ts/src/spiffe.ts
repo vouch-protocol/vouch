@@ -474,7 +474,12 @@ export interface IssueBindingOptions {
  * import * as crypto from 'node:crypto';
  * import { generateMLDSAKeyPair, issueBinding } from '@vouch-protocol-official/sdk';
  *
- * const { privateKey } = crypto.generateKeyPairSync('ed25519');
+ * // A new key made from 32 random bytes, safe to export on Node 20.
+ * const privateKey = crypto.createPrivateKey({
+ *   key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), crypto.randomBytes(32)]),
+ *   format: 'der',
+ *   type: 'pkcs8',
+ * });
  * const mldsaSecretKey = generateMLDSAKeyPair().secretKey;
  * const binding = issueBinding(
  *   { did: 'did:web:agent.example.org', verificationMethod: 'did:web:agent.example.org#key-1', privateKey, mldsaSecretKey },
@@ -701,7 +706,13 @@ export interface VerifyBindingOptions {
  * import * as crypto from 'node:crypto';
  * import { generateMLDSAKeyPair, issueBinding, signerVerificationMethod, verifyBinding } from '@vouch-protocol-official/sdk';
  *
- * const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
+ * // A new key made from 32 random bytes, safe to export on Node 20.
+ * const privateKey = crypto.createPrivateKey({
+ *   key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), crypto.randomBytes(32)]),
+ *   format: 'der',
+ *   type: 'pkcs8',
+ * });
+ * const publicKey = crypto.createPublicKey(privateKey);
  * const mldsa = generateMLDSAKeyPair();
  * const did = 'did:web:agent.example.org';
  * const binding = issueBinding(
@@ -861,7 +872,13 @@ function bindingsIn(text: string): unknown[] {
  * import * as crypto from 'node:crypto';
  * import { generateMLDSAKeyPair, issueBinding, signerVerificationMethod, SpiffeBindings } from '@vouch-protocol-official/sdk';
  *
- * const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
+ * // A new key made from 32 random bytes, safe to export on Node 20.
+ * const privateKey = crypto.createPrivateKey({
+ *   key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), crypto.randomBytes(32)]),
+ *   format: 'der',
+ *   type: 'pkcs8',
+ * });
+ * const publicKey = crypto.createPublicKey(privateKey);
  * const mldsaSecretKey = generateMLDSAKeyPair().secretKey;
  * const did = 'did:web:agent.example.org';
  * const binding = issueBinding(
@@ -1185,7 +1202,12 @@ export class SpiffeBindings {
  * import * as crypto from 'node:crypto';
  * import { bindingDigest, issueBinding } from '@vouch-protocol-official/sdk';
  *
- * const { privateKey } = crypto.generateKeyPairSync('ed25519');
+ * // A new key made from 32 random bytes, safe to export on Node 20.
+ * const privateKey = crypto.createPrivateKey({
+ *   key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), crypto.randomBytes(32)]),
+ *   format: 'der',
+ *   type: 'pkcs8',
+ * });
  * const binding = issueBinding(
  *   { did: 'did:web:agent.example.org', verificationMethod: 'did:web:agent.example.org#key-1', privateKey },
  *   'spiffe://example.org/agents/billing',

@@ -9,8 +9,8 @@ the headings below.
 When Vouch Protocol says no, the refusal can carry up to four things. The
 `reason` is a fixed short phrase, the same in every language. The `detail` says
 which part went wrong. The `code` is one fixed word, for a problem with a chain
-of grants or for a credential that was already used. The `help` is one or two
-plain sentences on what to do next.
+of grants, a credential that was already used, or a job card. The `help` is one
+or two plain sentences on what to do next.
 
 In your program, match on the `code` when there is one, and on the `reason` when
 there is not. Show the `help` to the person or agent that was refused.

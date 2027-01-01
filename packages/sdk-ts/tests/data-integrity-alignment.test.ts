@@ -36,6 +36,7 @@ import {
 } from '../src/data-integrity-hybrid';
 import { canonicalize } from '../src/jcs';
 import { b58decode } from '../src/multikey';
+import { newEd25519KeyPair } from '../src/ed25519-key';
 
 (ed25519 as { hashes: { sha512?: (m: Uint8Array) => Uint8Array } }).hashes.sha512 = sha512;
 
@@ -91,7 +92,7 @@ function publicKeyObject(raw: Uint8Array): crypto.KeyObject {
 }
 
 function makeKeys() {
-  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const { publicKey, privateKey } = newEd25519KeyPair();
   const jwkPriv = privateKey.export({ format: 'jwk' }) as { d: string };
   const jwkPub = publicKey.export({ format: 'jwk' }) as { x: string };
   return {

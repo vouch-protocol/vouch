@@ -26,6 +26,7 @@ import {
   verifyLivePass,
 } from '../src';
 import { ed25519RawPublicKey } from '../src/data-integrity';
+import { newEd25519KeyPair } from '../src/ed25519-key';
 
 // test-vectors/guard-span: what a guard's span shows, the same in every SDK.
 const guardSpanCases: { name: string; action: string; allowed: boolean; reason?: string; detail?: string; expect: Record<string, string>; absent?: string[] }[] =
@@ -198,7 +199,7 @@ describe('telemetry', () => {
   });
 
   test('live pass checks are spans', () => {
-    const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
+    const { privateKey, publicKey } = newEd25519KeyPair();
     const multikey = encodeEd25519Public(ed25519RawPublicKey(publicKey)!);
     const vitals = `did:key:${multikey}`;
     const subject = 'did:web:agent.example.com';
@@ -213,7 +214,7 @@ describe('telemetry', () => {
     };
     doc.proof = buildProof(doc, { privateKey, verificationMethod: `${vitals}#key-1`, created: from });
     expect(verifyLivePass(doc, vitals).ok).toBe(true);
-    const other = crypto.generateKeyPairSync('ed25519');
+    const other = newEd25519KeyPair();
     const otherDid = `did:key:${encodeEd25519Public(ed25519RawPublicKey(other.publicKey)!)}`;
     expect(verifyLivePass(doc, otherDid).ok).toBe(false);
     const [good, refused] = named('vouch.live_pass.verify');
@@ -349,7 +350,7 @@ describe('a refused call puts no caller text on a span', () => {
     const [guarded] = named('vouch.guard');
     expect(guarded.attributes['vouch.credential.id']).toBe('<credential>');
 
-    const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
+    const { privateKey, publicKey } = newEd25519KeyPair();
     const vitals = `did:key:${encodeEd25519Public(ed25519RawPublicKey(publicKey)!)}`;
     const from = new Date(Date.now() - 1000);
     const doc: Record<string, unknown> = {

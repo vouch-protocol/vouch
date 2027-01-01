@@ -81,3 +81,58 @@ def test_every_markdown_copy_says_what_the_table_says(name):
     table = [(code, meaning.replace("`", "")) for code, meaning in MEANINGS]
     copy = [(code, meaning.replace("`", "")) for code, meaning in _markdown(name)]
     assert copy == table
+
+
+#: Words that say how many refusal codes there are.
+COUNT_WORDS = re.compile(
+    r"There are (\d+), spelled the same"
+    r"|\b(\d+) (?:fixed |refusal )?codes\b"
+    r"|REFUSAL_CODES\)\)\s*#\s*(\d+)"
+)
+
+#: Where a count never needs to move: the release history, and the website
+#: as built (it is made from website/src on each deploy).
+NOT_COUNTED = re.compile(r"^(CHANGELOG|docs/reference/|docs/.*index\.(html|txt)$|.*/node_modules/)")
+
+
+def _pages_that_count_the_codes() -> List[Tuple[str, int]]:
+    import subprocess
+
+    try:
+        listed = (
+            subprocess.run(["git", "ls-files", "-z"], cwd=REPO, capture_output=True, check=True)
+            .stdout.decode("utf-8")
+            .split("\0")
+        )
+    except (OSError, subprocess.CalledProcessError):
+        pytest.skip("not a git checkout")
+    found: List[Tuple[str, int]] = []
+    for name in listed:
+        if not name or NOT_COUNTED.match(name):
+            continue
+        if not name.endswith((".md", ".ts", ".tsx", ".py", ".txt", ".go", ".rs", ".mdx")):
+            continue
+        try:
+            text = (REPO / name).read_text("utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        for match in COUNT_WORDS.finditer(text):
+            found.append((name, int(next(g for g in match.groups() if g))))
+    return found
+
+
+def test_every_page_that_counts_the_codes_counts_them_all():
+    from vouch.refusals import REFUSAL_CODES
+
+    found = _pages_that_count_the_codes()
+    # The search finds the pages known to say the count, so it is working.
+    names = {name for name, _ in found}
+    assert {
+        "website/src/app/concepts/concepts-data.ts",
+        "website/src/app/capabilities/features.ts",
+        "claude-skill/skills/vouch-protocol/SKILL.md",
+        "vouch/refusals.py",
+    } <= names
+    wrong = [(name, n) for name, n in found if n != len(REFUSAL_CODES)]
+    assert wrong == [], f"these say a count other than {len(REFUSAL_CODES)} (== {len(CODES)})"
+    assert len(REFUSAL_CODES) == len(CODES)

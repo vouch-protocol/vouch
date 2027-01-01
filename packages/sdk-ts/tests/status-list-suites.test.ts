@@ -5,7 +5,6 @@
  * require post-quantum proofs or name the suites every list must carry.
  */
 
-import * as crypto from 'crypto';
 
 import {
   Signer,
@@ -17,13 +16,14 @@ import {
   generateMLDSAKeyPair,
   generateSLHDSA128KeyPair,
 } from '../src';
+import { newEd25519KeyPair } from '../src/ed25519-key';
 
 type Obj = Record<string, unknown>;
 
 const URL = 'https://status.example/list/1';
 
 async function listed() {
-  const { privateKey } = crypto.generateKeyPairSync('ed25519');
+  const { privateKey } = newEd25519KeyPair();
   const jwk = privateKey.export({ format: 'jwk' }) as { x: string };
   const did = `did:key:${encodeEd25519Public(new Uint8Array(Buffer.from(jwk.x, 'base64url')))}`;
   const slh = generateSLHDSA128KeyPair();
@@ -82,7 +82,7 @@ describe('a status list of an issuer whose DID document lists two post-quantum k
   const SLH = 'slhdsa128-jcs-2024';
 
   async function published() {
-    const { privateKey } = crypto.generateKeyPairSync('ed25519');
+    const { privateKey } = newEd25519KeyPair();
     const slh = generateSLHDSA128KeyPair();
     const signer = new Signer({
       privateKey: privateKey.export({ format: 'jwk' }) as never,

@@ -13,6 +13,7 @@
 
 import * as crypto from 'crypto';
 
+import { newEd25519PrivateKey } from '../ed25519-key';
 import { canonicalize } from '../jcs';
 import { encodeEd25519Public } from '../multikey';
 import type { Signer } from '../signer';
@@ -82,7 +83,7 @@ export class SoftwareRootOfTrust implements HardwareRootOfTrust {
   private pkRaw: Uint8Array;
 
   constructor(seed?: Uint8Array, kind = 'Software') {
-    this.sk = seed ? privKeyFromSeed(seed) : crypto.generateKeyPairSync('ed25519').privateKey;
+    this.sk = seed ? privKeyFromSeed(seed) : newEd25519PrivateKey();
     this.pkRaw = rawPublicOf(crypto.createPublicKey(this.sk));
     this.kind = kind;
   }

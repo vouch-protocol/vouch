@@ -13,7 +13,7 @@ Example:
 
   print(code_for("credential already used"))  # nonce_replay
   print(code_for("no credential"))  # None
-  print(len(REFUSAL_CODES))  # 12
+  print(len(REFUSAL_CODES))  # 29
   ```
 """
 

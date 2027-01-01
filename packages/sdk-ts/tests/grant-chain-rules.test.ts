@@ -13,7 +13,6 @@
  * chain, and shared objects.
  */
 
-import * as crypto from 'crypto';
 
 import {
   GrantDigestError,
@@ -37,6 +36,7 @@ import {
 import type { VouchCredential } from '../src';
 import { PyFloat, pyDeepCopy, pyEqual, pyPrefix, pyRepr, pyReprStr } from '../src/pycompat';
 import { generateMLDSAKeyPair } from '../src/data-integrity-hybrid';
+import { newEd25519KeyPair } from '../src/ed25519-key';
 
 type Obj = Record<string, unknown>;
 
@@ -51,7 +51,7 @@ interface Party {
 }
 
 function party(): Party {
-  const { privateKey } = crypto.generateKeyPairSync('ed25519');
+  const { privateKey } = newEd25519KeyPair();
   const jwk = privateKey.export({ format: 'jwk' }) as { x: string };
   const multikey = encodeEd25519Public(new Uint8Array(Buffer.from(jwk.x, 'base64url')));
   const did = `did:key:${multikey}`;

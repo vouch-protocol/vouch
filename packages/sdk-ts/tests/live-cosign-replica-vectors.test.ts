@@ -20,6 +20,7 @@ import {
 } from '../src';
 import { core } from '../src/core';
 import type { VouchCredential } from '../src/vc';
+import { newEd25519KeyPair } from '../src/ed25519-key';
 
 const VECTORS = path.join(__dirname, '..', '..', '..', 'test-vectors');
 const read = (name: string) => JSON.parse(fs.readFileSync(path.join(VECTORS, name, 'vector.json'), 'utf8'));
@@ -98,7 +99,7 @@ describe('live authority co-sign: the shared cases', () => {
 });
 
 describe('live authority co-sign: what is refused', () => {
-  const group = crypto.generateKeyPairSync('ed25519').privateKey;
+  const group = newEd25519KeyPair().privateKey;
   const created = new Date('2026-08-02T10:00:00Z');
   const at = (s: number) => new Date(created.getTime() + s * 1000);
   const made = () =>
@@ -118,7 +119,7 @@ describe('live authority co-sign: what is refused', () => {
     expect(verifyLiveAuthorityCosign(cosign, key, { expectedNonce: 'action-1', now: at(31) }).reason).toBe(
       'cosign_stale:age=31s>30s',
     );
-    const outsider = rawPublic(crypto.generateKeyPairSync('ed25519').privateKey);
+    const outsider = rawPublic(newEd25519KeyPair().privateKey);
     const r = verifyLiveAuthorityCosign(cosign, outsider, { expectedNonce: 'action-1', now: at(1) });
     expect(r).toEqual({ ok: false, reason: 'cosign_signature_invalid', authorityEpoch: null, status: null });
     const changed = { ...cosign, authorityEpoch: 5 };

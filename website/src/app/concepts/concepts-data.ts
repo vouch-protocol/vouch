@@ -2625,7 +2625,7 @@ These are signatures. They make a record impossible to forge. They do not hide w
 
 - **The reason.** A few fixed words, such as \`no matching rule\`. They stay the same from release to release, so code that matches on them keeps working.
 - **The help.** One or two plain sentences on what to do next. It is fixed text, and never repeats what the caller sent, so a caller can't use it to slip words into your logs or your model.
-- **The code.** A short name for a problem with a chain of grants, or a credential used twice, such as \`scope_exceeds_parent\` or \`nonce_replay\`. There are 12, spelled the same in every language.
+- **The code.** A short name a program can match on. It names a problem with a chain of grants, a credential used twice, or a job card, such as \`scope_exceeds_parent\`, \`nonce_replay\` or \`job_full\`. There are 29, spelled the same in every language. [The help guide lists them all](/help/#refusal-codes).
 
 ## Where you see them
 

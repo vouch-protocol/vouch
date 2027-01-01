@@ -2832,29 +2832,32 @@ def guard_server(
     async def own_credential(
         name: str, arguments: Dict[str, Any], meta: Any, context: Any = None
     ) -> Tuple[Optional[Decision], bool]:
-        """``(refusal or None, ask again)`` for a ``credential`` argument that
-        is not the caller's (that one came in ``_meta``) and that the tool
-        takes itself: it is removed from the arguments, so the tool would run
-        without it. Asked before the guard, it reads only the tool list this
-        caller sees, so the refusal never shows a tool the list hides. For any
-        other tool, ``ask again`` is True: ``own_credential_after`` answers
-        once the guard has allowed the call."""
+        """``(refusal or None, refuse after the guard)`` for a ``credential``
+        argument that is not the caller's (that one came in ``_meta``) and
+        that the tool takes itself: it is removed from the arguments, so the
+        tool would run without it. The tool's arguments are read from the
+        tool as the server holds it, never from a list. A tool the caller
+        sees in its tool list is refused here, before the guard. For one it
+        is not seen to list, the second value is True: the guard refuses it
+        in place of an allow (``_own_instead``), after every check and before
+        anything is spent, so the refusal never shows a tool the list hides."""
         if _meta_value(meta) in (None, "") or arguments.get(CREDENTIAL_ARG) in (None, ""):
             return None, False
-        seen, schema = await _caller_sees(lowlevel, name, context)
-        if not seen:
-            return None, True
-        properties = schema.get("properties") if isinstance(schema, dict) else None
-        if not isinstance(properties, dict) or CREDENTIAL_ARG not in properties:
-            return None, False
-        return own_refused(name), False
-
-    async def own_credential_after(name: str, context: Any = None) -> Optional[Decision]:
-        """The same refusal, for a call the guard allowed to a tool the caller
-        was not seen to list: read from the tool as the server holds it."""
         if CREDENTIAL_ARG not in await _tool_properties(server, lowlevel, name, context):
-            return None
-        return own_refused(name)
+            return None, False
+        seen, _schema = await _caller_sees(lowlevel, name, context)
+        if seen:
+            return own_refused(name), False
+        return None, True
+
+    def _own_instead(_allowed: Decision, _listed: Optional[str]) -> Decision:
+        """The own-credential refusal, given by the guard in place of an allow."""
+        return Decision(False, REASON_NOT_PROTECTED, DETAIL_OWN_CREDENTIAL)
+
+    async def decide(credential: Any, call: Any, again: bool) -> Decision:
+        if again:
+            return await guard.acheck(credential, call, then=_own_instead)
+        return await guard.acheck(credential, call)
 
     async def check(name: str, arguments: Dict[str, Any], meta: Any, context: Any) -> Any:
         if meta is None:
@@ -2864,15 +2867,12 @@ def guard_server(
         if refusal is not None:
             return refusal.refusal_text(name), arguments
         credential, call = await call_for(name, arguments, meta, context)
-        decision = await guard.acheck(credential, call)
+        decision = await decide(credential, call, again)
         if not decision.allowed:
             decision = await _say_listed(
                 decision, guard, name, lowlevel, context, getattr(call, "peer_spiffe_id", None)
             )
             return _round_note(decision, context).refusal_text(name), arguments
-        refusal = await own_credential_after(name, context) if again else None
-        if refusal is not None:
-            return refusal.refusal_text(name), arguments
         return None, {k: v for k, v in arguments.items() if k != CREDENTIAL_ARG}
 
     if lowlevel is not None:
@@ -2914,15 +2914,12 @@ def guard_server(
             if refusal is not None:
                 raise _tool_error(refusal, name)
             credential, call = await call_for(name, args, meta, context)
-            decision = await guard.acheck(credential, call)
+            decision = await decide(credential, call, again)
             if not decision.allowed:
                 decision = await _say_listed(
                     decision, guard, name, lowlevel, context, getattr(call, "peer_spiffe_id", None)
                 )
                 raise _tool_error(_round_note(decision, context), name)
-            refusal = await own_credential_after(name, context) if again else None
-            if refusal is not None:
-                raise _tool_error(refusal, name)
             stripped = {k: v for k, v in args.items() if k != CREDENTIAL_ARG}
             result = original(name, stripped, *rest, **kw)
             if inspect.isawaitable(result):

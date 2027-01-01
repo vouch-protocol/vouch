@@ -8388,7 +8388,13 @@ False cosign_nonce_mismatch
 import * as crypto from 'crypto';
 import { buildLiveAuthorityCosign, verifyLiveAuthorityCosign } from '@vouch-protocol-official/sdk';
 
-const group = crypto.generateKeyPairSync('ed25519'); // stands in for your group's key
+// Stands in for your group's key: made from 32 random bytes, safe to export on Node 20.
+const groupKey = crypto.createPrivateKey({
+  key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), crypto.randomBytes(32)]),
+  format: 'der',
+  type: 'pkcs8',
+});
+const group = { privateKey: groupKey, publicKey: crypto.createPublicKey(groupKey) };
 const nonce = crypto.randomUUID();
 
 const cosign = await buildLiveAuthorityCosign(

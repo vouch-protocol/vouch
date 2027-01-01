@@ -468,7 +468,13 @@ import * as crypto from 'node:crypto';
 import { Signer, encodeEd25519Public, ed25519KeyFromDidKey, signTools, verify } from '@vouch-protocol-official/sdk';
 
 // Stands in for your key service.
-const pair = crypto.generateKeyPairSync('ed25519');
+// A new key made from 32 random bytes, safe to export on Node 20.
+const privateKey = crypto.createPrivateKey({
+  key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), crypto.randomBytes(32)]),
+  format: 'der',
+  type: 'pkcs8',
+});
+const pair = { privateKey, publicKey: crypto.createPublicKey(privateKey) };
 const raw = Buffer.from((pair.publicKey.export({ format: 'jwk' }) as { x: string }).x, 'base64url');
 const did = `did:key:${encodeEd25519Public(raw)}`;
 
@@ -626,7 +632,13 @@ const parts = {
 };
 console.log((await thresholdAggregate(message, commitments, parts, group.groupPublicKey)).length); // 64
 
-const pair = crypto.generateKeyPairSync('ed25519');
+// A new key made from 32 random bytes, safe to export on Node 20.
+const privateKey = crypto.createPrivateKey({
+  key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), crypto.randomBytes(32)]),
+  format: 'der',
+  type: 'pkcs8',
+});
+const pair = { privateKey, publicKey: crypto.createPublicKey(privateKey) };
 const pq = generateMLDSAKeyPair();
 const signed = signDual(
   { '@context': ['https://www.w3.org/ns/credentials/v2'], id: 'urn:uuid:2', type: ['VerifiableCredential'], issuer: keys.did },
