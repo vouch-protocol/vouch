@@ -293,6 +293,34 @@ pub trait ChainHost {
     fn unreadable(&mut self, _slot: &'static str) -> bool {
         false
     }
+    /// Why the host's verifier refused the action credential, when it did:
+    /// its own refusal text. A refusal for a chain of grants that does not
+    /// start at a trusted root becomes [`REASON_ACTION_UNTRUSTED_ROOT`];
+    /// any other refusal is `action_proof_invalid`.
+    fn action_refusal(&mut self) -> Option<String> {
+        None
+    }
+}
+
+/// The refusal when the action credential carries a chain of grants that
+/// does not start at the trusted root. A key the caller pinned only finds a
+/// DID's key: it never makes that DID a starting point.
+pub const REASON_ACTION_UNTRUSTED_ROOT: &str = "action_chain_untrusted_root";
+
+/// Whether a verifier's refusal says the chain's starting point is not
+/// trusted (the decision's words, or the delegation check's code).
+fn untrusted_start(reason: &str) -> bool {
+    reason == "untrusted_principal"
+        || reason.starts_with("the chain's starting point is not trusted")
+}
+
+/// The identity chain's refusal for an action its verifier refused.
+fn action_refused(reason: Option<&str>) -> &'static str {
+    if reason.is_some_and(untrusted_start) {
+        REASON_ACTION_UNTRUSTED_ROOT
+    } else {
+        "action_proof_invalid"
+    }
 }
 
 /// Where a walk stopped.
@@ -472,7 +500,7 @@ pub fn walk_identity_chain(
     if has_action {
         match host.action() {
             None => return ChainWalk::Ask(ChainAsk::Action),
-            Some((false, _)) => return fail("action_proof_invalid"),
+            Some((false, _)) => return fail(action_refused(host.action_refusal().as_deref())),
             Some((true, issuer)) => {
                 if issuer.as_deref() != Some(agent_did.as_str()) {
                     return fail("action_not_from_agent");
@@ -555,7 +583,8 @@ pub fn verify_identity_chain(
     };
     // The full check: the credential's own rules, a proof that names its
     // issuer, the signature, the window, and a delegation chain that starts at
-    // the pinned root (the other SDKs start it at the roots their caller pins).
+    // the pinned root. Every SDK starts it there too: a key the caller pins
+    // only finds a DID's key and never becomes a starting point.
     let roots = [trusted_root.to_string()];
     let chain = crate::delegation::ChainOptions {
         trusted_root: Some(&roots),
@@ -563,7 +592,7 @@ pub fn verify_identity_chain(
         require_pq: post_quantum.require,
         ..Default::default()
     };
-    let verified = resolve_key(&action_issuer).is_some_and(|key| {
+    let verdict = resolve_key(&action_issuer).and_then(|key| {
         crate::credentials::verify_with_keys_required(
             action_cred,
             &key,
@@ -576,10 +605,14 @@ pub fn verify_identity_chain(
             clock_skew_seconds,
             &chain,
         )
-        .is_ok_and(|(v, _)| v.is_valid())
+        .ok()
     });
-    if !verified {
-        return IdentityChainResult::fail("action_proof_invalid");
+    match verdict {
+        Some((v, _)) if v.is_valid() => {}
+        Some((_, chain_reason)) => {
+            return IdentityChainResult::fail(action_refused(chain_reason.as_deref()))
+        }
+        None => return IdentityChainResult::fail("action_proof_invalid"),
     }
     if Some(action_issuer.as_str()) != result.agent_did.as_deref() {
         return IdentityChainResult::fail("action_not_from_agent");
@@ -868,6 +901,12 @@ impl ChainHost for JsonHost<'_> {
             a.get("issuer").and_then(Value::as_str).map(String::from),
         ))
     }
+    fn action_refusal(&mut self) -> Option<String> {
+        self.action?
+            .get("reason")
+            .and_then(Value::as_str)
+            .map(String::from)
+    }
 }
 
 fn ask_json(ask: &ChainAsk) -> Value {
@@ -1032,7 +1071,7 @@ fn walk_json(
 ///   requiredAction? (issueAgentIdentity), now, clockSkewSeconds? (30),
 ///   keys?: [{did, vm, publicKey (standard base64) or null}],
 ///   checkRevoked?, revoked?: {recognized?, identity?}, action?: {valid,
-///   issuer}, requirePostQuantum? (true), mldsaKeys?: {DID: ML-DSA Multikey
+///   issuer, reason? (the verifier's refusal)}, requirePostQuantum? (true), mldsaKeys?: {DID: ML-DSA Multikey
 ///   ("u", base64url)}}` -> `{"ask": {kind: "key" (did, vm) | "revoked" (which) |
 ///   "action"}}` or `{"result": {ok, reason, agentDid, issuerDid, rootDid,
 ///   attributes}}`. `requiredAction`, when given, is compared as given (a
@@ -1750,8 +1789,167 @@ mod tests {
         let from_other = delegated_action(&ISSUER_SEED);
         assert_eq!(
             walk(&from_other).reason.as_deref(),
-            Some("action_proof_invalid")
+            Some(REASON_ACTION_UNTRUSTED_ROOT)
         );
+    }
+
+    // The shared identity-chain pinned-keys vector, run as every host SDK
+    // runs it: the chain walk (`verifyChain`) answered with the pinned keys,
+    // and the action decided with the request the C ABI wrappers send
+    // (`trustedRoot` the one root, `chainRequiredOutsideRoots` false, the
+    // pinned keys as `trustedKeys`). A pinned key finds a DID's key and never
+    // makes that DID a starting point for the action's chain of grants.
+    #[test]
+    fn identity_chain_pins_vector() {
+        use base64::{
+            engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+            Engine,
+        };
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../test-vectors/identity-chain-pins/vector.json");
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("read vector {}: {e}", path.display()));
+        let v: Value = serde_json::from_str(&text).expect("vector is valid JSON");
+        let pins = v["pinnedKeysBase64"].as_object().unwrap();
+        let trusted_keys: Map<String, Value> = pins
+            .iter()
+            .map(|(did, key)| {
+                let raw = STANDARD.decode(key.as_str().unwrap()).unwrap();
+                let jwk =
+                    json!({"kty": "OKP", "crv": "Ed25519", "x": URL_SAFE_NO_PAD.encode(&raw)});
+                (did.clone(), Value::String(jwk.to_string()))
+            })
+            .collect();
+        let run = |case: &Value, pinned: &Map<String, Value>| -> Value {
+            let root = case["trustedRoot"].as_str().unwrap();
+            let mut req = json!({
+                "op": "verifyChain",
+                "identity": case["identity"],
+                "recognized": case["recognized"],
+                "trustedRoot": root,
+                "hasAction": true,
+                "now": NOW,
+                "requirePostQuantum": false,
+                "keys": [],
+            });
+            for _ in 0..16 {
+                let out = rules_json(&req).unwrap();
+                if let Some(result) = out.get("result") {
+                    return result.clone();
+                }
+                let ask = &out["ask"];
+                match ask["kind"].as_str().unwrap() {
+                    "key" => {
+                        let did = ask["did"].as_str().unwrap();
+                        let key = match pinned.get(did) {
+                            Some(k) => Value::String(k.as_str().unwrap().to_string()),
+                            None => did_key_to_ed25519(did)
+                                .map(|k| Value::String(STANDARD.encode(k)))
+                                .unwrap_or(Value::Null),
+                        };
+                        req["keys"]
+                            .as_array_mut()
+                            .unwrap()
+                            .push(json!({"did": did, "vm": ask["vm"], "publicKey": key}));
+                    }
+                    "action" => {
+                        let keys: Map<String, Value> = trusted_keys
+                            .iter()
+                            .filter(|(did, _)| pinned.contains_key(*did))
+                            .map(|(d, k)| (d.clone(), k.clone()))
+                            .collect();
+                        let decided = crate::decision::decide_json(&json!({
+                            "credential": case["action"].to_string(),
+                            "now": NOW,
+                            "clockSkewSeconds": 30,
+                            "statusLists": {},
+                            "checkStatus": true,
+                            "requirePostQuantum": false,
+                            "mldsaKeys": {},
+                            "trustedRoot": [root],
+                            "chainRequiredOutsideRoots": false,
+                            "trustedKeys": keys,
+                        }))
+                        .unwrap();
+                        req["action"] = json!({
+                            "valid": decided["valid"],
+                            "issuer": decided["passport"]["issuer"],
+                            "reason": decided["reason"],
+                        });
+                    }
+                    other => panic!("unexpected ask {other}"),
+                }
+            }
+            panic!("the walk did not finish");
+        };
+        let cases = v["cases"].as_array().unwrap();
+        assert_eq!(cases.len(), 5);
+        for case in cases {
+            let name = case["name"].as_str().unwrap();
+            let result = run(case, pins);
+            assert_eq!(result["ok"], case["expected"]["ok"], "{name}: {result}");
+            assert_eq!(result["reason"], case["expected"]["reason"], "{name}");
+        }
+        // Without its pin, a did:web root or agent is not found.
+        for (name, did) in [
+            (
+                "pinned_did_web_root_named_as_trusted_root_passes",
+                "did:web:root.example",
+            ),
+            (
+                "did_web_agent_pinned_key_no_chain_passes",
+                "did:web:agent.example",
+            ),
+        ] {
+            let case = cases.iter().find(|c| c["name"] == name).unwrap();
+            let mut fewer = pins.clone();
+            fewer.remove(did);
+            assert_eq!(run(case, &fewer)["ok"], false, "{name} without its pin");
+        }
+    }
+
+    // The offline check (no pinned keys) gives the same refusals for the
+    // did:key cases: the chain must start at the trusted root.
+    #[test]
+    fn identity_chain_pins_vector_offline() {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../test-vectors/identity-chain-pins/vector.json");
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        for case in v["cases"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            if !case["trustedRoot"]
+                .as_str()
+                .unwrap()
+                .starts_with("did:key:")
+                || !case["identity"]["credentialSubject"]["id"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("did:key:")
+            {
+                continue;
+            }
+            let result = verify_identity_chain(
+                &case["identity"],
+                &case["recognized"],
+                case["trustedRoot"].as_str().unwrap(),
+                None,
+                Some(&case["action"]),
+                ACTION_ISSUE_AGENT_IDENTITY,
+                NOW,
+                30,
+                &classical(),
+            );
+            assert_eq!(
+                result.ok,
+                case["expected"]["ok"].as_bool().unwrap(),
+                "{name}"
+            );
+            assert_eq!(
+                result.reason.as_deref(),
+                case["expected"]["reason"].as_str(),
+                "{name}"
+            );
+        }
     }
 
     // A recognition that does not grant the required action is rejected.

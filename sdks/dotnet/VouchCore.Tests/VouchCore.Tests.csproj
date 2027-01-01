@@ -139,6 +139,10 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>root-of-trust-vector.json</Link>
     </None>
+    <None Include="../../../test-vectors/identity-chain-pins/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>identity-chain-pins-vector.json</Link>
+    </None>
     <None Include="../../../test-vectors/gemini-robotics/vector.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>gemini-robotics-vector.json</Link>

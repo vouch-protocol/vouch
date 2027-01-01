@@ -1600,6 +1600,11 @@
       "code": null
     },
     {
+      "reason": "action_chain_untrusted_root",
+      "help": "The action's chain of grants does not start at the trusted root, and a pinned key never makes a DID trusted. Have the first grant come from the root you trust.",
+      "code": "untrusted_principal"
+    },
+    {
       "reason": "proof_malformed:x",
       "help": "The double-signing proof cannot be read, and the part after the colon says which part. Send the proof exactly as it was built.",
       "code": null,

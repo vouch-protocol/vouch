@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Pull requests and main no longer run macOS jobs.** That means the Python macOS wheel tests, the Swift SDK build, the Safari extension build and the macOS signing sidecar builds. They kept waiting for macOS runners and getting cancelled. Releases still build everything on macOS. A run by hand of the Tests workflow adds macOS, and the Safari build runs by hand before a store upload.
+- **The identity check gives the same answer in every language when you pin keys.** A pinned key now only tells the check which key goes with a DID. If the agent's action carries a chain of grants, that chain must start at the root you pass as `trusted_root`, in every language. For example, a grant from `did:web:partner.example` is refused when you only pinned its key, and the same grant from your root passes. A `did:web` agent whose key you pinned is found in Go too, as it already was in the other languages. Such a chain is refused with its own reason, `action_chain_untrusted_root`. If you relied on a pinned DID to start a chain, ask that DID's grant to come from your root instead.
 
 ### Fixed
 

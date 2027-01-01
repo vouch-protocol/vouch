@@ -217,6 +217,47 @@ class TrustTest {
         return options;
     }
 
+    // The shared identity-chain pinned-keys vector: a pinned key finds a DID's
+    // key and never makes that DID a starting point for the action's grants.
+    @Test
+    void aPinnedKeyFindsAKeyAndNeverStartsAChain() {
+        Map<String, Object> v = load("identity-chain-pins/vector.json");
+        Map<String, String> pins = new java.util.HashMap<>();
+        obj(v, "pinnedKeysBase64").forEach((did, key) -> pins.put(did, (String) key));
+        List<Object> cases = list(v, "cases");
+        assertEquals(5, cases.size());
+        for (Object c : cases) {
+            String name = text(c, "name");
+            String root = text(c, "trustedRoot");
+            String recognized = write(obj(c, "recognized"));
+            String identity = write(obj(c, "identity"));
+            RootOfTrust.ChainOptions options = chainOptions(null, false);
+            options.actionCredential = write(obj(c, "action"));
+            options.pinnedKeys = pins;
+            options.replay = false;
+            RootOfTrust.ChainResult got = RootOfTrust.verifyIdentityChain(identity, recognized, root, options);
+            Map<String, Object> expected = obj(c, "expected");
+            assertEquals(expected.get("ok"), got.ok, name + ": " + got.reason);
+            assertEquals(expected.get("reason"), got.reason, name);
+            if (name.equals("did_web_agent_pinned_key_no_chain_passes")) {
+                Map<String, String> unpinned = new java.util.HashMap<>(pins);
+                unpinned.remove("did:web:agent.example");
+                options.pinnedKeys = unpinned;
+                assertFalse(RootOfTrust.verifyIdentityChain(identity, recognized, root, options).ok);
+                Map<String, String> wrong = new java.util.HashMap<>(pins);
+                wrong.put("did:web:agent.example", pins.get("did:web:pinned.example"));
+                options.pinnedKeys = wrong;
+                assertFalse(RootOfTrust.verifyIdentityChain(identity, recognized, root, options).ok);
+            }
+            if (name.equals("pinned_did_web_root_named_as_trusted_root_passes")) {
+                Map<String, String> unpinned = new java.util.HashMap<>(pins);
+                unpinned.remove("did:web:root.example");
+                options.pinnedKeys = unpinned;
+                assertFalse(RootOfTrust.verifyIdentityChain(identity, recognized, root, options).ok);
+            }
+        }
+    }
+
     @Test
     void theRootOfTrustChainHoldsAndAnActionIsUsedOnce() {
         Map<String, Object> v = load("root-of-trust/vector.json");
