@@ -229,6 +229,25 @@ final class JobToolsTests: XCTestCase {
         XCTAssertEqual(try proofs(given), 2)
     }
 
+    /// A card is signed under the grant given or none: never under the chain an
+    /// identity holds, nor the one VOUCH_GRANT names, which are for calls.
+    func testAnAgentCardIsSignedUnderNoGrantItHolds() throws {
+        let job = try family()
+        let helper = try job.helper("crm_lookup")
+        let other = try job.owner.delegate(to: helper.did, action: "operate", target: "elsewhere", resource: "a2a:agent-card")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("card-grant-\(UUID().uuidString).json")
+        XCTAssertTrue(FileManager.default.createFile(
+            atPath: file.path, contents: Data(other.utf8), attributes: [.posixPermissions: 0o600]))
+        defer { try? FileManager.default.removeItem(at: file) }
+        setenv("VOUCH_GRANT", file.path, 1)
+        let signed = try helper.signAgentCard(#"{"name":"Billing","url":"https://agents.acme.example/a2a"}"#)
+        let card = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(signed.utf8)) as? [String: Any])
+        let credential = String(decoding: try JSONSerialization.data(
+            withJSONObject: try XCTUnwrap(card["vouchCredential"])), as: UTF8.self)
+        XCTAssertFalse(credential.contains("parentGrantDigest"), credential)
+        XCTAssertFalse(credential.contains("delegationChain"), credential)
+    }
+
     func testTheGuardGivenCountsEachCallHere() throws {
         let job = try family()
         var here = SignToolsOptions()
