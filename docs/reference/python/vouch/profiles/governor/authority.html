@@ -154,7 +154,7 @@ The states are built and verified by <code><a href="../../status/authority.html"
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">end_worker_authority</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">governor_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">worker_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">after_epoch</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">300</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">end_worker_authority</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">governor_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">worker_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">after_epoch</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">300</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -163,7 +163,8 @@ The states are built and verified by <code><a href="../../status/authority.html"
             <div class="docstring"><p>The worker's next AuthorityState, at epoch <code>after_epoch + 1</code>,
 signed by the governor. Publish it to every tool's
 <code>AuthorityEpochs</code>; a live pass the worker holds from an earlier epoch
-is then refused on every tier that checks the epoch.</p>
+is then refused on every tier that checks the epoch. <code>post_quantum=False</code>
+signs the state with the Ed25519 key alone.</p>
 
 <h6 id="raises">Raises:</h6>
 
@@ -311,6 +312,8 @@ issuing.cancel(worker_did)                    # epoch 1, once published
 <li><strong>store:</strong>  where each worker's epoch is kept
 (<code><a href="../../limit_store.html#LimitStore">vouch.limit_store.LimitStore</a></code>). Default: one memory store for
 the whole process.</li>
+<li><strong>post_quantum:</strong>  False signs each state with the Ed25519 key alone. With
+both, every tool needs the governor's ML-DSA key.</li>
 </ul>
 
 <h6 id="raises">Raises:</h6>
@@ -326,7 +329,7 @@ whole number above zero.</li>
                             <div id="IssuingEpochs.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">IssuingEpochs</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">governor_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">publish</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">300</span>,</span><span class="param">	<span class="n">store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../../limit_store.html#LimitStore">vouch.limit_store.LimitStore</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">IssuingEpochs</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">governor_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">publish</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">300</span>,</span><span class="param">	<span class="n">store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../../limit_store.html#LimitStore">vouch.limit_store.LimitStore</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span>)</span>
 
         
     </div>

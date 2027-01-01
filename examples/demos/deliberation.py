@@ -14,10 +14,13 @@ from vouch.profiles.reasoning.deliberation import (
 )
 
 agent_kp = generate_identity(domain="agent.example.com")
-agent = Signer(private_key=agent_kp.private_key_jwk, did=agent_kp.did)
+agent = Signer.from_keypair(agent_kp)
 boss_kp = generate_identity(domain="controller.example.com")
-controller = Signer(private_key=boss_kp.private_key_jwk, did=boss_kp.did)
+controller = Signer.from_keypair(boss_kp)
 veto_keys = {controller.get_did(): boss_kp.public_key_jwk}
+# Both sign with an ML-DSA key too, and the verifier has those public keys as well.
+ml_key = agent.public_key_mldsa_multikey()
+veto_ml_keys = {controller.get_did(): controller.public_key_mldsa_multikey()}
 
 # 1. The agent commits its intent: wire $5,000, wait 15 minutes, the controller may veto.
 start = datetime.now(timezone.utc)
@@ -42,6 +45,8 @@ def try_execute(label, minutes, vetoes, expect_ok):
         agent_kp.public_key_jwk,
         vetoes=vetoes,
         veto_public_keys=veto_keys,
+        executor_mldsa_public_key=ml_key,
+        veto_mldsa_public_keys=veto_ml_keys,
         seen_at=seen_at,
         now=now,
     )

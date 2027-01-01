@@ -182,6 +182,10 @@ class DIDDocument:
                 ids.append(vm_id)
         return ids
 
+    def assertion_methods(self) -> List[str]:
+        """The ids of the methods listed for this DID's own assertions."""
+        return self._assertion_ids(self.id)
+
     # -- older lookups, kept for callers outside the verifiers ----------------
 
     def get_public_key_jwk(self, key_id: Optional[str] = None) -> Optional[dict]:

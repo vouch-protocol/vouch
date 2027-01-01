@@ -9,8 +9,15 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::Value;
 use std::fs;
 
-use vouch_core::authority_state::{check_epoch_literal, evaluate_authority_freshness, verify};
+use vouch_core::authority_state::{check_epoch_literal, evaluate_authority_freshness, verify_with};
 use vouch_core::data_integrity::{build_proof, BuildProofOptions};
+use vouch_core::record_proof::{ProofRule, SecondProof};
+
+/// The states here carry the Ed25519 proof alone, so each check opts out.
+const ONE: ProofRule<'static> = ProofRule {
+    second: SecondProof::Skipped,
+    mldsa_public: None,
+};
 
 fn vector() -> Value {
     let path = concat!(
@@ -27,9 +34,10 @@ fn verifies_shared_signed_credential() {
     let pub_key = STANDARD
         .decode(v["ed25519"]["public_key_b64"].as_str().unwrap())
         .unwrap();
-    let result = verify(
+    let result = verify_with(
         &v["signed_credential"],
         &pub_key,
+        ONE,
         "2026-07-26T10:02:00Z",
         30,
     )
@@ -65,7 +73,7 @@ fn rejects_stale_epoch_tamper() {
         .unwrap();
     let mut tampered = v["signed_credential"].clone();
     tampered["credentialSubject"]["authorityEpoch"] = serde_json::json!(999);
-    let result = verify(&tampered, &pub_key, "2026-07-26T10:02:00Z", 30).unwrap();
+    let result = verify_with(&tampered, &pub_key, ONE, "2026-07-26T10:02:00Z", 30).unwrap();
     assert!(
         !result.proof_valid,
         "Rust must reject a credential whose epoch was tampered after signing"
@@ -124,7 +132,7 @@ fn verify_cases_match() {
         // A refusal by error counts as not valid. The text check refuses an
         // epoch written as a float literal, which a parsed value cannot show.
         let valid = check_epoch_literal(text)
-            .and_then(|_| verify(&cred, &pub_key, now, skew))
+            .and_then(|_| verify_with(&cred, &pub_key, ONE, now, skew))
             .map(|r| r.is_valid())
             .unwrap_or(false);
         assert_eq!(
@@ -143,17 +151,17 @@ use std::collections::BTreeMap;
 
 use serde_json::json;
 use vouch_core::authority_state::{
-    authority_state_digest, authority_state_digest_text, check_attached_authority_state,
-    check_attached_authority_state_text, live_pass_authority, live_pass_authority_epoch,
-    live_pass_authority_problem, sign_authority_state, trusted_authority_keys,
-    verify_authority_state_bound, verify_authority_state_bound_text, BuildAuthorityStateOptions,
-    AUTHORITY_ISSUER_UNTRUSTED, AUTHORITY_STATE_DIGEST_MISMATCH, AUTHORITY_STATE_MISSING,
-    STATUS_ACTIVE,
+    authority_state_digest, authority_state_digest_text, check_attached_authority_state_text_with,
+    check_attached_authority_state_with, live_pass_authority, live_pass_authority_epoch,
+    live_pass_authority_problem, sign_authority_state_with, trusted_authority_pins,
+    verify_authority_state_bound_text_with, verify_authority_state_bound_with, AuthorityEntry,
+    AuthorityKeys, BuildAuthorityStateOptions, AUTHORITY_ISSUER_UNTRUSTED,
+    AUTHORITY_STATE_DIGEST_MISMATCH, AUTHORITY_STATE_MISSING, STATUS_ACTIVE,
 };
 use vouch_core::keys::Ed25519KeyPair;
 
-fn trusted_from_vector(v: &Value) -> BTreeMap<String, Vec<u8>> {
-    let entries: Vec<(String, Option<Vec<u8>>)> = v["issuer_binding_cases"]["trusted_authorities"]
+fn trusted_from_vector(v: &Value) -> BTreeMap<String, AuthorityKeys> {
+    let entries: Vec<AuthorityEntry> = v["issuer_binding_cases"]["trusted_authorities"]
         .as_object()
         .unwrap()
         .iter()
@@ -161,10 +169,11 @@ fn trusted_from_vector(v: &Value) -> BTreeMap<String, Vec<u8>> {
             (
                 did.clone(),
                 Some(STANDARD.decode(k.as_str().unwrap()).unwrap()),
+                None,
             )
         })
         .collect();
-    trusted_authority_keys(&entries).unwrap()
+    trusted_authority_pins(&entries).unwrap()
 }
 
 #[test]
@@ -179,9 +188,17 @@ fn issuer_binding_cases_match() {
     for case in cases {
         let name = case["name"].as_str().unwrap();
         let text = case["credential_text"].as_str().unwrap();
-        let got = verify_authority_state_bound_text(text, None, Some(&trusted), None, now, skew)
-            .unwrap()
-            .is_some();
+        let got = verify_authority_state_bound_text_with(
+            text,
+            None,
+            Some(&trusted),
+            None,
+            ONE,
+            now,
+            skew,
+        )
+        .unwrap()
+        .is_some();
         assert_eq!(
             got,
             case["expected_valid"].as_bool().unwrap(),
@@ -193,7 +210,7 @@ fn issuer_binding_cases_match() {
 #[test]
 fn an_empty_trusted_authority_list_is_an_error() {
     use vouch_core::authority_state::{
-        check_attached_authority_state_text, trusted_authorities_from_json,
+        check_attached_authority_state_text_with, trusted_authorities_from_json,
         EMPTY_TRUSTED_AUTHORITIES,
     };
     let v = vector();
@@ -213,15 +230,25 @@ fn an_empty_trusted_authority_list_is_an_error() {
         let text = case["credential_text"].as_str().unwrap();
         let empty = BTreeMap::new();
         assert!(
-            verify_authority_state_bound_text(text, None, Some(&empty), None, now, 30).is_err(),
+            verify_authority_state_bound_text_with(text, None, Some(&empty), None, ONE, now, 30)
+                .is_err(),
             "{name}"
         );
         assert!(
-            check_attached_authority_state_text(Some(text), &empty, None, None, now, 30).is_err(),
+            check_attached_authority_state_text_with(
+                Some(text),
+                &empty,
+                None,
+                None,
+                SecondProof::Skipped,
+                now,
+                30
+            )
+            .is_err(),
             "{name}"
         );
     }
-    assert!(trusted_authority_keys(&[]).is_err());
+    assert!(trusted_authority_pins(&[]).is_err());
 }
 
 #[test]
@@ -239,11 +266,11 @@ fn signed_by_another_trusted_authority_fails_under_the_old_key_form_too() {
         .find(|c| c["name"] == "signed_by_another_trusted_authority")
         .unwrap();
     let text = case["credential_text"].as_str().unwrap();
-    let first = &trusted["did:web:treasury.example.com"];
-    let second = &trusted["did:web:audit.example.com"];
+    let first = &trusted["did:web:treasury.example.com"].ed25519;
+    let second = &trusted["did:web:audit.example.com"].ed25519;
     let now = group["now"].as_str().unwrap();
     let check = |key: &[u8], issuer: Option<&str>| {
-        verify_authority_state_bound_text(text, Some(key), None, issuer, now, 30)
+        verify_authority_state_bound_text_with(text, Some(key), None, issuer, ONE, now, 30)
             .unwrap()
             .is_some()
     };
@@ -297,11 +324,12 @@ fn duplicate_keys_are_refused_at_every_depth() {
     assert_ne!(nested, text);
     assert!(authority_state_digest_text(&nested).is_err());
     let trusted = trusted_from_vector(&v);
-    assert!(verify_authority_state_bound_text(
+    assert!(verify_authority_state_bound_text_with(
         &nested,
         None,
         Some(&trusted),
         None,
+        ONE,
         "2026-07-26T10:02:00Z",
         30
     )
@@ -321,9 +349,10 @@ fn did_key_state(seed: [u8; 32], signer_seed: [u8; 32], subject: &str) -> (Value
         valid_until: "2026-07-26T10:05:00Z".into(),
         subject_did: Some(subject.into()),
     };
-    let proof_opts = BuildProofOptions::new(format!("{did}#key-1"), "2026-07-26T10:00:00Z");
+    let created = "2026-07-26T10:00:00Z";
     (
-        sign_authority_state(&opts, &signer_seed, &proof_opts).unwrap(),
+        sign_authority_state_with(&opts, &signer_seed, &format!("{did}#key-1"), None, created)
+            .unwrap(),
         did,
     )
 }
@@ -336,47 +365,63 @@ fn a_did_key_state_verifies_only_under_its_own_key() {
     let other_key = Ed25519KeyPair::from_seed(&[4u8; 32]).public_key();
     let own_key = Ed25519KeyPair::from_seed(&[3u8; 32]).public_key();
     // The old verify: the key the caller passes must be the DID's own.
-    assert!(verify(&own, &own_key, now, 30).unwrap().is_valid());
-    assert!(!verify(&forged, &other_key, now, 30).unwrap().is_valid());
+    assert!(verify_with(&own, &own_key, ONE, now, 30)
+        .unwrap()
+        .is_valid());
+    assert!(!verify_with(&forged, &other_key, ONE, now, 30)
+        .unwrap()
+        .is_valid());
     // No key at all: a did:key issuer is read from its DID.
-    let p = verify_authority_state_bound(&own, None, None, None, now, 30)
+    let p = verify_authority_state_bound_with(&own, None, None, None, ONE, now, 30)
         .unwrap()
         .unwrap();
     assert_eq!(p.issuer_did, did);
     assert_eq!(p.subject_did, "did:web:agent.example");
     assert_eq!(p.authority_epoch, 9);
     assert!(
-        verify_authority_state_bound(&forged, Some(&other_key), None, None, now, 30)
+        verify_authority_state_bound_with(&forged, Some(&other_key), None, None, ONE, now, 30)
             .unwrap()
             .is_none()
     );
     // A trusted list of did:key DIDs takes each key from its DID; another key
     // for a did:key is refused when the list is built.
-    let trusted = trusted_authority_keys(&[(did.clone(), None)]).unwrap();
+    let trusted = trusted_authority_pins(&[(did.clone(), None, None)]).unwrap();
     assert!(
-        verify_authority_state_bound(&own, None, Some(&trusted), None, now, 30)
+        verify_authority_state_bound_with(&own, None, Some(&trusted), None, ONE, now, 30)
             .unwrap()
             .is_some()
     );
-    assert!(trusted_authority_keys(&[(did.clone(), Some(other_key.to_vec()))]).is_err());
-    assert!(trusted_authority_keys(&[("treasury".into(), Some(own_key.to_vec()))]).is_err());
-    assert!(trusted_authority_keys(&[("did:web:x".into(), None)]).is_err());
-    assert!(trusted_authority_keys(&[("did:web:x".into(), Some(vec![1, 2, 3]))]).is_err());
+    assert!(trusted_authority_pins(&[(did.clone(), Some(other_key.to_vec()), None)]).is_err());
+    assert!(trusted_authority_pins(&[("treasury".into(), Some(own_key.to_vec()), None)]).is_err());
+    assert!(trusted_authority_pins(&[("did:web:x".into(), None, None)]).is_err());
+    assert!(trusted_authority_pins(&[("did:web:x".into(), Some(vec![1, 2, 3]), None)]).is_err());
     // An expected issuer the state does not name is refused.
-    assert!(
-        verify_authority_state_bound(&own, None, None, Some("did:web:other"), now, 30)
-            .unwrap()
-            .is_none()
-    );
+    assert!(verify_authority_state_bound_with(
+        &own,
+        None,
+        None,
+        Some("did:web:other"),
+        ONE,
+        now,
+        30
+    )
+    .unwrap()
+    .is_none());
     // A did:web issuer with no key and no trusted map is refused.
     let v = vector();
-    assert!(
-        verify_authority_state_bound(&v["signed_credential"], None, None, None, now, 30)
-            .unwrap()
-            .is_none()
-    );
+    assert!(verify_authority_state_bound_with(
+        &v["signed_credential"],
+        None,
+        None,
+        None,
+        ONE,
+        now,
+        30
+    )
+    .unwrap()
+    .is_none());
     // A bad skew is the caller's error.
-    assert!(verify_authority_state_bound(&own, None, None, None, now, 121).is_err());
+    assert!(verify_authority_state_bound_with(&own, None, None, None, ONE, now, 121).is_err());
 }
 
 fn live_pass_with(fields: Value) -> Value {
@@ -464,7 +509,16 @@ fn attached_authority_state_reasons() {
         "authorityIssuer": "did:web:treasury.example.com",
     }));
     let check = |state: Option<&Value>, live_pass: Option<&Value>, caller: Option<&str>| {
-        check_attached_authority_state(state, &trusted, live_pass, caller, now, 30).unwrap()
+        check_attached_authority_state_with(
+            state,
+            &trusted,
+            live_pass,
+            caller,
+            SecondProof::Skipped,
+            now,
+            30,
+        )
+        .unwrap()
     };
     let p = check(Some(&good), Some(&live_pass), Some(caller)).unwrap();
     assert_eq!(p.authority_epoch, 5);
@@ -524,22 +578,24 @@ fn attached_authority_state_reasons() {
     // As text: a key named twice is no state.
     let doubled = good_text[..good_text.len() - 1].to_string() + ",\"id\":\"urn:x\"}";
     assert_eq!(
-        check_attached_authority_state_text(
+        check_attached_authority_state_text_with(
             Some(&doubled),
             &trusted,
             Some(&live_pass),
             Some(caller),
+            SecondProof::Skipped,
             now,
             30
         )
         .unwrap(),
         Err(AUTHORITY_STATE_MISSING)
     );
-    assert!(check_attached_authority_state_text(
+    assert!(check_attached_authority_state_text_with(
         Some(&good_text),
         &trusted,
         Some(&live_pass),
         Some(caller),
+        SecondProof::Skipped,
         now,
         30
     )

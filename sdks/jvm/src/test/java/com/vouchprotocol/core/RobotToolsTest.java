@@ -759,6 +759,7 @@ class RobotToolsTest {
         assertEquals(List.of("accepted", "refused", "refused", "refused"), decisions);
         Map<String, Object> record = guard.signedRecord();
         assertNotNull(record);
+        assertEquals(2, ((List<?>) record.get("proof")).size());
         assertEquals(4L, ((Number) record.get("count")).longValue());
     }
 

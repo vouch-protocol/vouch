@@ -6,7 +6,9 @@
 
 #![cfg(feature = "std")]
 
+mod common;
 use base64::{engine::general_purpose::STANDARD, Engine};
+use common::{ed25519_only, ed25519_only_text};
 use serde_json::{json, Value};
 
 use vouch_core::accountability_json::{rules_json, rules_json_text};
@@ -59,11 +61,11 @@ fn web_signer(did: &str, byte: u8) -> Value {
 }
 
 fn ask(request: &Value) -> Result<Value, String> {
-    rules_json_text(request.to_string()).map_err(|e| e.to_string())
+    rules_json_text(ed25519_only(request).to_string()).map_err(|e| e.to_string())
 }
 
 fn ask_text(text: &str) -> Result<Value, String> {
-    rules_json_text(text.to_string()).map_err(|e| e.to_string())
+    rules_json_text(ed25519_only_text(text.to_string())).map_err(|e| e.to_string())
 }
 
 fn yes(request: &Value) -> Value {

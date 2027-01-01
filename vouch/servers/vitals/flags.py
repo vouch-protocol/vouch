@@ -5,6 +5,7 @@ command work without the [vitals] extra (FastAPI), which only the vitals service
 itself needs.
 """
 
+import argparse
 from typing import Any
 
 DEFAULT_VITALS_PORT = 8088
@@ -88,9 +89,36 @@ def add_arguments(parser: Any) -> None:
         default=[],
         help="An authority whose AuthorityState this vitals service takes, as DID=KEY (a "
         "Multikey), or a did:key DID alone (repeat for several). A state counts only when "
-        "it verifies under the key of the DID it names as its issuer; its digest, epoch, "
-        "status and issuer then go into the live pass. Give every quorum member the same "
+        "it verifies under the keys of the DID it names as its issuer (give the ML-DSA one "
+        "with --mldsa-key); its digest, epoch, status and issuer then go into the live pass. Give every quorum member the same "
         "list",
+    )
+    parser.add_argument(
+        "--require-post-quantum-states",
+        dest="require_post_quantum_states",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Take an AuthorityState only when it carries both signatures, Ed25519 and ML-DSA "
+        "(on by default; give each authority's ML-DSA key with --mldsa-key). Use "
+        "--no-require-post-quantum-states for an authority on an older version, which signs with one",
+    )
+    parser.add_argument(
+        "--post-quantum-logs",
+        dest="post_quantum_logs",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="With --counter, sign the logs kept in the data folder with both keys, Ed25519 "
+        "and ML-DSA (on by default). Use --no-post-quantum-logs for a key with no ML-DSA key "
+        "beside it, such as one in VOUCH_KEY",
+    )
+    parser.add_argument(
+        "--require-post-quantum-logs",
+        dest="require_post_quantum_logs",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="With --counter, read a log only when it carries both signatures (on by default). "
+        "Start once with --no-require-post-quantum-logs for logs made with an older version: they are "
+        "signed again with both",
     )
     parser.add_argument(
         "--max-authority-state-seconds",
@@ -138,8 +166,9 @@ def add_arguments(parser: Any) -> None:
         action="append",
         default=[],
         metavar="DID=KEY",
-        help="With --counter: the ML-DSA public key of a --trusted-authority that owns job "
-        "cards counted here (repeat for several). A did:key names its Ed25519 key alone; with "
+        help="The ML-DSA public key of a --trusted-authority (repeat for several). It checks "
+        "the second signature of its AuthorityStates. With --counter it is also "
+        "the key of a job card owner counted here: a did:key names its Ed25519 key alone; with "
         "this pin, that owner's cards, yeses, stops and reads must carry an ML-DSA proof under "
         "this key. The owner prints it with vouch whoami --mldsa-key. Calls under a card are "
         "counted only for an owner pinned this way, since helpers sign with Ed25519 alone",

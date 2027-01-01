@@ -193,7 +193,7 @@ public static class Vouch
     public static string AuthorityStateDigest(string credentialJson)
         => Take(vouch_authority_state_digest(credentialJson, out var err), err);
 
-    /// <summary>Verify an AuthorityState under its own issuer's key. requestJson is {trustedAuthorities?, publicKeyB64?, issuerDid?, nowIso, clockSkewSeconds?}: trustedAuthorities is {DID: base64 key, or null for a did:key} or a list of did:key DIDs. Returns JSON {valid, passport}.</summary>
+    /// <summary>Verify an AuthorityState under its own issuer's key. requestJson is {trustedAuthorities?, publicKeyB64?, issuerDid?, nowIso, clockSkewSeconds?}: trustedAuthorities is {DID: {"ed25519": base64 key or null for a did:key, "mldsa": "u" Multikey}}; a key alone, or a list of did:key DIDs, names the Ed25519 key only. A state carries two signatures: with publicKeyB64 give "mldsaPublicKey" too, and "requirePostQuantum": false reads a state made with 5.0.0 or older. Returns JSON {valid, passport}.</summary>
     public static string VerifyAuthorityStateBound(string credentialJson, string requestJson)
         => Take(vouch_verify_authority_state_bound(credentialJson, requestJson, out var err), err);
 
@@ -201,7 +201,7 @@ public static class Vouch
     public static string LivePassAuthority(string livePassJson)
         => Take(vouch_live_pass_authority(livePassJson, out var err), err);
 
-    /// <summary>Check the AuthorityState attached to a call (null for none) against requestJson {trustedAuthorities, livePass?, caller?, nowIso, clockSkewSeconds?}. Returns JSON {ok, reason, passport}; reasons authority_state_missing, authority_issuer_untrusted, authority_state_digest_mismatch.</summary>
+    /// <summary>Check the AuthorityState attached to a call (null for none) against requestJson {trustedAuthorities, livePass?, caller?, nowIso, clockSkewSeconds?, mldsaPublicKey?, requirePostQuantum?}, the trusted authorities with both keys as for <see cref="VerifyAuthorityStateBound"/>. Returns JSON {ok, reason, passport}; reasons authority_state_missing, authority_issuer_untrusted, authority_state_digest_mismatch.</summary>
     public static string CheckAttachedAuthorityState(string? stateJson, string requestJson)
         => Take(vouch_check_attached_authority_state(stateJson, requestJson, out var err), err);
 
@@ -454,7 +454,8 @@ public static class Vouch
 
     /// <summary>Build and sign an AuthorityState ({"issuerDid", "credentialId", "authorityEpoch",
     /// "status", "validFrom", "validUntil", "subjectDid"?, "seed" (base64), "verificationMethod",
-    /// "created"}).</summary>
+    /// "created", "mldsaSecretKey", "mldsaPublicKey"}). It carries two signatures, Ed25519 and
+    /// ML-DSA; "postQuantum": false signs with the Ed25519 key alone.</summary>
     public static string SignAuthorityState(string requestJson)
         => Take(vouch_sign_authority_state(requestJson, out var err), err);
 

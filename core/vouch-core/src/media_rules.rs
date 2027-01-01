@@ -39,7 +39,7 @@ const RULES: &[&str] = &[
 
 /// Every rule of this area as one JSON request, with the rule's name in `fn`.
 pub fn rules_json(request: &Value) -> Result<Value> {
-    match rule_name(request)? {
+    let answer = match rule_name(request)? {
         "recordSign" => media_record::record_sign_json(request),
         "recordFinish" => media_record::record_finish_json(request),
         "recordStep" => media_record::record_step_json(request),
@@ -63,7 +63,8 @@ pub fn rules_json(request: &Value) -> Result<Value> {
         "attributionBlame" => attribution::attribution_blame_json(request),
         "badge" => badge::badge_json(request),
         _ => unknown_rule(RULES),
-    }
+    }?;
+    Ok(crate::record_proof::say_one_signature(request, answer))
 }
 
 /// [`rules_json`] on a request text that may hold a secret. The text and the

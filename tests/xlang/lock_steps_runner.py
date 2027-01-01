@@ -72,11 +72,14 @@ def changer(kind, folder):
 
     elif kind == "epochs":
         from vouch import Signer
+        from vouch.crypto.data_integrity_hybrid import generate_mldsa_keypair
         from vouch.keys import generate_identity
         from vouch.servers import mcp_signer
 
         mine = generate_identity()
-        signer = Signer(private_key=mine.private_key_jwk, did=mine.did)
+        signer = Signer(
+            private_key=mine.private_key_jwk, did=mine.did, mldsa_keypair=generate_mldsa_keypair()
+        )
         mcp_signer.resolve_signer = lambda: signer
         mcp_signer._STATE_DIR = folder
         rule = {"action": "create_authority_state", "target": "authority-state", "resource": "**"}

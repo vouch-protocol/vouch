@@ -11,6 +11,8 @@
 
 #![cfg(feature = "std")]
 
+mod common;
+use common::ed25519_only_text;
 use std::collections::BTreeSet;
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -35,7 +37,8 @@ fn load(path: &str) -> Value {
 }
 
 fn call(request: String) -> Result<Value, String> {
-    vouch_core::accountability_json::rules_json_text(request).map_err(|e| e.to_string())
+    vouch_core::accountability_json::rules_json_text(ed25519_only_text(request))
+        .map_err(|e| e.to_string())
 }
 
 fn hex(u: &str) -> String {

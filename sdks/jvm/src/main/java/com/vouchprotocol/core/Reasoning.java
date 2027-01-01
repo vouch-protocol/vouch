@@ -34,7 +34,7 @@ public final class Reasoning {
         return AccountabilityCore.reasoning("verifyJustification", paramsJson);
     }
 
-    /** one link of a permission with limits. */
+    /** one link of a permission with limits, signed with both keys (the signer's "mldsaSecretKey" and "mldsaPublicKey") unless "postQuantum" is false. */
     public static String buildCapability(String paramsJson) {
         return AccountabilityCore.reasoning("buildCapability", paramsJson);
     }
@@ -49,17 +49,17 @@ public final class Reasoning {
         return AccountabilityCore.reasoning("chainCaveats", paramsJson);
     }
 
-    /** announce a big action, and start its waiting time. */
+    /** announce a big action, and start its waiting time. Signs with both keys, as {@link #buildCapability} does. */
     public static String commitIntent(String paramsJson) {
         return AccountabilityCore.reasoning("commitIntent", paramsJson);
     }
 
-    /** {"credential", "publicKey"}: is the announcement genuine? */
+    /** {"credential", "publicKey", "mldsaPublicKey"?, "requirePostQuantum"?}: is the announcement genuine? Both signatures are checked. */
     public static String verifyIntent(String paramsJson) {
         return AccountabilityCore.reasoning("verifyIntent", paramsJson);
     }
 
-    /** stop an announced action. */
+    /** stop an announced action. Signs with both keys. */
     public static String vetoIntent(String paramsJson) {
         return AccountabilityCore.reasoning("vetoIntent", paramsJson);
     }
@@ -69,7 +69,7 @@ public final class Reasoning {
         return AccountabilityCore.reasoning("execute", paramsJson);
     }
 
-    /** may the action run? {"ok", "reason"}. A witness of the announcement time is required unless "requireWitness" is false; "minClass" and "minWaitSeconds" are your own rule. */
+    /** may the action run? {"ok", "reason"}. Each record's two signatures are checked: give "executorMldsaPublicKey", "intentMldsaPublicKey", "escrowMldsaPublicKey", "logMldsaPublicKey" and "vetoMldsaPublicKeys", or "requirePostQuantum": false. A witness of the announcement time is required unless "requireWitness" is false; "minClass" and "minWaitSeconds" are your own rule. */
     public static String checkExecution(String paramsJson) {
         return AccountabilityCore.reasoning("checkExecution", paramsJson);
     }
@@ -79,10 +79,13 @@ public final class Reasoning {
     /**
      * May this chain of limited permissions do this action? The request is {"chain": [link text],
      * "context": text, "now"?, "clockSkewSeconds"?, "rootIssuer"? | "trustedRoot"?,
-     * "maxCaveats"?}; the answer is {"ok", "reason"}.
+     * "maxCaveats"?, "requirePostQuantum"?}; the answer is {"ok", "reason"}. A link carries two
+     * signatures, Ed25519 and ML-DSA, and both are checked; "requirePostQuantum": false reads links
+     * of 5.0.0, which have one.
      *
-     * @param keyOf an issuer's key (a Multikey, or null for none: a did:key then uses the key it
-     *     holds); may be null
+     * @param keyOf an issuer's keys, as the JSON text {"ed25519": key or null for a did:key,
+     *     "mldsa": "u" Multikey}. One key alone (a Multikey or a JWK) or null serves only with the
+     *     opt-out. May be null
      * @param revoked whether a link id or a DID is revoked; null means nothing is. A lookup that
      *     throws refuses
      */
@@ -111,7 +114,8 @@ public final class Reasoning {
                 if (keyOf != null) {
                     try {
                         String key = keyOf.apply((String) did);
-                        found = key == null || key.isEmpty() ? "null" : AccountabilityCore.quote(key);
+                        found = key == null || key.isEmpty() ? "null"
+                                : bothKeys(key) ? key : AccountabilityCore.quote(key);
                     } catch (RuntimeException e) {
                         found = "false";
                     }
@@ -136,6 +140,16 @@ public final class Reasoning {
     /** {@link #verifyCapability(String, Function, Predicate)} with no lookups. */
     public static String verifyCapability(String paramsJson) {
         return verifyCapability(paramsJson, null, null);
+    }
+
+    // A look-up may give both keys as one JSON object. Anything else is one key, as text (a JWK too).
+    private static boolean bothKeys(String key) {
+        try {
+            Map<String, Object> read = JsonReader.objectStrict(key);
+            return read.containsKey("ed25519") || read.containsKey("mldsa");
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     private static String object(Map<String, String> members) {

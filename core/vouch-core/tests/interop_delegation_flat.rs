@@ -15,7 +15,7 @@ use std::fs;
 use vouch_core::attenuation;
 use vouch_core::credentials::{self, BuildCredentialOptions};
 use vouch_core::data_integrity::BuildProofOptions;
-use vouch_core::delegation::{self, verify_delegation_chain, REASON_TRUSTED_ROOTS_REQUIRED};
+use vouch_core::delegation::{self, REASON_TRUSTED_ROOTS_REQUIRED};
 use vouch_core::fleet;
 use vouch_core::grant_chain::{
     binding_fields_problem, chain_capability, chain_links, check_grant_chain, grant_chain,

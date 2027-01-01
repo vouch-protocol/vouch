@@ -45,7 +45,9 @@ There are two families of vectors in this directory:
   a credential names), `record-keys/` (a log's tree head or an outcome
   commitment is accepted only when its signature was checked: with no key,
   only a did:key party is checked, and any other is refused with a reason that
-  says to pass the key).
+  says to pass the key), `record-proofs/` (every signed record carries an
+  Ed25519 and an ML-DSA signature: what a check answers when both are good, when
+  one is missing, wrong or from another key, and with the opt-out).
 - **Runtime-module vectors** (this document), produced by one shared harness at
   [`scripts/gen_runtime_vectors.py`](../scripts/gen_runtime_vectors.py): one
   folder per runtime module that the ports in issues #94 through #105 implement.

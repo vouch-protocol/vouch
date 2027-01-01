@@ -3500,7 +3500,10 @@ def verify_authority_state(
     if refusal is not None:
         return f"REJECTED: {refusal}"
     try:
-        is_valid, passport = _verify_authority_state(signed, public_key, issuer_did=issuer_did)
+        # The policy decided on the post-quantum proof above.
+        is_valid, passport = _verify_authority_state(
+            signed, public_key, issuer_did=issuer_did, require_post_quantum=False
+        )
     except Exception as e:
         return f"REJECTED: verification error ({e})"
 

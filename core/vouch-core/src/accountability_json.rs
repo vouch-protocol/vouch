@@ -7,6 +7,7 @@
 use serde_json::Value;
 
 use crate::error::{CoreError, Result};
+use crate::record_proof::say_one_signature;
 use crate::rule_request::{rule_from, with_secrets, Rule};
 use crate::{
     audit_trail, capability, deliberation, flight_recorder, history, justification, merkle,
@@ -50,7 +51,8 @@ const RULES: &[(&str, Rule)] = &[
 /// Every accountability rule as one JSON request, with the rule's name in
 /// `fn`.
 pub fn rules_json(request: &Value) -> Result<Value> {
-    rule_from(RULES, request)?(request)
+    let answer = rule_from(RULES, request)?(request)?;
+    Ok(say_one_signature(request, answer))
 }
 
 /// [`rules_json`] on a request text that may hold a seed. The text and the
@@ -90,7 +92,7 @@ pub(crate) fn reads_strictly(request: &Value) -> bool {
 /// Run one of [`REASONING_RULES`]. `None` when the request names another
 /// rule.
 pub(crate) fn reasoning_rule(request: &Value) -> Option<core::result::Result<Value, String>> {
-    let answer = reasoning_entry(request)?(request);
+    let answer = reasoning_entry(request)?(request).map(|got| say_one_signature(request, got));
     Some(answer.map_err(|e| match e {
         CoreError::Json(text) => text,
         other => other.to_string(),

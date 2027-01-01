@@ -17,11 +17,12 @@ use base64::Engine;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-use crate::data_integrity::{self, BuildProofOptions};
 use crate::error::{CoreError, Result};
 use crate::keys::Ed25519KeyPair;
+use crate::pq::MlDsaKeyPair;
 use crate::rule_request::object;
 use crate::rule_text::{seed_member, text_member, to_second};
+use crate::signed_record::{signature_problem, ProofProblem, ProofRule, SecondProof};
 use crate::signed_tool::{now_member, parse_text};
 
 /// The W3C credentials context.
@@ -92,15 +93,29 @@ pub fn build_challenge(surface: &str, capability: &str, nonce: Option<&str>) -> 
     Ok(json!({"nonce": nonce, "surface": surface, "capability": capability}))
 }
 
+/// An error: this function of 5.0.0 takes no ML-DSA key, and a record is signed
+/// with both keys. Call [`answer_challenge_with`].
+pub fn answer_challenge(
+    _challenge: &Map<String, Value>,
+    _seed: &[u8],
+    _did: &str,
+    _artifact: Option<&Map<String, Value>>,
+    _now: &str,
+) -> Result<Value> {
+    Err(crate::hybrid::needs_both_keys("answer_challenge"))
+}
+
 /// The answer to a question: an IntegrationResponseCredential issued and
 /// signed by `did`, dated `now` (a protocol time, written to the second),
 /// whose subject holds the question's nonce, surface and capability and the
 /// artifact's digest. The question's nonce must be text that is not empty.
-/// For a did:key, the seed must be the key of that DID.
-pub fn answer_challenge(
+/// For a did:key, the seed must be the key of that DID. With `mldsa` None it is
+/// signed with the Ed25519 key alone.
+pub fn answer_challenge_with(
     challenge: &Map<String, Value>,
     seed: &[u8],
     did: &str,
+    mldsa: Option<&MlDsaKeyPair>,
     artifact: Option<&Map<String, Value>>,
     now: &str,
 ) -> Result<Value> {
@@ -133,9 +148,11 @@ pub fn answer_challenge(
         },
     });
     let method = crate::verification_method::ed25519_method(did);
-    let signed = data_integrity::sign(&credential, seed, &BuildProofOptions::new(method, &now))?;
-    // Check the new signature once before it leaves.
-    if !crate::proof_json::verify_eddsa(&signed, &pair.public_key()).unwrap_or(false) {
+    let signed = crate::hybrid::sign_record(&credential, seed, &method, mldsa, &now)?;
+    // Check the new signatures once before the answer leaves.
+    let mldsa = mldsa.map(MlDsaKeyPair::public_key);
+    let rule = ProofRule::as_signed(mldsa.as_deref());
+    if signature_problem(&signed, did, &pair.public_key(), rule).is_some() {
         return Err(CoreError::Crypto(
             "the new answer's signature does not verify".into(),
         ));
@@ -149,7 +166,7 @@ pub fn answer_challenge(
 /// In order: the answer is an object of the response type; the key can be
 /// used; the signature verifies with it; the subject is an object; its nonce
 /// is the question's nonce (text, not empty); its surface and capability
-/// are the question's; the proof names a key of the
+/// are the question's; each proof names a key of the
 /// subject's DID; for a did:key, the key given is that DID's own key; the
 /// issuer is that DID; and, when an artifact is given, its digest is the one
 /// in the answer.
@@ -157,6 +174,23 @@ pub fn verify_response(
     response: &Value,
     challenge: &Map<String, Value>,
     public_key: &Value,
+    artifact: Option<&Map<String, Value>>,
+) -> IntegrationCheck {
+    verify_response_with(
+        response,
+        challenge,
+        public_key,
+        ProofRule::default(),
+        artifact,
+    )
+}
+
+/// [`verify_response`] with what is asked of the answer's ML-DSA proof.
+pub fn verify_response_with(
+    response: &Value,
+    challenge: &Map<String, Value>,
+    public_key: &Value,
+    rule: ProofRule<'_>,
     artifact: Option<&Map<String, Value>>,
 ) -> IntegrationCheck {
     crate::nesting::deep_guard!(IntegrationCheck::no("the request nests too deep", Map::new()); response, challenge, public_key, artifact);
@@ -178,11 +212,24 @@ pub fn verify_response(
     let Some(key) = crate::rule_text::public_key(public_key) else {
         return IntegrationCheck::no("the public key is not a usable Ed25519 key", Map::new());
     };
-    if !crate::proof_json::verify_eddsa(response, &key).unwrap_or(false) {
-        return IntegrationCheck::no(
-            "the response's signature does not verify with the public key",
-            Map::new(),
-        );
+    let responder = answer
+        .get("credentialSubject")
+        .and_then(|s| s.get("id"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let problem = signature_problem(response, responder, &key, rule);
+    if let Some(reason) = match problem {
+        // Named below, once the rest of the answer has been read.
+        None | Some(ProofProblem::NotByParty) => None,
+        Some(ProofProblem::PostQuantumRequired) => {
+            Some("the response is not signed with both keys: its post-quantum proof is missing")
+        }
+        Some(ProofProblem::MldsaKeyMissing) => {
+            Some("the responder's ML-DSA public key is needed to check the response")
+        }
+        Some(_) => Some("the response's signature does not verify with the public key"),
+    } {
+        return IntegrationCheck::no(reason, Map::new());
     }
     // A subject that is missing or empty reads as an empty object, as in the
     // reference.
@@ -233,11 +280,16 @@ pub fn verify_response(
         Some(Value::String(d)) if !d.is_empty() => d.as_str(),
         _ => return IntegrationCheck::no("the response names no responder DID", details),
     };
-    let method = answer
-        .get("proof")
-        .and_then(|p| p.get("verificationMethod"))
-        .and_then(Value::as_str);
-    if !method.is_some_and(|m| crate::verification_method::ed25519_method_names(m, did)) {
+    let named = match answer.get("proof") {
+        Some(Value::Array(set)) => set
+            .iter()
+            .all(|p| crate::credentials::proof_bound_to_issuer(p, did)),
+        one => one
+            .and_then(|p| p.get("verificationMethod"))
+            .and_then(Value::as_str)
+            .is_some_and(|m| crate::verification_method::ed25519_method_names(m, did)),
+    };
+    if problem.is_some() || !named {
         return IntegrationCheck::no(
             "the proof does not name a key of the responder's DID",
             details,
@@ -270,8 +322,8 @@ pub fn verify_response(
 }
 
 /// The block a badge carries: the question's nonce, the digest of the whole
-/// answer, the surface that was asked about, the method that signed, and
-/// when it was seen. Only for an answer that verifies
+/// answer, the surface that was asked about, the Ed25519 method that signed,
+/// and when it was seen. Only for an answer that verifies
 /// ([`verify_response`]); anything else is refused.
 pub fn proof_block(
     response: &Value,
@@ -280,8 +332,21 @@ pub fn proof_block(
     artifact: Option<&Map<String, Value>>,
     observed_at: &str,
 ) -> Result<Value> {
+    let rule = ProofRule::default();
+    proof_block_with(response, challenge, public_key, rule, artifact, observed_at)
+}
+
+/// [`proof_block`] with what is asked of the answer's ML-DSA proof.
+pub fn proof_block_with(
+    response: &Value,
+    challenge: &Map<String, Value>,
+    public_key: &Value,
+    rule: ProofRule<'_>,
+    artifact: Option<&Map<String, Value>>,
+    observed_at: &str,
+) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); response, challenge, public_key, artifact);
-    let check = verify_response(response, challenge, public_key, artifact);
+    let check = verify_response_with(response, challenge, public_key, rule, artifact);
     if !check.valid {
         return Err(CoreError::Json(format!(
             "the response does not verify: {}",
@@ -293,8 +358,11 @@ pub fn proof_block(
         "nonce": challenge.get("nonce").cloned().unwrap_or(Value::Null),
         "responseDigest": digest_text(response),
         "surface": surface,
-        "verificationMethod": response
-            .get("proof")
+        "verificationMethod": crate::signed_record::proofs(response)
+            .and_then(|proofs| proofs.iter().find(|p| {
+                p.get("cryptosuite").and_then(Value::as_str)
+                    == Some(crate::data_integrity::CRYPTOSUITE_ID)
+            }))
             .and_then(|p| p.get("verificationMethod"))
             .cloned()
             .unwrap_or(Value::Null),
@@ -350,36 +418,60 @@ pub(crate) fn integration_challenge_json(request: &Value) -> Result<Value> {
     Ok(json!({ "challenge": challenge }))
 }
 
-/// `{"challenge", "seedB64", "did", "artifact"?, "now"}` to `{"response":
-/// text}` ([`answer_challenge`]).
+/// `{"challenge", "seedB64", "mldsaSecretKey"?, "mldsaPublicKey"?,
+/// "postQuantum"?, "did", "artifact"?, "now"}` to `{"response": text}`
+/// ([`answer_challenge_with`]).
 pub(crate) fn integration_answer_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = object(
         request,
-        &["fn", "challenge", "seedB64", "did", "artifact", "now"],
+        &[
+            "fn",
+            "challenge",
+            "seedB64",
+            "mldsaSecretKey",
+            "mldsaPublicKey",
+            "postQuantum",
+            "did",
+            "artifact",
+            "now",
+        ],
     )?;
+    let mldsa = crate::hybrid::record_signer(request, true)?;
     let challenge = challenge_member(obj)?;
     let seed = seed_member(obj, "seedB64")?;
     let did = text_member(obj, "did")?;
     let artifact = artifact_member(obj)?;
     let now = now_member(obj)?;
-    let response = answer_challenge(challenge, &seed[..], did, artifact, &now)?;
+    let response =
+        answer_challenge_with(challenge, &seed[..], did, mldsa.as_ref(), artifact, &now)?;
     Ok(json!({ "response": response.to_string() }))
 }
 
-/// `{"response": text, "challenge", "publicKey", "artifact"?}` to `{"valid",
+/// `{"response": text, "challenge", "publicKey", "mldsaPublicKey"?,
+/// "requirePostQuantum"?, "artifact"?}` to `{"valid",
 /// "reason", "details"}` ([`verify_response`]).
 pub(crate) fn integration_verify_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = object(
         request,
-        &["fn", "response", "challenge", "publicKey", "artifact"],
+        &[
+            "fn",
+            "response",
+            "challenge",
+            "publicKey",
+            "mldsaPublicKey",
+            "requirePostQuantum",
+            "artifact",
+        ],
     )?;
+    let mldsa = crate::hybrid::mldsa_public_of(request, "mldsaPublicKey")?;
     let response = response_member(obj)?;
-    let check = verify_response(
+    let check = verify_response_with(
         &response,
         challenge_member(obj)?,
         public_key_member(obj)?,
+        SecondProof::from_json(obj.get("requirePostQuantum"))?.with_key(mldsa.as_deref()),
         artifact_member(obj)?,
     );
     Ok(json!({
@@ -389,7 +481,8 @@ pub(crate) fn integration_verify_json(request: &Value) -> Result<Value> {
     }))
 }
 
-/// `{"response": text, "challenge", "publicKey", "artifact"?, "now"}` to
+/// `{"response": text, "challenge", "publicKey", "mldsaPublicKey"?,
+/// "requirePostQuantum"?, "artifact"?, "now"}` to
 /// `{"block"}` ([`proof_block`]): refused unless the answer verifies.
 pub(crate) fn integration_block_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
@@ -400,15 +493,19 @@ pub(crate) fn integration_block_json(request: &Value) -> Result<Value> {
             "response",
             "challenge",
             "publicKey",
+            "mldsaPublicKey",
+            "requirePostQuantum",
             "artifact",
             "now",
         ],
     )?;
+    let mldsa = crate::hybrid::mldsa_public_of(request, "mldsaPublicKey")?;
     let response = response_member(obj)?;
-    let block = proof_block(
+    let block = proof_block_with(
         &response,
         challenge_member(obj)?,
         public_key_member(obj)?,
+        SecondProof::from_json(obj.get("requirePostQuantum"))?.with_key(mldsa.as_deref()),
         artifact_member(obj)?,
         &now_member(obj)?,
     )?;
@@ -434,12 +531,16 @@ mod tests {
         let challenge = build_challenge("https://svc.example", "sign", Some("n1")).unwrap();
         let challenge = challenge.as_object().unwrap();
         let answer =
-            answer_challenge(challenge, &SEED, &did, None, "2026-12-24T10:00:00Z").unwrap();
-        let check = verify_response(&answer, challenge, &key, None);
+            answer_challenge_with(challenge, &SEED, &did, None, None, "2026-12-24T10:00:00Z")
+                .unwrap();
+        let once = SecondProof::Skipped.with_key(None);
+        let check = verify_response_with(&answer, challenge, &key, once, None);
         assert!(check.valid, "{check:?}");
+        // Asked for both signatures, an answer with one is refused.
+        assert!(!verify_response(&answer, challenge, &key, None).valid);
 
         let other = build_challenge("https://svc.example", "sign", Some("n2")).unwrap();
-        let check = verify_response(&answer, other.as_object().unwrap(), &key, None);
+        let check = verify_response_with(&answer, other.as_object().unwrap(), &key, once, None);
         assert!(!check.valid);
     }
 

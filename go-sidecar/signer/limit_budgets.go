@@ -51,6 +51,9 @@ type BudgetVerifierOptions struct {
 	AgentDID string
 	// Store keeps the totals (default: one memory store for the process).
 	Store LimitStore
+	// RecordChecking checks the budget's second signature: give the issuer's
+	// ML-DSA key (new in 5.1.0).
+	RecordChecking
 	// IssuerDID, when given, is the issuer whose key PublicKey is; any other
 	// issuer is refused.
 	IssuerDID string
@@ -87,6 +90,7 @@ func NewBudgetVerifier(credential any, opts BudgetVerifierOptions) *BudgetVerifi
 	if opts.IssuerDID != "" {
 		request["issuerDid"] = opts.IssuerDID
 	}
+	opts.RecordChecking.members(request)
 	return &BudgetVerifier{request: request, store: limitStoreOrDefault(opts.Store)}
 }
 
@@ -178,6 +182,9 @@ type BudgetCredentialOptions struct {
 	// ValidSeconds is how long it lasts (default one day).
 	ValidSeconds int
 	Now          time.Time
+	// PostQuantum is as in RecordSigning: nil, the default, signs with both
+	// keys (new in 5.1.0).
+	PostQuantum *bool
 }
 
 // BuildBudgetCredential makes a budget credential signed by the principal that
@@ -215,7 +222,10 @@ func BuildBudgetCredential(signer *Signer, opts BudgetCredentialOptions) (map[st
 	if err := limitsCall(request, &built); err != nil {
 		return nil, err
 	}
-	return built.Credential, signer.signRecord(built.Credential, "", now)
+	if err := signer.signRecordWith(built.Credential, opts.PostQuantum, now); err != nil {
+		return nil, err
+	}
+	return built.Credential, nil
 }
 
 // MandateOptions names who checks a payment mandate.
@@ -226,6 +236,9 @@ type MandateOptions struct {
 	Now             time.Time
 	// Scope is what the payment is for ("payments" when empty).
 	Scope string
+	// RecordChecking checks the budget's second signature: give the ML-DSA
+	// key of the budget's issuer (new in 5.1.0).
+	RecordChecking
 }
 
 // VerifyMandateWithinBudget checks one payment an outside mandate states
@@ -241,6 +254,7 @@ func VerifyMandateWithinBudget(credential any, mandate map[string]any, opts Mand
 		"mandate":    mandate,
 	}
 	optional(request, "scope", opts.Scope)
+	opts.RecordChecking.members(request)
 	var answer limitAnswer
 	if err := limitsCall(request, &answer); err != nil {
 		return BudgetVerdict{}, err

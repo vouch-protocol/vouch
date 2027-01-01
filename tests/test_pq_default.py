@@ -345,11 +345,21 @@ def test_the_suite_opt_out_names_every_post_quantum_default():
             defaults = [None] * (len(positional) - len(args.defaults)) + list(args.defaults)
             pairs = list(zip(positional, defaults)) + list(zip(args.kwonlyargs, args.kw_defaults))
             for arg, default in pairs:
-                if arg.arg in ("post_quantum", "require_post_quantum") and (
+                if arg.arg.replace("_logs", "") in ("post_quantum", "require_post_quantum") and (
                     isinstance(default, ast.Constant) and default.value is True
                 ):
                     found.add((module, getattr(node, "qualname", node.name), arg.arg))
-    fields = {entry for entry in _classical.DEFAULTS if entry[1].endswith("Policy.__init__")}
+    fields = {
+        ("vouch.policy", "CredentialPolicy.__init__", "require_post_quantum"),
+        ("vouch.profiles.pacing.ordering", "TrustedLog.__init__", "require_post_quantum"),
+        ("vouch.guard._freshness", "AuthorityFacts.__init__", "require_post_quantum"),
+        (
+            "vouch.heartbeat.vitals",
+            "HeartbeatVitals.__init__",
+            "require_post_quantum_authority_states",
+        ),
+    }
+    assert fields <= set(_classical.DEFAULTS)
     assert found == (set(_classical.DEFAULTS) - fields) | set(_classical.KEPT)
     # Policy defaults are dataclass fields, read through CredentialPolicy().
     from vouch.policy import CredentialPolicy, SigningPolicy

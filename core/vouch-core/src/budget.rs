@@ -40,6 +40,9 @@ use crate::exact::Exact;
 use crate::limit_record::{self, Stored, Swap};
 use crate::payee::COUNTERPARTY_INVALID;
 use crate::rule_request::object;
+use crate::signed_record::{
+    method_names_party, signature_problem, ProofProblem, SecondProof, SignerKeys,
+};
 use crate::time::{epoch_seconds_to_iso, parse_protocol_time_ns, window_state_ns, WindowState};
 
 /// The scope a budget grants when none is given, and the scope a payment
@@ -62,6 +65,10 @@ const CURRENCY_NOT_SET: &str = "budget_currency_missing";
 const KEY_UNUSABLE: &str = "budget_public_key_missing_or_unusable";
 const PROOF_INVALID: &str = "budget_credential_proof_invalid";
 const PROOF_ERROR: &str = "budget_credential_proof_error";
+/// The budget carries the Ed25519 proof alone, and both are asked for.
+const POST_QUANTUM_REQUIRED: &str = "budget_credential_post_quantum_required";
+/// The budget carries both proofs, and no ML-DSA key was given to check one.
+const MLDSA_KEY_MISSING: &str = "budget_credential_mldsa_key_missing";
 const ISSUER_MISSING: &str = "budget_issuer_missing";
 const ISSUER_MISMATCH: &str = "budget_issuer_mismatch";
 const AGENT_MISSING: &str = "agent_did_missing";
@@ -101,6 +108,8 @@ pub(crate) const REASONS: &[&str] = &[
     KEY_UNUSABLE,
     PROOF_INVALID,
     PROOF_ERROR,
+    POST_QUANTUM_REQUIRED,
+    MLDSA_KEY_MISSING,
     ISSUER_MISSING,
     ISSUER_MISMATCH,
     AGENT_MISSING,
@@ -248,9 +257,9 @@ pub(crate) fn build_json(request: &Value) -> Result<Value> {
 /// One payment, as an outside mandate states it, against the limits alone.
 /// Nothing is read from the store and nothing is counted.
 ///
-/// `{"fn": "budget.mandate", "credential", "publicKey", "agentDid", "now",
-/// "mandate": {"amount", "currency", "payee"?, "counterparty"?, "payer"?,
-/// "agent"?}, "scope"?}` to `{"allowed", "reasons", "numbers"}`.
+/// `{"fn": "budget.mandate", "credential", "publicKey", "mldsaPublicKey"?,
+/// "requirePostQuantum"?, "agentDid", "now", "mandate": {"amount",
+/// "currency", "payee"?, "counterparty"?, "payer"?, "agent"?}, "scope"?}` to `{"allowed", "reasons", "numbers"}`.
 ///
 /// The mandate's `payer` or `agent`, when given, must be `agentDid`. A
 /// `payee` or `counterparty` is a name, or an object whose `id` is one, and
@@ -262,6 +271,8 @@ pub(crate) fn mandate_json(request: &Value) -> Result<Value> {
             "fn",
             "credential",
             "publicKey",
+            "mldsaPublicKey",
+            "requirePostQuantum",
             "agentDid",
             "now",
             "mandate",
@@ -311,14 +322,16 @@ pub(crate) fn mandate_json(request: &Value) -> Result<Value> {
 /// once it is counted, so a crash can leave too much counted, never too
 /// little.
 ///
-/// `{"fn": "budget.spend", "credential", "publicKey", "agentDid",
-/// "issuerDid"?, "now", "payment": {"amount", "currency"?, "counterparty"?,
-/// "scope"?}, "stored"?}` to `read`, `swap` or `done` (see
+/// `{"fn": "budget.spend", "credential", "publicKey", "mldsaPublicKey"?,
+/// "requirePostQuantum"?, "agentDid", "issuerDid"?, "now", "payment":
+/// {"amount", "currency"?, "counterparty"?, "scope"?}, "stored"?}` to `read`, `swap` or `done` (see
 /// [`crate::limit_record`]).
 ///
 /// The totals are found by the issuer the credential names, so the
 /// credential has to be that issuer's own. Its proof must name a key of its
-/// issuer, and a `did:key` issuer must be the key that checked the proof.
+/// issuer, and a `did:key` issuer must be the key that checked the proof. It
+/// carries an ML-DSA proof too, checked with `mldsaPublicKey`, unless
+/// `requirePostQuantum` is false.
 /// For any other kind of DID, pass the key looked up for the credential's
 /// own issuer, and name that issuer in `issuerDid`.
 pub(crate) fn spend_json(request: &Value) -> Result<Value> {
@@ -360,11 +373,12 @@ fn text_member(members: &Map<String, Value>, name: &str) -> Result<String> {
     }
 }
 
-/// What every check is given: the credential, the issuer's key, the agent
+/// What every check is given: the credential, the issuer's keys, the agent
 /// that pays, and the host's time.
 struct Call<'a> {
     credential: Value,
-    public_key: &'a Value,
+    /// The issuer's keys, and what is asked of the ML-DSA proof.
+    keys: SignerKeys,
     agent_did: &'a Value,
     /// The issuer the caller looked the key up for, when it names one. A
     /// credential from any other issuer is refused.
@@ -372,6 +386,19 @@ struct Call<'a> {
     /// The host's time in nanoseconds, cut to the microsecond as Python
     /// holds it.
     now_ns: i128,
+}
+
+/// The issuer's Ed25519 key: Multikey text, or a JWK as an object or its
+/// JSON text, checked with the strict rules. None when it is not usable.
+fn issuer_key(public_key: &Value) -> Option<[u8; 32]> {
+    match crate::decision::key_entry_from_json(public_key) {
+        crate::decision::KeyEntry::Ed25519(key)
+            if crate::proof_json::ed25519_public_key_problem(&key).is_none() =>
+        {
+            key.try_into().ok()
+        }
+        _ => None,
+    }
 }
 
 impl<'a> Call<'a> {
@@ -397,7 +424,14 @@ impl<'a> Call<'a> {
             parse_protocol_time_ns(now).map_err(|_| error("\"now\" must be a protocol time"))?;
         Ok(Call {
             credential,
-            public_key: member(members, "publicKey")?,
+            keys: SignerKeys {
+                ed25519: issuer_key(member(members, "publicKey")?),
+                mldsa: crate::hybrid::mldsa_public_member(
+                    members.get("mldsaPublicKey"),
+                    "mldsaPublicKey",
+                )?,
+                second: SecondProof::from_json(members.get("requirePostQuantum"))?,
+            },
             agent_did: member(members, "agentDid")?,
             issuer_did,
             now_ns: now_ns - now_ns.rem_euclid(1_000),
@@ -446,6 +480,8 @@ fn limit_rule(request: &Value, mode: Mode) -> Result<Value> {
             "fn",
             "credential",
             "publicKey",
+            "mldsaPublicKey",
+            "requirePostQuantum",
             "agentDid",
             "issuerDid",
             "now",
@@ -704,15 +740,23 @@ impl Budget {
             f.push(CURRENCY_NOT_SET);
         }
 
-        let key = issuer_key(call.public_key);
+        let key = call.keys.ed25519;
         let mut verified = false;
+        // A proof of the set names somebody else than the issuer.
+        let mut foreign = false;
         match &key {
             None => f.push(KEY_UNUSABLE),
-            Some(key) => match crate::proof_json::verify_eddsa(credential, key) {
-                Ok(true) => verified = true,
-                Ok(false) => f.push(PROOF_INVALID),
-                Err(_) => f.push(PROOF_ERROR),
-            },
+            Some(key) => {
+                let issuer = crate::credentials::issuer_did(credential).unwrap_or_default();
+                match signature_problem(credential, issuer, key, call.keys.rule()) {
+                    None => verified = true,
+                    Some(ProofProblem::NotByParty) => foreign = true,
+                    Some(ProofProblem::Invalid) => f.push(PROOF_INVALID),
+                    Some(ProofProblem::PostQuantumRequired) => f.push(POST_QUANTUM_REQUIRED),
+                    Some(ProofProblem::MldsaKeyMissing) => f.push(MLDSA_KEY_MISSING),
+                    Some(_) => f.push(PROOF_ERROR),
+                }
+            }
         }
 
         // The totals are found by the issuer's name, so the proof has to be
@@ -727,10 +771,10 @@ impl Budget {
                 f.push(ISSUER_MISMATCH)
             }
             Some(issuer) => {
-                if let (true, Some(key)) = (verified, &key) {
-                    if !proof_is_the_issuers(document.get("proof"), issuer, key) {
-                        f.push(ISSUER_MISMATCH);
-                    }
+                let not_theirs = verified
+                    && !key.is_some_and(|key| method_names_party(credential, issuer, &key));
+                if foreign || not_theirs {
+                    f.push(ISSUER_MISMATCH);
                 }
             }
         }
@@ -857,43 +901,6 @@ impl Budget {
         judged.reasons.push(reason);
         judged.answer()
     }
-}
-
-/// The issuer's Ed25519 key: Multikey text, or a JWK as an object or its
-/// JSON text, checked with the strict rules. None when it is not usable.
-fn issuer_key(public_key: &Value) -> Option<Vec<u8>> {
-    match crate::decision::key_entry_from_json(public_key) {
-        crate::decision::KeyEntry::Ed25519(key)
-            if crate::proof_json::ed25519_public_key_problem(&key).is_none() =>
-        {
-            Some(key)
-        }
-        _ => None,
-    }
-}
-
-/// True when `proof` names a key of `issuer` and, for a `did:key` issuer,
-/// `key` (the key that checked the proof) is the key that DID names.
-fn proof_is_the_issuers(proof: Option<&Value>, issuer: &str, key: &[u8]) -> bool {
-    let Some(proof) = proof.and_then(Value::as_object) else {
-        return false;
-    };
-    // Only the two members the rule reads, as the reference passes them.
-    let named: Map<String, Value> = ["cryptosuite", "verificationMethod"]
-        .into_iter()
-        .filter_map(|name| {
-            let value = proof.get(name).filter(|v| v.is_string())?;
-            Some((name.to_owned(), value.clone()))
-        })
-        .collect();
-    if !crate::verification_method::proof_method_names(&named, issuer) {
-        return false;
-    }
-    if !issuer.starts_with("did:key:") {
-        return true;
-    }
-    crate::proof_json::multikey_encode("Ed25519", key)
-        .is_ok_and(|own| issuer.strip_prefix("did:key:") == Some(own.as_str()))
 }
 
 /// When a budget ends, in whole seconds: `validUntil`, rounded up to the
@@ -1405,7 +1412,7 @@ mod tests {
     fn pay(rule: &str, credential: &Value, by: &Issuer, now: &str, payment: Value) -> Value {
         json!({
             "fn": rule, "credential": credential.to_string(), "publicKey": by.key,
-            "agentDid": AGENT, "now": now, "payment": payment,
+            "agentDid": AGENT, "now": now, "payment": payment, "requirePostQuantum": false,
         })
     }
 
@@ -1954,7 +1961,7 @@ mod tests {
         let check = |mandate: Value| {
             let request = json!({
                 "fn": "budget.mandate", "credential": budget, "publicKey": by.key,
-                "agentDid": AGENT, "now": DAY1, "mandate": mandate,
+                "agentDid": AGENT, "now": DAY1, "mandate": mandate, "requirePostQuantum": false,
             });
             crate::limits::rules_json(&request).unwrap()
         };
@@ -2108,6 +2115,7 @@ mod tests {
         let mut mandate = json!({
             "fn": "budget.mandate", "credential": by_web, "publicKey": signer.key,
             "agentDid": AGENT, "now": DAY1, "mandate": {"amount": 1, "currency": "USD"},
+            "requirePostQuantum": false,
         });
         assert_eq!(
             crate::limits::rules_json(&mandate).unwrap()["allowed"],

@@ -15,13 +15,10 @@
  * adds to the answer.
  */
 
-import * as crypto from 'crypto';
-
-import { authorityStateDigest, trustedAuthorityKeys, trustedJson, verifyAuthorityStateBound } from './authority-state';
+import { authorityStateDigest, trustedJson, verifyAuthorityStateBound, type TrustedAuthorities } from './authority-state';
 import type { AuthorityFacts, AuthoritySource } from './guard/engine';
 import { epochsLeftOut, type EpochSource } from './guard/epochs';
-
-type TrustedAuthorities = Record<string, crypto.KeyObject | Uint8Array | string | Record<string, unknown> | null> | readonly string[];
+import { requiresPostQuantum } from './pq-defaults';
 
 /**
  * In-memory reference authority epoch store for `Guard` grant-epoch and
@@ -32,7 +29,8 @@ type TrustedAuthorities = Record<string, crypto.KeyObject | Uint8Array | string 
  * import { AgentIdentity, AuthorityEpochs, Guard, policyFromObject } from '@vouch-protocol-official/sdk';
  *
  * const authority = await AgentIdentity.create(undefined, { persist: false });
- * const epochs = new AuthorityEpochs([authority.did]);
+ * const keys = { ed25519: await authority.signer.getPublicKeyMultikey(), mldsa: authority.signer.publicKeyMLDSA() };
+ * const epochs = new AuthorityEpochs({ [authority.did]: keys });
  * const guard = new Guard(
  *   policyFromObject({
  *     version: 1,
@@ -51,18 +49,25 @@ export class AuthorityEpochs implements EpochSource {
   private readonly highest = new Map<string, Map<string, number>>();
   private readonly states = new Map<string, unknown>();
   private readonly now: () => Date;
+  private readonly requirePostQuantum: boolean;
   /** The guard's authority source: it also answers `epoch(did)`, so grant epochs are checked. */
   readonly authoritySource: AuthoritySource & EpochSource;
 
   /**
-   * @param trustedAuthorities `{authority DID: key}`, or a list of did:key
-   *   DIDs: the authorities whose states count.
+   * @param trustedAuthorities `{authority DID: {ed25519, mldsa}}`: the
+   *   authorities whose states count, with both their keys. A key alone, or a
+   *   list of did:key DIDs, names the Ed25519 key only, for authorities
+   *   that sign with one.
+   * @param options `requirePostQuantum: false` takes states with one
+   *   signature, from an authority on 5.0.0 or older (new in 5.1.0 of Vouch
+   *   Protocol).
    * @throws AuthorityStateError the map is empty or holds an unusable key.
    */
-  constructor(trustedAuthorities: TrustedAuthorities, options: { now?: () => Date } = {}) {
-    trustedAuthorityKeys(trustedAuthorities as never); // refuses an empty or unusable map
+  constructor(trustedAuthorities: TrustedAuthorities, options: { now?: () => Date; requirePostQuantum?: boolean } = {}) {
+    trustedJson(trustedAuthorities); // refuses an empty or unusable map
     this.trusted = trustedAuthorities;
     this.now = options.now ?? (() => new Date());
+    this.requirePostQuantum = requiresPostQuantum(options.requirePostQuantum);
     this.authoritySource = Object.assign(
       (issuer: string, livePass: unknown): AuthorityFacts => this.facts(livePass, this.epoch(issuer)),
       { epoch: (did: string) => this.epoch(did) },
@@ -77,7 +82,8 @@ export class AuthorityEpochs implements EpochSource {
    */
   publish(state: unknown): number {
     const nowIso = this.now().toISOString().replace(/\.\d{3}Z$/, 'Z');
-    const passport = verifyAuthorityStateBound(state as never, { trustedAuthorities: this.trusted as never }, nowIso);
+    const { requirePostQuantum } = this;
+    const passport = verifyAuthorityStateBound(state as never, { trustedAuthorities: this.trusted, requirePostQuantum }, nowIso);
     if (!passport) throw new Error('the authority state does not verify under a trusted authority');
     this.states.set(authorityStateDigest(state as never), state);
     const said = this.highest.get(passport.subjectDid) ?? new Map<string, number>();
@@ -105,7 +111,8 @@ export class AuthorityEpochs implements EpochSource {
     return {
       lastSeenEpoch: lastSeenEpoch ?? null,
       state: typeof digest === 'string' ? this.states.get(digest) : undefined,
-      trustedAuthorities: JSON.parse(trustedJson(this.trusted as never)),
+      trustedAuthorities: JSON.parse(trustedJson(this.trusted)),
+      requirePostQuantum: this.requirePostQuantum,
     };
   }
 }

@@ -164,6 +164,9 @@
                                 <a class="variable" href="#VouchMediaSignature.credentials">credentials</a>
                         </li>
                         <li>
+                                <a class="variable" href="#VouchMediaSignature.mldsa_signature">mldsa_signature</a>
+                        </li>
+                        <li>
                                 <a class="function" href="#VouchMediaSignature.to_dict">to_dict</a>
                         </li>
                         <li>
@@ -292,7 +295,7 @@ This module is DEPRECATED in favor of <code>vouch/media/c2pa.py</code> which pro
 C2PA-compliant signing interoperable with Adobe Verify and other industry tools.
 Use <code>from <a href="c2pa.html">vouch.profiles.media.c2pa</a> import sign_image, verify_image</code> instead.</p>
 
-<p>This module provides Ed25519-based image signing without requiring CA certificates.
+<p>This module signs images with Ed25519 and ML-DSA, without requiring CA certificates.
 Uses EXIF/XMP metadata or sidecar files to embed signatures.</p>
 
 <p>Key Benefits:</p>
@@ -312,12 +315,16 @@ Uses EXIF/XMP metadata or sidecar files to embed signatures.</p>
 <li>SHARED: Resharing someone else's image (links to chain)</li>
 </ul>
 
-<p>Signature format 3.2: the Ed25519 signature covers every field of the
-signature record except the signature itself (DID, name, email, key, time,
+<p>Signature format 3.2: a record has two signatures, Ed25519 (<code>signature</code>) and
+ML-DSA (<code>mldsa_signature</code>). Each covers every field of the
+signature record except the two signatures (DID, name, email, key, time,
 pixel digest, tier, claim type, chain fields and organisation credentials),
 in JCS canonical form under a version label. A verifier takes the public key
 from the signer's DID (did:key offline, did:web through its DID document) and
-refuses a record whose key is not the DID's key.</p>
+refuses a record whose key is not the DID's key. The ML-DSA key is one you
+give, or one the did:web document lists. The record never names it. A record
+made with an older version has the Ed25519 signature alone: read it with
+<code>require_post_quantum=False</code>.</p>
 
 <p>The digest in a 3.2 record covers the whole file, byte for byte, so any
 change to the file, including any change to what a browser or viewer could
@@ -686,7 +693,7 @@ record proves the DID's key signed those claims, not that they are true.</p>
                             <div id="VouchMediaSignature.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">VouchMediaSignature</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">version</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">display_name</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">email</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">timestamp</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">image_hash</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">signature</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">credential_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'FREE'</span>,</span><span class="param">	<span class="n">claim_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'signed'</span>,</span><span class="param">	<span class="n">chain_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">chain_depth</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>,</span><span class="param">	<span class="n">parent_hash</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credentials</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">VouchMediaSignature</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">version</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">display_name</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">email</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">timestamp</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">image_hash</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">signature</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">credential_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'FREE'</span>,</span><span class="param">	<span class="n">claim_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'signed'</span>,</span><span class="param">	<span class="n">chain_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">chain_depth</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>,</span><span class="param">	<span class="n">parent_hash</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credentials</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa_signature</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -855,6 +862,18 @@ record proves the DID's key signed those claims, not that they are true.</p>
     
 
                             </div>
+                            <div id="VouchMediaSignature.mldsa_signature" class="classattr">
+                                <div class="attr variable">
+            <span class="name">mldsa_signature</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchMediaSignature.mldsa_signature"></a>
+    
+    
+
+                            </div>
                             <div id="VouchMediaSignature.to_dict" class="classattr">
                                 <div class="attr function">
             
@@ -865,7 +884,8 @@ record proves the DID's key signed those claims, not that they are true.</p>
     </div>
     <a class="headerlink" href="#VouchMediaSignature.to_dict"></a>
     
-            <div class="docstring"><p>Convert to dictionary.</p>
+            <div class="docstring"><p>Convert to dictionary. <code><a href="#VouchMediaSignature.mldsa_signature">mldsa_signature</a></code> is left out of a record
+that has none.</p>
 </div>
 
 
@@ -1262,9 +1282,9 @@ its current position to the end).</li>
     </div>
     <a class="headerlink" href="#signature_payload"></a>
     
-            <div class="docstring"><p>The bytes a format 3.0, 3.1 or 3.2 signature covers: a version label,
-then every field of the record except <code>signature</code>, in JCS canonical
-form.</p>
+            <div class="docstring"><p>The bytes each signature of a format 3.0, 3.1 or 3.2 record covers: a
+version label, then every field of the record except <code>signature</code> and
+<code>mldsa_signature</code>, in JCS canonical form.</p>
 </div>
 
 
@@ -1273,19 +1293,20 @@ form.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">sign_image_native</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">source_path</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">]</span>,</span><span class="param">	<span class="n">private_key</span><span class="p">:</span> <span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PrivateKey</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">display_name</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">email</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credential_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'FREE'</span>,</span><span class="param">	<span class="n">output_path</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">embed_in_image</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">create_sidecar</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">claim_type</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#ClaimType">ClaimType</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent_signature</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#VouchMediaSignature">VouchMediaSignature</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credentials</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#NativeSignResult">NativeSignResult</a></span>:</span></span>
+        <span class="name">sign_image_native</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">source_path</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">]</span>,</span><span class="param">	<span class="n">private_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PrivateKey</span><span class="p">,</span> <span class="n"><a href="../../../vouch.html#Signer">vouch.Signer</a></span><span class="p">,</span> <span class="n"><a href="../../../vouch.html#AgentIdentity">vouch.AgentIdentity</a></span><span class="p">]</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">display_name</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">email</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credential_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'FREE'</span>,</span><span class="param">	<span class="n">output_path</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">embed_in_image</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">create_sidecar</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">claim_type</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#ClaimType">ClaimType</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent_signature</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#VouchMediaSignature">VouchMediaSignature</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credentials</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">mldsa_keypair</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n"><a href="#NativeSignResult">NativeSignResult</a></span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#sign_image_native"></a>
     
-            <div class="docstring"><p>Sign an image with Ed25519 (no certificates needed).</p>
+            <div class="docstring"><p>Sign an image with both keys, Ed25519 and ML-DSA (no certificates needed).</p>
 
 <h6 id="arguments">Arguments:</h6>
 
 <ul>
 <li><strong>source_path:</strong>  Path to source image</li>
-<li><strong>private_key:</strong>  Ed25519 private key</li>
+<li><strong>private_key:</strong>  The signer (a <code><a href="../../../vouch.html#Signer">vouch.Signer</a></code> or <code><a href="../../../vouch.html#AgentIdentity">vouch.AgentIdentity</a></code>),
+which holds both keys, or its Ed25519 private key alone</li>
 <li><strong>did:</strong>  Signer's DID (e.g., "did:key:z6Mk...")</li>
 <li><strong>display_name:</strong>  Human-readable name</li>
 <li><strong>email:</strong>  Optional email address</li>
@@ -1296,12 +1317,18 @@ form.</p>
 <li><strong>claim_type:</strong>  Type of claim (captured/signed/shared) - auto-detected if None</li>
 <li><strong>parent_signature:</strong>  For SHARED claims, the parent signature</li>
 <li><strong>credentials:</strong>  List of org credentials (EmploymentCredential dicts)</li>
+<li><strong>mldsa_keypair:</strong>  The signer's ML-DSA key pair <code>(public, secret)</code>, when
+<code>private_key</code> is the Ed25519 key alone</li>
+<li><strong>post_quantum:</strong>  Sign with both keys (the default). False signs with the
+Ed25519 key alone, and a reader then needs
+<code>require_post_quantum=False</code></li>
 </ul>
 
 <h6 id="returns">Returns:</h6>
 
 <blockquote>
-  <p>NativeSignResult with signature details</p>
+  <p>NativeSignResult with signature details. A signer with no ML-DSA key is
+  refused: <code>error</code> says how to add one.</p>
 </blockquote>
 </div>
 
@@ -1311,7 +1338,7 @@ form.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_image_native</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">image_path</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">]</span>,</span><span class="param">	<span class="n">sidecar_path</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PublicKey</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">10.0</span>,</span><span class="param">	<span class="n">min_version</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#NativeVerifyResult">NativeVerifyResult</a></span>:</span></span>
+        <span class="name">verify_image_native</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">image_path</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">]</span>,</span><span class="param">	<span class="n">sidecar_path</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PublicKey</span><span class="p">,</span> <span class="n"><a href="../../../vouch.html#Signer">vouch.Signer</a></span><span class="p">,</span> <span class="n"><a href="../../../vouch.html#AgentIdentity">vouch.AgentIdentity</a></span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">10.0</span>,</span><span class="param">	<span class="n">min_version</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n"><a href="#NativeVerifyResult">NativeVerifyResult</a></span>:</span></span>
 
         
     </div>
@@ -1322,8 +1349,8 @@ form.</p>
 <p>Checks both embedded signature and sidecar file. The record must be in
 format 3.2, 3.1 or 3.0; its public key must be the signer DID's key
 (did:key offline, did:web through its DID document, or <code>public_key</code>
-when you pin one); the signature must cover the whole record; and the
-image must still match the signed digest. A 3.2 digest covers the whole
+when you pin one); both signatures, Ed25519 and ML-DSA, must cover the
+whole record; and the image must still match the signed digest. A 3.2 digest covers the whole
 file byte for byte. A 3.1 digest covers the pixels and a listed set of
 display settings, and a 3.0 digest covers the pixels only, so a 3.1 or
 3.0 record that verifies comes back with <code>warning</code> set.</p>
@@ -1340,24 +1367,37 @@ mode): an older record then fails with an error naming its format.</p>
 <li><strong>image_path:</strong>  Path to image</li>
 <li><strong>sidecar_path:</strong>  Optional path to sidecar file</li>
 <li><strong>public_key:</strong>  Optional pinned Ed25519 key for the signer (for a did:web
-signer checked offline). The record's key must equal it.</li>
-<li><strong>allow_did_resolution:</strong>  Fetch a did:web document to find the key
+signer checked offline). The record's key must equal it. The signer
+itself (a <code><a href="../../../vouch.html#Signer">vouch.Signer</a></code> or <code><a href="../../../vouch.html#AgentIdentity">vouch.AgentIdentity</a></code>) gives both
+its keys.</li>
+<li><strong>allow_did_resolution:</strong>  Fetch a did:web document to find the keys
 (default True).</li>
 <li><strong>timeout:</strong>  Seconds to wait for a DID document.</li>
 <li><strong>min_version:</strong>  The oldest record format accepted ("3.0", "3.1" or
 "3.2"). None (the default) accepts all three.</li>
+<li><strong>mldsa_public_key:</strong>  The signer's ML-DSA key (raw bytes or a "u"
+Multikey). A did:key names the Ed25519 key alone, so for one it is
+needed: the signer prints it with <code>vouch whoami --mldsa-key</code>. A
+did:web document lists its own.</li>
+<li><strong>require_post_quantum:</strong>  Ask for both signatures (the default). False
+checks the Ed25519 signature alone, which reads a record made with
+an older version.</li>
 </ul>
 
 <h6 id="returns">Returns:</h6>
 
 <blockquote>
-  <p>NativeVerifyResult with verification status</p>
+  <p>NativeVerifyResult with verification status. <code>error</code> is
+  <code>post_quantum_required</code> for a record with one signature, and
+  <code>mldsa_key_missing</code> when there is no key to check the second with.</p>
 </blockquote>
 
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>ValueError:</strong>  <code>min_version</code> is not a known record format.</li>
+<li><strong>ValueError:</strong>  <code>min_version</code> is not a known record format,
+<code>require_post_quantum</code> is not True or False, or
+<code>mldsa_public_key</code> is not an ML-DSA public key.</li>
 </ul>
 </div>
 
@@ -1373,7 +1413,10 @@ signer checked offline). The record's key must equal it.</li>
     </div>
     <a class="headerlink" href="#generate_keypair"></a>
     
-            <div class="docstring"><p>Generate a new Ed25519 keypair and DID.</p>
+            <div class="docstring"><p>Generate a new Ed25519 keypair and DID. It has no ML-DSA key, so
+<code><a href="#sign_image_native">sign_image_native()</a></code> takes it with <code>post_quantum=False</code> only. For an
+identity with both keys, use
+<code><a href="../../../vouch.html#AgentIdentity.from_keypair">vouch.AgentIdentity.from_keypair</a>(<a href="../../../vouch.html#generate_identity">vouch.generate_identity()</a>)</code>.</p>
 
 <h6 id="returns">Returns:</h6>
 

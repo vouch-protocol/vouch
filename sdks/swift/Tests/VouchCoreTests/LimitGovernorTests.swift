@@ -84,7 +84,9 @@ final class LimitGovernorTests: XCTestCase {
         XCTAssertTrue(holds(expected, made) && holds(made, expected), made.text)
         for one in limitList(vector["record"]?["verify"]) {
             let given = try XCTUnwrap(one["record"])
-            let got = try verifyDecisionRecord(given.string ?? given.text, governorDid: did("governor"))
+            // The shared records have the Ed25519 signature alone.
+            let got = try verifyDecisionRecord(
+                given.string ?? given.text, governorDid: did("governor"), requirePostQuantum: false)
             XCTAssertEqual(one["ok"]?.text, String(got.ok), word(one["name"]))
             XCTAssertEqual(one["reason"]?.string, got.reason, word(one["name"]))
         }
@@ -103,6 +105,10 @@ final class LimitGovernorTests: XCTestCase {
             .withMldsaKeys(
                 secret: word(vector["people"]?[name]?["mldsaSecretKey"]),
                 public: word(vector["people"]?[name]?["mldsaPublicKey"]))
+    }
+
+    private func mldsaOf(_ one: AgentIdentity) throws -> [String: String] {
+        [one.did: try Multikey.encodeMldsaPublic(try XCTUnwrap(one.mldsaPublicKey))]
     }
 
     private func time(_ value: Json?) throws -> Date {
@@ -192,7 +198,7 @@ final class LimitGovernorTests: XCTestCase {
         let governor = try person("governor")
         for one in cases {
             let tools = Tools()
-            tools.tool = try AuthorityEpochs(trusted: [governor.did])
+            tools.tool = try AuthorityEpochs(trusted: [governor.did], mldsaPublicKeys: try mldsaOf(governor))
             var saved: [String: String] = [:]
             var issuing: IssuingEpochs!
             for step in limitList(one["steps"]) {
@@ -324,7 +330,7 @@ final class LimitGovernorTests: XCTestCase {
         XCTAssertTrue(assignment.ownerSigned)
         XCTAssertEqual(assignment.atLevel(2).count, 1)
 
-        let tool = try AuthorityEpochs(trusted: [cast.governor.did])
+        let tool = try AuthorityEpochs(trusted: [cast.governor.did], mldsaPublicKeys: try mldsaOf(cast.governor))
         let path = limitFile()
         defer { try? FileManager.default.removeItem(atPath: path) }
         func issuing() throws -> IssuingEpochs {
@@ -404,7 +410,7 @@ final class LimitGovernorTests: XCTestCase {
         let cast = try Cast()
         let other = try AgentIdentity.create()
         // The tools trust another key.
-        let tool = try AuthorityEpochs(trusted: [other.did])
+        let tool = try AuthorityEpochs(trusted: [other.did], mldsaPublicKeys: try mldsaOf(other))
         let wrong = IssuingEpochs(cast.governor, publish: try publishTo([tool]), store: MemoryLimitStore())
         XCTAssertThrowsError(try wrong.start(cast.worker.did))
         XCTAssertThrowsError(try wrong.epoch(cast.worker.did))
@@ -426,14 +432,16 @@ final class LimitGovernorTests: XCTestCase {
         let record = try buildDecisionRecord(
             assignment: try assignment(cast), requestId: "r1", governorDid: cast.governor.did, verdict: "deny",
             reasons: ["not_needed"])
+        let mldsa = try mldsaOf(cast.governor)[cast.governor.did]
         XCTAssertThrowsError(try signDecisionRecord(record, governor: cast.worker))
         let signed = try signDecisionRecord(record, governor: cast.governor)
         XCTAssertThrowsError(try signDecisionRecord(signed, governor: cast.governor))
-        XCTAssertTrue(try verifyDecisionRecord(signed, governorDid: cast.governor.did).ok)
-        XCTAssertFalse(try verifyDecisionRecord(signed, governorDid: cast.worker.did).ok)
+        XCTAssertTrue(try verifyDecisionRecord(signed, governorDid: cast.governor.did, mldsaPublicKey: mldsa).ok)
+        XCTAssertFalse(try verifyDecisionRecord(signed, governorDid: cast.worker.did, mldsaPublicKey: mldsa).ok)
         XCTAssertFalse(
             try verifyDecisionRecord(
-                signed.replacingOccurrences(of: "\"r1\"", with: "\"r2\""), governorDid: cast.governor.did
+                signed.replacingOccurrences(of: "\"r1\"", with: "\"r2\""), governorDid: cast.governor.did,
+                mldsaPublicKey: mldsa
             ).ok)
     }
 }

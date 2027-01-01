@@ -307,6 +307,9 @@
                         <li>
                                 <a class="variable" href="#AuthorityFacts.equivocation_keys">equivocation_keys</a>
                         </li>
+                        <li>
+                                <a class="variable" href="#AuthorityFacts.require_post_quantum">require_post_quantum</a>
+                        </li>
                 </ul>
 
             </li>
@@ -1815,8 +1818,9 @@ one in this program and its log.</p>
 <li><strong>current_status:</strong>  the authority's current status, when known.</li>
 <li><strong>live_cosign_ok:</strong>  whether a live co-sign came with the call and verified.</li>
 <li><strong>state:</strong>  the AuthorityState attached to the call (dict or JSON text).</li>
-<li><strong>trusted_authorities:</strong>  <code>{authority DID: key}</code>; with it, <code><a href="#AuthorityFacts.state">state</a></code> must
-verify under a trusted authority and match the live pass's
+<li><strong>trusted_authorities:</strong>  <code>{authority DID: key}</code> (what
+<code><a href="status/authority.html#trusted_authority_pins">vouch.status.authority.trusted_authority_pins</a></code> reads); with it,
+<code><a href="#AuthorityFacts.state">state</a></code> must verify under a trusted authority and match the live pass's
 <code>authorityStateDigest</code>.</li>
 <li><strong>live_pass_epoch:</strong>  the epoch the live pass was minted under, when the host
 knows it from elsewhere (otherwise it is read from a live pass that
@@ -1826,6 +1830,8 @@ records a verified state; a lone <code>authorityEpoch</code> never counts).</li>
 in its delegation chain, refuses the call on every tier.</li>
 <li><strong>equivocation_keys:</strong>  <code>{DID: key}</code> for chain members whose key is not in
 their DID.</li>
+<li><strong>require_post_quantum:</strong>  A <code><a href="#AuthorityFacts.state">state</a></code> needs both proofs. False checks the
+Ed25519 proof alone, for an authority on an older version.</li>
 </ul>
 </div>
 
@@ -1833,7 +1839,7 @@ their DID.</li>
                             <div id="AuthorityFacts.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">AuthorityFacts</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">last_seen_epoch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">current_status</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">live_cosign_ok</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">state</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_authorities</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">live_pass_epoch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">equivocations</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">equivocation_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">AuthorityFacts</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">last_seen_epoch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">current_status</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">live_cosign_ok</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">state</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_authorities</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">live_pass_epoch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">equivocations</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">equivocation_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span>)</span>
 
         
     </div>
@@ -1934,6 +1940,18 @@ their DID.</li>
         
     </div>
     <a class="headerlink" href="#AuthorityFacts.equivocation_keys"></a>
+    
+    
+
+                            </div>
+                            <div id="AuthorityFacts.require_post_quantum" class="classattr">
+                                <div class="attr variable">
+            <span class="name">require_post_quantum</span><span class="annotation">: bool</span>        =
+<span class="default_value">True</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AuthorityFacts.require_post_quantum"></a>
     
     
 

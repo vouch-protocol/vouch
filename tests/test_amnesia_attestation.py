@@ -31,6 +31,7 @@ def test_classical_attestation_verifies():
     assert data_integrity.verify_proof(result.credential, signer._raw_priv.public_key())
 
 
+@pytest.mark.post_quantum_default
 def test_hybrid_attestation_carries_two_proofs():
     result = attest_decision(DECISION, _signer(post_quantum=True), cryptosuite="mldsa44-jcs-2024")
     suites = {p["cryptosuite"] for p in result.credential["proof"]}
@@ -76,6 +77,7 @@ def test_bad_valid_seconds_is_refused(bad):
         attest_decision(DECISION, _signer(), valid_seconds=bad)
 
 
+@pytest.mark.post_quantum_default
 def test_mldsa44_suite_attaches_the_proof_set():
     result = attest_decision(DECISION, _signer(post_quantum=True), cryptosuite="mldsa44-jcs-2024")
     suites = sorted(p["cryptosuite"] for p in result.credential["proof"])

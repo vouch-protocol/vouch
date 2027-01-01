@@ -565,8 +565,8 @@ class RobotTools {
   Json signed_record() {
     Json request = request_for("signedRecord");
     request.set("text", Json::text(trail_text()));
-    // The record is signed with the Ed25519 key alone.
-    return robot_detail::get(robot_detail::signing_rules(request, "robot", robot_did_, seed_.text), "export");
+    // Two signatures, unless the options turn post_quantum off.
+    return robot_detail::get(signing(request), "export");
   }
 
  private:

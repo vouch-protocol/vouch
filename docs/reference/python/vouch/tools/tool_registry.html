@@ -74,6 +74,9 @@
                                 <a class="variable" href="#ToolGate.require_signed">require_signed</a>
                         </li>
                         <li>
+                                <a class="variable" href="#ToolGate.require_post_quantum">require_post_quantum</a>
+                        </li>
+                        <li>
                                 <a class="function" href="#ToolGate.trust_publisher">trust_publisher</a>
                         </li>
                         <li>
@@ -165,14 +168,15 @@ service is out of scope here.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">sign_tool</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">tool</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">sign_tool</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">tool</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#sign_tool"></a>
     
             <div class="docstring"><p>Return a copy of the tool descriptor with the publisher DID and a Data
-Integrity proof over its signable view attached.</p>
+Integrity proof over its signable view attached. <code>post_quantum=False</code>
+signs with the Ed25519 key alone.</p>
 </div>
 
 
@@ -181,7 +185,7 @@ Integrity proof over its signable view attached.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_tool</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">signed_tool</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>, </span><span class="param"><span class="n">public_key</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+        <span class="name">verify_tool</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signed_tool</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
 
         
     </div>
@@ -191,6 +195,19 @@ Integrity proof over its signable view attached.</p>
 
 <p><code>public_key</code> is an <code>Ed25519PublicKey</code>, a JWK (text or object), a
 Multikey or a <code>did:key</code>. Any other key answers False.</p>
+
+<p>With the publisher's ML-DSA key in <code>mldsa_public_key</code> (raw bytes or a "u"
+Multikey), both signatures must be good. <code>public_key</code> may also be the
+publisher's own identity, which holds both keys.
+<code>require_post_quantum=False</code> checks the Ed25519 signature alone, for a tool
+signed with an older version.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  <code>mldsa_public_key</code> is not an ML-DSA public key, or
+<code>require_post_quantum</code> is not True or False.</li>
+</ul>
 </div>
 
 
@@ -282,13 +299,20 @@ approved digest of each tool it has cleared. On every check it:</p>
 <p>A publisher's key can be a JWK (text or object), a Multikey, a <code>did:key</code> or
 an <code>Ed25519PublicKey</code>. A key that is none of these refuses the tool with the
 reason <code>unusable_publisher_key:&lt;did&gt;</code>.</p>
+
+<p>A publisher signs with two keys, so write them as in a policy's
+<code>trust.keys</code>: <code>{"ed25519": key, "mldsa": "u..."}</code>, or give its own identity.
+A tool with one signature is refused as <code>post_quantum_required</code>, and a tool
+from a publisher with no ML-DSA key here as <code>mldsa_key_missing</code>.
+<code>require_post_quantum=False</code> checks the Ed25519 signature alone, for tools
+signed with an older version.</p>
 </div>
 
 
                             <div id="ToolGate.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">ToolGate</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">trusted_publishers</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_signed</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span>)</span>
+        <span class="name">ToolGate</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">trusted_publishers</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_signed</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span>)</span>
 
         
     </div>
@@ -308,17 +332,36 @@ reason <code>unusable_publisher_key:&lt;did&gt;</code>.</p>
     
 
                             </div>
+                            <div id="ToolGate.require_post_quantum" class="classattr">
+                                <div class="attr variable">
+            <span class="name">require_post_quantum</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ToolGate.require_post_quantum"></a>
+    
+    
+
+                            </div>
                             <div id="ToolGate.trust_publisher" class="classattr">
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">trust_publisher</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">public_key</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+        <span class="name">trust_publisher</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#ToolGate.trust_publisher"></a>
     
-    
+            <div class="docstring"><p>Trust <code>did</code> under its Ed25519 key, and its ML-DSA key if given.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  <code>mldsa_public_key</code> is not an ML-DSA public key.</li>
+</ul>
+</div>
+
 
                             </div>
                             <div id="ToolGate.approve" class="classattr">

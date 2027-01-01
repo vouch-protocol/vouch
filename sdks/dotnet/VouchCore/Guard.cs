@@ -280,7 +280,9 @@ public sealed class GuardOptions
     /// that checks it. It is handed the DID, and the live pass that came with
     /// the call as JSON, or null when none came. Say who said an epoch:
     /// <c>{"lastSeenEpoch":{"by":{"did:web:authority.example":3}}}</c>. What an
-    /// authority on this server's own revoked list said does not count.
+    /// authority on this server's own revoked list said does not count. A state given
+    /// here carries two signatures: name each trusted authority with both keys, or set
+    /// <c>requirePostQuantum</c> to false for states made with 5.0.0 or older.
     /// </summary>
     public Func<string, string?, string?>? AuthoritySource { get; init; }
 

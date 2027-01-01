@@ -168,22 +168,25 @@ type AuthorityEpochs struct {
 	highest map[string]map[string]int64 // subject, authority: the highest it said
 	states  map[string]map[string]any   // digest: a state that verified
 	now     func() time.Time
+
+	checking AuthorityChecking
 }
 
 // NewAuthorityEpochs keeps the epochs trusted ({authority DID: key})
-// authorities publish. It refuses an empty map.
-func NewAuthorityEpochs(trusted map[string]ed25519.PublicKey) (*AuthorityEpochs, error) {
+// authorities publish. It refuses an empty map. A state carries both
+// signatures, so give the authorities' ML-DSA keys in options.
+func NewAuthorityEpochs(trusted map[string]ed25519.PublicKey, options ...AuthorityChecking) (*AuthorityEpochs, error) {
 	keys, err := TrustedAuthorityKeys(trusted, nil)
 	if err != nil {
 		return nil, err
 	}
-	return &AuthorityEpochs{trusted: keys, highest: map[string]map[string]int64{}, states: map[string]map[string]any{}, now: time.Now}, nil
+	return &AuthorityEpochs{trusted: keys, highest: map[string]map[string]int64{}, states: map[string]map[string]any{}, now: time.Now, checking: given(options)}, nil
 }
 
 // Publish verifies state under a trusted authority and keeps it. It returns
 // the subject's highest epoch, which never goes down.
 func (a *AuthorityEpochs) Publish(state map[string]any) (int64, error) {
-	passport, err := VerifyAuthorityStateBound(state, AuthorityBinding{Trusted: a.trusted}, formatProtocolTime(a.now()), 30)
+	passport, err := VerifyAuthorityStateBound(state, AuthorityBinding{Trusted: a.trusted, AuthorityChecking: a.checking}, formatProtocolTime(a.now()), 30)
 	if err != nil {
 		return 0, err
 	}
@@ -262,7 +265,7 @@ func (a *AuthorityEpochs) WithoutRevoked(isRevoked func(did string) bool) Author
 }
 
 func (a *AuthorityEpochs) facts(issuer string, livePass any, isRevoked func(did string) bool) (*AuthorityFacts, error) {
-	out := &AuthorityFacts{TrustedAuthorities: a.trusted}
+	out := &AuthorityFacts{TrustedAuthorities: a.trusted, AuthorityChecking: a.checking}
 	if epoch, known, _ := a.epoch(issuer, isRevoked); known {
 		out.LastSeenEpoch = &epoch
 	}

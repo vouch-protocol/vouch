@@ -6,7 +6,8 @@ is one step of a guide gets what the page set up before it: the earlier samples
 of the same entry, a saved identity and a policy file as the page's commands make
 them, and the names in website_samples/setup.py. A sample that needs a server or
 a cloud account is not run; its imports and calls are still checked, as are
-those of every other sample.
+those of every other sample. The four knowledge copies hold the same samples
+for signed records and authority states; those are checked the same way.
 """
 
 from __future__ import annotations
@@ -28,12 +29,41 @@ from typing import Dict, List, Optional, Set
 import pytest
 
 from tests.website_samples.setup import SETUP
+from vouch.crypto import multikey
 
 REPO = Path(__file__).resolve().parent.parent
 APP = REPO / "website" / "src" / "app"
 
 #: Files with ```python blocks in their text.
 FENCED = ["concepts/concepts-data.ts", "help/help-data.ts", "faq/faq-data.ts"]
+
+#: The knowledge an AI assistant answers from, in its four copies.
+KNOWLEDGE = [
+    "website-agent/backend/knowledge",
+    "claude-skill/skills/vouch-protocol/reference",
+    "openai-gpt/knowledge/vouch-knowledge.md",
+    "gemini-gem/knowledge/vouch-knowledge.md",
+]
+#: What the samples taken from them hold.
+SIGNED_RECORDS = (
+    "sign_authority_state(",
+    "AuthorityEpochs(",
+    "signed_export(",
+    "signed_head(",
+    "BudgetVerifier(",
+    "verify_mandate_within_budget(",
+    "verify_commitment_reasons(",
+    "verify_attestation_reasons(",
+    "verify_capability(",
+    "verify_inference_provenance(",
+    "check_inclusion(",
+    "ReputationLedger(",
+    "evaluate_reputation(",
+    "verify_reputation_proof(",
+    "verify_tool(",
+)
+#: What the log says when a sample leaves out a signature or a key.
+REFUSED = "so the record is refused"
 
 #: text only that sample holds -> what it needs that a test run cannot give it.
 NEEDS = {
@@ -64,12 +94,49 @@ NEEDS = {
 #: text only a faulty sample holds -> the fault, for a fix that waits on another
 #: change to the same page. The fixed sample no longer holds the text, so it runs.
 PENDING = {
+    'LOG_ID = "https://log.example.net/pacing"': "a trusted log takes no ML-DSA key yet",
     'scope=scope["physicalScope"]': "verify returns the physical scope itself",
     "ok, passport = verify(current_credential())": "the signer's did:key has to be trusted",
 }
 
+#: What the samples on two signatures have made before: a signer, and a ledger
+#: with one receipt.
+_PARTY = (
+    "from vouch import Signer\n"
+    "from vouch.identity.root_of_trust import generate_did_key_identity\n"
+    "agent = Signer.from_keypair(generate_did_key_identity())\n"
+)
+_REPUTATION = _PARTY + (
+    "from datetime import datetime, timezone\n"
+    "from vouch.profiles.reputation.disputes import build_dispute, build_dispute_resolution\n"
+    "from vouch.profiles.reputation.ledger import ReputationLedger\n"
+    "from vouch.profiles.reputation.portability import build_reputation_proof\n"
+    "from vouch.profiles.reputation.receipts import build_state_receipt\n"
+    "shop, registry_signer, arbiter_signer = ("
+    "Signer.from_keypair(generate_did_key_identity()) for _ in range(3))\n"
+    "agent_did, verifier_did = agent.did, 'did:web:verifier.example.com'\n"
+    "identities = {shop.did: shop}\n"
+    "state_receipt = build_state_receipt(shop, agent=agent_did, interaction_id='1', "
+    "action='pay', result='success')\n"
+    "ledger = ReputationLedger(resolver=identities.get)\n"
+    "ledger.append(state_receipt)\n"
+    "score = ledger.score(agent_did)\n"
+    "snapshot = ledger.snapshot(registry_signer, agent_did)\n"
+    "received_at = datetime.now(timezone.utc)\n"
+    "predicates = [{'path': 'composite', 'op': '>=', 'value': 1}]\n"
+    "proof = build_reputation_proof(registry_signer, agent_did, score, "
+    "predicates=predicates, audience=verifier_did)\n"
+    "dispute = build_dispute(agent, receipt=state_receipt, reason='wrong')\n"
+    "resolution = build_dispute_resolution(arbiter_signer, dispute=dispute, upheld=True)\n"
+)
+
 #: text only that sample holds -> setup of its own, where the shared names differ.
 OWN_SETUP = {
+    "verify_inference_provenance(cred, agent)": _PARTY,
+    "log_operator = Signer.from_keypair(": _PARTY,
+    "resolver=identities.get": _REPUTATION,
+    'policy_for_stakes("high"), subject=agent_did, public_key=': _REPUTATION,
+    "verify_reputation_proof(proof, registry_signer": _REPUTATION,
     # The page runs `vouch init` alone first, and this program writes the policy itself.
     "you = sys.argv[1]": "import os\nos.remove('vouch-policy.json')\n",
     # The helper samples of the FAQ and the guide, with or without post_quantum=False (the default).
@@ -94,8 +161,9 @@ OWN_SETUP = {
         "grant = owner.delegate(action='read_file', target='files', resource='reports', "
         "to=AgentIdentity.load().did)"
     ),
-    "AuthorityEpochs({authority_did: authority_key})": (
-        "authority_key = authority.get_public_key_multikey()"
+    "AuthorityEpochs({authority_did: {": (
+        "authority_key = authority.get_public_key_multikey()\n"
+        "authority_mldsa_key = authority.public_key_mldsa_multikey()"
     ),
     "guard.revoke(": "from vouch import Guard\nguard = Guard('vouch-policy.json')",
     "sign_reasoned_action(": (
@@ -175,9 +243,11 @@ OWN_COMMANDS = {
 
 #: Values a page writes as a stand-in, and a real one to run the sample with.
 _KEY = "z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
+_MLDSA_KEY = multikey.encode_mldsa_public(bytes(1312))
 STAND_INS = {
     "did:key:z6Mk...": f"did:key:{_KEY}",
     "z6Mk...": _KEY,
+    '"u..."': repr(_MLDSA_KEY),
     # "Later, on a new device": a second key folder stands for it.
     "KeyManager().create_identity(recovered, password)": (
         "KeyManager('new-device').create_identity(recovered, password)"
@@ -203,7 +273,8 @@ class Sample:
     code: str
 
     def __str__(self) -> str:
-        return f"{self.file.split('/')[-1]}:{self.line}"
+        where = self.file if self.file.endswith(".md") else self.file.split("/")[-1]
+        return f"{where}:{self.line}"
 
 
 def _unescape(text: str) -> str:
@@ -235,11 +306,24 @@ def _in_file(name: str) -> List[Sample]:
     return found
 
 
+def _in_knowledge(name: str) -> List[Sample]:
+    path = REPO / name
+    found = []
+    for page in sorted(path.glob("*.md")) if path.is_dir() else [path]:
+        raw = page.read_text(encoding="utf-8")
+        for match in re.finditer(r"^```python\n(.*?)^```", raw, re.S | re.M):
+            if any(marker in match[1] for marker in SIGNED_RECORDS):
+                line = raw.count("\n", 0, match.start()) + 1
+                file = page.relative_to(REPO).as_posix()
+                found.append(Sample(file, line, page.stem, match[1]))
+    return found
+
+
 SAMPLES = [
     sample
     for name in FENCED + ["onboard/onboard-data.ts", "page.tsx", "blog/blog-data.ts"]
     for sample in _in_file(name)
-]
+] + [sample for name in KNOWLEDGE for sample in _in_knowledge(name)]
 
 
 def _tree(code: str) -> ast.Module:
@@ -360,6 +444,8 @@ def _need(sample: Sample) -> Optional[str]:
 
 @pytest.mark.parametrize("sample", SAMPLES, ids=str)
 def test_sample_runs(sample: Sample, tmp_path: Path) -> None:
+    """It ends well, and no record in it is refused for a signature or a key
+    that the sample left out."""
     for marker, fault in PENDING.items():
         if marker in sample.code:
             pytest.xfail(fault)
@@ -380,7 +466,7 @@ def test_sample_runs(sample: Sample, tmp_path: Path) -> None:
             result = _run(sample, code, tmp_path / str(number), prepared)
         except SyntaxError:
             continue
-        if result.returncode == 0:
+        if result.returncode == 0 and REFUSED not in result.stderr:
             return
         missing = re.search(
             r"No module named '(?!vouch['.])[\w.]+'|(?:needs|requires)[^\n]*: pip install"

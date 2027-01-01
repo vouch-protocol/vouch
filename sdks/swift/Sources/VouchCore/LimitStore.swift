@@ -366,15 +366,50 @@ enum Limits {
         return document.with("proof", try need(attached["proof"]))
     }
 
+    /// The signer's ML-DSA key pair (base64) for a record's second signature,
+    /// or nil with `postQuantum` false. A record is never signed with one key
+    /// unless the caller says so.
+    static func secondKey(_ signer: RecordSigner, postQuantum: Bool) throws -> (secret: String, publicKey: String)? {
+        guard postQuantum else { return nil }
+        let did = signer.did
+        guard let identity = signer as? AgentIdentity, !identity.heldElsewhere else {
+            throw VouchError.Core(
+                message: "the key of \(did) is held elsewhere, and a record is signed with both keys, "
+                    + "Ed25519 and ML-DSA. Pass postQuantum: false to sign with the Ed25519 key alone")
+        }
+        guard let keys = identity.mldsaKeys else {
+            throw VouchError.Core(
+                message: "\(did) holds no ML-DSA key, and a record is signed with both keys. Add one with "
+                    + "`vouch init --did \(did) --add-post-quantum-key`, then open it again with "
+                    + "AgentIdentity.load, or pass postQuantum: false to sign with the Ed25519 key alone")
+        }
+        return keys
+    }
+
+    /// `document` with both proofs of `signer`, or with the Ed25519 proof alone
+    /// when `postQuantum` is false.
+    static func signed(_ signer: RecordSigner, _ document: Json, now: Date?, postQuantum: Bool) throws -> Json {
+        guard let keys = try secondKey(signer, postQuantum: postQuantum),
+            let identity = signer as? AgentIdentity
+        else { return try signed(signer, document, now: now) }
+        guard document.members != nil, let secret = Data(base64Encoded: keys.secret),
+            let publicKey = Data(base64Encoded: keys.publicKey)
+        else { throw noStep }
+        // The same pair of key names the core gives an identity's two proofs.
+        let method = AgentIdentity.signerMethod(identity.did)
+        let base = method.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)[0]
+        return try JsonReader.read(
+            signDual(
+                credentialJson: document.text, ed25519Seed: identity.seedData, mldsaSecret: secret,
+                mldsaPublic: publicKey, ed25519Vm: method, mldsaVm: "\(base)#key-2",
+                created: Guard.protocolTime(now ?? Date())))
+    }
+
     /// The credential of a step that answered `prepared` and `signingInput`.
-    /// With `withMldsa`, the signer's ML-DSA proof beside the Ed25519 one
-    /// when it holds an ML-DSA key: the governor's records, checked under the
-    /// default rule that both proofs are there.
-    static func attach(_ signer: RecordSigner, _ step: Json, withMldsa: Bool = false) throws -> Json {
-        // An AgentIdentity holds its ML-DSA key pair here: the record then
-        // carries the ML-DSA proof beside the Ed25519 one. Another signer
-        // signs with Ed25519 alone.
-        let keys = withMldsa ? (signer as? AgentIdentity)?.mldsaKeys : nil
+    /// With `postQuantum`, the signer's ML-DSA proof goes beside the Ed25519
+    /// one, and a signer that cannot make it is refused.
+    static func attach(_ signer: RecordSigner, _ step: Json, postQuantum: Bool) throws -> Json {
+        let keys = try secondKey(signer, postQuantum: postQuantum)
         let request = Json.object(object([
             ("fn", .string("attach")), ("prepared", try need(step["prepared"])),
             ("publicKey", .string(signer.publicKey.base64EncodedString())),

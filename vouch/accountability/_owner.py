@@ -10,6 +10,9 @@ A did:key party holds its one key, so no other key signs for it. For any other
 party, which key may sign for it is the caller's to know: check each record
 with the key of the party it names. With no key for such a party the answer is
 ``key_required``, never a yes: a signature nobody checked proves nothing.
+
+A record may carry an ML-DSA proof beside its Ed25519 one, checked with the
+party's ML-DSA key (:mod:`vouch.crypto.record_proofs`).
 """
 
 from __future__ import annotations
@@ -17,7 +20,12 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from vouch.crypto import data_integrity
-from vouch.crypto.ed25519_check import raw_public_key
+from vouch.crypto.record_proofs import (
+    POST_QUANTUM_REASONS,
+    READ_ONE_SIGNATURE,
+    proofs_of,
+    record_problem,
+)
 
 
 def type_list(record: Any) -> List[Any]:
@@ -37,25 +45,19 @@ def issuer_of(credential: Any) -> Optional[str]:
 
 
 def names_party(record: Any, party: Any) -> bool:
-    """True when ``record`` carries one proof, made to assert it, that names a
-    key of ``party``."""
-    proof = record.get("proof") if isinstance(record, dict) else None
+    """True when each proof ``record`` carries was made to assert it, and names
+    a key of ``party``."""
+    proofs = proofs_of(record)
     return (
-        isinstance(proof, dict)
-        and proof.get("proofPurpose") == "assertionMethod"
+        bool(proofs)
         and isinstance(party, str)
-        and data_integrity.proof_names_issuer(proof, party)
+        and all(
+            isinstance(proof, dict)
+            and proof.get("proofPurpose") == "assertionMethod"
+            and data_integrity.proof_names_issuer(proof, party)
+            for proof in proofs
+        )
     )
-
-
-def signs_for(party: Any, key: Any) -> bool:
-    """True when ``key`` may sign for ``party``. A did:key holds its one key,
-    so no other key signs for it. The key of any other DID is the caller's to
-    know."""
-    if not holds_own_key(party):
-        return isinstance(party, str)
-    held = _resolved(party)
-    return held is not None and raw_public_key(held) == raw_public_key(key)
 
 
 # A proof that cannot be checked: a malformed proof or document, or a value
@@ -63,35 +65,40 @@ def signs_for(party: Any, key: Any) -> bool:
 _UNCHECKABLE = (ValueError, TypeError, KeyError, AttributeError, RecursionError)
 
 
-def proof_problem(record: Dict[str, Any], party: Any, key: Any) -> Optional[str]:
-    """Why ``record`` is not one ``party`` signed with ``key``: None when it
-    is, else ``proof_malformed`` (no proof, or one that cannot be checked),
-    ``not_by_party`` (the proof names no key of the party) or ``proof_invalid``
-    (the key may not sign for the party, or the signature does not verify).
+def proof_problem(
+    record: Dict[str, Any],
+    party: Any,
+    key: Any,
+    *,
+    mldsa_public_key: Any = None,
+    require_post_quantum: bool = True,
+    option: str = READ_ONE_SIGNATURE,
+) -> Optional[str]:
+    """Why ``record`` is not one ``party`` signed with ``key`` (Ed25519) and
+    ``mldsa_public_key``: None when it is, else ``proof_malformed`` (no proof,
+    or one that cannot be checked), ``not_by_party`` (a proof names no key of
+    the party), ``proof_invalid`` (a key may not sign for the party, or a
+    signature does not verify), ``post_quantum_required`` or
+    ``mldsa_key_missing``.
 
-    For a party that is not a did:key, the key is the caller's to know: check
-    each record with the key of the party it names."""
-    if not isinstance(record.get("proof"), dict):
+    For a party that is not a did:key, the keys are the caller's to know: check
+    each record with the keys of the party it names. ``option`` is how the
+    caller reads a record with one signature, for the log."""
+    if not all(isinstance(p, dict) for p in proofs_of(record) or [None]):
         return "proof_malformed"
-    if not names_party(record, party):
-        return "not_by_party"
     if key is None:
-        return "proof_invalid"
-    try:
-        if not signs_for(party, key):
-            return "proof_invalid"
-        return None if data_integrity.verify_proof(record, key) else "proof_invalid"
-    except _UNCHECKABLE:
-        return "proof_malformed"
-
-
-def proof_holds(record: Dict[str, Any], key: Any) -> bool:
-    """True when the record's proof verifies under ``key``; a record that
-    cannot be checked does not."""
-    try:
-        return data_integrity.verify_proof(record, key)
-    except _UNCHECKABLE:
-        return False
+        return "proof_invalid" if names_party(record, party) else "not_by_party"
+    problem = record_problem(
+        record,
+        party,
+        key,
+        mldsa_public_key=mldsa_public_key,
+        require_post_quantum=require_post_quantum,
+        option=option,
+    )
+    if problem is None or problem == "proof_invalid" or problem in POST_QUANTUM_REASONS:
+        return problem
+    return "not_by_party" if problem == "proof_not_by_party" else "proof_malformed"
 
 
 KEY_REQUIRED = "key_required"
@@ -103,13 +110,20 @@ def holds_own_key(party: Any) -> bool:
 
 
 def _well_formed(record: Dict[str, Any]) -> bool:
-    """True when the record's proof has the form of an eddsa-jcs-2022 proof
-    made for this record. Says nothing of who signed it."""
-    proof = record.get("proof") if isinstance(record, dict) else None
+    """True when the record's proofs have the form of proofs made for this
+    record: one ``eddsa-jcs-2022`` proof, with at most ML-DSA proofs beside
+    it. Says nothing of who signed it."""
+    proofs = proofs_of(record)
+    first = [p for p in proofs if p.get("cryptosuite") == data_integrity.CRYPTOSUITE_ID]
+    if len(first) != 1 or not all(
+        str(p.get("cryptosuite")).startswith("mldsa") and isinstance(p.get("proofValue"), str)
+        for p in proofs
+        if p is not first[0]
+    ):
+        return False
+    proof = first[0]
     if (
-        not isinstance(proof, dict)
-        or proof.get("type") != "DataIntegrityProof"
-        or proof.get("cryptosuite") != data_integrity.CRYPTOSUITE_ID
+        proof.get("type") != "DataIntegrityProof"
         or not isinstance(proof.get("created"), str)
         or not isinstance(proof.get("verificationMethod"), str)
     ):
@@ -123,19 +137,33 @@ def _well_formed(record: Dict[str, Any]) -> bool:
     return data_integrity.proof_context_matches(record, unsigned)
 
 
-def unkeyed_problem(record: Dict[str, Any], party: Any) -> Optional[str]:
-    """:func:`proof_problem` when the caller gives no key. A did:key holds its
-    key, so the proof is checked with it. For any other party nothing here can
+def unkeyed_problem(
+    record: Dict[str, Any],
+    party: Any,
+    *,
+    mldsa_public_key: Any = None,
+    require_post_quantum: bool = True,
+    option: str = READ_ONE_SIGNATURE,
+) -> Optional[str]:
+    """:func:`proof_problem` when the caller gives no Ed25519 key. A did:key
+    holds its key, so the proof is checked with it, and the ML-DSA proof beside
+    it with ``mldsa_public_key``. For any other party nothing here can
     check the signature, so the answer is never None: ``key_required`` when the
     proof is well formed (pass the party's key to check it), else one of the
     reasons of :func:`proof_problem`."""
-    if not isinstance(record.get("proof"), dict):
+    if holds_own_key(party):
+        return proof_problem(
+            record,
+            party,
+            _resolved(party),
+            mldsa_public_key=mldsa_public_key,
+            require_post_quantum=require_post_quantum,
+            option=option,
+        )
+    if not all(isinstance(p, dict) for p in proofs_of(record) or [None]):
         return "proof_malformed"
     if not names_party(record, party):
         return "not_by_party"
-    if holds_own_key(party):
-        held = _resolved(party)
-        return None if held is not None and proof_holds(record, held) else "proof_invalid"
     return KEY_REQUIRED if _well_formed(record) else "proof_invalid"
 
 

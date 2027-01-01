@@ -42,6 +42,13 @@ public sealed class NewBudget
 
     /// <summary>When it starts. Left out: now.</summary>
     public DateTimeOffset? Now { get; init; }
+
+    /// <summary>
+    /// Sign with both keys, Ed25519 and ML-DSA (true by default, new in 5.1.0). An issuer
+    /// with no ML-DSA key is refused: <c>vouch init --add-post-quantum-key</c> adds one.
+    /// False signs with the Ed25519 key alone.
+    /// </summary>
+    public bool PostQuantum { get; init; } = true;
 }
 
 /// <summary>One payment. Amounts are decimal text or a decimal, never a binary float.</summary>
@@ -104,14 +111,19 @@ public sealed class BudgetVerifier
     private readonly string _agentDid;
     private readonly string? _issuerDid;
     private readonly ILimitStore _store;
+    private readonly string? _mldsaPublicKey;
+    private readonly bool _requirePostQuantum;
 
     /// <summary>A verifier for one budget.</summary>
     /// <param name="credential">The budget credential, as JSON text.</param>
-    /// <param name="publicKey">The key of its issuer, as a Multikey or a JWK.</param>
+    /// <param name="publicKey">The Ed25519 key of its issuer, as a Multikey or a JWK.</param>
     /// <param name="agentDid">The agent that pays.</param>
     /// <param name="store">Where the totals are kept. Left out: the process's memory store.</param>
     /// <param name="issuerDid">The issuer whose key <paramref name="publicKey"/> is. Any other issuer is refused.</param>
-    public BudgetVerifier(string credential, string publicKey, string agentDid, ILimitStore? store = null, string? issuerDid = null)
+    /// <param name="mldsaPublicKey">The issuer's ML-DSA key, a "u" Multikey, from a place you trust (new in 5.1.0).</param>
+    /// <param name="requirePostQuantum">Ask for both signatures (true by default). False reads a budget with one signature, made with 5.0.0 or older (new in 5.1.0).</param>
+    public BudgetVerifier(string credential, string publicKey, string agentDid, ILimitStore? store = null, string? issuerDid = null,
+        string? mldsaPublicKey = null, bool requirePostQuantum = true)
     {
         if (issuerDid is { Length: 0 }) throw new ArgumentException("issuerDid must be a DID, or left out");
         _credential = credential;
@@ -119,12 +131,15 @@ public sealed class BudgetVerifier
         _agentDid = agentDid;
         _issuerDid = issuerDid;
         _store = LimitRules.StoreOrShared(store);
+        _mldsaPublicKey = mldsaPublicKey;
+        _requirePostQuantum = requirePostQuantum;
     }
 
     private JsonObject Run(string fn, JsonObject? payment, DateTimeOffset? now)
         => LimitRules.Run(_store, LimitRules.Request(
             ("fn", fn), ("credential", _credential), ("publicKey", _publicKey), ("agentDid", _agentDid),
-            ("issuerDid", _issuerDid), ("now", LimitRules.Now(now)), ("payment", payment)));
+            ("issuerDid", _issuerDid), ("now", LimitRules.Now(now)), ("payment", payment),
+            ("mldsaPublicKey", _mldsaPublicKey), ("requirePostQuantum", JsonValue.Create(_requirePostQuantum))));
 
     private BudgetVerdict Verdict(string fn, Payment p)
         => new(Run(fn, LimitRules.Request(("amount", p.Amount), ("counterparty", p.Counterparty),
@@ -154,8 +169,9 @@ public sealed class BudgetVerifier
 /// <summary>Make a budget credential, and check an outside mandate against one (new in 5.0.0).</summary>
 public static class Budgets
 {
-    /// <summary>A budget credential signed by the principal that grants it, as JSON text.</summary>
-    /// <exception cref="VouchException">The budget cannot be made.</exception>
+    /// <summary>A budget credential signed by the principal that grants it, as JSON text. It carries two
+    /// signatures unless <see cref="NewBudget.PostQuantum"/> is false.</summary>
+    /// <exception cref="VouchException">The budget cannot be made, or the issuer cannot make both signatures.</exception>
     public static string BuildBudgetCredential(AgentIdentity issuer, NewBudget budget)
     {
         DateTimeOffset now = budget.Now ?? DateTimeOffset.UtcNow;
@@ -173,7 +189,7 @@ public static class Budgets
             ("scope", budget.Scope is null ? null : LimitRules.Texts(budget.Scope)),
             ("validSeconds", budget.ValidSeconds is long seconds ? JsonValue.Create(seconds) : null),
             ("now", LimitRules.Time(now))));
-        return LimitRules.Json(LimitRules.WithProof(issuer, LimitRules.Obj(answer["credential"]), now))!;
+        return LimitRules.Json(LimitRules.SignRecord(issuer, LimitRules.Obj(answer["credential"]), now, budget.PostQuantum))!;
     }
 
     /// <summary>
@@ -182,12 +198,17 @@ public static class Budgets
     /// </summary>
     /// <param name="credential">The budget credential, as JSON text.</param>
     /// <param name="mandate">The mandate as JSON text: <c>amount</c>, <c>currency</c> and optionally <c>payee</c>. Write amounts as text so they stay exact.</param>
+    /// <param name="budgetPublicKey">The Ed25519 key of the budget's issuer.</param>
+    /// <param name="budgetMldsaPublicKey">Its ML-DSA key, a "u" Multikey (new in 5.1.0).</param>
+    /// <param name="requirePostQuantum">False reads a budget with one signature, made with 5.0.0 or older (new in 5.1.0).</param>
     public static BudgetVerdict VerifyMandateWithinBudget(string credential, string mandate, string budgetPublicKey,
-        string agentDid, DateTimeOffset? now = null, string? scope = null)
+        string agentDid, DateTimeOffset? now = null, string? scope = null, string? budgetMldsaPublicKey = null,
+        bool requirePostQuantum = true)
     {
         JsonObject request = LimitRules.Request(
             ("fn", "budget.mandate"), ("credential", credential), ("publicKey", budgetPublicKey),
-            ("agentDid", agentDid), ("now", LimitRules.Now(now)), ("scope", scope));
+            ("agentDid", agentDid), ("now", LimitRules.Now(now)), ("scope", scope),
+            ("mldsaPublicKey", budgetMldsaPublicKey), ("requirePostQuantum", JsonValue.Create(requirePostQuantum)));
         // A mandate that cannot be read goes in as nothing, and the core refuses it.
         request["mandate"] = TrustNative.Read(mandate) as JsonObject;
         return new BudgetVerdict(LimitRules.Ask(request));

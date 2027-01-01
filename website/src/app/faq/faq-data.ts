@@ -1982,10 +1982,35 @@ From 5.1.0 (TypeScript SDK 6.1.0), a lead's tools, \`call\` and \`delegate\` sig
         helpLinks: [{ label: 'Job cards and post-quantum', href: '/help/#hybrid-pq' }],
       },
       {
-        q: 'Which messages stay Ed25519?',
-        a: `Count answers, freezes, live passes, vitals answers and sidecar heartbeats.
+        q: 'Do audit exports, budgets and receipts carry two signatures?',
+        a: `Yes, by default, in every language. Each record carries an Ed25519 signature and an ML-DSA one, and a check needs both:
 
-They last seconds and are checked within seconds. Post-quantum signatures protect records that must stay trustworthy for years.`,
+\`\`\`python
+from vouch import Signer, generate_identity
+from vouch.accountability.audit_trail import AuditTrail, signed_export, verify_export
+
+signer = Signer.from_keypair(generate_identity(domain="agent.example.com"))
+trail = AuditTrail()
+trail.append("read", actor=signer.get_did(), resource="customers/7", decision="allow")
+
+export = signed_export(trail, signer)
+ok, reasons = verify_export(export, signer)
+print(ok)  # True
+\`\`\`
+
+To check someone else's record, give their two public keys, for example \`verify_export(export, their_key, mldsa_public_key=their_mldsa_key)\`. They print both with \`vouch whoami\`. If signing says that your signer has no ML-DSA key, run \`vouch init --add-post-quantum-key\`, or sign with \`post_quantum=False\`.`,
+        helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
+      },
+      {
+        q: 'Can I still read a record made with an older version?',
+        a: `Yes. Most of them have one signature, so say that you accept that: \`verify_export(old_export, their_key, require_post_quantum=False)\`. On the command line, use \`vouch history --no-require-post-quantum\` or \`vouch attribute verify --no-require-post-quantum\`. For a signed picture, use \`vouch media verify photo.jpg --no-require-post-quantum\`. For the job logs of your own vitals service, start it once with \`vouch vitals --no-require-post-quantum-logs\`, and it signs them again with both. A service that signs new records can keep the default for those.`,
+        helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
+      },
+      {
+        q: 'Which messages stay Ed25519?',
+        a: `Count answers, live passes, vitals answers and sidecar heartbeats. They last seconds and are checked within seconds. Post-quantum signatures protect records that must stay trustworthy for years.
+
+The entries of a did:webvh log stay Ed25519 too, because the did:webvh standard allows only that there. The DID document inside the log can list your ML-DSA key, so your credentials still carry both signatures.`,
         helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
       },
       {
@@ -2738,7 +2763,7 @@ It prints the grade and how to raise it. The [Agent Trust Index](/help/#agent-tr
       },
       {
         q: 'Can I sign a photo or a sound and see if it changed?',
-        a: `Yes. After \`pip install "vouch-protocol[media]"\`, \`vouch media sign\` signs a picture and \`vouch media verify\` checks it, so a changed picture fails. The signature goes in a small file next to the picture, so keep the two together. Python can also write C2PA Content Credentials, the industry label for where a picture came from. For sound, a watermark shows that it was marked, and a signed record says who made it.`,
+        a: `Yes. After \`pip install "vouch-protocol[media]"\`, \`vouch media sign\` signs a picture and \`vouch media verify\` checks it, so a changed picture fails. The signature goes in a small file next to the picture, so keep the two together. The file has two signatures, so send people your second key as well: \`vouch whoami --mldsa-key\` prints it, and \`vouch media sign\` shows the command they run. Python can also write C2PA Content Credentials, the industry label for where a picture came from. For sound, a watermark shows that it was marked, and a signed record says who made it.`,
         helpLinks: [{ label: 'Signed media', href: '/help/#signed-media' }],
       },
       {

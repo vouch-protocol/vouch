@@ -46,6 +46,11 @@ public class LimitReputationTests
         foreach (JsonElement one in LimitShared.Vector("reputation").GetProperty("cases").EnumerateArray())
         {
             var request = (JsonObject)JsonNode.Parse(one.GetProperty("request").GetRawText())!;
+            // The vectors hold records with one signature.
+            string fn = (string)request["fn"]!;
+            if (fn is "reputation.verify" or "reputation.admit" or "reputation.score"
+                || (fn == "reputation.evaluate" && request.ContainsKey("snapshot")))
+                request.TryAdd("requirePostQuantum", false);
             string name = one.GetProperty("name").GetString()!;
             JsonElement want = one.GetProperty("expect");
             JsonObject got;
@@ -89,10 +94,12 @@ public class LimitReputationTests
         AgentIdentity bank = AgentIdentity.Create();
         AgentIdentity arbiter = AgentIdentity.Create();
         const string agent = "did:web:agent.example";
-        var ledger = new ReputationLedger(did => did == bank.Did ? LimitShared.Key(bank) : null);
+        string banks = LimitShared.MldsaKey(bank), arbiters = LimitShared.MldsaKey(arbiter);
+        var ledger = new ReputationLedger(did => did == bank.Did ? LimitShared.Key(bank) : null,
+            did => did == bank.Did ? banks : null);
         string receipt = Reputation.BuildStateReceipt(bank, agent, "i-1", "pay", "success", true);
-        Assert.True(Reputation.VerifyStateReceipt(receipt, LimitShared.Key(bank)).Allowed);
-        Assert.False(Reputation.VerifyStateReceipt(receipt, LimitShared.Key(arbiter)).Allowed);
+        Assert.True(Reputation.VerifyStateReceipt(receipt, LimitShared.Key(bank), banks).Allowed);
+        Assert.False(Reputation.VerifyStateReceipt(receipt, LimitShared.Key(arbiter), banks).Allowed);
         Assert.True(ledger.Append(receipt));
         Assert.False(ledger.Append(receipt));
         Assert.Throws<LimitRefusedException>(() => ledger.Append(receipt.Replace("i-1", "i-2")));
@@ -100,23 +107,23 @@ public class LimitReputationTests
         Assert.NotNull(ledger.Root(agent));
 
         string snapshot = ledger.Snapshot(bank, agent, 600);
-        RecordCheck check = Reputation.VerifyReputationCredential(snapshot, LimitShared.Key(bank), agent);
+        RecordCheck check = Reputation.VerifyReputationCredential(snapshot, LimitShared.Key(bank), agent, mldsaPublicKey: banks);
         Assert.True(check.Allowed, string.Join(",", check.Reasons));
-        Assert.True(Reputation.EvaluateReputation(snapshot, LimitShared.Key(bank), new ReputationPolicy(1), agent).Allowed);
+        Assert.True(Reputation.EvaluateReputation(snapshot, LimitShared.Key(bank), new ReputationPolicy(1), agent, mldsaPublicKey: banks).Allowed);
         Assert.False(Reputation.EvaluateReputation(snapshot, LimitShared.Key(bank),
-            new ReputationPolicy(1, new Dictionary<string, double> { ["safety"] = 90 }), agent).Allowed);
+            new ReputationPolicy(1, new Dictionary<string, double> { ["safety"] = 90 }), agent, mldsaPublicKey: banks).Allowed);
 
         string dispute = Reputation.BuildDispute(arbiter, receipt, "not me");
-        Assert.True(Reputation.VerifyDispute(dispute, LimitShared.Key(arbiter)).Allowed);
+        Assert.True(Reputation.VerifyDispute(dispute, LimitShared.Key(arbiter), arbiters).Allowed);
         string resolution = Reputation.BuildDisputeResolution(arbiter, dispute, true);
-        Assert.Throws<LimitRefusedException>(() => ledger.ApplyResolution(resolution, LimitShared.Key(bank)));
-        Assert.True(ledger.ApplyResolution(resolution, LimitShared.Key(arbiter)));
+        Assert.Throws<LimitRefusedException>(() => ledger.ApplyResolution(resolution, LimitShared.Key(bank), banks));
+        Assert.True(ledger.ApplyResolution(resolution, LimitShared.Key(arbiter), arbiters));
         Assert.Equal(0, ledger.Count(agent));
         Assert.Contains(Reputation.ReceiptDigest(receipt), resolution);
 
         string proof = Reputation.BuildReputationProof(bank, agent, """{"composite":80,"dimensions":{}}""",
             """[{"path":"composite","op":">=","value":70}]""", validSeconds: 600);
-        RecordCheck shown = Reputation.VerifyReputationProof(proof, LimitShared.Key(bank), agent);
+        RecordCheck shown = Reputation.VerifyReputationProof(proof, LimitShared.Key(bank), agent, mldsaPublicKey: banks);
         Assert.True(shown.Allowed, string.Join(",", shown.Reasons));
     }
 
@@ -128,7 +135,13 @@ public class LimitReputationTests
         AgentIdentity arbiter = AgentIdentity.Create();
         const string agent = "did:web:agent.example";
         var keys = new Dictionary<string, string> { [bank.Did] = LimitShared.Key(bank), [shop.Did] = LimitShared.Key(shop) };
-        var ledger = new ReputationLedger(did => keys.TryGetValue(did, out string? key) ? key : null);
+        var mldsaKeys = new Dictionary<string, string>
+        {
+            [bank.Did] = LimitShared.MldsaKey(bank),
+            [shop.Did] = LimitShared.MldsaKey(shop),
+        };
+        var ledger = new ReputationLedger(did => keys.TryGetValue(did, out string? key) ? key : null,
+            did => mldsaKeys.TryGetValue(did, out string? key) ? key : null);
         string original = Reputation.BuildStateReceipt(bank, agent, "i-1", "pay", "failure");
         string resolution = Reputation.BuildDisputeResolution(arbiter,
             Reputation.BuildDispute(arbiter, original, "not so"), true);
@@ -137,7 +150,7 @@ public class LimitReputationTests
         foreach (string one in new[] { again, Reputation.BuildStateReceipt(bank, agent, "i-2", "pay", "failure"),
                      Reputation.BuildStateReceipt(shop, agent, "i-1", "pay", "failure") })
             Assert.True(ledger.Append(one));
-        Assert.False(ledger.ApplyResolution(resolution, LimitShared.Key(arbiter)));
+        Assert.False(ledger.ApplyResolution(resolution, LimitShared.Key(arbiter), LimitShared.MldsaKey(arbiter)));
         // Another receipt from the same issuer, and the other issuer's about the same interaction, still count.
         Assert.Equal(2, ledger.Count(agent));
         Assert.Equal("""[{"index":0,"reason":"reputation_receipt_excluded"}]""",

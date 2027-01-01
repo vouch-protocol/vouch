@@ -342,7 +342,12 @@ def decide(name: str, reg, permit, **extra) -> None:
     def run():
         log = given.get("log")
         if log is not None:
-            log = o.TrustedLog(public_key=log["publicKey"], log_id=log["logId"], head=log["head"])
+            log = o.TrustedLog(
+                public_key=log["publicKey"],
+                log_id=log["logId"],
+                head=log["head"],
+                require_post_quantum=False,
+            )
         seen = given.get("firstSeen")
         options = {}
         if "minWindowSeconds" in given:

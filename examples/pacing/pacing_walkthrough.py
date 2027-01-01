@@ -17,7 +17,7 @@ from vouch.profiles.pacing import TrustedLog
 def party(domain):
     """A fresh key pair and a Signer for one participant."""
     keypair = generate_identity(domain=domain)
-    return keypair, Signer(private_key=keypair.private_key_jwk, did=keypair.did)
+    return keypair, Signer.from_keypair(keypair)
 
 
 def digest(data):
@@ -59,7 +59,12 @@ class SharedLog:
         return sign_tree_head(self.signer, self.log, log_id=self.log_id)
 
     def trusted(self, head):
-        return TrustedLog(public_key=self.keypair.public_key_jwk, log_id=self.log_id, head=head)
+        return TrustedLog(
+            public_key=self.keypair.public_key_jwk,
+            mldsa_public_key=self.signer.public_key_mldsa_multikey(),
+            log_id=self.log_id,
+            head=head,
+        )
 
 
 shared = SharedLog()

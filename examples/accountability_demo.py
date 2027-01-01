@@ -24,10 +24,10 @@ from vouch.accountability.outcomes import (
 def main() -> None:
     # Two independent parties: the agent making the call, and a neutral settler.
     agent_kp = generate_identity(domain="agent.example.com")
-    agent = Signer(private_key=agent_kp.private_key_jwk, did=agent_kp.did)
+    agent = Signer.from_keypair(agent_kp)
 
     settler_kp = generate_identity(domain="settler.example.com")
-    settler = Signer(private_key=settler_kp.private_key_jwk, did=settler_kp.did)
+    settler = Signer.from_keypair(settler_kp)
 
     committed_at = datetime.now(timezone.utc)
 
@@ -50,7 +50,10 @@ def main() -> None:
         valid_from=committed_at,
     )
 
-    ok, _ = verify_commitment(commitment, agent_kp.public_key_jwk)
+    # Each signer holds two keys, and the verifier needs both of them.
+    agent_ml_key = agent.public_key_mldsa_multikey()
+    settler_ml_key = settler.public_key_mldsa_multikey()
+    ok, _ = verify_commitment(commitment, agent_kp.public_key_jwk, mldsa_public_key=agent_ml_key)
     print("commitment id:        ", commitment["id"])
     print("verdict published?    ", "claim" in commitment["credentialSubject"])  # False
     print("digest:               ", commitment["credentialSubject"]["commitment"]["digest"])
@@ -80,6 +83,8 @@ def main() -> None:
         settler_kp.public_key_jwk,
         commitment=commitment,
         committer_public_key=agent_kp.public_key_jwk,
+        mldsa_public_key=settler_ml_key,
+        committer_mldsa_public_key=agent_ml_key,
     )
     print("\nrevealed verdict:     ", subject["reveal"]["claim"])
     print("outcome correct?      ", subject["outcome"]["matchesCommitment"])
@@ -99,6 +104,8 @@ def main() -> None:
         settler_kp.public_key_jwk,
         commitment=commitment,
         committer_public_key=agent_kp.public_key_jwk,
+        mldsa_public_key=settler_ml_key,
+        committer_mldsa_public_key=agent_ml_key,
     )
     print("backdated settlement: ", "rejected" if not ok_bad else "ACCEPTED (bug)")
 

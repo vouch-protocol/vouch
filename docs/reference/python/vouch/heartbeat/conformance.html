@@ -173,7 +173,7 @@ can be consumed by aggregated reputation.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">build_conformance_receipt</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">subject</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">surface</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">criteria</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">result</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">private_key</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">observed_at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">build_conformance_receipt</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">subject</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">surface</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">criteria</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">result</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">private_key</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">observed_at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa_keypair</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -198,6 +198,9 @@ prober signed it and replay the observation history.</p>
 <li><strong>private_key:</strong>  The prober's Ed25519 key as a JWK JSON string.</li>
 <li><strong>did:</strong>  The prober authority's DID (the receipt issuer).</li>
 <li><strong>observed_at:</strong>  Observation time (defaults to now, UTC).</li>
+<li><strong>mldsa_keypair:</strong>  The prober's ML-DSA key as raw (public, secret) bytes,
+as <code>KeyPair.mldsa_keypair()</code> gives it.</li>
+<li><strong>post_quantum:</strong>  False signs with the Ed25519 key alone.</li>
 </ul>
 
 <h6 id="returns">Returns:</h6>
@@ -210,7 +213,8 @@ prober signed it and replay the observation history.</p>
 
 <ul>
 <li><strong>LivenessError:</strong>  if a required field is missing or <code>result</code> is not
-<code>"pass"</code> or <code>"fail"</code>.</li>
+<code>"pass"</code> or <code>"fail"</code>, or no ML-DSA key is given and
+<code>post_quantum</code> is True.</li>
 </ul>
 </div>
 
@@ -220,7 +224,7 @@ prober signed it and replay the observation history.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_conformance_receipt</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">receipt</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>:</span></span>
+        <span class="name">verify_conformance_receipt</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">receipt</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>:</span></span>
 
         
     </div>
@@ -241,6 +245,11 @@ the subject is an empty dict when verification fails.</p>
 <li><strong>receipt:</strong>  A ConformanceReceipt credential dict.</li>
 <li><strong>public_key:</strong>  The prober's public key as a Multikey, JWK string, JWK dict,
 or <code>Ed25519PublicKey</code>.</li>
+<li><strong>mldsa_public_key:</strong>  The prober's ML-DSA key (raw bytes or a "u" Multikey),
+pinned or from its DID document. The receipt must carry both
+proofs.</li>
+<li><strong>require_post_quantum:</strong>  Both proofs are needed. False checks the
+Ed25519 one alone, for a record made with an older version.</li>
 </ul>
 
 <h6 id="returns">Returns:</h6>
@@ -256,7 +265,7 @@ or <code>Ed25519PublicKey</code>.</li>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">last_conformant</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">receipts</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">prober_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">holder</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">at_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">30</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span>:</span></span>
+        <span class="name">last_conformant</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">receipts</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">prober_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">holder</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">at_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">prober_mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -266,9 +275,10 @@ or <code>Ed25519PublicKey</code>.</li>
 
 <p>Only receipts that verify with <code>prober_public_key</code>, name <code>holder</code> as
 their subject, and were observed no later than <code>at_time</code> (default now)
-plus <code>clock_skew_seconds</code> count. Returns None when no such passing
-receipt is present. (A datetime holds microseconds; the comparisons
-behind it use the full fraction.)</p>
+plus <code>clock_skew_seconds</code> count. <code>prober_mldsa_public_key</code> and
+<code>require_post_quantum</code> are those of <code><a href="#verify_conformance_receipt">verify_conformance_receipt()</a></code>.
+Returns None when no such passing receipt is present. (A datetime holds
+microseconds; the comparisons behind it use the full fraction.)</p>
 
 <h6 id="raises">Raises:</h6>
 
@@ -283,7 +293,7 @@ behind it use the full fraction.)</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">consumable_trust</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">receipts</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">at_time</span><span class="p">:</span> <span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span>,</span><span class="param">	<span class="n">prober_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">holder</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">half_life_days</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">30.0</span>,</span><span class="param">	<span class="n">baseline</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">100.0</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">30</span></span><span class="return-annotation">) -> <span class="nb">float</span>:</span></span>
+        <span class="name">consumable_trust</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">receipts</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">at_time</span><span class="p">:</span> <span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span>,</span><span class="param">	<span class="n">prober_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">holder</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">half_life_days</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">30.0</span>,</span><span class="param">	<span class="n">baseline</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">100.0</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">prober_mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="nb">float</span>:</span></span>
 
         
     </div>
@@ -315,6 +325,9 @@ than an asserted score.</p>
 <li><strong>half_life_days:</strong>  The decay half-life in days (default 30).</li>
 <li><strong>baseline:</strong>  The trust value at zero elapsed time (default 100).</li>
 <li><strong>clock_skew_seconds:</strong>  Tolerance for receipts dated just after <code>at_time</code>.</li>
+<li><strong>prober_mldsa_public_key:</strong>  The prober's ML-DSA key. A receipt then
+counts only with both proofs.</li>
+<li><strong>require_post_quantum:</strong>  As in <code><a href="#verify_conformance_receipt">verify_conformance_receipt()</a></code>.</li>
 </ul>
 
 <h6 id="returns">Returns:</h6>
@@ -339,7 +352,7 @@ negative, or <code>holder</code> / <code>prober_public_key</code> is missing.</l
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">should_revoke</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">receipts</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">at_time</span><span class="p">:</span> <span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span>,</span><span class="param">	<span class="n">lapse_threshold_days</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">prober_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">holder</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">30</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+        <span class="name">should_revoke</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">receipts</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">at_time</span><span class="p">:</span> <span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span>,</span><span class="param">	<span class="n">lapse_threshold_days</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">prober_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">holder</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">prober_mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
 
         
     </div>
@@ -364,6 +377,9 @@ passing observation before the credential is considered lapsed.</li>
 <li><strong>prober_public_key:</strong>  The prober's public key.</li>
 <li><strong>holder:</strong>  The holder DID whose receipts count.</li>
 <li><strong>clock_skew_seconds:</strong>  Tolerance for receipts dated just after <code>at_time</code>.</li>
+<li><strong>prober_mldsa_public_key:</strong>  The prober's ML-DSA key. A receipt then
+counts only with both proofs.</li>
+<li><strong>require_post_quantum:</strong>  As in <code><a href="#verify_conformance_receipt">verify_conformance_receipt()</a></code>.</li>
 </ul>
 
 <h6 id="returns">Returns:</h6>

@@ -302,7 +302,10 @@ def _rounds() -> None:
             log = given.get("log")
             if log is not None:
                 log = o.TrustedLog(
-                    public_key=log["publicKey"], log_id=log["logId"], head=log["head"]
+                    public_key=log["publicKey"],
+                    log_id=log["logId"],
+                    head=log["head"],
+                    require_post_quantum=False,
                 )
             return state_json(
                 d.collect_round(
@@ -324,6 +327,7 @@ def _rounds() -> None:
     collect("one never opened", [a, b], [ra])
     collect("nobody", [], [])
     collect("committed twice", [a, commitment(ALICE, 4.0, 3, number=4), b], [ra, rb])
+
     # A float RFC 8785 writes in full digits still gives each commitment its own key.
     def wide(value, index, number):
         made = commitment(ALICE, value, index, number=number)

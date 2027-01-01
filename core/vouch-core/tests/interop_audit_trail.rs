@@ -5,7 +5,9 @@
 
 #![cfg(feature = "std")]
 
+mod common;
 use base64::{engine::general_purpose::STANDARD, Engine};
+use common::ed25519_only;
 use serde_json::{json, Value};
 use vouch_core::accountability_json::rules_json_text;
 use vouch_core::audit_trail::{self, ChainState, LineProblem, NewEntry, GENESIS_HASH};
@@ -27,7 +29,7 @@ const PYTHON_HEAD: &str = "b48b3a6af47f137114387b352d6c11979cf6759ec649f7c32c3bf
 // ---------------------------------------------------------------------------
 
 fn call(request: Value) -> Result<Value, String> {
-    rules_json_text(request.to_string()).map_err(|e| e.to_string())
+    rules_json_text(ed25519_only(&request).to_string()).map_err(|e| e.to_string())
 }
 
 fn answer(request: Value) -> Value {
@@ -624,16 +626,17 @@ fn a_head_that_is_not_a_head() {
         count: 2,
         head: states[2]["head"].as_str().unwrap().into(),
     };
+    let one = vouch_core::record_proof::SecondProof::Skipped.with_key(None);
     assert_eq!(
-        audit_trail::check_head(&head, &keeper.pair.public_key()),
+        audit_trail::check_head_with(&head, &keeper.pair.public_key(), one),
         Ok(want)
     );
     assert_eq!(
-        audit_trail::check_head(&head, &[1u8; 31]),
+        audit_trail::check_head_with(&head, &[1u8; 31], one),
         Err(vec!["head_proof_invalid".to_string()])
     );
     assert_eq!(
-        audit_trail::check_head("{}", &keeper.pair.public_key()),
+        audit_trail::check_head_with("{}", &keeper.pair.public_key(), one),
         Err(vec!["head_malformed".to_string()])
     );
 }

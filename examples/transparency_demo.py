@@ -21,7 +21,12 @@ from vouch.accountability.transparency import (
 
 def main() -> None:
     log_kp = generate_identity(domain="log.example.com")
-    log_op = Signer(private_key=log_kp.private_key_jwk, did=log_kp.did)
+    log_op = Signer.from_keypair(log_kp)
+    # The log signs with two keys, and whoever checks it has both public keys.
+    log_keys = {
+        "log_public_key": log_kp.public_key_jwk,
+        "log_mldsa_public_key": log_op.public_key_mldsa_multikey(),
+    }
     LOG_ID = "https://log.example.com/actions"  # the name of this log; every tree head carries it
 
     log = TransparencyLog()
@@ -39,7 +44,7 @@ def main() -> None:
 
     # A verifier demands proof that a specific action is in the log.
     proof = log.inclusion_proof(0)
-    ok = check_inclusion(actions[0], 0, old_sth, proof, log_public_key=log_kp.public_key_jwk)
+    ok = check_inclusion(actions[0], 0, old_sth, proof, **log_keys)
     print("\nwire $5000 is in the log?    ", "yes" if ok is None else f"no ({ok})")
 
     # An action that was never submitted cannot be proven in.
@@ -48,7 +53,7 @@ def main() -> None:
         0,
         old_sth,
         proof,
-        log_public_key=log_kp.public_key_jwk,
+        **log_keys,
     )
     print("a never-logged action proves in?", "no ·", r)
 
@@ -57,7 +62,7 @@ def main() -> None:
         log.append(a)
     new_sth = sign_tree_head(log_op, log, log_id=LOG_ID)
     cproof = log.consistency_proof(3)
-    r = check_consistency(old_sth, new_sth, cproof, log_public_key=log_kp.public_key_jwk)
+    r = check_consistency(old_sth, new_sth, cproof, **log_keys)
     print("\nlog appended-only (no rewrite)?", "yes" if r is None else f"no ({r})")
 
     # Now the log tries to REWRITE history: rebuild with entry 0 changed.
@@ -68,9 +73,7 @@ def main() -> None:
     for a in actions[1:] + [{"agent": "did:web:agent-c", "action": "email", "target": "vendor"}]:
         forged.append(a)
     forged_sth = sign_tree_head(log_op, forged, log_id=LOG_ID)
-    r = check_consistency(
-        old_sth, forged_sth, forged.consistency_proof(3), log_public_key=log_kp.public_key_jwk
-    )
+    r = check_consistency(old_sth, forged_sth, forged.consistency_proof(3), **log_keys)
     print("log rewrote an old entry?      ", "detected ·", r)
 
     print(

@@ -8,8 +8,10 @@
 
 #![cfg(feature = "std")]
 
+mod common;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
+use common::ed25519_only;
 use serde_json::{json, Map, Value};
 use vouch_core::keys::Ed25519KeyPair;
 use vouch_core::reasoning_json::rules_json_text;
@@ -18,7 +20,7 @@ const NOW: &str = "2026-07-01T12:00:05Z";
 const START: &str = "2026-07-01T12:00:00Z";
 
 fn call(request: &Value) -> Result<Value, String> {
-    rules_json_text(request.to_string()).map_err(|e| e.to_string())
+    rules_json_text(ed25519_only(request).to_string()).map_err(|e| e.to_string())
 }
 
 fn pair(n: u8) -> Ed25519KeyPair {
