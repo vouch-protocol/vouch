@@ -423,9 +423,10 @@ export function canonicalize(json_str) {
  * @param {string | null | undefined} caller
  * @param {string} now_iso
  * @param {any} clock_skew_seconds
+ * @param {any | null} [require_post_quantum]
  * @returns {string}
  */
-export function checkAttachedAuthorityState(state_json, trusted_json, live_pass_json, caller, now_iso, clock_skew_seconds) {
+export function checkAttachedAuthorityState(state_json, trusted_json, live_pass_json, caller, now_iso, clock_skew_seconds, require_post_quantum) {
     let deferred7_0;
     let deferred7_1;
     try {
@@ -440,7 +441,7 @@ export function checkAttachedAuthorityState(state_json, trusted_json, live_pass_
         var len3 = WASM_VECTOR_LEN;
         const ptr4 = passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len4 = WASM_VECTOR_LEN;
-        wasm.checkAttachedAuthorityState(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, addHeapObject(clock_skew_seconds));
+        wasm.checkAttachedAuthorityState(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, addHeapObject(clock_skew_seconds), isLikeNone(require_post_quantum) ? 0 : addHeapObject(require_post_quantum));
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -9761,7 +9762,9 @@ export function rootOfTrustRules(request_json) {
 }
 
 /**
- * Build and sign an AuthorityState credential in one step (eddsa-jcs-2022).
+ * Build and sign an AuthorityState credential in one step, with the Ed25519
+ * seed and the ML-DSA key pair (base64). `postQuantum` false signs with the
+ * Ed25519 key alone.
  * @param {string} issuer_did
  * @param {string} credential_id
  * @param {number} authority_epoch
@@ -9772,11 +9775,14 @@ export function rootOfTrustRules(request_json) {
  * @param {string} seed_b64
  * @param {string} verification_method
  * @param {string} created
+ * @param {string | null} [mldsa_secret_b64]
+ * @param {string | null} [mldsa_public_b64]
+ * @param {boolean | null} [post_quantum]
  * @returns {string}
  */
-export function signAuthorityState(issuer_did, credential_id, authority_epoch, status, valid_from, valid_until, subject_did, seed_b64, verification_method, created) {
-    let deferred11_0;
-    let deferred11_1;
+export function signAuthorityState(issuer_did, credential_id, authority_epoch, status, valid_from, valid_until, subject_did, seed_b64, verification_method, created, mldsa_secret_b64, mldsa_public_b64, post_quantum) {
+    let deferred13_0;
+    let deferred13_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(issuer_did, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
@@ -9797,23 +9803,27 @@ export function signAuthorityState(issuer_did, credential_id, authority_epoch, s
         const len7 = WASM_VECTOR_LEN;
         const ptr8 = passStringToWasm0(created, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len8 = WASM_VECTOR_LEN;
-        wasm.signAuthorityState(retptr, ptr0, len0, ptr1, len1, authority_epoch, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6, ptr7, len7, ptr8, len8);
+        var ptr9 = isLikeNone(mldsa_secret_b64) ? 0 : passStringToWasm0(mldsa_secret_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len9 = WASM_VECTOR_LEN;
+        var ptr10 = isLikeNone(mldsa_public_b64) ? 0 : passStringToWasm0(mldsa_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len10 = WASM_VECTOR_LEN;
+        wasm.signAuthorityState(retptr, ptr0, len0, ptr1, len1, authority_epoch, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6, ptr7, len7, ptr8, len8, ptr9, len9, ptr10, len10, isLikeNone(post_quantum) ? 0xFFFFFF : post_quantum ? 1 : 0);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr10 = r0;
-        var len10 = r1;
+        var ptr12 = r0;
+        var len12 = r1;
         if (r3) {
-            ptr10 = 0; len10 = 0;
+            ptr12 = 0; len12 = 0;
             throw takeObject(r2);
         }
-        deferred11_0 = ptr10;
-        deferred11_1 = len10;
-        return getStringFromWasm0(ptr10, len10);
+        deferred13_0 = ptr12;
+        deferred13_1 = len12;
+        return getStringFromWasm0(ptr12, len12);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred11_0, deferred11_1, 1);
+        wasm.__wbindgen_export4(deferred13_0, deferred13_1, 1);
     }
 }
 
@@ -10328,17 +10338,22 @@ export function verify(credential_json, public_b64, now_iso, clock_skew_seconds)
 }
 
 /**
- * Verify an AuthorityState credential's proof and validity window.
+ * Verify an AuthorityState credential's proof and validity window. With
+ * `mldsaPublicKey`, the issuer's ML-DSA key as a "u" Multikey, it must carry
+ * both proofs. `requirePostQuantum` true always asks for both, and false
+ * checks the Ed25519 proof alone.
  * Returns {proofValid, timeValid, valid}.
  * @param {string} credential_json
  * @param {string} public_b64
  * @param {string} now_iso
  * @param {any} clock_skew_seconds
+ * @param {string | null} [mldsa_public_key]
+ * @param {any | null} [require_post_quantum]
  * @returns {string}
  */
-export function verifyAuthorityState(credential_json, public_b64, now_iso, clock_skew_seconds) {
-    let deferred5_0;
-    let deferred5_1;
+export function verifyAuthorityState(credential_json, public_b64, now_iso, clock_skew_seconds, mldsa_public_key, require_post_quantum) {
+    let deferred6_0;
+    let deferred6_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
@@ -10347,30 +10362,34 @@ export function verifyAuthorityState(credential_json, public_b64, now_iso, clock
         const len1 = WASM_VECTOR_LEN;
         const ptr2 = passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len2 = WASM_VECTOR_LEN;
-        wasm.verifyAuthorityState(retptr, ptr0, len0, ptr1, len1, ptr2, len2, addHeapObject(clock_skew_seconds));
+        var ptr3 = isLikeNone(mldsa_public_key) ? 0 : passStringToWasm0(mldsa_public_key, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len3 = WASM_VECTOR_LEN;
+        wasm.verifyAuthorityState(retptr, ptr0, len0, ptr1, len1, ptr2, len2, addHeapObject(clock_skew_seconds), ptr3, len3, isLikeNone(require_post_quantum) ? 0 : addHeapObject(require_post_quantum));
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr4 = r0;
-        var len4 = r1;
+        var ptr5 = r0;
+        var len5 = r1;
         if (r3) {
-            ptr4 = 0; len4 = 0;
+            ptr5 = 0; len5 = 0;
             throw takeObject(r2);
         }
-        deferred5_0 = ptr4;
-        deferred5_1 = len4;
-        return getStringFromWasm0(ptr4, len4);
+        deferred6_0 = ptr5;
+        deferred6_1 = len5;
+        return getStringFromWasm0(ptr5, len5);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred5_0, deferred5_1, 1);
+        wasm.__wbindgen_export4(deferred6_0, deferred6_1, 1);
     }
 }
 
 /**
  * Verify an AuthorityState under its own issuer's key. `trustedJson` is
  * {DID: base64 key, or null for a did:key} or a list of did:key DIDs, or
- * null; `publicB64` (or null) is a key taken on the caller's word, for which
+ * null. For an authority that signs with two keys, give {"ed25519": base64
+ * key or null, "mldsa": "u" Multikey} as its key, and both proofs are
+ * checked. `publicB64` (or null) is a key taken on the caller's word, for which
  * `issuerDid` names the issuer the state must name. With neither, only a
  * did:key issuer verifies, under its own key. Text with a key named twice is
  * refused. Returns {valid, passport} where passport is {issuerDid,
@@ -10381,11 +10400,13 @@ export function verifyAuthorityState(credential_json, public_b64, now_iso, clock
  * @param {string | null | undefined} issuer_did
  * @param {string} now_iso
  * @param {any} clock_skew_seconds
+ * @param {string | null} [mldsa_public_key]
+ * @param {any | null} [require_post_quantum]
  * @returns {string}
  */
-export function verifyAuthorityStateBound(credential_json, trusted_json, public_b64, issuer_did, now_iso, clock_skew_seconds) {
-    let deferred7_0;
-    let deferred7_1;
+export function verifyAuthorityStateBound(credential_json, trusted_json, public_b64, issuer_did, now_iso, clock_skew_seconds, mldsa_public_key, require_post_quantum) {
+    let deferred8_0;
+    let deferred8_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
@@ -10398,23 +10419,25 @@ export function verifyAuthorityStateBound(credential_json, trusted_json, public_
         var len3 = WASM_VECTOR_LEN;
         const ptr4 = passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len4 = WASM_VECTOR_LEN;
-        wasm.verifyAuthorityStateBound(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, addHeapObject(clock_skew_seconds));
+        var ptr5 = isLikeNone(mldsa_public_key) ? 0 : passStringToWasm0(mldsa_public_key, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len5 = WASM_VECTOR_LEN;
+        wasm.verifyAuthorityStateBound(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, addHeapObject(clock_skew_seconds), ptr5, len5, isLikeNone(require_post_quantum) ? 0 : addHeapObject(require_post_quantum));
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr6 = r0;
-        var len6 = r1;
+        var ptr7 = r0;
+        var len7 = r1;
         if (r3) {
-            ptr6 = 0; len6 = 0;
+            ptr7 = 0; len7 = 0;
             throw takeObject(r2);
         }
-        deferred7_0 = ptr6;
-        deferred7_1 = len6;
-        return getStringFromWasm0(ptr6, len6);
+        deferred8_0 = ptr7;
+        deferred8_1 = len7;
+        return getStringFromWasm0(ptr7, len7);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred7_0, deferred7_1, 1);
+        wasm.__wbindgen_export4(deferred8_0, deferred8_1, 1);
     }
 }
 
@@ -11067,7 +11090,7 @@ function __wbg_get_imports() {
             const ret = getObject(arg0).node;
             return addHeapObject(ret);
         },
-        __wbg_now_76bfe9db8f82fb0a: function() {
+        __wbg_now_8f16cc064c0bae75: function() {
             const ret = Date.now();
             return ret;
         },

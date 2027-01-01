@@ -33,6 +33,7 @@ from vouch.autosign import (
     to_wrap,
 )
 from vouch.autosign import sign_tools as _protect_callables
+from vouch._autogen_save import guard
 from vouch.integrations._toolclass import carried, put_on_tool, watch, watch_too
 from vouch.signer import ParentCredential
 
@@ -79,6 +80,15 @@ def _sign(tool: Any, original: Optional[Original], options: bool, given: Dict[st
             put_on_tool(tool, {**methods, **_CARRIED})
 
 
+def _autogen_not_saved() -> None:
+    """AutoGen's ``FunctionTool`` refuses to save a signed tool (see
+    :mod:`vouch._autogen_save`)."""
+    guard()
+
+
+_autogen_not_saved()
+
+
 def sign_tools(
     tools: Sequence[Any],
     *,
@@ -90,6 +100,7 @@ def sign_tools(
     objects (a signed copy comes back, under the tool's name). Takes ``parent_credential``,
     ``target``, ``resource``, ``on_signed`` and ``valid_seconds`` like
     :func:`vouch.autosign.signed`."""
+    _autogen_not_saved()  # autogen_core may be imported after this module
     action = signed_kwargs.pop("action", None)
     out: List[Any] = []
     for t in tools:

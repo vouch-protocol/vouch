@@ -7427,6 +7427,20 @@
       ]
     },
     {
+      "id": "cl-crewai-signed-tool-not-restored",
+      "source": "CHANGELOG.md",
+      "text": "Restoring it is now refused, with an error that says so.",
+      "tests": [
+        "tests/test_integration_tool_signing_keeps_framework.py::test_crewai_signed_tool_is_not_restored_from_a_checkpoint",
+        "tests/test_integration_tool_signing_keeps_framework.py::test_crewai_signed_tool_class_never_takes_the_name_of_its_class",
+        "tests/test_integration_tool_signing_keeps_framework.py::test_crewai_restore_during_signing_in_another_thread_is_refused",
+        "tests/test_integration_tool_signing_keeps_framework.py::test_crewai_signed_tool_is_refused_in_a_new_run"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-129-robotics-json-inputs-over-1-mib-or-with-a-list-o",
       "source": "CHANGELOG.md",
       "text": "Robotics JSON inputs over 1 MiB, or with a list over 10,000 items, are refused.",
@@ -7638,6 +7652,21 @@
       ],
       "languages": [
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-autogen-signed-tool-not-saved",
+      "source": "CHANGELOG.md",
+      "text": "So `dump_component()` now refuses and says why.",
+      "tests": [
+        "tests/test_integration_tool_signing_keeps_framework.py::test_autogen_signed_function_tool_is_not_saved",
+        "tests/test_integration_tool_signing_keeps_framework.py::test_autogen_tool_made_from_a_signed_function_is_not_saved",
+        "tests/test_integration_tool_signing_keeps_framework.py::test_autogen_shaped_signed_tool_is_not_saved",
+        "tests/test_integration_tool_signing_keeps_framework.py::test_autogen_subclasses_refuse_to_save_a_signed_tool",
+        "tests/test_integration_tool_signing_keeps_framework.py::test_autogen_refuses_without_the_integration_imported"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
