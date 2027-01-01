@@ -379,6 +379,11 @@ type GuardCall struct {
 	// then runs on a call that is otherwise allowed, before the credential is
 	// marked used: a decision it returns is the answer instead.
 	then func(allowed GuardDecision) *GuardDecision
+	// take runs last, on a call every other check let through, after the
+	// mark and the late checks: it takes what the call uses up, such as one
+	// of a task grant's calls, so a call refused earlier takes nothing. A
+	// decision it returns is the answer instead.
+	take func() *GuardDecision
 	// after is this call as other guards of the same tool let it through a
 	// moment ago, with this very credential, or nil. Only SignTools sets it.
 	after *checkedCall
@@ -1222,6 +1227,9 @@ func (g *Guard) decideCall(raw any, call GuardCall) GuardDecision {
 						return *d
 					}
 				}
+				if d, refused := g.takeLast(call, shown, passport); refused {
+					return d
+				}
 				if call.Amount == nil && call.AmountFunc == nil {
 					g.sayUncounted(call.Action, credential)
 				}
@@ -1279,11 +1287,31 @@ func (g *Guard) decideCall(raw any, call GuardCall) GuardDecision {
 		}
 	}
 
+	if d, refused := g.takeLast(call, shown, passport); refused {
+		return d
+	}
+
 	// 10. Allow.
 	if call.Amount == nil && call.AmountFunc == nil {
 		g.sayUncounted(call.Action, credential)
 	}
 	return GuardDecision{Allowed: true, Issuer: shown, RuleID: ruleID, Passport: passport}
+}
+
+// takeLast runs the call's take, when it has one, as the last step before the
+// yes. A trail that cannot take the entry refuses first, so it takes nothing.
+func (g *Guard) takeLast(call GuardCall, shown string, passport *CredentialPassport) (GuardDecision, bool) {
+	if call.take == nil {
+		return GuardDecision{}, false
+	}
+	if !g.auditReady() {
+		return g.auditNotReady(shown), true
+	}
+	if d := call.take(); d != nil {
+		d.Issuer, d.Passport = shown, passport
+		return *d, true
+	}
+	return GuardDecision{}, false
 }
 
 // markUsed marks the credential used in the replay store: the refusal when

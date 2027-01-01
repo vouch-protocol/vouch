@@ -337,6 +337,17 @@ public struct AgentIdentity {
         !text.contains("\0") && (try? Vouch.grantDigest(text)) != nil
     }
 
+    /// Caller text that goes into a request as one member: exactly one JSON
+    /// object, read strictly (no key named twice, nothing after it, no zero
+    /// byte), or an error naming the member.
+    static func objectPart(_ text: String, _ name: String) throws -> String {
+        let first = text.unicodeScalars.first { !" \t\r\n".unicodeScalars.contains($0) }
+        guard !text.unicodeScalars.contains("\u{0}"), first == "{",
+              (try? VouchCore.checkJsonNoDuplicates(text: text)) != nil
+        else { throw VouchError.Core(message: "\(name) must be a JSON object") }
+        return text
+    }
+
     /// True when a status list can go into a verify request: it is one JSON
     /// object (``isOneJsonObject(_:)``), and it still reads where it will sit in
     /// the request, two levels down, so a page too deep for the request is left

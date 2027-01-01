@@ -829,11 +829,33 @@ func JobRules(request any) ([]byte, error) {
 	return callWiped(C.vouch_fn1(C.vouch_job_rules), request)
 }
 
+// ErrSecretNotJSONString is JobRulesWithSecret's refusal of a secret that is
+// not exactly one JSON string.
+var ErrSecretNotJSONString = errors.New("a job rule's secret is one JSON string")
+
+// plainLetters reports whether s is one or more ASCII letters.
+func plainLetters(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if c := s[i] | 0x20; c < 'a' || c > 'z' {
+			return false
+		}
+	}
+	return s != ""
+}
+
 // JobRulesWithSecret runs one job rule whose request also carries a secret
 // (a seed, as JSON text) under name. The secret is added to the request text
 // by hand, so it never passes through the JSON encoder and its buffers, and
-// that text is wiped after the call. name must be plain ASCII letters.
+// that text is wiped after the call. name must be plain ASCII letters, and
+// secret exactly one JSON string.
 func JobRulesWithSecret(request any, name string, secret []byte) ([]byte, error) {
+	if !plainLetters(name) {
+		return nil, errors.New("a job rule's secret is named in plain ASCII letters")
+	}
+	// The secret goes in as one JSON string, so it adds one member and no more.
+	if len(secret) < 2 || secret[0] != '"' || secret[len(secret)-1] != '"' || !json.Valid(secret) {
+		return nil, ErrSecretNotJSONString
+	}
 	b, err := Marshal(request)
 	if err != nil {
 		return nil, err

@@ -221,7 +221,7 @@ func TestADamagedLineageFileStopsTheStartAndAStaleTempFileIsRemoved(t *testing.T
 	}
 	path := store.path
 	store.close()
-	stale := filepath.Join(dir, ".beat-123")
+	stale := filepath.Join(dir, beatTempPrefix(path)+"123")
 	if err := os.WriteFile(stale, []byte("a secret"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -233,6 +233,55 @@ func TestADamagedLineageFileStopsTheStartAndAStaleTempFileIsRemoved(t *testing.T
 	}
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
 		t.Fatal("the stale temporary file was kept")
+	}
+}
+
+func TestARestartRightAfterACrashRemovesOnlyItsOwnTempFiles(t *testing.T) {
+	dir := t.TempDir()
+	mine := newDIDKeySigner(t).DID()
+	other := newDIDKeySigner(t).DID()
+	otherStore, err := openBeatStore(dir, other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherPrefix := beatTempPrefix(otherStore.path)
+	otherStore.close()
+	store, err := openBeatStore(dir, mine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	minePrefix := beatTempPrefix(store.path)
+	if minePrefix == otherPrefix {
+		t.Fatal("two DIDs share a temporary file prefix")
+	}
+	// The sidecar crashes in the middle of a write: its temporary file, just
+	// written, stays behind. Another DID's sidecar is writing its own.
+	store.close()
+	crashLeft := filepath.Join(dir, minePrefix+"1")
+	otherInFlight := filepath.Join(dir, otherPrefix+"2")
+	for _, name := range []string{crashLeft, otherInFlight} {
+		if err := os.WriteFile(name, []byte("a restart secret"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// It starts again at once.
+	store, err = openBeatStore(dir, mine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.close()
+	if _, err := os.Stat(crashLeft); !os.IsNotExist(err) {
+		t.Fatal("the temporary file a crash left was kept")
+	}
+	if _, err := os.Stat(otherInFlight); err != nil {
+		t.Fatalf("another DID's temporary file was removed: %v", err)
+	}
+	// A write uses the DID's own prefix and leaves no temporary file.
+	if err := writeBeatFile(store.path, []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, minePrefix+"*")); len(left) != 0 {
+		t.Fatalf("temporary files left %v", left)
 	}
 }
 

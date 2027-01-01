@@ -723,7 +723,10 @@ public enum VouchRobotics {
     /// SHA-256 of the JCS `{cryptosuite: proofValue}` over both proofs. Any other
     /// record gives `nil`. `recordJson` is the signed record.
     public static func proofReference(recordJson: String) throws -> String? {
-        _ = try JSONSerialization.jsonObject(with: Data(recordJson.utf8), options: .fragmentsAllowed)
+        // Caller text goes in as one parsed JSON value.
+        guard !recordJson.unicodeScalars.contains("\u{0}"),
+              (try? VouchCore.checkJsonNoDuplicates(text: recordJson)) != nil
+        else { throw VouchError.Core(message: "record_json must be one JSON value") }
         let reply = try call(name: "proof_reference", requestJson: "{\"params\":{\"record\":" + recordJson + "}}")
         return try JSONSerialization.jsonObject(with: Data(reply.utf8), options: .fragmentsAllowed) as? String
     }

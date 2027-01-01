@@ -352,9 +352,11 @@ public final class Vouch {
         String now = options.now != null ? options.now : AgentIdentity.iso(java.time.Instant.now());
         if (options.trustedRootKeys != null || !options.mldsaKeys.isEmpty()) {
             // One request carries every key: the roots and their keys, the grant
-            // issuers' ML-DSA keys and the post-quantum setting.
+            // issuers' ML-DSA keys and the post-quantum setting. The credential goes
+            // in only as one JSON object, read by the core first.
             boolean keyed = options.trustedRootKeys != null;
-            StringBuilder request = new StringBuilder("{\"credential\":").append(credentialJson)
+            StringBuilder request = new StringBuilder("{\"credential\":")
+                    .append(VouchRobotics.objectPart(credentialJson, "credentialJson"))
                     .append(",\"publicKey\":").append(VouchCredentials.str(options.publicKeyB64))
                     .append(",\"now\":").append(VouchCredentials.str(now))
                     .append(",\"clockSkewSeconds\":").append(options.clockSkewSeconds)
