@@ -1,7 +1,7 @@
 name: SDK Tests
 
-# Compiles and tests the Go, Rust, TypeScript, WebAssembly, C, .NET, Swift and
-# JVM SDKs on every PR.
+# Compiles and tests the Go, Rust, TypeScript, WebAssembly, C, .NET and JVM
+# SDKs on every PR.
 # The existing Tests workflow covers Python only; this closes the gap so a change
 # that breaks one of the other language implementations is caught in CI rather
 # than after a merge. Byte-identical interop is exercised by each SDK's robotics
@@ -39,7 +39,8 @@ concurrency:
 jobs:
   # On a pull request, each SDK job runs only when the SDK, the Rust core, the
   # shared vectors or something its tests read has changed. On main every job
-  # runs, except the macOS Swift job, which checks what changed there too.
+  # runs. The Swift SDK is built and tested on macOS when it is released
+  # (swift-xcframework.yml); here a Linux job checks its committed binding.
   changes:
     name: What changed
     runs-on: ubuntu-latest
@@ -55,8 +56,8 @@ jobs:
       wasm: ${{ steps.changed.outputs.wasm }}
       c: ${{ steps.changed.outputs.c }}
       dotnet: ${{ steps.changed.outputs.dotnet }}
-      swift: ${{ steps.changed-macos.outputs.swift }}
       jvm: ${{ steps.changed.outputs.jvm }}
+      swift: ${{ steps.changed.outputs.swift }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -75,16 +76,8 @@ jobs:
             wasm='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))' \
             c='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(sdks/cpp/|packages/sdk-ts/tests/helpers/vitals_counter\.py|vouch/servers/vitals/|vouch/job/|pyproject\.toml)' \
             dotnet='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(sdks/dotnet/|sdks/cpp/include/|packages/sdk-ts/tests/helpers/vitals_counter\.py|vouch/servers/vitals/|vouch/job/|pyproject\.toml)' \
-            jvm='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(sdks/jvm/|packages/sdk-ts/tests/helpers/vitals_counter\.py|vouch/servers/vitals/|vouch/job/|pyproject\.toml)'
-      # The Swift job runs on macOS, and few macOS runners can run at once, so
-      # it checks what changed on pushes to main too, not only on pull requests.
-      - id: changed-macos
-        env:
-          CHANGED_ON_PUSH: "1"
-          PUSH_BEFORE: ${{ github.event.before }}
-        run: |
-          bash .github/scripts/changed.sh \
-            swift='^(core/(vouch-core|uniffi)/|sdks/swift/|test-vectors/|\.github/(workflows/sdk-tests\.yml|scripts/changed\.sh)|packages/sdk-ts/tests/helpers/vitals_counter\.py|vouch/servers/vitals/|vouch/job/|pyproject\.toml)'
+            jvm='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(sdks/jvm/|packages/sdk-ts/tests/helpers/vitals_counter\.py|vouch/servers/vitals/|vouch/job/|pyproject\.toml)' \
+            swift='^(core/(vouch-core|uniffi)/|sdks/swift/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))'
 
   go:
     name: Go SDK
@@ -564,106 +557,6 @@ jobs:
         working-directory: sdks/dotnet
         run: dotnet test --nologo
 
-  swift:
-    name: Swift SDK
-    # Builds the Rust core from this commit into a macOS XCFramework, points
-    # the Swift package at that local build for this run only (the change to
-    # Package.swift is never committed), then runs `swift build` and
-    # `swift test`. The steps mirror swift-xcframework.yml, limited to the
-    # macOS slice.
-    needs: changes
-    if: needs.changes.outputs.swift == 'true'
-    runs-on: macos-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-      - name: Select Xcode
-        uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: latest-stable
-      - name: Install Rust and the macOS targets
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin, x86_64-apple-darwin
-      - name: Cache cargo and target
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: core/uniffi -> target
-      - name: Build the XCFramework from this commit
-        env:
-          VOUCH_XCFRAMEWORK_MACOS_ONLY: "1"
-        run: bash sdks/swift/build-xcframework.sh
-      - name: Check the committed C header matches the core
-        run: |
-          # build-xcframework.sh regenerates the UniFFI header from the core.
-          # A difference means the committed binding is out of date.
-          git diff --exit-code -- sdks/swift/ffi/vouch_coreFFI.h
-      - name: Point Package.swift at the local framework
-        working-directory: sdks/swift
-        run: |
-          python3 - <<'PY'
-          import pathlib, re
-          p = pathlib.Path("Package.swift")
-          s = p.read_text()
-          out, n = re.subn(
-              r'\.binaryTarget\(\s*name: "vouch_coreFFI",\s*url: "[^"]*",\s*checksum: "[^"]*"\s*\)',
-              '.binaryTarget(name: "vouch_coreFFI", path: "Frameworks/vouch_coreFFI.xcframework")',
-              s,
-          )
-          assert n == 1, "binaryTarget url block not found in Package.swift"
-          p.write_text(out)
-          PY
-          grep -n 'binaryTarget' -A1 Package.swift
-      - name: Build
-        working-directory: sdks/swift
-        shell: bash
-        run: |
-          set -o pipefail
-          swift --version
-          swift build 2>&1 | tee "$RUNNER_TEMP/swift-build.log"
-      # SwiftPM copies a symlinked resource into the test bundle as the link
-      # itself, where its relative target no longer resolves. Swap each one for
-      # the file it points to, the same way the vouch-swift mirror copies them.
-      - name: Replace symlinked test resources with real files
-        working-directory: sdks/swift
-        run: |
-          find Tests -type l | while read -r link; do
-            target=$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$link")
-            test -f "$target"
-            rm "$link"
-            cp "$target" "$link"
-            echo "resolved $link"
-          done
-      # The job counter tests run guards against a Python vitals counter.
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
-          cache: pip
-          cache-dependency-path: pyproject.toml
-      - name: Install the Python package for the interop tests
-        run: python -m pip install -e ".[vitals]"
-      - name: Test
-        working-directory: sdks/swift
-        shell: bash
-        run: |
-          set -o pipefail
-          swift test 2>&1 | tee "$RUNNER_TEMP/swift-test.log"
-      - name: Show the failure in the job summary
-        if: failure()
-        shell: bash
-        run: |
-          {
-            echo "## Swift SDK failed"
-            for f in "$RUNNER_TEMP/swift-build.log" "$RUNNER_TEMP/swift-test.log"; do
-              [ -f "$f" ] || continue
-              echo ""
-              echo "### $(basename "$f")"
-              echo '```'
-              grep -E "error:|failed|FAIL" "$f" | head -60 || true
-              echo '```'
-            done
-          } >> "$GITHUB_STEP_SUMMARY"
-
   jvm:
     name: JVM SDK
     needs: changes
@@ -701,3 +594,29 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew test --no-daemon
+
+  swift-binding:
+    name: Swift binding matches the core
+    # The Swift SDK is built and tested on macOS only when it is released.
+    # This checks, on Linux, that the committed Swift binding and C header
+    # are what UniFFI generates from the core today, with the same command
+    # sdks/swift/build-xcframework.sh runs.
+    needs: changes
+    if: needs.changes.outputs.swift == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: uniffi
+          path: |
+            core/uniffi/target
+      - name: Generate the Swift binding
+        working-directory: core/uniffi
+        run: cargo run --release --bin uniffi-bindgen -- generate src/vouch_core.udl --language swift --out-dir "$RUNNER_TEMP/swift"
+      - name: Compare with the committed files
+        run: |
+          diff -u "$RUNNER_TEMP/swift/vouch_core.swift" sdks/swift/Sources/VouchCore/vouch_core.swift
+          diff -u "$RUNNER_TEMP/swift/vouch_coreFFI.h" sdks/swift/ffi/vouch_coreFFI.h
+          diff -u "$RUNNER_TEMP/swift/vouch_coreFFI.modulemap" sdks/swift/ffi/module.modulemap
