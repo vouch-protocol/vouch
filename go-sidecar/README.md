@@ -1280,6 +1280,27 @@ A helper's grant and its calls carry the Ed25519 proof alone by default. A helpe
 
 The lead keeps the card it was given once, so its next `Helper` or `SignCall` needs no `ParentChain`. `CheckCall` works out the resource from the arguments that came, so changed arguments are refused. Pass what else came with the call, such as the live pass, in `CheckCallOptions`. `IssueReplica` gives back the replica and the chain it works under, root first: the replica grant alone, or under a card the whole chain with the replica grant last. The replica remembers that chain. Under a card it may make helpers, never another replica.
 
+### A helper with wrapped tools (new in 5.1.0)
+
+Wrap your own functions once with `SignTools`, and give it the helper. Each call is signed under the card the helper holds, and says exactly which arguments it is for:
+
+```go
+tools := must(signer.SignTools(helper, map[string]signer.ToolFunc{
+	"crm_lookup": func(ctx context.Context, arguments, credential map[string]any) (any, error) {
+		return lookUp(arguments["customer_id"]) // your function
+	},
+}, signer.SignToolsOptions{Guard: guard}))
+customer, err := tools["crm_lookup"](ctx, map[string]any{"customer_id": "C1"})
+```
+
+`helper.Call(ctx, session, "crm_lookup", arguments)` does the same for a tool on a guarded MCP server.
+
+A call the card does not allow, or outside the helper's own grant, is not signed and does not run. Each call carries both signatures, Ed25519 and ML-DSA. A helper made with a new key while the job runs signs with Ed25519 alone, unless you set `PostQuantum: signer.Bool(true)`. `PostQuantum: signer.Bool(false)` signs with Ed25519 alone. A grant you pass in (`ParentChain`) is used first, then the one the helper holds, then the one `VOUCH_GRANT` names. With `Guard`, the guard checks and counts each call before the function runs. Leave it out when the tool's server has a guard of its own, or the call is counted twice. A tool with a guard inside another one with a guard: the same guard checks and counts the call once, and two different guards both check it, so the tool runs only when both say yes. Guards that share a job store count the call once, and guards with a store each count it in each.
+
+A card counted at a vitals service (`countedAt.vitals`) needs a live session. Start it at that service, and each MCP call under the card sends its job pass and session proof by itself, and so does a wrapped tool with a `Guard`: `helper.StartHeartbeatsAt("http://127.0.0.1:8088", signer.HeartbeatsAtOptions{})`. `JobPass` and `SessionProof` give the two for a call you send yourself. New in 5.1.0.
+
+The tool runs with exactly the arguments that were signed. When a server lists what a tool takes, a call with an argument the tool does not take is refused. When the card's line goes by an argument, a tool that takes any argument gets only the ones it lists. One that lists none gets the ones that line names. A function you give a `Guard` here is such a tool. A lead keeps the job card it made a helper under, and signs everything under it. A call outside the card does not run. To sign an ordinary call, load the lead again and use that one: it holds no card. A replica's tools sign under the replica's grant, and a call outside that grant does not run. Handing on a part of the card (`Delegate`) gives back the whole chain, for the other agent to sign with. When a call the guard counted then fails, the error or the log says that it still counts.
+
 ### More examples
 
 [`go-sidecar/examples`](examples) holds runnable programs: credential verification, a robotics evidence pack and a robotics accountability loop.

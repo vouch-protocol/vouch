@@ -46,6 +46,8 @@ mod guard;
 mod identity;
 mod job;
 pub mod job_store;
+#[cfg(test)]
+mod job_tools_tests;
 mod peer;
 mod policy;
 mod replay;
@@ -94,7 +96,7 @@ pub use guard::{
     HasuraWebhook, HttpCall, HttpDecision, HttpGuard, HttpRoute, MemoryRevocationStore, Refused,
     RevocationRegistry, RevocationStore, SpiffeBindings, ToolOptions,
 };
-pub use heartbeat::{HeartbeatSession, HeartbeatTarget};
+pub use heartbeat::{HeartbeatSession, HeartbeatTarget, HeartbeatsAtOptions};
 pub use identity::{
     grant_chain, AgentCardOptions, AgentIdentity, DelegateOptions, SignFunction, SignOptions,
     VerifyOptions, VerifyOutcome,

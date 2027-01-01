@@ -228,8 +228,12 @@ public sealed partial class AgentIdentity
     private Func<byte[], byte[]>? _backend;
 
     // The grant chain this identity works under (root first), when it was made
-    // by Helper or as a replica: what it signs under when no parent credential is given.
+    // by Helper or as a replica, or was given its job card once: what it signs under when no
+    // parent credential is given.
     private JsonArray? _held;
+
+    // True for an identity Helper made while the job runs.
+    internal bool _isHelper;
 
     /// <summary>
     /// The identity this computer saved, the one <c>vouch init</c> made: the key
@@ -383,9 +387,8 @@ public sealed partial class AgentIdentity
     public string SignAgentCard(string card, AgentCardOptions? options = null)
     {
         options ??= new AgentCardOptions();
-        bool alone = string.IsNullOrEmpty(options.ParentCredential);
         var request = new JsonObject { ["fn"] = "signCard", ["card"] = card, ["issuer"] = _did };
-        if (!alone) request["parentCredential"] = ParseGrant(options.ParentCredential!);
+        if (!string.IsNullOrEmpty(options.ParentCredential)) request["parentCredential"] = ParseGrant(options.ParentCredential!);
         JsonNode asked;
         try
         {
@@ -395,7 +398,7 @@ public sealed partial class AgentIdentity
         {
             throw new VouchException(e.Message.Substring("json error: ".Length));
         }
-        string credential = Made((JsonObject)asked["intent"]!.DeepClone(), options.ValidSeconds ?? asked["validSeconds"]?.GetValue<int>(), null, options.ParentCredential, options.PostQuantum, alone);
+        string credential = Made((JsonObject)asked["intent"]!.DeepClone(), options.ValidSeconds ?? asked["validSeconds"]?.GetValue<int>(), null, options.ParentCredential, options.PostQuantum, useHeld: false);
         return CardRule(new JsonObject { ["fn"] = "signedCard", ["card"] = card, ["credential"] = ParseGrant(credential) })["card"]!.ToJsonString();
     }
 
@@ -436,15 +439,16 @@ public sealed partial class AgentIdentity
         }
     }
 
-    // Sign `sign` (the core's S): under the grant given or the one VOUCH_GRANT
-    // names (none at all when `alone`), with this identity's key or with the
-    // function that holds it.
-    private string Made(JsonObject sign, int? validSeconds, int? reputationScore, string? parentCredential, bool postQuantum, bool alone = false)
+    // Sign `sign` (the core's S): under the grant given, else the chain this
+    // identity holds, else the one VOUCH_GRANT names, with this identity's key
+    // or with the function that holds it. useHeld false: under the grant given
+    // or none, never one it holds or the one VOUCH_GRANT names.
+    private string Made(JsonObject sign, int? validSeconds, int? reputationScore, string? parentCredential, bool postQuantum, bool useHeld = true)
     {
         string? signed = null;
         try
         {
-            return signed = Signing(sign, validSeconds, reputationScore, parentCredential, postQuantum, alone);
+            return signed = Signing(sign, validSeconds, reputationScore, parentCredential, postQuantum, useHeld);
         }
         finally
         {
@@ -455,7 +459,7 @@ public sealed partial class AgentIdentity
     private static string? Said(JsonObject sign, string name)
         => sign[name] is JsonValue value && value.TryGetValue(out string? text) ? text : null;
 
-    private string Signing(JsonObject sign, int? validSeconds, int? reputationScore, string? parentCredential, bool postQuantum, bool alone)
+    private string Signing(JsonObject sign, int? validSeconds, int? reputationScore, string? parentCredential, bool postQuantum, bool useHeld)
     {
         sign["defaultValidSeconds"] = _defaultExpiry;
         if (validSeconds is int valid) sign["validSeconds"] = valid;
@@ -464,7 +468,7 @@ public sealed partial class AgentIdentity
         bool given = !string.IsNullOrEmpty(parentCredential);
         JsonNode? parent = given
             ? ParseGrant(parentCredential!)
-            : alone ? null
+            : !useHeld ? null
             : _held?.DeepClone() ?? Store(new JsonObject { ["fn"] = "grant", ["did"] = _did })["parentCredential"]?.DeepClone();
         if (parent is not null) sign["parentCredential"] = parent.DeepClone();
         JsonNode credential;

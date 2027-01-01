@@ -23,13 +23,16 @@
 //! ```
 
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use base64::Engine as _;
 use serde_json::{json, Value};
 
+use super::fetch::{exchange, rule, Answer, Network};
 use super::vitals::{now_ns, Vitals};
 use super::{AgentIdentity, BoxError, SignFunction};
 use crate::canary::CanaryChain;
@@ -131,8 +134,14 @@ impl HeartbeatSession {
     /// The next heartbeat, signed, as JSON text. A signer that fails moves
     /// nothing: the next call makes the same heartbeat.
     pub fn build(&mut self) -> Result<String> {
+        self.build_next(false)
+    }
+
+    /// With `end`, the session's last heartbeat.
+    fn build_next(&mut self, end: bool) -> Result<String> {
         let (step, fresh) = self.chain.peek()?;
         let mut next = self.state.clone();
+        next.ending = end;
         next.build(&now_iso(), &step.commitment, step.reveal.as_deref())?;
         let heartbeat = self.finish(next)?;
         self.chain.keep(fresh);
@@ -214,7 +223,91 @@ struct Beats {
     session: Mutex<HeartbeatSession>,
     live_pass: Mutex<Option<String>>,
     timer: Mutex<Option<Timer>>,
+    job: Mutex<Option<JobBeats>>,
 }
+
+type Post = Arc<dyn Fn(&str, &Value) -> std::result::Result<Value, String> + Send + Sync>;
+type Tell = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// What the heartbeats keep for the job card they run under, in memory only.
+struct JobBeats {
+    card: Value,
+    vitals: String,
+    post: Post,
+    on_problem: Option<Tell>,
+    /// The session's key, as `job.sessionKeyFor` gives it.
+    key: Value,
+    /// The latest job pass.
+    held: Value,
+}
+
+/// What [`AgentIdentity::start_heartbeats_at`] can also say. New in 5.1.0.
+#[derive(Clone)]
+pub struct HeartbeatsAtOptions<'a> {
+    /// The job card, as JSON text. Left out, it is the one the agent holds.
+    pub card: Option<&'a str>,
+    /// How often to send. 60 seconds by default.
+    pub every: Duration,
+    /// Told about each problem (a refusal, a failed send) in plain words.
+    pub on_problem: Option<Arc<dyn Fn(&str) + Send + Sync>>,
+    /// How to connect. An https address needs [`Network::tls`].
+    pub network: Network,
+}
+
+impl Default for HeartbeatsAtOptions<'_> {
+    fn default() -> Self {
+        Self {
+            card: None,
+            every: Duration::from_secs(60),
+            on_problem: None,
+            network: Network::new(),
+        }
+    }
+}
+
+fn job_rule(request: Value) -> Result<Value> {
+    crate::job::rules_json(&request)
+}
+
+/// The key the last session of each DID had, for the session that follows it.
+fn ended_keys() -> &'static Mutex<HashMap<String, Value>> {
+    static ENDED: OnceLock<Mutex<HashMap<String, Value>>> = OnceLock::new();
+    ENDED.get_or_init(Default::default)
+}
+
+/// One POST to the vitals service at `url`, and its answer.
+fn post(
+    url: &str,
+    path: &str,
+    body: &Value,
+    network: &Network,
+) -> std::result::Result<Value, String> {
+    let at = rule(json!({"fn": "vitalsRequest", "url": url, "path": path, "body": body}))?;
+    if let Some(why) = at["refusal"].as_str() {
+        return Err(why.into());
+    }
+    let host = at["host"].as_str().unwrap_or_default();
+    let port = at["port"].as_u64().unwrap_or_default() as u16;
+    let deadline = Instant::now() + SEND_TIMEOUT;
+    let found: Vec<IpAddr> = match at["addresses"].as_array() {
+        Some(ips) => ips
+            .iter()
+            .filter_map(|ip| ip.as_str()?.parse().ok())
+            .collect(),
+        None => network.addresses(host, port, deadline)?,
+    };
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(at["bytesB64"].as_str().unwrap_or_default())
+        .map_err(|e| e.to_string())?;
+    let stream = network.open(&found, port, host, at["tls"] == true, deadline)?;
+    match exchange(stream, &bytes, "vitals", deadline)? {
+        Answer::Got(text) => crate::jcs::parse_deep(&text).map_err(|e| e.to_string()),
+        Answer::Refused { why, .. } => Err(why),
+    }
+}
+
+/// How long one request to a vitals service may take.
+const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 
 fn table() -> &'static Mutex<HashMap<String, Arc<Beats>>> {
     static BEATS: OnceLock<Mutex<HashMap<String, Arc<Beats>>>> = OnceLock::new();
@@ -246,15 +339,39 @@ fn beats_for(agent: &AgentIdentity, to: &[&str]) -> Result<Arc<Beats>> {
         session: Mutex::new(session),
         live_pass: Mutex::new(None),
         timer: Mutex::new(None),
+        job: Mutex::new(None),
     });
     all.insert(agent.did().to_string(), beats.clone());
     Ok(beats)
+}
+
+/// Give a session that opens under a job card its key, before its first
+/// heartbeat is built.
+fn key_the_session(beats: &Beats, session: &mut HeartbeatSession) -> Result<()> {
+    if let Some(job) = lock(&beats.job).as_mut() {
+        let made = job_rule(json!({
+            "fn": "job.sessionKeyFor", "agent": session.state.to_json(),
+            "card": job.card, "last": job.key,
+        }))?;
+        if let Some(event) = made["event"].as_object() {
+            let mut members = event.clone();
+            members.shift_remove("type");
+            session.state.set_job_key(&members)?;
+            job.key = made["key"].clone();
+        }
+    }
+    Ok(())
 }
 
 /// One beat of the timer: build (or resend after a failed send), send, and
 /// read the answer.
 fn beat(beats: &Beats, target: &HeartbeatTarget, resend: &mut bool) -> Option<String> {
     let mut session = lock(&beats.session);
+    if !*resend {
+        if let Err(e) = key_the_session(beats, &mut session) {
+            return Some(e.to_string());
+        }
+    }
     let heartbeat = if *resend {
         session.retry()
     } else {
@@ -338,6 +455,62 @@ impl AgentIdentity {
         every: Duration,
         on_problem: Option<Arc<dyn Fn(&str) + Send + Sync>>,
     ) -> Result<()> {
+        self.start_beats(target, every, on_problem, None)
+    }
+
+    /// Send heartbeats to the vitals service at `url` that counts the job card
+    /// this agent works under, until [`Self::stop_heartbeats`]. Its calls under
+    /// the card then carry the job pass and session proof that service gives:
+    /// [`Self::call`] and [`super::sign_tools`] send them. The service is the
+    /// one the card names (`countedAt.vitals`). New in 5.1.0.
+    ///
+    /// ```no_run
+    /// # use vouch_core::sdk::AgentIdentity;
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// # let lead = AgentIdentity::load_saved(None)?;
+    /// let helper = lead.helper(&["look_up"], Default::default())?;
+    /// helper.start_heartbeats_at("http://127.0.0.1:8088", Default::default())?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn start_heartbeats_at(&self, url: &str, options: HeartbeatsAtOptions) -> Result<()> {
+        let card = self.held_chain(options.card)?.swap_remove(0);
+        let vitals = crate::job::pass_context(&card)
+            .and_then(|c| c["vitals"].as_str().map(String::from))
+            .ok_or_else(|| {
+                no("the job card is not counted at a vitals service (countedAt.vitals)")
+            })?;
+        let (address, network) = (url.to_string(), options.network);
+        let post: Post = Arc::new(move |path, body| post(&address, path, body, &network));
+        let sender = post.clone();
+        let target = HeartbeatTarget::Send {
+            did: vitals.clone(),
+            send: Arc::new(move |heartbeat| {
+                let body = crate::jcs::parse_deep(heartbeat)?;
+                Ok(sender("/heartbeat", &body)?.to_string())
+            }),
+        };
+        let job = JobBeats {
+            card,
+            vitals,
+            post,
+            on_problem: options.on_problem.clone(),
+            key: lock(ended_keys())
+                .get(self.did())
+                .cloned()
+                .unwrap_or_default(),
+            held: Value::Null,
+        };
+        self.start_beats(target, options.every, options.on_problem, Some(job))
+    }
+
+    fn start_beats(
+        &self,
+        target: HeartbeatTarget,
+        every: Duration,
+        on_problem: Option<Tell>,
+        job: Option<JobBeats>,
+    ) -> Result<()> {
         if every.is_zero() {
             return Err(no("every must be a number of seconds above 0"));
         }
@@ -346,6 +519,7 @@ impl AgentIdentity {
         if timer.is_some() {
             return Err(no("This agent's heartbeats already run on a timer"));
         }
+        *lock(&beats.job) = job;
         let mut resend = false;
         if let Some(problem) = beat(&beats, &target, &mut resend) {
             if let Some(tell) = &on_problem {
@@ -382,7 +556,24 @@ impl AgentIdentity {
             let _ = timer.stop.send(());
             let _ = timer.thread.join();
         }
-        let last = lock(&beats.session).session_id().to_string();
+        let mut session = lock(&beats.session);
+        let last = session.session_id().to_string();
+        if let Some(job) = lock(&beats.job).take() {
+            if job.key["sessionId"] == last.as_str() {
+                // The session's signed last heartbeat, best effort: without it
+                // the session lapses as before.
+                if session.interval_index() > 0 {
+                    if let Some(body) = session
+                        .build_next(true)
+                        .ok()
+                        .and_then(|h| crate::jcs::parse_deep(&h).ok())
+                    {
+                        let _ = (job.post)("/heartbeat", &body);
+                    }
+                }
+                lock(ended_keys()).insert(self.did().to_string(), job.key);
+            }
+        }
         lock(ended()).insert(self.did().to_string(), last);
     }
 
@@ -395,6 +586,99 @@ impl AgentIdentity {
         let until = value["validUntil"].as_str()?;
         let until = crate::time::parse_protocol_time_ns(until).ok()?;
         (until > now_ns()).then_some(pass)
+    }
+
+    /// The job pass for the card of [`Self::start_heartbeats_at`], as JSON
+    /// text, or None. It is asked for when there is none or it has 10 seconds
+    /// left or less, so this may wait for the vitals service. Send it with each
+    /// call under the card, together with [`Self::session_proof`]. New in 5.1.0.
+    pub fn job_pass(&self) -> Option<String> {
+        let beats = lock(table()).get(self.did()).cloned()?;
+        let session_id = lock(&beats.session).session_id().to_string();
+        let (asked, on_problem) = {
+            let mut held = lock(&beats.job);
+            let job = held.as_mut()?;
+            (self.ask_job_pass(job, &session_id), job.on_problem.clone())
+        };
+        match (asked, on_problem) {
+            (Ok(pass), _) => pass.map(|p| p.to_string()),
+            (Err(e), tell) => {
+                // Told with no lock held, so the handler may stop the heartbeats.
+                if let Some(tell) = tell {
+                    tell(&format!("the vitals service gave no job pass: {e}"));
+                }
+                None
+            }
+        }
+    }
+
+    fn ask_job_pass(
+        &self,
+        job: &mut JobBeats,
+        session_id: &str,
+    ) -> std::result::Result<Option<Value>, BoxError> {
+        let asked = job_rule(json!({
+            "fn": "job.passAsk", "agent": self.did(), "sessionId": session_id, "key": job.key,
+            "card": job.card, "held": job.held, "vitals": job.vitals, "now": now_iso(),
+        }))?;
+        let Some(input) = asked["signingInput"].as_str() else {
+            return Ok(Some(asked["jobPass"].clone()).filter(|p| p.is_object()));
+        };
+        let base64 = &base64::engine::general_purpose::STANDARD;
+        let signature = (self.sign_function()?)(&base64.decode(input)?)?;
+        let sent = job_rule(json!({
+            "fn": "job.passSend", "request": asked["request"], "card": job.card,
+            "signature": base64.encode(signature),
+        }))?;
+        let answer = (job.post)("/job-pass", &sent["body"])?;
+        let taken = job_rule(json!({
+            "fn": "job.passTake", "answer": answer, "agent": self.did(), "key": job.key,
+            "card": job.card,
+        }))?;
+        if !taken["jobPass"].is_object() {
+            let why = answer["reasons"][0].as_str();
+            return Err(why
+                .unwrap_or("its answer holds no pass for this agent")
+                .into());
+        }
+        job.held = taken["jobPass"].clone();
+        Ok(Some(job.held.clone()))
+    }
+
+    /// The session proof of the signed call `credential` (JSON text), by this
+    /// agent's session key: what a call under a card counted at a vitals
+    /// service needs beside its job pass. None before
+    /// [`Self::start_heartbeats_at`]. New in 5.1.0.
+    pub fn session_proof(&self, credential: &str) -> Result<Option<String>> {
+        let call = crate::authority_state::parse_json_no_duplicates(credential)?;
+        Ok(self.proof_of(&call)?.map(|proof| proof.to_string()))
+    }
+
+    fn proof_of(&self, call: &Value) -> Result<Option<Value>> {
+        let Some(beats) = lock(table()).get(self.did()).cloned() else {
+            return Ok(None);
+        };
+        let seed = match lock(&beats.job).as_ref() {
+            Some(job) if job.key.is_object() => job.key["sessionSeed"].clone(),
+            _ => return Ok(None),
+        };
+        let mut made = job_rule(json!({
+            "fn": "job.sessionProofBuild", "call": call, "sessionSeed": seed, "created": now_iso(),
+        }))?;
+        Ok(Some(made["sessionProof"].take()))
+    }
+
+    /// What goes with a call under a job card that a vitals service counts:
+    /// the job pass and the proof for this `credential`. None for any other
+    /// call, and for an agent whose heartbeats do not run under the card.
+    pub(super) fn passes_for(&self, credential: &Value) -> (Option<Value>, Option<Value>) {
+        if crate::job::pass_context(credential).is_none() {
+            return (None, None);
+        }
+        let pass = self
+            .job_pass()
+            .and_then(|p| crate::jcs::parse_deep(&p).ok());
+        (pass, self.proof_of(credential).ok().flatten())
     }
 }
 

@@ -130,6 +130,12 @@
                         <li>
                                 <a class="variable" href="#Call.arguments_as_sent">arguments_as_sent</a>
                         </li>
+                        <li>
+                                <a class="variable" href="#Call.takes">takes</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Call.takes_any">takes_any</a>
+                        </li>
                 </ul>
 
             </li>
@@ -159,6 +165,9 @@
                         </li>
                         <li>
                                 <a class="variable" href="#Decision.note">note</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Decision.one_signature">one_signature</a>
                         </li>
                         <li>
                                 <a class="variable" href="#Decision.code">code</a>
@@ -820,6 +829,15 @@ a job card signs their hash as its resource
 lines against them. Adapters that have them pass them.</li>
 <li><strong>arguments_as_sent:</strong>  the same arguments before defaults were filled in.
 A job call resource that hashes either set is the call's.</li>
+<li><strong>takes:</strong>  the names of the arguments the tool takes, when the adapter knows
+them. A call under a job card that has any other argument is refused:
+the tool would run without it, and the card may count by it. None
+(the default) checks nothing.</li>
+<li><strong>takes_any:</strong>  the tool takes arguments that are not in <code><a href="#Call.takes">takes</a></code> too, such
+as a function with <code>**kwargs</code>. Nobody can say what it does with one
+of those. So when the job card goes by an argument, a call that sends
+one is refused. For a tool that names no argument at all (<code><a href="#Call.takes">takes</a></code> is
+empty), a call may send the arguments the card's lines name.</li>
 <li><strong>amount:</strong>  what this call really spends, read by the tool from its own
 arguments. When set, the credential's <code>intent.amount</code> must equal it,
 so an agent cannot state a small amount and spend a large one. A
@@ -855,7 +873,7 @@ credential that passed every other check.</li>
                             <div id="Call.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">Call</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">transport</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'function'</span>,</span><span class="param">	<span class="n">consume</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">tier</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">live_pass</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">log_resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource_error</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">peer_spiffe_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">spiffe_binding</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">session_proof</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource_as_sent</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">amount</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">NoneType</span><span class="p">,</span> <span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">log_args</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">arguments</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">arguments_as_sent</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">Call</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">transport</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'function'</span>,</span><span class="param">	<span class="n">consume</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">tier</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">live_pass</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">log_resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource_error</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">peer_spiffe_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">spiffe_binding</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">session_proof</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource_as_sent</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">amount</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">NoneType</span><span class="p">,</span> <span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">log_args</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">arguments</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">arguments_as_sent</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">takes</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">takes_any</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span>)</span>
 
         
     </div>
@@ -1066,13 +1084,37 @@ credential that passed every other check.</li>
     
 
                             </div>
+                            <div id="Call.takes" class="classattr">
+                                <div class="attr variable">
+            <span class="name">takes</span><span class="annotation">: Optional[Collection[str]]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Call.takes"></a>
+    
+    
+
+                            </div>
+                            <div id="Call.takes_any" class="classattr">
+                                <div class="attr variable">
+            <span class="name">takes_any</span><span class="annotation">: bool</span>        =
+<span class="default_value">False</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Call.takes_any"></a>
+    
+    
+
+                            </div>
                 </section>
                 <section id="Decision">
                     <div class="attr class">
                     <div class="decorator decorator-dataclass">@dataclass(frozen=True, init=False)</div>
 
     <span class="def">class</span>
-    <span class="name">Decision</span><wbr>(<span class="base">vouch._help._KeepsCode</span>):
+    <span class="name">Decision</span><wbr>(<span class="base">vouch.guard._engine._KeepsSigners</span>):
 
         
     </div>
@@ -1091,10 +1133,17 @@ more than <code><a href="#Decision.reason">reason</a></code> and <code><a href="
 <code><a href="#Decision.refusal">refusal()</a></code> gives the caller the code that fits the text it is sent.
 Read <code><a href="#Decision.allowed">allowed</a></code> to decide, never the code.</p>
 
+<p>For an allowed call under a job card, <code><a href="#Decision.one_signature">one_signature</a></code> names the agents
+below the card that were checked on their Ed25519 signature alone: the
+record carries no other, or this guard has no ML-DSA key for them (<code><a href="#Decision.note">note</a></code>
+then says so, and so does the log). It is empty when every agent was
+checked on both. Pin an agent's ML-DSA key in <code>trust.keys</code> to require
+both from it.</p>
+
 <p>A code given here stays with the reason and detail it was given for.
 <code>copy</code> and <code>pickle</code> keep it. Any copy made with <code>dataclasses.replace</code>
 or <code>Decision(**vars(d))</code>, changed or not, reads its code again from its
-own reason and detail.</p>
+own reason and detail, and has an empty <code><a href="#Decision.one_signature">one_signature</a></code>.</p>
 
 <h6 id="example">Example:</h6>
 
@@ -1212,6 +1261,19 @@ own reason and detail.</p>
     <a class="headerlink" href="#Decision.note"></a>
     
     
+
+                            </div>
+                            <div id="Decision.one_signature" class="classattr">
+                                <div class="attr variable">
+            <span class="name">one_signature</span><span class="annotation">: Tuple[str, ...]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Decision.one_signature"></a>
+    
+            <div class="docstring"><p>The agents below the job card that were checked on Ed25519 alone.</p>
+</div>
+
 
                             </div>
                             <div id="Decision.code" class="classattr">

@@ -38,6 +38,8 @@ public struct AgentIdentity {
     // first): the one it was made with by ``helper(_:options:)`` or as a
     // replica, or the card it was first given. Shared by copies of this value.
     private let heldChainBox = HeldChain()
+    // True for an identity `helper` made while the job runs.
+    var isHelper = false
     var held: String? {
         get { heldChainBox.get() }
         nonmutating set { heldChainBox.set(newValue) }
@@ -604,7 +606,7 @@ public struct AgentIdentity {
         if lasts == nil, case .number(let seconds)? = asked["validSeconds"] { lasts = Int64(seconds) }
         let credential = try made(
             what, validSeconds: lasts, reputationScore: nil, parentCredential: parent,
-            postQuantum: options.postQuantum, alone: parent == nil)
+            postQuantum: options.postQuantum, useHeld: false)
         let signed = try core.askGuard([
             Json.Member("fn", .string("signedCard")), Json.Member("card", .string(card)),
             Json.Member("credential", try JsonReader.read(credential)),
@@ -637,12 +639,13 @@ public struct AgentIdentity {
             as: UTF8.self)
     }
 
-    // Sign `what` (the core's S): under the grant given or the one VOUCH_GRANT
-    // names (none at all when `alone`), with this identity's key or with the
-    // function that holds it.
+    // Sign `what` (the core's S): under the grant given, else the chain this
+    // identity holds, else the one VOUCH_GRANT names, with this identity's key
+    // or with the function that holds it. useHeld false: under the grant given
+    // or none, never one it holds or the one VOUCH_GRANT names.
     func made(
         _ what: [String: Any], validSeconds: Int64?, reputationScore: Int?,
-        parentCredential: String?, postQuantum: Bool, alone: Bool = false
+        parentCredential: String?, postQuantum: Bool, useHeld: Bool = true
     ) throws -> String {
         var signed: String?
         defer {
@@ -652,14 +655,14 @@ public struct AgentIdentity {
         }
         let credential = try signing(
             what, validSeconds: validSeconds, reputationScore: reputationScore,
-            parentCredential: parentCredential, postQuantum: postQuantum, alone: alone)
+            parentCredential: parentCredential, postQuantum: postQuantum, useHeld: useHeld)
         signed = credential
         return credential
     }
 
     private func signing(
         _ what: [String: Any], validSeconds: Int64?, reputationScore: Int?,
-        parentCredential: String?, postQuantum: Bool, alone: Bool
+        parentCredential: String?, postQuantum: Bool, useHeld: Bool
     ) throws -> String {
         if let refusal = refusal { throw refusal }
         var sign = what
@@ -674,7 +677,7 @@ public struct AgentIdentity {
                 throw VouchError.Core(message: "parent_credential is not valid JSON")
             }
             parent = read
-        } else if alone {
+        } else if !useHeld {
             parent = nil
         } else if let held = held {
             // The chain this identity was made with (helper or replica).
@@ -878,16 +881,19 @@ public struct AgentIdentity {
     /// publishes for it, then send it. `arguments` is a JSON object. Returns the
     /// result of tools/call; a refusal by the server comes back the same way.
     /// A call that is not sent throws ``CallNotSent``. The call carries the
-    /// Ed25519 proof and the post-quantum proof.
+    /// Ed25519 proof and the post-quantum proof. Under a job card it carries the
+    /// Ed25519 proof alone, as `signCall` signs it. A grant given comes first,
+    /// then the one this identity holds, then the one VOUCH_GRANT names.
     public func call(_ session: McpSession, _ tool: String, arguments: String = "{}",
                      target: String? = nil, parentCredential: String? = nil) throws -> String {
         try callOnSession(session, tool, arguments: arguments, target: target, parentCredential: parentCredential,
-                          postQuantum: true)
+                          postQuantum: nil)
     }
 
     /// ``call(_:_:arguments:target:parentCredential:)``, with `postQuantum:
     /// false` to sign with the Ed25519 key alone, as an identity with no ML-DSA
-    /// key, or one whose key is held elsewhere, must.
+    /// key, or one whose key is held elsewhere, must. True signs with both,
+    /// under a job card too.
     public func call(_ session: McpSession, _ tool: String, arguments: String = "{}",
                      target: String? = nil, parentCredential: String? = nil,
                      postQuantum: Bool) throws -> String {

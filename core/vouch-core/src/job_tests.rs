@@ -661,6 +661,67 @@ fn a_guard_that_counts_elsewhere_refuses_limited_and_ask_lines() {
     );
 }
 
+/// What a tool takes, against what a call sends. The card goes by
+/// `customer_id` for `crm_lookup`, and by no argument for `run_tests`.
+#[test]
+fn a_call_sends_only_what_its_tool_takes() {
+    let (_, lead, card) = family();
+    let chain = [card];
+    let not_taken = "the call has an argument this tool does not take";
+    let not_listed =
+        "this tool takes any argument, and the call has one that the tool does not list";
+    let one = json!({"customer_id": "C1"});
+    let two = json!({"customer_id": "C1", "note": "n"});
+    let note = json!({"note": "n"});
+    for (action, sent, takes, any, detail) in [
+        ("crm_lookup", &two, json!(null), false, None),
+        ("crm_lookup", &one, json!(["customer_id"]), false, None),
+        (
+            "crm_lookup",
+            &two,
+            json!(["customer_id"]),
+            false,
+            Some(not_taken),
+        ),
+        ("crm_lookup", &one, json!([]), false, Some(not_taken)),
+        (
+            "crm_lookup",
+            &two,
+            json!(["customer_id", "note"]),
+            true,
+            None,
+        ),
+        (
+            "crm_lookup",
+            &two,
+            json!(["customer_id"]),
+            true,
+            Some(not_listed),
+        ),
+        // The card counts an argument the tool does not list.
+        ("crm_lookup", &two, json!(["note"]), true, Some(not_listed)),
+        ("crm_lookup", &one, json!(["note"]), true, Some(not_listed)),
+        // A tool that names no argument at all.
+        ("crm_lookup", &one, json!([]), true, None),
+        ("crm_lookup", &one, json!(null), true, None),
+        ("crm_lookup", &two, json!([]), true, Some(not_listed)),
+        ("run_tests", &note, json!([]), true, None),
+        ("run_tests", &note, json!(["x"]), true, None),
+        ("run_tests", &note, json!([]), false, Some(not_taken)),
+    ] {
+        let cred = call_cred(&lead, &chain, action, sent);
+        let mut call = call_of(action, sent);
+        call["takes"] = takes.clone();
+        call["takesAny"] = json!(any);
+        let out = check(&cred, None, &call, Some(STORE_ID)).unwrap();
+        let said = format!("{action} {sent} {takes} {any}: {out}");
+        assert_eq!(out["refusal"]["detail"].as_str(), detail, "{said}");
+        if detail.is_some() {
+            assert_eq!(code(&out), CODE_OUTSIDE, "{said}");
+        }
+    }
+}
+
 #[test]
 fn a_wrong_signer_on_the_card_is_not_the_owner() {
     // A card signed by somebody else carries its own issuer: the chain's

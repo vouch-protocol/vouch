@@ -861,14 +861,16 @@ class HeartbeatVitals:
         more than `max_missed_intervals` intervals missed."""
         return (self.max_missed_intervals + 2) * float(self.interval_seconds)
 
-    def _overdue(self, since: Any, now: datetime) -> bool:
+    def _overdue(self, since: Any, now: datetime, lapse: Optional[float] = None) -> bool:
         """Whether a session last seen at `since` (ISO text) has lapsed by
-        the clock; a time that cannot be read counts as lapsed."""
+        the clock (quiet for `lapse` seconds, a lapse time by default); a
+        time that cannot be read counts as lapsed."""
         try:
             seen = _parse_iso(since)
         except (TypeError, ValueError):
             return True
-        return (now - seen).total_seconds() >= self._lapse_seconds()
+        limit = self._lapse_seconds() if lapse is None else lapse
+        return (now - seen).total_seconds() >= limit
 
     def _head_condition(self, did: str, head: Dict[str, Any]) -> Optional[str]:
         """The condition of `did`'s chain head when lapses hold until a reset:
@@ -898,7 +900,8 @@ class HeartbeatVitals:
             # it as seen when this vitals service started. Turning the setting on
             # then does not stop agents that are still beating.
             since = started
-        elif self._overdue(last, started):
+        elif self._overdue(last, started, self._restart_lapse_seconds()):
+            # The record may be up to an interval behind the last heartbeat.
             return "lapsed"
         else:
             since = max(_parse_iso(last), started)
@@ -912,21 +915,40 @@ class HeartbeatVitals:
             return True
         return did in getattr(self.store, "_exempt", ())
 
-    def _touch_head(self, did: str, session_id: str, now: datetime) -> None:
-        """Keep the lineage's record of when the agent's head session last
-        beat no more than a third of a lapse time old, so a restart can tell
-        a session that was still beating from one that had lapsed."""
+    def _touch_seconds(self) -> float:
+        """How old the lineage's record of a head's last heartbeat may get
+        before an accepted heartbeat writes it again: one interval. So the
+        journal gets at most one such line per agent per interval, and a
+        restart allows exactly that much (`_restart_lapse_seconds`)."""
+        return float(self.interval_seconds)
+
+    def _restart_lapse_seconds(self) -> float:
+        """How long before this vitals service started a head's recorded last
+        heartbeat may be for its session to count as still beating: a lapse
+        time, plus the interval the record may be behind the last heartbeat."""
+        return self._lapse_seconds() + self._touch_seconds()
+
+    def _touch_due(self, did: str, session_id: str, now: datetime) -> bool:
+        """Whether this heartbeat should be written down as the head's last
+        (`_touch_head`): it is the head's session and the record is at least
+        an interval old."""
         assert self.lineage is not None
         head = self.lineage.head(did)
         if head is None or head.get("session") != session_id:
-            return
+            return False
         last = head.get("seen") or head.get("at")
         try:
             age = (now - _parse_iso(last)).total_seconds()
         except (TypeError, ValueError):
-            age = float("inf")
-        if age >= self._lapse_seconds() / 3:
-            self.lineage.touch_head(did, session_id, _iso(now))
+            return True
+        return age >= self._touch_seconds()
+
+    def _touch_head(self, did: str, session_id: str, now: datetime) -> None:
+        """Write down in the lineage when the agent's head session last beat.
+        Called with no vitals lock held: the journal line is synced to disk
+        before the answer, outside every lock."""
+        assert self.lineage is not None
+        self.lineage.touch_head(did, session_id, _iso(now))
 
     def _room_full(self, now: datetime) -> HeartbeatValidationResult:
         """Refuse a new unlisted agent while the lineage's room is full of
@@ -1276,6 +1298,7 @@ class HeartbeatVitals:
 
         key = self._session_key(req.subject_did, req.session_id)
         live_pass_time = now
+        touch: Optional[Tuple[str, str, datetime]] = None
 
         with self._lock:
             assert self.lineage is not None
@@ -1533,8 +1556,11 @@ class HeartbeatVitals:
                     self._apply_lineage(
                         req.subject_did, key_mk, decision, _iso(now) if keeps else None
                     )
-                elif keeps:
-                    self._touch_head(req.subject_did, req.session_id, now)
+                if keeps and self._touch_due(req.subject_did, req.session_id, now):
+                    # Also the first heartbeat after a restart, which this
+                    # vitals service takes up again with no change of head.
+                    # Written once the vitals lock is let go.
+                    touch = (req.subject_did, req.session_id, now)
             if authority is not None:
                 self.lineage.put_authority(
                     authority["issuer"], req.subject_did, _stored_record(authority)
@@ -1543,6 +1569,9 @@ class HeartbeatVitals:
             # An epoch the agent reports on its own (`authorityEpoch`) is
             # never recorded and never put in a live pass.
 
+        if touch is not None:
+            # Synced to disk before the answer, with no vitals lock held.
+            self._touch_head(*touch)
         live_pass_authority = (
             {k: authority[k] for k in ("digest", "epoch", "status", "issuer", "valid_until")}
             if authority is not None

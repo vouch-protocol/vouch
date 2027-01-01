@@ -171,8 +171,12 @@ class JobVitalsTest {
         }
 
         Guard server(JobStore store) {
+            return server(store, owner.did());
+        }
+
+        Guard server(JobStore store, String root) {
             Policy policy = Policy.fromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\""
-                    + owner.did() + "\"]},\"credential\":{\"requirePostQuantum\":false},\"checks\":{\"revocation\":false},"
+                    + root + "\"]},\"credential\":{\"requirePostQuantum\":false},\"checks\":{\"revocation\":false},"
                     + "\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
             return new Guard(policy, new Guard.Options().replayStore(new MemoryReplayStore()).audit(Audit.off())
                     .log((line, d) -> { }).jobStore(store));
@@ -271,6 +275,60 @@ class JobVitalsTest {
         assertEquals("job_pass_missing", runTests.get());
         assertTrue(Boolean.TRUE.equals(vitals.send(command("op", "stopVitalsCard")).get("ok")));
         assertEquals("job_stopped", runTests.get());
+    }
+
+    /**
+     * A call under a card that a vitals service counts carries the job pass and
+     * session proof of the agent's heartbeats: an MCP call, and a signed tool
+     * with a guard. Without them the guard refuses it.
+     */
+    @Test
+    void aCallUnderAVitalsCardCarriesItsJobPassAndSessionProof() throws Exception {
+        needPython();
+        Family f = new Family();
+        Map<String, Object> made = vitals.send(command("op", "vitalsCard", "agent", f.agent.did()));
+        String url = (String) made.get("url");
+        String did = (String) made.get("vitals");
+        Guard guard = f.server(new VitalsJobStore(url, did, did), (String) made.get("owner"));
+        AgentIdentity helper = f.agent.helper(java.util.List.of("run_tests"),
+                new AgentIdentity.HelperOptions().parentCredential(json(made.get("card"))));
+        String[] code = new String[1];
+        McpSession session = new McpSession(
+                cursor -> "{\"tools\":[{\"name\":\"run_tests\",\"inputSchema\":{\"type\":\"object\"},"
+                        + "\"_meta\":{\"com.vouch-protocol/intent\":{\"arguments\":\"all\"}}}]}",
+                request -> {
+                    Decision d = guard.checkToolCall("{\"name\":\"run_tests\",\"arguments\":" + request.arguments
+                            + ",\"_meta\":" + request.meta + "}", new Guard.Tool().inputSchema("{\"type\":\"object\"}"));
+                    code[0] = d.allowed() ? "allowed" : d.code();
+                    return "{}";
+                });
+        java.util.function.Supplier<String> call = () -> {
+            helper.call(session, "run_tests", "{}");
+            return code[0];
+        };
+        assertEquals("job_pass_missing", call.get());
+        assertEquals(null, helper.jobPass());
+        java.util.List<String> problems = new java.util.ArrayList<>();
+        AgentIdentity.HeartbeatsAtOptions at =
+                new AgentIdentity.HeartbeatsAtOptions().every(3600).onProblem(problems::add);
+        helper.startHeartbeatsAt(url, at);
+        try {
+            assertEquals("allowed", call.get());
+            String pass = helper.jobPass();
+            assertTrue(pass != null);
+            assertEquals(pass, helper.jobPass());
+            assertEquals("done", VouchTools.signTools(helper, Map.of("run_tests", (arguments, credential) -> "done"),
+                    new VouchTools.SignToolsOptions().guard(guard)).get("run_tests").apply("{}"));
+            // The next session goes on at once: it shows it follows the last one.
+            helper.stopHeartbeats();
+            helper.startHeartbeatsAt(url, at);
+            assertEquals("allowed", call.get());
+        } finally {
+            helper.stopHeartbeats();
+        }
+        assertEquals(java.util.List.of(), problems);
+        assertThrows(AgentIdentity.AgentIdentityException.class,
+                () -> f.owner.startHeartbeatsAt(url, new AgentIdentity.HeartbeatsAtOptions().card(f.card)));
     }
 
     /**
