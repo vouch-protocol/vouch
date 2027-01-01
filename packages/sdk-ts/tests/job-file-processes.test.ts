@@ -49,7 +49,8 @@ const run = (command: string, args: string[], opts: { cwd?: string; env?: NodeJS
 
 // Each program waits for the start file, then takes its calls one by one.
 // With "crash", it ends the moment it first makes a file in creds/, as a
-// program that is killed in the middle of a take.
+// program that is killed in the middle of a take. With "after-credential", it
+// ends once the credential is kept, right before the new count is written.
 const TAKER = `
 const fs = require('fs');
 const { FileJobStore } = require(process.argv[1]);
@@ -59,6 +60,14 @@ if (crash === 'crash') {
   const open = nodeFs.openSync.bind(nodeFs);
   nodeFs.openSync = (file, ...rest) => {
     if (String(file).includes('/creds/')) process.exit(3);
+    return open(file, ...rest);
+  };
+}
+if (crash === 'after-credential') {
+  const nodeFs = process.getBuiltinModule('node:fs');
+  const open = nodeFs.openSync.bind(nodeFs);
+  nodeFs.openSync = (file, ...rest) => {
+    if (/[\\/]lines[\\/][0-9a-f]{64}[\\/]count\\.[0-9a-f]{16}\\.tmp$/.test(String(file))) process.exit(4);
     return open(file, ...rest);
   };
 }
@@ -115,11 +124,11 @@ async function callsUnderCard(programs: number, each: number, different = false)
 }
 
 /** Start one program for each file at the same moment; their exit codes and answers. */
-async function takeAtOnce(bundle: string, store: FileJobStore, files: string[], crash = false) {
+async function takeAtOnce(bundle: string, store: FileJobStore, files: string[], crash = '') {
   const start = path.join(home, `start-${Date.now()}-${Math.random()}`);
   const env = { ...process.env, NODE_PATH: path.join(SDK, 'node_modules') };
   const runs = files.map((file) =>
-    run(process.execPath, ['-e', TAKER, bundle, store.storeId, store.folder, file, start, crash ? 'crash' : ''], { env }),
+    run(process.execPath, ['-e', TAKER, bundle, store.storeId, store.folder, file, start, crash], { env }),
   );
   setTimeout(() => fs.writeFileSync(start, ''), 300);
   return Promise.all(runs);
@@ -145,10 +154,37 @@ describe.runIf(process.platform !== 'win32')('programs that share one job counte
     const bundle = await buildStore();
     const { store, files } = await callsUnderCard(PROGRAMS, 1);
     // Each program ends in the middle of its take, holding its lock.
-    for (const [code] of await takeAtOnce(bundle, store, files, true)) expect(code).toBe(3);
+    for (const [code] of await takeAtOnce(bundle, store, files, 'crash')) expect(code).toBe(3);
     // The same calls again, from new programs: each runs once and counts once.
     const answers: string[] = [];
     for (const [code, said, err] of await takeAtOnce(bundle, store, files)) {
+      expect([code, err]).toEqual([0, '']);
+      answers.push(...(JSON.parse(said) as string[]));
+    }
+    expect(answers).toEqual(Array(PROGRAMS).fill('allowed'));
+    expect(store.read().lines.map((l) => l.n)).toEqual([PROGRAMS]);
+  }, 120_000);
+
+  it('count nothing when a program stopped after keeping the credential, and a new call takes the slot', async () => {
+    const bundle = await buildStore();
+    const { store, files } = await callsUnderCard(2 * PROGRAMS, 1);
+    const [stopped, fresh] = [files.slice(0, PROGRAMS), files.slice(PROGRAMS)];
+    // Each program ends after its credential is kept, before its count.
+    for (const [code] of await takeAtOnce(bundle, store, stopped, 'after-credential')) expect(code).toBe(4);
+    const kept = fs.readdirSync(path.join(store.folder, 'creds'));
+    expect(kept).toHaveLength(PROGRAMS);
+    expect(store.read().lines.map((l) => l.n)).toEqual([]);
+    // The same calls again: refused as used, and nothing is counted.
+    const again: string[] = [];
+    for (const [code, said, err] of await takeAtOnce(bundle, store, stopped)) {
+      expect([code, err]).toEqual([0, '']);
+      again.push(...(JSON.parse(said) as string[]));
+    }
+    expect(again).toEqual(Array(PROGRAMS).fill('already_used'));
+    expect(store.read().lines.map((l) => l.n)).toEqual([]);
+    // New calls take the slots: each runs once and counts once.
+    const answers: string[] = [];
+    for (const [code, said, err] of await takeAtOnce(bundle, store, fresh)) {
       expect([code, err]).toEqual([0, '']);
       answers.push(...(JSON.parse(said) as string[]));
     }

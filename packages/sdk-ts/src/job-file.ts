@@ -661,7 +661,17 @@ export class FileJobStore implements JobStore {
           // Another take has the lock and nothing was counted: the credential
           // goes, so this take can start again. Should it stay, the take
           // that starts again refuses the call as used.
-          if (turn.lost && !turn.wrote) fs.rmSync(credPath, { force: true });
+          // A credential that cannot be deleted stays: the error is the
+          // take's own, with that said after it.
+          if (turn.lost && !turn.wrote) {
+            try {
+              fs.rmSync(credPath, { force: true });
+            } catch (cleanup) {
+              if (error instanceof Error) {
+                error.message += `. ${credPath} could not be deleted, so this call is refused as used: ${messageOf(cleanup)}`;
+              }
+            }
+          }
           throw error;
         }
       } else if (step.newRequest !== undefined && step.newRequest !== null) {

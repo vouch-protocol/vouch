@@ -1026,7 +1026,7 @@ function noMldsaPinNote(did: string): string {
   const ed25519 = did.slice('did:key:'.length);
   return (
     `${NOTE_NO_MLDSA_PIN} ${did}: a did:key names only its Ed25519 key. Pin its ML-DSA key in trust.keys: ` +
-    `"${did}": {"ed25519": "${ed25519}", "mldsa": "<what vouch whoami --mldsa-key prints for its signer>"}`
+    `"${did}": {"ed25519": "${ed25519}", "mldsa": "<what vouch whoami --mldsa-key prints on the signer's computer>"}`
   );
 }
 
