@@ -5,7 +5,7 @@
 //! the clock, and the language bindings never turn it on:
 //!
 //! ```toml
-//! vouch-core = { version = "4", features = ["sdk"] }
+//! vouch-core = { version = "5", features = ["sdk"] }
 //! ```
 //!
 //! An agent signs what it is about to do, and a server asks its guard before
