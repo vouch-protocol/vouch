@@ -1385,8 +1385,8 @@ fn no_pin_note(did: &str) -> String {
     let ed25519 = &did["did:key:".len()..];
     format!(
         "{NOTE_NO_MLDSA_PIN} {did}: a did:key names only its Ed25519 key. Pin its ML-DSA key in \
-         trust.keys: \"{did}\": {{\"ed25519\": \"{ed25519}\", \"mldsa\": \"<its ML-DSA public \
-         key, starting with u>\"}}"
+         trust.keys: \"{did}\": {{\"ed25519\": \"{ed25519}\", \"mldsa\": \"<what vouch whoami \
+         --mldsa-key prints on the signer's computer>\"}}"
     )
 }
 

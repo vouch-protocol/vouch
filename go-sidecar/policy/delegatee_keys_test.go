@@ -27,6 +27,8 @@ type guardVectorCase struct {
 	Credential    map[string]any `json:"credential"`
 	// Documents is what the fetch of each DID's document gives, when it is there.
 	Documents map[string]json.RawMessage `json:"documents"`
+	// Bodies is the text a server sent in place of a document.
+	Bodies map[string]string `json:"bodies"`
 	// Logs is the same for the log of a did:webvh DID. Null: the fetch failed.
 	Logs   map[string]*string `json:"logs"`
 	Expect struct {
@@ -41,6 +43,12 @@ func (g guardVectorCase) fetch(url string) (doc map[string]any, err error) {
 	for did, answer := range g.Documents {
 		if at, _ := signer.DIDWebDocumentURL(did); at == url {
 			err = json.Unmarshal(answer, &doc)
+			return doc, err
+		}
+	}
+	for did, body := range g.Bodies {
+		if at, _ := signer.DIDWebDocumentURL(did); at == url {
+			err = json.Unmarshal([]byte(body), &doc)
 			return doc, err
 		}
 	}
@@ -102,7 +110,7 @@ func TestKeysInGrantsVectorGuards(t *testing.T) {
 			}
 			options := []signer.GuardOption{signer.WithGuardJobStore(store),
 				signer.WithGuardClock(func() time.Time { return at })}
-			if given.Documents != nil {
+			if given.Documents != nil || given.Bodies != nil {
 				options = append(options, signer.WithGuardDIDDocumentFetcher(given.fetch))
 			}
 			if given.Logs != nil {

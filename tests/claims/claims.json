@@ -960,6 +960,18 @@
       ]
     },
     {
+      "id": "changelog-guard-log-names-mldsa-pin-command",
+      "source": "CHANGELOG.md",
+      "text": "**The guard's log says how to pin a missing key.** When a guard refuses a call because it does not know a key, the log line shows the policy line to add and the command that prints the key: `vouch whoami --mldsa-key`.",
+      "tests": [
+        "tests/test_job_module_example.py::test_without_the_owner_pin_the_example_call_is_refused_with_the_fix",
+        "tests/test_job_helper_post_quantum.py::test_an_ed25519_call_outside_any_card_is_refused_with_a_note_on_the_pin"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-624-the-star-refusal-has-help",
       "source": "CHANGELOG.md",
       "text": "**The help guide explains the `*` refusal** and what to grant instead.",
@@ -4371,7 +4383,7 @@
     {
       "id": "changelog-an-answer-that-is-no-own-did-document-is-refused",
       "source": "CHANGELOG.md",
-      "text": "An answer that is not the agent's own document is always refused, also when both keys are pinned.",
+      "text": "An answer that is not the agent's own document, such as an empty page, is always refused, also when both keys are pinned.",
       "tests": [
         "core/vouch-core/src/job_pq_tests.rs::a_did_document_that_is_not_here_is_no_word_that_it_names_no_key",
         "tests/test_delegatee_keys_vector.py::test_the_guard_gives_the_answer"
@@ -5670,6 +5682,19 @@
       ]
     },
     {
+      "id": "changelog-job-resend-after-crash-refused-as-used",
+      "source": "CHANGELOG.md",
+      "text": "If a program stops in between, the same call sent again is refused as used, so the agent signs a new one, and that one takes the slot.",
+      "tests": [
+        "packages/sdk-ts/tests/job-file-processes.test.ts::count nothing when a program stopped after keeping the credential, and a new call takes the slot",
+        "core/vouch-core/src/job_store_tests.rs::a_take_that_ended_before_it_counted_counts_nothing_and_its_call_is_used"
+      ],
+      "languages": [
+        "rust",
+        "typescript"
+      ]
+    },
+    {
       "id": "http-amount-said-once",
       "source": "CHANGELOG.md",
       "text": "If it also says `Total`, `[total]` or `order.total`, or says it in a form beside the URL, it is refused.",
@@ -6600,6 +6625,22 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "changelog-job-counter-counts-each-call-once",
+      "source": "CHANGELOG.md",
+      "text": "Never more than the limit runs.",
+      "tests": [
+        "packages/sdk-ts/tests/job-file-processes.test.ts::run exactly the limit, never more and never fewer (different: %s)",
+        "packages/sdk-ts/tests/job-file-processes.test.ts::count a call once when its program stopped in the middle of the take and it is sent again",
+        "packages/sdk-ts/tests/job-file-processes.test.ts::count nothing when a program stopped after keeping the credential, and a new call takes the slot",
+        "core/vouch-core/src/job_store_tests.rs::a_take_that_ended_before_it_counted_counts_nothing_and_its_call_is_used",
+        "core/vouch-core/src/job_store_tests.rs::a_hundred_helpers_at_once_on_the_file_store_take_exactly_twenty"
+      ],
+      "languages": [
+        "rust",
+        "typescript"
       ]
     },
     {

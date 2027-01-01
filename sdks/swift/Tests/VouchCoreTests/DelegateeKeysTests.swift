@@ -40,6 +40,9 @@ final class DelegateeKeysTests: XCTestCase {
                 fetch = { did in try XCTUnwrap(documents[did]).text }
             }
             var fetchLog: Guard.Fetch?
+            if let bodies = given["bodies"] {
+                fetch = { did in try XCTUnwrap(bodies[did]?.string) }
+            }
             if let logs = given["logs"] {
                 fetchLog = { did in logs[did]?.string }
             }

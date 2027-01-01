@@ -26,8 +26,12 @@ Example::
         "Look up 20 customers", to=agent, tools=["crm_lookup"], target="acme-dev",
         approve=lambda screen, body: True, store=store,
     )
-    guard = Guard(Rules(target="acme-dev", roots=[owner.did]).allow("crm_lookup", "job:**"),
-                  job_store=store)
+    # Pin the owner's keys: a did:key names only its Ed25519 key, and the
+    # card carries the owner's ML-DSA proof too.
+    rules = Rules(target="acme-dev", roots=[owner.did]).trust_key(owner)
+    guard = Guard(rules.allow("crm_lookup", resource="job:*/*"), job_store=store)
+    call = agent.sign_call("crm_lookup", parent_credential=card, customer_id="C1")
+    print(guard.check_call(call).allowed)  # True
 """
 
 from __future__ import annotations

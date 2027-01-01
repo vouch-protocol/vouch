@@ -197,7 +197,7 @@ describe('a helper under the default policy, with only the owner pinned', () => 
     const ed25519 = lead.did.slice('did:key:'.length);
     expect(note).toBe(
       `${NOTE_NO_MLDSA_PIN} ${lead.did}: a did:key names only its Ed25519 key. Pin its ML-DSA key in trust.keys: ` +
-        `"${lead.did}": {"ed25519": "${ed25519}", "mldsa": "<its ML-DSA public key, starting with u>"}`,
+        `"${lead.did}": {"ed25519": "${ed25519}", "mldsa": "<what vouch whoami --mldsa-key prints on the signer's computer>"}`,
     );
     expect(lines.at(-1)).toContain(`[${note}]`);
   });

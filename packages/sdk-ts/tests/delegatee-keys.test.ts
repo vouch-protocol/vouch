@@ -154,6 +154,10 @@ describe('the shared vector', () => {
         didFetch: async (url: string) =>
           structuredClone(Object.entries(entry.documents).find(([did]) => didWebToUrl(did) === url)![1]) as never,
       }),
+      ...(entry.bodies && {
+        didFetch: async (url: string) =>
+          JSON.parse(Object.entries(entry.bodies as Record<string, string>).find(([did]) => didWebToUrl(did) === url)![1]),
+      }),
     });
     const { action, arguments: args, credential, callersByName: names } = entry;
     const decision = await guard.checkCall({ action, arguments: args, credential }, { callersByName: names });

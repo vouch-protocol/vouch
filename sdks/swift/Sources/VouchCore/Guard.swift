@@ -390,10 +390,15 @@ public final class Guard: @unchecked Sendable {
         _ epochs: ((String) throws -> [String: Int]?)? = nil, _ versions: SeenVersions = .shared
     ) -> [Source] {
         var sources: [Source] = []
-        if let fetch = fetchDocument { sources.append(("documents", { did, _ in .text(try fetch(did)) })) }
+        // An answer that came and is no document or log goes to the core as an
+        // empty one, which it refuses. Only a fetch that failed is null.
+        func answered(_ fetch: Fetch, _ did: String) throws -> String? {
+            do { return try fetch(did) } catch let error as SafeFetchError where error.unusable { return "" }
+        }
+        if let fetch = fetchDocument { sources.append(("documents", { did, _ in .text(try answered(fetch, did)) })) }
         if let fetch = fetchDidLog {
             sources.append(("logs", { did, _ in
-                guard let log = try fetch(did) else { return .null }
+                guard let log = try answered(fetch, did) else { return .null }
                 let seen = Json.text(versions.version(of: did))
                 return .object([Json.Member("text", .string(log)), Json.Member("seen", seen)])
             }))

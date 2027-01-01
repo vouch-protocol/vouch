@@ -1462,9 +1462,21 @@ public final class Guard {
                     got.put(what, from.get(what, livePass));
                 } catch (Exception e) {
                     // No answer: it stays null, and the core decides, as in Rust, Swift and .NET.
+                    // But a server that answered with no document or log did answer: the core
+                    // refuses an empty one.
+                    boolean ofDid = kind.getKey().equals("documents") || kind.getKey().equals("logs");
+                    if (ofDid && unusable(e)) got.put(what, "");
                 }
             }
         }
+    }
+
+    /** Whether a safe fetch said that the server sent no document or log. */
+    private static boolean unusable(Throwable e) {
+        for (int i = 0; e != null && i < 8; i++, e = e.getCause()) {
+            if (e instanceof VouchFetch.SafeFetchException) return ((VouchFetch.SafeFetchException) e).unusable;
+        }
+        return false;
     }
 
     /** The answers so far. A log goes with the newest version of it that was seen, as it is known now. */

@@ -90,6 +90,14 @@ class VouchError : public std::runtime_error {
   std::string code_;
 };
 
+// A server answered, and what it sent is no DID document or log. The safe
+// fetches throw it. A guard refuses it, whatever keys are pinned: it is not a
+// fetch that failed.
+class UnusableAnswer : public VouchError {
+ public:
+  using VouchError::VouchError;
+};
+
 // Help for a refusal reason (and its detail) from the core's table. Returns an
 // empty string when there is none.
 inline std::string help_for(const std::string& reason, const std::string& detail = std::string()) {

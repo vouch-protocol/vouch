@@ -19,6 +19,10 @@ from vouch import Signer, Verifier, generate_identity
 from vouch.profiles.reputation.auditor import Auditor
 
 
+# Names that end in .example belong to nobody, so no stranger's web server can
+# answer for one of these agents and change what a test sees.
+
+
 def _ed_pub(public_key_jwk: str) -> Ed25519PublicKey:
     """Ed25519PublicKey from a public JWK JSON string."""
     x = json.loads(public_key_jwk)["x"]
@@ -30,7 +34,7 @@ def test_signer_verifier_roundtrip():
     """Test that signed credentials can be verified."""
     print("> Test 1: Signer/Verifier Roundtrip...", end=" ")
 
-    keys = generate_identity(domain="test-agent.com")
+    keys = generate_identity(domain="test-agent.example")
     signer = Signer.from_keypair(keys)
 
     intent = {"action": "read_database", "target": "users", "resource": "db:users"}
@@ -53,7 +57,7 @@ def test_auditor_verification():
     """Test Auditor certificate issuance and verification."""
     print("> Test 2: Auditor Certificate...", end=" ")
 
-    authority = generate_identity(domain="vouch-authority")
+    authority = generate_identity(domain="authority.example")
     auditor = Auditor(
         private_key_json=authority.private_key_jwk,
         issuer_did=authority.did,
@@ -61,7 +65,11 @@ def test_auditor_verification():
     )
 
     cert = auditor.issue_vouch(
-        {"did": "did:web:test-agent.com", "integrity_hash": "sha256:abc123", "reputation_score": 85}
+        {
+            "did": "did:web:test-agent.example",
+            "integrity_hash": "sha256:abc123",
+            "reputation_score": 85,
+        }
     )
 
     assert "certificate" in cert, "Should return certificate"
@@ -73,7 +81,7 @@ def test_auditor_verification():
     )
 
     assert is_valid, "Certificate should be valid"
-    assert passport.intent["target"] == "did:web:test-agent.com", "Certified agent should match"
+    assert passport.intent["target"] == "did:web:test-agent.example", "Certified agent should match"
 
     print("PASSED ✅")
 
@@ -82,7 +90,7 @@ def test_expired_credential_rejection():
     """Test that expired credentials are rejected."""
     print("> Test 3: Expired Credential Rejection...", end=" ")
 
-    keys = generate_identity(domain="test-agent.com")
+    keys = generate_identity(domain="test-agent.example")
     signer = Signer.from_keypair(keys, default_expiry_seconds=60)
 
     credential = signer.sign(intent={"action": "test", "target": "svc", "resource": "svc"})
@@ -105,8 +113,8 @@ def test_invalid_signature_rejection():
     """Test that credentials with wrong signature are rejected."""
     print("> Test 4: Invalid Signature Rejection...", end=" ")
 
-    keys1 = generate_identity(domain="agent1.com")
-    keys2 = generate_identity(domain="agent2.com")
+    keys1 = generate_identity(domain="agent1.example")
+    keys2 = generate_identity(domain="agent2.example")
 
     signer = Signer.from_keypair(keys1)
     credential = signer.sign(intent={"action": "test", "target": "svc", "resource": "svc"})
@@ -127,7 +135,7 @@ def test_verifier_with_supplied_key():
     """Test static verification with a supplied public key."""
     print("> Test 5: Supplied-Key Verification...", end=" ")
 
-    keys = generate_identity(domain="trusted-agent.com")
+    keys = generate_identity(domain="trusted-agent.example")
     signer = Signer.from_keypair(keys)
     credential = signer.sign(
         intent={"action": "trusted_action", "target": "svc", "resource": "svc"}

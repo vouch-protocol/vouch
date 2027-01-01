@@ -13,6 +13,7 @@ package signer
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"strings"
 )
 
@@ -131,9 +132,10 @@ func (s *didDocumentSource) document(did string) map[string]any {
 		switch {
 		case err == nil:
 			doc = fetched
-		case errors.As(err, &broken), errors.As(err, &other):
-			// An answer that is no JSON object: the core refuses an empty
-			// document, whatever keys are pinned.
+		case errors.As(err, &broken), errors.As(err, &other), err == io.EOF, unusableAnswer(err):
+			// An answer that is no JSON object, or an empty one (a JSON
+			// decoder's own io.EOF): the core refuses an empty document,
+			// whatever keys are pinned.
 			doc = map[string]any{}
 		}
 	}

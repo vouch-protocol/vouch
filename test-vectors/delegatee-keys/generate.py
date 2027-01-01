@@ -28,7 +28,8 @@ grant above it. An agent whose key none of them names is checked on its
 Ed25519 proof, under the card of a pinned owner alone. An entry with
 ``documents`` says what the guard's fetch of a DID document gives, for each
 DID. What it gives may be anything: ``{}``, another DID's document, a document
-without an ``id``, or no object at all. ``logs`` says the same of a did:webvh
+without an ``id``, or no object at all. ``bodies`` gives the text a server
+sent in place of a document, such as an empty one. ``logs`` says the same of a did:webvh
 DID's log, as text, or null where the fetch failed.
 
 ``webhooks``: a request to a Hasura webhook that gives roles to DIDs: the
@@ -349,6 +350,7 @@ def replay_guard(entry: Dict[str, Any], did_fetch: Any = None) -> Dict[str, Any]
     the fetch the entry describes."""
     from vouch import Guard
     from vouch.job import MemoryJobStore
+    from vouch.did import web as did_web
     from vouch.did import webvh as did_webvh
     from vouch.did.webvh import did_webvh_to_url
     from vouch.policy import Policy
@@ -367,6 +369,12 @@ def replay_guard(entry: Dict[str, Any], did_fetch: Any = None) -> Dict[str, Any]
 
         def did_fetch(did: str) -> Any:
             return copy.deepcopy(fetched[did])
+
+    bodies = entry.get("bodies")
+    if did_fetch is None and bodies is not None:
+
+        def did_fetch(did: str) -> Any:
+            return did_web._parse_document(bodies[did].encode("utf-8"))
 
     guard = Guard(
         Policy.from_dict(copy.deepcopy(entry["policy"]), env={}),
@@ -448,7 +456,7 @@ def guards() -> List[Dict[str, Any]]:
             "callersByName": [who.did for who in also],
             "credential": credential,
         }
-        for name_ in ("documents", "logs"):
+        for name_ in ("documents", "bodies", "logs"):
             if name_ in with_:
                 entry[name_] = with_[name_]
         out.append({**entry, "expect": replay_guard(entry)})
@@ -542,8 +550,10 @@ def guards() -> List[Dict[str, Any]]:
         "without-an-id": {k: v for k, v in own.items() if k != "id"},
     }
     halves = {"more": {"trust": half["trust"]}}
-    for name, answer in answers.items():
-        given = {"documents": {web.did: answer}}
+    sent = {name: {"documents": {web.did: answer}} for name, answer in answers.items()}
+    sent["that-is-an-empty-body"] = {"bodies": {web.did: ""}}
+    sent["that-is-not-json"] = {"bodies": {web.did: "<html></html>"}}
+    for name, given in sent.items():
         add(f"a-did-document-{name}", made_both, **halves, **given)
         add(f"a-grant-with-a-did-document-{name}", below, **halves, **given)
         # Something is wrong there, so both pins do not help.
@@ -562,12 +572,14 @@ def guards() -> List[Dict[str, Any]]:
     chained.update([1], LOG_TIMES[1], {}, predecessor=f"1-{'1' * 46}")
     forged = web_log(lead, "forged")
     forged.update([2], LOG_TIMES[1], {})
+    empty = web_log(lead, "empty")
     offline = web_log(lead, "offline")
     for name, log, text in (
         ("that-is-good", good, good.text()),
         ("that-is-deactivated", ended, ended.text()),
         ("with-a-broken-hash-chain", chained, chained.text()),
         ("with-a-bad-entry-signature", forged, forged.text()),
+        ("that-is-an-empty-body", empty, ""),
         ("that-does-not-come", offline, None),
     ):
         there = lead.on_the_web(log.did)

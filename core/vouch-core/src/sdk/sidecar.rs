@@ -298,14 +298,18 @@ impl SidecarClient {
                 Ok(_) => Ok(text),
                 Err(_) => Err(unreachable("the answer cannot be read as JSON".into())),
             },
-            Answer::Refused { why, status: None } => Err(unreachable(why)),
+            Answer::Refused {
+                why, status: None, ..
+            } => Err(unreachable(why)),
             Answer::Refused {
                 why,
                 status: Some(status),
+                ..
             } if !(400..600).contains(&status) => Err(unreachable(why)),
             Answer::Refused {
                 mut why,
                 status: Some(status),
+                ..
             } => {
                 if status == 401 && self.token.is_some() && at["tokenSent"] != true {
                     why.push_str(

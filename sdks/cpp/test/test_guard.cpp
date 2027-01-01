@@ -417,9 +417,11 @@ static void test_rounds() {
   Json answers = Json::object();
   Json documents = Json::object();
   documents.set("did:web:a.example", Json::text(evil));
-  for (const char* did : {"did:web:b.example", "did:web:c.example", "did:web:d.example", "\"},{"}) {
-    documents.set(did, Json());
-  }
+  // A fetch that throws brought nothing. What came and is no text is refused, as empty text.
+  documents.set("did:web:b.example", Json());
+  documents.set("did:web:c.example", Json::text(""));
+  documents.set("did:web:d.example", Json());
+  documents.set("\"},{", Json::text(""));
   answers.set("documents", documents);
   answers.set("logs", Json::parse("{\"did:webvh:a\":{\"text\":\"{}\\n{}\\n\",\"seen\":null}}"));
   answers.set("statusLists", Json::object()).set("https://a.example/1", Json::text("not json"));

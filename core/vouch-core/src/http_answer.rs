@@ -32,7 +32,9 @@ const REDIRECTS: [u16; 5] = [301, 302, 303, 307, 308];
 ///   vitals service it is any status that is no redirect, and the body.
 /// - `{"refusal"}`: no answer to use. It carries `status` when the server
 ///   answered with one that is refused (a redirect, a 404, or the
-///   sidecar's own refusal, whose words are then the text).
+///   sidecar's own refusal, whose words are then the text). It carries
+///   `unusable: true` when what came is no DID document or log: a fetch that
+///   failed leaves a pinned key in force, and this does not.
 ///
 /// `bytesB64` is everything received so far, in base64. `ended` is true only
 /// when the server closed the connection. When the deadline passes, the
@@ -104,6 +106,7 @@ fn read(kind: Kind, bytes: &[u8], ended: bool) -> Value {
     let view = &bytes[..bytes.len().min(limit)];
     let ended = ended && !over;
     let more = |n: Option<usize>| match over {
+        true if kind == Kind::Log => unusable(format!("the answer is larger than {limit} bytes")),
         true => refusal(format!("the answer is larger than {limit} bytes")),
         false => json!({ "more": n }),
     };
@@ -158,12 +161,17 @@ fn read(kind: Kind, bytes: &[u8], ended: bool) -> Value {
         _ => match body(view, &head, kind, ended) {
             Step::Ready(body) => body,
             Step::More(n) => return more(n),
+            // A log that is too large came and was refused, as in Python.
+            Step::Stop(why) if kind == Kind::Log && why == too_large(kind.max_bytes()) => {
+                return unusable(why)
+            }
             Step::Stop(why) => return refusal(why),
         },
     };
     if kind != Kind::Sidecar {
         return match checked_body(kind, &body) {
             Ok(text) => json!({ "status": 200, "text": text }),
+            Err(why) if kind != Kind::StatusList => unusable(why),
             Err(why) => refusal(why),
         };
     }
@@ -182,6 +190,16 @@ fn read(kind: Kind, bytes: &[u8], ended: bool) -> Value {
         (true, false) => sidecar_words(reason),
         (true, true) => "no reason given".to_string(),
     })
+}
+
+fn too_large(max: usize) -> String {
+    format!("the document is larger than {max} bytes")
+}
+
+/// A refusal of a document or a log that the server did send. A guard must
+/// not take it for a fetch that failed.
+fn unusable(why: String) -> Value {
+    json!({ "refusal": why, "unusable": true })
 }
 
 /// How many characters of the sidecar's own words a refusal repeats.
@@ -304,7 +322,7 @@ fn head(view: &[u8], ended: bool) -> Step<Head> {
 /// whole one.
 fn body(view: &[u8], head: &Head, kind: Kind, ended: bool) -> Step<Vec<u8>> {
     let max = kind.max_bytes();
-    let larger = || Step::Stop(format!("the document is larger than {max} bytes"));
+    let larger = || Step::Stop(too_large(max));
     let length = head.get("content-length");
     if let Some(encoding) = head.get("transfer-encoding") {
         if encoding.to_lowercase() != "chunked" || length.is_some() {
@@ -365,7 +383,7 @@ fn chunked(view: &[u8], start: usize, max: usize, ended: bool) -> Step<Vec<u8>> 
             break;
         }
         if body.len() + size > max {
-            return Step::Stop(format!("the document is larger than {max} bytes"));
+            return Step::Stop(too_large(max));
         }
         let need = next + size + 2;
         if view.len() < need {

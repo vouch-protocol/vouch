@@ -31,6 +31,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/policy"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
@@ -47,7 +48,7 @@ type wire struct {
 }
 
 var wireHosts = []string{
-	"example.com", "status.example", "xn--exmple-cua.com", "localhost", "sidecar.example", "partner.example",
+	"example.com", "agent.example", "empty.agent.example", "status.example", "xn--exmple-cua.com", "localhost", "sidecar.example", "partner.example",
 	"vouch-sidecar", "VOUCH-SIDECAR", "vouch_sidecar", "sidecar", "notlocalhost", "Kube", strings.Repeat("a", 63),
 }
 
@@ -377,6 +378,89 @@ func TestSafeFetchAgainstTheSharedAnswers(t *testing.T) {
 		case !sameBody(t, got, c.Expect, "text"):
 			t.Errorf("%s: another text", c.Name)
 		}
+	}
+}
+
+// A server that answers with no document or log did answer: a guard refuses the
+// agent, also with both of its keys pinned. An error page is a fetch that
+// failed, and then the pins count.
+func TestAGuardTellsAnUnusableAnswerFromAFailedFetch(t *testing.T) {
+	signer.RealPQDefaults(t)
+	raw, err := os.ReadFile(filepath.Join("..", "..", "test-vectors", "delegatee-keys", "vector.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vector struct {
+		Guards []struct {
+			Name, StoreID, Now, Action string
+			Policy                     json.RawMessage
+			Arguments, Credential      map[string]any
+			Bodies, Logs               map[string]*string
+		}
+	}
+	if err := json.Unmarshal(raw, &vector); err != nil {
+		t.Fatal(err)
+	}
+	unusable := map[string]string{
+		"a-did-document-that-is-not-json-and-both-pins": "<html></html>",
+		"a-did-log-that-is-an-empty-body-and-both-pins": "\xff",
+	}
+	w, ran := newWire(t), 0
+	network := w.network("93.184.215.14")
+	for _, given := range vector.Guards {
+		body, ok := unusable[given.Name]
+		if !ok {
+			continue
+		}
+		var did string
+		for name := range given.Bodies {
+			did = name
+		}
+		for name := range given.Logs {
+			did = name
+		}
+		at, err := time.Parse(time.RFC3339, given.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for reply, allowed := range map[string]bool{
+			string(okAnswer([]byte(body))):                   false,
+			"HTTP/1.1 500 Down\r\nContent-Length: 0\r\n\r\n": true,
+		} {
+			w.answer([]byte(reply))
+			parsed, err := policy.Parse(given.Policy, "<test>", func(string) string { return "" })
+			if err != nil {
+				t.Fatal(err)
+			}
+			store, err := signer.NewMemoryJobStore(given.StoreID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			guard, err := signer.NewGuard(parsed.GuardPolicy(), signer.WithGuardLog(nil), signer.WithAudit(signer.Audit{Off: true}),
+				signer.WithGuardJobStore(store), signer.WithGuardClock(func() time.Time { return at }),
+				signer.WithGuardDIDDocumentFetcher(func(string) (doc map[string]any, err error) {
+					text, err := signer.SafeFetchDIDDocument(context.Background(), did, nil, network)
+					if err != nil {
+						return nil, err
+					}
+					return doc, json.Unmarshal([]byte(text), &doc)
+				}),
+				signer.WithGuardDIDLogFetcher(func(string) ([]byte, error) {
+					text, err := signer.SafeFetchDIDLog(context.Background(), did, nil, network)
+					return []byte(text), err
+				}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			d := guard.CheckCall(map[string]any{"action": given.Action, "arguments": given.Arguments, "credential": given.Credential}, signer.CheckCallOptions{})
+			if d.Allowed != allowed {
+				t.Errorf("%s: allowed %v, want %v (%s)", given.Name, d.Allowed, allowed, d.Reason)
+			}
+			ran++
+		}
+	}
+	if ran != 4 {
+		t.Errorf("%d cases ran, want 4", ran)
 	}
 }
 

@@ -75,6 +75,10 @@ class DelegateeKeysTest {
                 Map<String, Object> documents = map(given.get("documents"));
                 options.fetchDocument(did -> GuardNative.write(documents.get(did)));
             }
+            if (given.get("bodies") != null) {
+                Map<String, Object> bodies = map(given.get("bodies"));
+                options.fetchDocument(did -> (String) bodies.get(did));
+            }
             if (given.get("logs") != null) {
                 Map<String, Object> logs = map(given.get("logs"));
                 options.fetchDidLog(did -> (String) logs.get(did));

@@ -50,10 +50,10 @@ public sealed class DelegateeKeysTests : IDisposable
         {
             string name = given!["name"]!.GetValue<string>();
             DateTimeOffset now = ProtocolTime.ParseProtocolTime(given["now"]!.GetValue<string>());
-            JsonNode? documents = given["documents"], logs = given["logs"];
+            JsonNode? documents = given["documents"], bodies = given["bodies"], logs = given["logs"];
             Guard guard = GuardOf(given["policy"]!.ToJsonString(),
                 new MemoryJobStore(given["storeId"]!.GetValue<string>()), () => now,
-                documents is null ? null : did => documents[did]!.ToJsonString(),
+                bodies is not null ? did => bodies[did]!.GetValue<string>() : documents is null ? null : did => documents[did]!.ToJsonString(),
                 logs is null ? null : did => logs[did]?.GetValue<string>());
             string request = new JsonObject
             {

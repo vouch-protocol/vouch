@@ -1544,8 +1544,9 @@ struct GuardOptions {
   std::shared_ptr<ReplayStore> replay_store;
 
   // These fetch over the network, and give back the text they got. Use https
-  // only, do not follow redirects, and limit the time and the size. Without
-  // one, a credential that needs it is refused.
+  // only, do not follow redirects, and limit the time and the size. Throw when
+  // the fetch fails: an empty text is an answer that came, and is refused.
+  // Without one, a credential that needs it is refused.
   std::function<std::string(const std::string& did)> fetch_document;     // a DID document
   std::function<std::string(const std::string& did)> fetch_did_log;      // a did:webvh log
   std::function<std::string(const std::string& url)> fetch_status_list;  // a status list
@@ -2925,6 +2926,9 @@ class Guard {
         Json got;
         try {
           if (Clock::now() < deadline) got = answer_for(kind, name);
+        } catch (const UnusableAnswer&) {
+          // The server answered with no document or log: the core refuses an empty one.
+          if (kind == "documents" || kind == "logs") got = fetched(kind, name, "");
         } catch (...) {
           // No answer: it stays null.
         }
@@ -2938,7 +2942,7 @@ class Guard {
   // Ask one of the host's functions. A text that was fetched goes to the core
   // as text, and the core reads it.
   Json answer_for(const std::string& kind, const std::string& name) const {
-    if (kind == "documents") return Json::text_or_null(options_.fetch_document(name));
+    if (kind == "documents") return fetched(kind, name, options_.fetch_document(name));
     if (kind == "statusLists" || kind == "freshStatusLists") {
       const bool may_be_kept = kind == "statusLists" && options_.kept_status_list;
       const std::string kept = may_be_kept ? options_.kept_status_list(name) : std::string();
@@ -2958,11 +2962,20 @@ class Guard {
     if (kind == "lastPulse") {
       out.set("at", Json::text_or_null(options_.last_pulse(name)));
     } else {
-      const std::string log = options_.fetch_did_log(name);
-      if (log.empty()) return Json();  // no log came
-      out.set("text", Json::text(log));
-      out.set("seen", Json::text_or_null(guard_detail::DidVersions::shared().newest(name)));
+      return fetched(kind, name, options_.fetch_did_log(name));
     }
+    return out;
+  }
+
+  // What a server sent for a DID. Empty text came too, and the core refuses
+  // it: only a fetch that throws is a document or a log that is missing. Text
+  // that is not UTF-8 is handed on as empty, so it is refused as well.
+  static Json fetched(const std::string& kind, const std::string& did, const std::string& sent) {
+    const std::string text = guard_detail::is_utf8(sent) ? sent : std::string();
+    if (kind != "logs") return Json::text(text);
+    Json out = Json::object();
+    out.set("text", Json::text(text));
+    out.set("seen", Json::text_or_null(guard_detail::DidVersions::shared().newest(did)));
     return out;
   }
 

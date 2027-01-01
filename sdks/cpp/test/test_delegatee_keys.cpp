@@ -65,6 +65,9 @@ static void shared_guards() {
     if (const Json* documents = c.find("documents")) {
       options.fetch_document = [answers = *documents](const std::string& did) { return answers.at(did).dump(); };
     }
+    if (const Json* bodies = c.find("bodies")) {
+      options.fetch_document = [answers = *bodies](const std::string& did) { return answers.at(did).as_text(); };
+    }
     if (const Json* logs = c.find("logs")) {
       options.fetch_did_log = [answers = *logs](const std::string& did) {
         if (!answers.at(did).is_text()) throw std::runtime_error("offline");

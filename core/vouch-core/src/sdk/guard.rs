@@ -1406,6 +1406,17 @@ impl Guard {
                     return Err("the core asked for the same thing again");
                 }
                 let got = in_time().then(|| guarded(|| fetch(name))).flatten();
+                // An answer that came and is no document goes to the core as
+                // an empty one. Only a fetch that failed is null.
+                let got = match got {
+                    Some(Err(e))
+                        if matches!(kind.as_str(), "documents" | "logs")
+                            && e.is::<super::fetch::UnusableAnswer>() =>
+                    {
+                        Some(Ok(json!("")))
+                    }
+                    got => got,
+                };
                 found[name] = match got {
                     Some(Ok(text)) if in_time() && kind == "logs" => {
                         json!({"text": text, "seen": self.seen.get(name)?})

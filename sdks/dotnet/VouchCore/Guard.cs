@@ -1382,6 +1382,11 @@ public sealed partial class Guard : IDisposable
                 {
                     found[name] = fetch(name, livePass);
                 }
+                catch (Exception e) when (e.GetBaseException() is SafeFetchException { Unusable: true } && (kind.Name is "documents" or "logs"))
+                {
+                    // The server answered with no document or log: the core refuses an empty one.
+                    found[name] = kind.Name == "logs" ? new JsonObject { ["text"] = "", ["seen"] = _seen.Get(name) } : "";
+                }
                 catch (Exception)
                 {
                     // No answer: it stays null.

@@ -604,6 +604,12 @@ impl Turn {
     pub(crate) fn wrote(&self) {
         self.wrote.set(true);
     }
+
+    /// Another change took over before anything was written: this change
+    /// starts again (while there is time).
+    pub(crate) fn starts_again(&self) -> bool {
+        self.lost.get() && !self.wrote.get()
+    }
 }
 
 /// Do `change`, and do it again from the start when another program took over

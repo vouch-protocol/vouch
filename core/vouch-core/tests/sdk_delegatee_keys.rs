@@ -50,6 +50,9 @@ fn the_shared_guards_get_the_same_answers() {
         if let Some(documents) = case.get("documents").cloned() {
             options = options.fetch_document(move |did| Ok(documents[did].to_string()));
         }
+        if let Some(bodies) = case.get("bodies").cloned() {
+            options = options.fetch_document(move |did| Ok(bodies[did].as_str().unwrap().into()));
+        }
         if let Some(logs) = case.get("logs").cloned() {
             options = options.fetch_did_log(move |did| {
                 let text = logs[did].as_str().ok_or("offline")?;

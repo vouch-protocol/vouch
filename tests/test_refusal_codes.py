@@ -20,6 +20,7 @@ import dataclasses
 import importlib.util
 import inspect
 import io
+import itertools
 import json
 import logging
 import pickle
@@ -281,9 +282,15 @@ def test_the_table_check_refuses_a_code_in_the_wrong_place():
 # ---------------------------------------------------------------------------
 
 
+# Each credential signed here lasts ten seconds less than the one before it, so
+# a step signed after its grant never outlives it, even when the clock ticks
+# over to the next second between the two signatures.
+_WINDOWS = itertools.count(3600, -10)
+
+
 def _signed(signer: Any, **extra: Any) -> Dict[str, Any]:
     intent = {"action": "read_events", "target": TARGET, "resource": "calendar/work", **extra}
-    return signer.sign(intent)
+    return signer.sign(intent, valid_seconds=max(60, next(_WINDOWS)))
 
 
 def _without_id(signer: Any) -> Dict[str, Any]:

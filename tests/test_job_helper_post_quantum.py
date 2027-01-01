@@ -105,7 +105,8 @@ def _no_pin_note(did: str) -> str:
     return (
         f"{NOTE_NO_MLDSA_PIN} {did}: a did:key names only its Ed25519 key. Pin its ML-DSA key "
         f'in trust.keys: "{did}": {{"ed25519": "{did[len("did:key:") :]}", '
-        '"mldsa": "<its ML-DSA public key, starting with u>"}'
+        '"mldsa": "<what vouch whoami --mldsa-key prints on the signer'
+        "'s computer>\"}"
     )
 
 
