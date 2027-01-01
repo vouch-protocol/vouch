@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Pull requests and main no longer run macOS jobs.** That means the Python macOS wheel tests, the Swift SDK build, the Safari extension build and the macOS signing sidecar builds. They kept waiting for macOS runners and getting cancelled. Releases still build everything on macOS. A run by hand of the Tests workflow adds macOS, and the Safari build runs by hand before a store upload.
 
+### Fixed
+
+- **The browser build checks the type of every argument, as the native SDKs do.** A flag must be `true`, `false` or left out, and a count or a tier must be a whole number. Anything else is refused with the same words the other languages use. For example, `reasoningVerifyIntentFreshness` refuses `"critical"` as the tier with `tier must be a whole number`, and `thresholdGenerateKey(70000, 3)` says which counts it takes.
+
 ## [5.1.0] - 2027-01-01
 
 Every signed record now carries two signatures by default: budgets and reputation records, audit exports, authority states, job logs and the calls helpers make under a job card. A server also learns each agent's second key from its grant, so you no longer copy keys around by hand.
