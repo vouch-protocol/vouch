@@ -410,6 +410,25 @@ final class RobotToolsTests: XCTestCase {
         }
     }
 
+    func testPrintingTheGuardShowsNoSecretKey() throws {
+        let robot = try vectorParty("robot")
+        let setup = try XCTUnwrap(items(v["setups"]).first { $0["expect"]?["refused"]?.text == "false" })
+        let specs = try items(setup["tools"]).compactMap(\.string).map(vectorTool)
+        let tools = try setupGuard(at(v, "grants", setup["grant"]?.string ?? "main"), specs, Orders())
+        var dumped = ""
+        dump(tools, to: &dumped)
+        let secrets = [robot.seed, robot.mldsaKeys.secretKey]
+        for text in ["\(tools)", String(reflecting: tools), dumped] {
+            XCTAssertTrue(text.contains(robot.did), text)
+            let squeezed = text.filter { !$0.isWhitespace }
+            for secret in secrets {
+                XCTAssertFalse(text.contains(secret.base64EncodedString()), text)
+                XCTAssertFalse(squeezed.contains(secret.prefix(8).map { "-\($0)" }.joined()), text)
+            }
+            XCTAssertFalse(text.contains("seed"), text)
+        }
+    }
+
     func testControllerChecksEverySharedOrder() throws {
         let robot = try vectorParty("robot")
         let trust = try operatorTrust()

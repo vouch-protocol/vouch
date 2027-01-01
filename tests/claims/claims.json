@@ -717,6 +717,17 @@
       ]
     },
     {
+      "id": "cl-go-identity-json-leaves-out-seed",
+      "source": "CHANGELOG.md",
+      "text": "**In Go, `json.Marshal` of an `Identity` or a `RecoveredIdentity` leaves out its `Seed`.** The seed is never written as JSON: save it in a key file.",
+      "tests": [
+        "go-sidecar/signer::TestPrintingAnIdentityShowsNoSecretKey"
+      ],
+      "languages": [
+        "go"
+      ]
+    },
+    {
       "id": "cl-robot-7-in-typescript-a-limit-set-to-undefined-i",
       "source": "CHANGELOG.md",
       "text": "**In TypeScript, a limit set to `undefined` is refused the same way as Python's `None`.** A member set to `undefined` inside a scope, a domain, an envelope or any other limit goes to the shared core as `null`, for a plain object or a class instance alike.",

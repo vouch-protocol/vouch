@@ -145,7 +145,8 @@ class KeyPair:
       ```
     """
 
-    private_key_jwk: str
+    # Never printed: repr shows the public parts only.
+    private_key_jwk: str = field(repr=False)
     public_key_jwk: str
     did: Optional[str] = None
     additional_keys: List[StoredKey] = field(default_factory=list)

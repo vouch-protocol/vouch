@@ -12,7 +12,7 @@ import json
 import base64
 import threading
 from typing import Any, List, Dict, Optional, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from jwcrypto import jwk, jws
 from jwcrypto.common import json_encode
@@ -33,7 +33,7 @@ class KeyConfig:
         valid_until: Unix timestamp when key expires (optional)
     """
 
-    private_key_jwk: str
+    private_key_jwk: str = field(repr=False)
     did: str
     key_id: Optional[str] = None
     valid_from: Optional[int] = None
