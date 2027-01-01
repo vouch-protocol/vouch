@@ -1346,8 +1346,36 @@ All of them are in every language since 5.0.0.`,
         helpLinks: [{ label: 'Tool-call governor', href: '/help/#tool-governor' }],
       },
       {
+        q: 'Is Vouch Protocol an A2A extension?',
+        a: `Yes, from 5.1.0. A2A lets an agent card list extensions, and each one keeps its own data in its own place. List [our extension](https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md) in the card's \`capabilities.extensions\`, and \`sign_agent_card\` puts the credential there. Every language can sign a card and check one.
+
+An A2A message can also carry a signed call, in the message's \`metadata\`. A card that does not list the extension works as before.`,
+        helpLinks: [{ label: 'The A2A extension', href: '/help/#a2a-extension' }],
+      },
+      {
+        q: 'How long does a signed agent card last?',
+        a: `30 days, when the card lists the Vouch Protocol A2A extension and you do not say another time. That is also the most a guard takes by default. \`sign_agent_card(agent, card, valid_seconds=86400)\` makes it one day.
+
+A card you replaced still passes until its credential ends. So choose a shorter time if your addresses change often. New in 5.1.0.`,
+        helpLinks: [{ label: 'The A2A extension', href: '/help/#a2a-extension' }],
+      },
+      {
+        q: 'Why does my signed agent card not match after my A2A library served it?',
+        a: `The library wrote the card in another way. For example, A2A's Python library adds a \`url\` when the card also lists an older interface. That makes it another card.
+
+Give \`sign_agent_card(agent, card)\` the library's own \`AgentCard\`, and serve the JSON it returns. It signs the card the way the library serves it. On the other side, check the text of the card as you received it.`,
+        helpLinks: [{ label: 'The A2A extension', href: '/help/#a2a-extension' }],
+      },
+      {
+        q: 'Can my agent card have an A2A signature too?',
+        a: `Yes, when the card lists the Vouch Protocol extension. Sign with Vouch Protocol first, then with your A2A library, because A2A's signature covers the whole card.
+
+The Vouch Protocol check does not verify A2A's \`signatures\`, and someone can add or remove them without breaking the credential. If you rely on them, verify them with your A2A library.`,
+        helpLinks: [{ label: 'The A2A extension', href: '/help/#a2a-extension' }],
+      },
+      {
         q: 'What does a signed agent card have to get right?',
-        a: `Its addresses must be the signer's own, written as plain \`https\`. A card signed by \`did:web:agents.acme.com\` can list \`https://agents.acme.com/a2a\`, and an address on another host is refused unless your policy lists the signer, or a grant from one of your trusted roots names that address. This check is in the Python SDK.`,
+        a: `Its addresses must be the signer's own, written as plain \`https\`. A card signed by \`did:web:agents.acme.com\` can list \`https://agents.acme.com/a2a\`, and an address on another host is refused unless your policy lists the signer, or a grant from one of your trusted roots names that address. Every language checks this.`,
         helpLinks: [{ label: 'A protected web endpoint', href: '/help/#protect-an-endpoint' }],
       },
       {

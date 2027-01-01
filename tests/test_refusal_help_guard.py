@@ -178,6 +178,8 @@ def _detail_reasons() -> Dict[str, str]:
         e.DETAIL_PASS_OTHER: e.REASON_NO_SESSION,
         e.DETAIL_PASS_FAILED: e.REASON_NO_SESSION,
         a2a.DETAIL_CARD_CHANGED: e.REASON_MISMATCH,
+        a2a.DETAIL_CARD_PLACE: e.REASON_NOT_READABLE,
+        a2a.DETAIL_CARD_SIGNATURES: e.REASON_NOT_READABLE,
         # Also given under untrusted issuer: see the test of card addresses.
         a2a.DETAIL_CARD_ADDRESS: e.REASON_NOT_READABLE,
         a2a.DETAIL_CARD_FOREIGN: e.REASON_UNTRUSTED_ISSUER,
@@ -587,7 +589,7 @@ def test_the_other_adapters_return_decisions_with_help():
     tool_call = {"function": {"name": "read_file", "arguments": json.dumps({"path": "a"})}}
     decision = check_tool_call(g, tool_call, None)
     assert decision.reason == "no credential" and decision.help == help_for("no credential")
-    card = check_agent_card(g, "not a card")  # type: ignore[arg-type]
+    card = check_agent_card(g, ["not a card"])  # type: ignore[arg-type]
     assert card.help == detail_row("credential not readable", "credential must be a JSON object")
 
 

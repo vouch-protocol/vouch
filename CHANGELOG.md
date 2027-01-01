@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Vouch Protocol is now an A2A extension, in every language.** A2A is how agents from different companies talk to each other. It asks an extension to keep its data in its own place on the agent card. List `https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md` in the card's `capabilities.extensions`, and `sign_agent_card` puts the credential in that entry's `params.vouchCredential`. The check reads the credential only there. A card that lists the extension twice is refused, and so is one that also has a credential at the top. A card that does not list it is signed and checked as in 5.0.0.
+- **An agent card can carry A2A's own `signatures` too.** Sign with Vouch Protocol first, then with your A2A library. Our check does not verify A2A's signatures, so verify them with your A2A library if you rely on them. A card that lists the extension and has `signatures` A2A could not have written is refused.
+- **Sign an agent card in every language.** Until now only Python could. For example, `agent.signAgentCard(card)` in TypeScript gives the card back with your agent's credential on it, and an error says which address in the card is not yours. Go, Rust, C++, .NET, Java and Swift have the same call.
+- **Sign the card object of A2A's own library.** In Python, `sign_agent_card(agent, card)` takes the `AgentCard` of `a2a-sdk` and gives back the JSON to serve. The library adds members of its own to a card, and the signature now covers them. In TypeScript, `agent.signAgentCard(card)` takes the `AgentCard` of `@a2a-js/sdk`. A dict or an object of your own works as before.
+- **A signed card that lists the extension lasts 30 days.** Say another time if you want one, such as `sign_agent_card(agent, card, valid_seconds=86400)` for one day. Other cards keep the time they had.
+- **Check an agent card as the text you received.** `check_agent_card` in Python and `checkAgentCard` in TypeScript now take the text of the response, as the other languages do. An A2A library may write the card in another way when it reads it first.
+- **A gRPC address on an agent card.** An interface whose `protocolBinding` is `GRPC` may now give a host and a port, such as `agents.acme.com:443`, the way A2A writes it.
+- **[A guide to the A2A extension](docs/interop/a2a-extension-v1.md).** It shows how to sign a card, and how to send a signed call in an A2A message, with an example you can run.
 - **Helpers under a job card work in every framework.** Pass the helper as the signer, and its tools sign under the job card it holds. Before, most tool wrappers ignored the card, so the guard refused the calls. For example: `sign_tools([look_up_customer], signer=helper)`.
   - Python: `sign_tools` and `@signed`, LangChain, LangGraph, CrewAI, AutoGen, AutoGPT, Vertex AI, OpenAI, Google ADK, Pydantic AI, Microsoft Agent Framework, Strands, LlamaIndex, the Claude Agent SDK, LangChain's MCP tools (`SignEachCall`) and `AgentIdentity.call`.
   - TypeScript: `signTools`, `signAiSdkTools`, `signMastraTools` and `callMcpTool`.
@@ -57,6 +65,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Behind a router that takes a prefix off, such as `/admin`, sign for the whole path the client asks for: `/admin/x`, and not `/x`.
   - A request that says it has a body is refused when the body does not reach the guard.
 - **More JSON bodies count for an amount.** The guard now reads an amount from a `text/json` body, and from JSON that starts with a byte order mark.
+- **Every language reads the addresses in an agent card the same way.** The provider's website, the documents and the icon may be on any host only in the member A2A gives them, with that exact name. For example, an address in `provider.url` may be anybody's, and one in `Provider.url` has to be the signer's. An interface's `tenant` has to be one plain name, such as `t1`. A `did:web` with no path speaks for every path on its host.
+- **`vouch grade` checks that a card is the one that was signed.** A card that was changed after signing now shows as `declared`, no longer as `verified`. Sign the card again after each change.
 - **The AAT bridge accepts each proof of possession once, by default.** Send the same signed proof twice and the second call is refused with `aat_step_7i`, before it uses any of the job's allowance. Before, you had to turn this on with `track_pop_jti=True`. Now `VerificationPolicy.track_pop_jti` is on unless you turn it off. If you call `verify_presentation` yourself, pass `replay_store=PopReplayStore()`, or it refuses at step 7i.
 - **The AAT bridge remembers each proof only while it counts.** A proof is kept until its time window has passed, and at most 100,000 at once (`PopReplayStore(max_entries=...)`). When that many are still in their window, a new proof is refused until older ones run out. A proof older than the ones already let go is refused too.
 - **One worker cannot crowd out the others.** Each holder key (the key a worker's token names) may keep at most 1,000 proofs in their window at once (`PopReplayStore(max_per_holder=...)`). A holder that sends more is refused until its older proofs run out, and every other holder carries on. All the tokens made from one root token share at most 10,000 (`max_per_tree=...`), so making fresh keys and handing a token to each never gets past that. A tree that sends more is refused until its older proofs run out, and tokens from other root tokens carry on. With the default 30-second window, that is about 330 calls a second for one root token.
@@ -90,6 +100,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **An orbit that cannot be worked out is always refused with `RoboticsError` in Python.** For a very fast escape path, `propagate_two_body` could raise `OverflowError` or `ValueError` instead. In every language, a state with no finite answer now gives an error.
 - **Python's exact maths is safe to use from many threads at once.** Two threads could sometimes stop with "dictionary changed size during iteration".
 - **A vitals quorum takes only ordinary numbers.** Weights and the threshold must be above zero and finite. Anything else now gives a clear `QuorumError` when you set the quorum up.
+
+### Good to know
+
+- Vouch Protocol 5.0.0 does not know the extension, so it finds no credential on a card that lists it. Update the side that checks before you add the extension to your card.
+- A card that you signed with 5.0.0, and that already lists the extension, has its credential at the top. Such a card is now refused, and the message says where the credential goes. Sign the card again: `sign_agent_card` puts the credential in the right place.
+- In the extension the credential has to be a JSON object. The credential written as text is refused there.
+- An agent that signs its card under your grant signs with two keys, so whoever checks the card needs both. A `did:web` agent lists them in its DID document. For a `did:key` agent, pin both keys in `trust.keys`.
+- `vouch grade` and the Agent Trust Index read the credential in the extension too. They do not accept a card with a number above 2^53 - 1, and say so. They also accept a signed A2A 1.0 card, which has its address in `supportedInterfaces` and no `url` of its own.
 
 ## [5.0.0] - 2026-12-31
 

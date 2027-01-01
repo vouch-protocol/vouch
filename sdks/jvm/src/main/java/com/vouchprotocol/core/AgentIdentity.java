@@ -173,6 +173,38 @@ public final class AgentIdentity {
         }
     }
 
+    /** What {@link #signAgentCard(String, AgentCardOptions)} can also say. */
+    public static final class AgentCardOptions {
+        private String parentCredential;
+        private Integer validSeconds;
+        private boolean postQuantum = true;
+
+        /**
+         * The grant, or the grant chain, to sign under, as JSON. Left out, the
+         * card is signed under none: the one VOUCH_GRANT names is for calls.
+         */
+        public AgentCardOptions parentCredential(String value) {
+            parentCredential = value;
+            return this;
+        }
+
+        /**
+         * How long the credential lasts. Left out, 30 days for a card that lists
+         * the extension (the most a guard takes by default), and the identity's own default
+         * for any other card.
+         */
+        public AgentCardOptions validSeconds(int value) {
+            validSeconds = value;
+            return this;
+        }
+
+        /** Sign the card with the post-quantum keys too. Default: true. False signs with the Ed25519 key alone. */
+        public AgentCardOptions postQuantum(boolean value) {
+            postQuantum = value;
+            return this;
+        }
+    }
+
     /** What {@link #helper(List, HelperOptions)} can also say. */
     public static final class HelperOptions {
         private String parentCredential;
@@ -1094,6 +1126,40 @@ public final class AgentIdentity {
                 "sign", what));
     }
 
+    /**
+     * Sign an A2A Agent Card. {@code card} is the card as JSON text, as it will
+     * be served. What comes back is the card with this identity's credential on
+     * it: in the extension {@link Guard#A2A_EXTENSION_URI} when the card
+     * declares it, else as its {@code vouchCredential}. Whoever receives it
+     * checks it with {@code Guard.checkAgentCard}.
+     *
+     * @throws AgentIdentityException an address in the card is not a plain https
+     *     address, or does not belong to this identity. The message says which
+     *     one, and what to do.
+     */
+    public final String signAgentCard(String card, AgentCardOptions options) {
+        AgentCardOptions o = options == null ? new AgentCardOptions() : options;
+        boolean given = o.parentCredential != null && !o.parentCredential.isEmpty();
+        Map<String, Object> request = request("fn", "signCard", "card", card, "issuer", did);
+        if (given) request.put("parentCredential", grantOf(o.parentCredential));
+        Map<String, Object> asked;
+        try {
+            asked = GuardNative.ask(GuardNative.CORE::guardRules, request);
+        } catch (Vouch.VouchException e) {
+            throw new AgentIdentityException(coreWords(e));
+        }
+        Number lasts = o.validSeconds != null ? o.validSeconds : (Number) asked.get("validSeconds");
+        String credential = made(new LinkedHashMap<>(object(asked.get("intent"))), lasts == null ? null : lasts.intValue(),
+                null, o.parentCredential, o.postQuantum, false);
+        return GuardNative.write(GuardNative.ask(GuardNative.CORE::guardRules, request("fn", "signedCard", "card", card,
+                "credential", JsonReader.parseStrict(credential))).get("card"));
+    }
+
+    /** {@link #signAgentCard(String, AgentCardOptions)} with nothing more to say. */
+    public final String signAgentCard(String card) {
+        return signAgentCard(card, null);
+    }
+
     private static Object grantOf(String text) {
         try {
             return JsonReader.parseStrict(text);
@@ -1102,13 +1168,21 @@ public final class AgentIdentity {
         }
     }
 
-    // Sign what (the core's S): under the grant given or the one VOUCH_GRANT
-    // names, with this identity's key or with the function that holds it.
+    // Sign what (the core's S): under the grant given, else the chain this
+    // identity holds, else the one VOUCH_GRANT names, with this identity's key
+    // or with the function that holds it.
     final String made(Map<String, Object> what, Integer validSeconds, Integer reputationScore,
             String parentCredential, boolean postQuantum) {
+        return made(what, validSeconds, reputationScore, parentCredential, postQuantum, true);
+    }
+
+    // The same. useHeld false: under the grant given or none, never one it
+    // holds or the one VOUCH_GRANT names.
+    private String made(Map<String, Object> what, Integer validSeconds, Integer reputationScore,
+            String parentCredential, boolean postQuantum, boolean useHeld) {
         String signed = null;
         try {
-            signed = signing(what, validSeconds, reputationScore, parentCredential, postQuantum);
+            signed = signing(what, validSeconds, reputationScore, parentCredential, postQuantum, useHeld);
             return signed;
         } finally {
             Telemetry.signed(did, what, signed);
@@ -1116,14 +1190,14 @@ public final class AgentIdentity {
     }
 
     private String signing(Map<String, Object> what, Integer validSeconds, Integer reputationScore,
-            String parentCredential, boolean postQuantum) {
+            String parentCredential, boolean postQuantum, boolean useHeld) {
         what.put("defaultValidSeconds", (long) defaultExpirySeconds);
         if (validSeconds != null) what.put("validSeconds", (long) validSeconds);
         if (reputationScore != null) what.put("reputationScore", (long) reputationScore);
         boolean grant = what.containsKey("delegatee");
         boolean given = parentCredential != null && !parentCredential.isEmpty();
-        Object parent = given ? grantOf(parentCredential) : held;
-        if (parent == null) parent = store(request("fn", "grant", "did", did)).get("parentCredential");
+        Object parent = given ? grantOf(parentCredential) : useHeld ? held : null;
+        if (parent == null && useHeld) parent = store(request("fn", "grant", "did", did)).get("parentCredential");
         if (parent != null) what.put("parentCredential", parent);
         Object credential;
         if (backend != null) {

@@ -117,7 +117,7 @@ Console.WriteLine(d.Allowed ? "go ahead" : d.Help);   // Help says what to do ne
 - To accept callers who hold a grant from you, name yourself as the root: `new Rules(target: "crm", trustedRoot: boss.Did)`, and pin your ML-DSA key and theirs with `TrustKey`.
 - `TrustKey(did, ed25519Multikey, mldsaMultikey)` pins a DID's keys, or `TrustKey(identity)` for an identity you hold. The guard needs a did:key signer's ML-DSA key pinned to check its post-quantum proof. A DID's keys are pinned once.
 - Used credentials are remembered in this process. When several servers take the same calls, give them one shared `IReplayStore` in `GuardOptions`.
-- The guard can also check a revocation list (`RevocationRegistry`), authority epochs (`AuthorityEpochs`), the calling workload (`SpiffeBindings`), agent cards (`CheckAgentCard`), OpenAI tool calls (`CheckOpenAIToolCall`) and Hasura requests (`HasuraWebhook`), and hand each decision to your tracer (`GuardOptions.OnSpan`).
+- The guard can also check a revocation list (`RevocationRegistry`), authority epochs (`AuthorityEpochs`), the calling workload (`SpiffeBindings`), agent cards (`CheckAgentCard`), OpenAI tool calls (`CheckOpenAIToolCall`) and Hasura requests (`HasuraWebhook`), and hand each decision to your tracer (`GuardOptions.OnSpan`). A card that lists the Vouch Protocol A2A extension (`Guard.A2AExtensionUri`) has its credential in that entry: see [the guide](https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md).
 
 ### Where revocations are kept, and trace spans
 
@@ -487,6 +487,18 @@ string doc = "{\"issuer\":\"" + didKey + "\",\"note\":\"hello\"}";
 string created = "2026-04-26T10:00:00Z";
 string proof = Vouch.BuildProof(doc, seedB64, didKey + "#key-1", created);        // the proof alone
 string signedDoc = Vouch.AttachProof(doc, seedB64, didKey + "#key-1", created);   // the document with its proof
+```
+
+### Signing an agent card
+
+```csharp
+using System;
+using VouchProtocol.Core;
+
+// The card exactly as you will serve it. Every address in it must be the agent's own.
+var billing = AgentIdentity.Create("agents.example.com");
+string signed = billing.SignAgentCard("{\"name\":\"Billing agent\",\"url\":\"https://agents.example.com/a2a\"}");
+Console.WriteLine(signed);
 ```
 
 ### Signing tool calls (new in 5.0.0)

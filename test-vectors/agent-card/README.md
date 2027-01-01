@@ -37,17 +37,86 @@ What a card has to pass, after the checks of any credential:
    address.
 
 An address counts as one to call when it is in `url`, in an interface, or in a
-member that A2A does not have. These members of A2A may point anywhere, since
-nobody calls the agent there: `provider`, `documentationUrl`, `iconUrl`,
-`capabilities.extensions`, `securitySchemes`, `skills` and `signatures`.
+member that A2A does not have. Some members of A2A may point anywhere, since
+nobody calls the agent there: `provider.url`, `documentationUrl`, `iconUrl`, the
+`uri` and `params` of an entry of `capabilities.extensions`, `securitySchemes`,
+the texts of a skill and `signatures`.
+
+A member may point anywhere only by its exact name (as A2A writes it, or in
+snake_case) and at its exact place. So `Signatures`, `capabilities.Extensions`,
+`provider.endpoint` and a `skills` inside another member are members that A2A does
+not have, and an address in them has to be the signer's.
+
+The `url` of an interface that speaks gRPC may be a host and a port, such as
+`grpc.acme.example:443`, as A2A writes it. The interface speaks gRPC when
+`protocolBinding` (or `transport`, or the card's `preferredTransport`) is `GRPC`,
+and none of them says something else. The host and the port are held to the same
+rule as those of an https address: a `did:web` owns port 443 of its host, or the
+port that it names itself.
+
+The `tenant` of an interface goes into the path of a call. It has to be one plain
+name: letters, digits and `._~!$&'()*+,=-`, and not dots alone.
+
+`a2a-samples.json` holds the sample cards of the A2A specification, 0.3.0 and
+1.0.0. Their owner signs them, and they pass.
+
+`a2a-sdk.json` holds two cards as A2A's own Python library writes them, which is
+how its server serves a card. In each case `card` is the card a person wrote and
+`written` is what the library makes of it. `cardSignedThenWritten` and
+`writtenSignedThenWritten` are those two after a credential was put in the
+extension and the library wrote the card once more; `credential` is what stands for
+the credential there. A credential for `written` is good for the card that is
+served, and one for `card` is not.
+
+## The A2A extension
+
+`extension` is the address of the Vouch Protocol A2A extension. A card declares it
+when an entry of `capabilities.extensions` has exactly that `uri`. Then:
+
+- Its credential is in that entry's `params.vouchCredential`, and nowhere else. A
+  card that declares it twice, or has a `vouchCredential` at the top as well, is
+  refused with `credential not readable`. One with no credential in the entry is
+  refused with `no credential`.
+- `signatures` at the top, when there, is a list of objects, each with the texts
+  `protected` and `signature` and maybe an object `header`. Anything else is
+  refused with `credential not readable`.
+- No number in the card is larger than 2^53 - 1, or smaller than its negative: not
+  every program reads such a number the same.
+- The digest leaves out the credential in the entry and the top `signatures`, and
+  nothing else. An entry with no `params` counts as one with an empty object.
+
+A card that does not declare it follows the older rule: `vouchCredential` is at the
+top, and the digest leaves out only that.
+
+## Both signatures under a grant
+
+The last cases in `cases` are cards with both signatures, Ed25519 and ML-DSA, under a
+grant with both, and a policy with the real defaults. `mldsa` holds the ML-DSA-44 keys
+they were made with. The server pins the company's two keys, and it needs the agent's
+two as well: from `trust.keys`, or from the DID document of a `did:web`. A `did:key`
+names only the Ed25519 one, so without a pin the card is refused.
 
 ## digests
 
 For each `card`, the `target` and the `digest` that its credential must name. The
 target is the address the card speaks for, or else its name.
 
+## signing
+
+What signing gives for each `card` when `issuer` signs it, under
+`parentCredential` when there is one. `seed` and `publicKey` are the signer's
+Ed25519 key, in base64.
+
+- `intent` is what the credential must say.
+- `validSeconds` is how long the credential lasts when the caller does not say: 30
+  days for a card that declares the extension. Null means the signer's own default.
+- `signed` is the card with the credential on it. Here the credential is
+  `{"id": "urn:example:credential"}`: put that in place of yours to compare.
+- `error` is the message when the card cannot be signed, word for word. Then
+  `intent` and `signed` are null.
+
 ## unreadable
 
 Texts that are no card, or that can be read in two ways. Each is refused, in any
-words. A language that is given the card as an object cannot see the last three:
-report them as left out there.
+words. The last ones hold odd JSON in A2A's `signatures`, which the digest leaves
+out, so nothing else would show it.

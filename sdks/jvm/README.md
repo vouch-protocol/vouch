@@ -135,7 +135,7 @@ public class GuardACall {
 
 A guard remembers used credentials in memory. If you run several servers, give them one store that they share: `new Guard(policy, new Guard.Options().replayStore(...))`. Anything that goes wrong is a no.
 
-The guard also takes a revocation registry, authority epochs, SPIFFE bindings and a span hook, and checks agent cards (`checkAgentCard`), OpenAI tool calls (`checkOpenAIToolCall`) and Hasura requests (`HasuraWebhook`).
+The guard also takes a revocation registry, authority epochs, SPIFFE bindings and a span hook, and checks agent cards (`checkAgentCard`), OpenAI tool calls (`checkOpenAIToolCall`) and Hasura requests (`HasuraWebhook`). A card that lists the Vouch Protocol A2A extension (`Guard.A2A_EXTENSION_URI`) has its credential in that entry: see [the guide](https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md).
 
 ### Where revocations are kept, and trace spans
 
@@ -491,6 +491,17 @@ String doc = "{\"issuer\":\"" + didKey + "\",\"note\":\"hello\"}";
 String created = "2026-04-26T10:00:00Z";
 String proof = Vouch.buildProof(doc, seedB64, didKey + "#key-1", created);        // the proof alone
 String signedDoc = Vouch.attachProof(doc, seedB64, didKey + "#key-1", created);   // the document with its proof
+```
+
+### Signing an agent card
+
+```java
+import com.vouchprotocol.core.AgentIdentity;
+
+// The card exactly as you will serve it. Every address in it must be the agent's own.
+AgentIdentity billing = AgentIdentity.create("agents.example.com");
+String signed = billing.signAgentCard("{\"name\":\"Billing agent\",\"url\":\"https://agents.example.com/a2a\"}");
+System.out.println(signed);
 ```
 
 ### Signing tool calls (new in 5.0.0)

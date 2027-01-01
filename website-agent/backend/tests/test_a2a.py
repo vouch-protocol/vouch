@@ -69,7 +69,6 @@ def _card_guard(client: TestClient) -> Guard:
                 }
             ],
             "checks": {"revocation": False},
-            "credential": {"maxPresentationLifetime": "100d"},
         },
         env={},
     )
@@ -203,7 +202,25 @@ def test_agent_card_is_signed_by_the_did_and_bound_to_the_endpoint(wired: TestCl
     assert check_agent_card(_card_guard(wired), signed).allowed
 
 
-def test_agent_card_validity_is_ninety_days(sidecar_key: str) -> None:
+def test_agent_card_is_signed_again_well_before_it_ends(
+    wired: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def served() -> dict[str, Any]:
+        return wired.get("/.well-known/agent-card.json").json()["vouchCredential"]
+
+    first = served()
+    signed_at = sidecar._state["card_signed_at"]
+    assert card.CARD_RENEW_SECONDS * 10 < card.CARD_VALID_SECONDS
+    monkeypatch.setattr(sidecar.time, "time", lambda: signed_at + card.CARD_RENEW_SECONDS - 1)
+    assert served() == first
+    monkeypatch.setattr(sidecar.time, "time", lambda: signed_at + card.CARD_RENEW_SECONDS)
+    second = served()
+    assert second["id"] != first["id"]
+    monkeypatch.setattr(sidecar.time, "time", lambda: signed_at - 60)
+    assert served()["id"] != second["id"]
+
+
+def test_agent_card_validity_is_thirty_days(sidecar_key: str) -> None:
     from datetime import datetime
 
     cred = sidecar._state["card"]["vouchCredential"]

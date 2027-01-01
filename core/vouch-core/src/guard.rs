@@ -76,11 +76,16 @@ const RULES: &[&str] = &[
     "httpAnswer",
     "callResource",
     "peerId",
+    "readCard",
+    "cardRefusal",
+    "signCard",
+    "signedCard",
 ];
 
 /// Every guard rule as one JSON request: `{"fn": "start" | "reasons" |
-/// "toolCall" | "step" | ..., ...}`. The last eleven are the guard's extras:
-/// see [`crate::other_calls`], [`crate::span`] and [`crate::did_registry`].
+/// "toolCall" | "step" | ..., ...}`. Those after `step` are the guard's extras:
+/// see [`crate::other_calls`], [`crate::span`], [`crate::did_registry`] and
+/// [`crate::agent_card`].
 /// `httpCall` and `httpAnswer` read an HTTP request a server received, and
 /// `httpRoute` says whether a route could work.
 pub fn rules_json(request: &Value) -> Result<Value> {
@@ -101,6 +106,10 @@ pub fn rules_json(request: &Value) -> Result<Value> {
         "callResource" => call_resource_json(request),
         "peerId" => crate::peer_cert::peer_id_json(request),
         "certificateUse" => crate::peer_cert::certificate_use_json(request),
+        "readCard" => crate::agent_card::read_card_json(request),
+        "cardRefusal" => crate::agent_card::card_refusal_json(request),
+        "signCard" => crate::agent_card::sign_card_json(request),
+        "signedCard" => crate::agent_card::signed_card_json(request),
         _ => unknown_rule(RULES),
     }
 }
@@ -2924,6 +2933,8 @@ const ADDED_DETAILS: &[&str] = &[
     crate::agent_card::DETAIL_CARD_CHANGED,
     crate::agent_card::DETAIL_CARD_ADDRESS,
     crate::agent_card::DETAIL_CARD_FOREIGN,
+    crate::agent_card::DETAIL_CARD_PLACE,
+    crate::agent_card::DETAIL_CARD_SIGNATURES,
     // Also in DETAILS; listed here too so a log note in these words is kept.
     DETAIL_REPLICA,
     crate::live_pass::DETAIL_PASS_MISSING,

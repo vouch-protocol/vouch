@@ -146,7 +146,9 @@ def _signed_card(url=f"https://{DOMAIN}/a2a", key=_KEY, issuer=_KEY_DID, subject
     """An agent card whose vouchCredential `key` signed, bound to `url`,
     about `subject` (the issuer unless given)."""
     from vouch.crypto import data_integrity
+    from vouch.guard._cards import read_card
 
+    card = {"name": "Agent", "url": url}
     cred = {
         "@context": ["https://www.w3.org/ns/credentials/v2"],
         "type": ["VerifiableCredential", "VouchCredential"],
@@ -154,12 +156,16 @@ def _signed_card(url=f"https://{DOMAIN}/a2a", key=_KEY, issuer=_KEY_DID, subject
         "validFrom": "2026-01-01T00:00:00Z",
         "credentialSubject": {
             "id": subject or issuer,
-            "intent": {"action": "operate", "target": url},
+            "intent": {
+                "action": "operate",
+                "target": url,
+                "cardDigest": read_card(card)["digest"],
+            },
         },
     }
     vm = f"{issuer}#{issuer[len('did:key:') :]}"
     cred["proof"] = data_integrity.build_proof(cred, key, vm)
-    return {"name": "Agent", "url": url, "vouchCredential": cred}
+    return {**card, "vouchCredential": cred}
 
 
 def test_declared_did_key_counts_only_when_it_signed_the_card():

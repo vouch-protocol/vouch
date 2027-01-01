@@ -144,7 +144,7 @@ std::string row = gate.run(credential, vouch::Call("read_customer", "customers/7
 - For an MCP server, call `gate.check_tool_call(params_json, "customers/{id}")`. On a yes, run `tool()` with `arguments_json()`. Give it the tool's input schema too, as the last argument, when the tool has one.
 - With more than one server, write a `vouch::ReplayStore` that they share, and give it as `GuardOptions::replay_store`.
 - To accept a `did:web` or `did:webvh` caller, or to check a status list, give the guard your own `fetch_document`, `fetch_did_log` and `fetch_status_list` functions. `vouch::safe_fetch_did_document`, `safe_fetch_did_log` and `safe_fetch_json` below can do the fetching.
-- The guard can also check a revocation list (`RevocationRegistry`), authority epochs (`AuthorityEpochs`), the calling workload (`SpiffeBindings`), agent cards (`check_agent_card`), OpenAI tool calls (`check_openai_tool_call`) and Hasura requests (`HasuraWebhook`), and hand each decision to your tracer (`GuardOptions::on_span`).
+- The guard can also check a revocation list (`RevocationRegistry`), authority epochs (`AuthorityEpochs`), the calling workload (`SpiffeBindings`), agent cards (`check_agent_card`), OpenAI tool calls (`check_openai_tool_call`) and Hasura requests (`HasuraWebhook`), and hand each decision to your tracer (`GuardOptions::on_span`). A card that lists the Vouch Protocol A2A extension (`vouch::A2A_EXTENSION_URI`) has its credential in that entry: see [the guide](https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md).
 
 ### Where revocations are kept, and trace spans
 
@@ -423,6 +423,19 @@ vouch::AgentIdentity remote = vouch::AgentIdentity::from_backend(
 vouch::SignOptions classical;
 classical.post_quantum = false;
 std::string paid = remote.sign("pay", "bank", "accounts/7", classical);
+```
+
+### Sign an agent card
+
+```cpp
+#include <iostream>
+#include "vouch.hpp"
+
+// The card exactly as you will serve it. Every address in it must be the agent's own.
+vouch::AgentIdentity billing = vouch::AgentIdentity::create("agents.example.com");
+std::string signed_card = billing.sign_agent_card(
+    R"({"name": "Billing agent", "url": "https://agents.example.com/a2a"})");
+std::cout << signed_card << "\n";
 ```
 
 ### Say how much, and hand on a smaller permission (new in 5.0.0)

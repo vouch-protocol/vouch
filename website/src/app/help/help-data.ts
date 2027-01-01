@@ -4467,7 +4467,7 @@ The extras are \`langchain\`, \`langgraph\`, \`crewai\`, \`autogen\`, \`openai\`
 | AWS Strands Agents | \`vouch.integrations.strands\` | \`sign_tools\` wraps tools; \`signing_middleware\` on the tool stage signs every call, \`MCPClient\` tools included (Python 3.10 or later) |
 | LlamaIndex | \`vouch.integrations.llama_index\` | \`sign_tools\` signs function tools, query engine tools and MCP tools, on the sync and the async path (Python 3.11 or later) |
 | Claude Agent SDK | \`vouch.integrations.claude_agent_sdk\` | \`sign_tools\` signs your in-process MCP tools; \`signing_hook\` is a \`PreToolUse\` hook that signs every call, built-in tools included (Python 3.10 or later) |
-| A2A | \`vouch.integrations.a2a\` | Binds an A2A (Agent2Agent) Agent Card to a Vouch Protocol identity so two agents can verify each other |
+| A2A | \`vouch.integrations.a2a\` | Binds an A2A (Agent2Agent) Agent Card to a Vouch Protocol identity so two agents can verify each other. It can use [the A2A extension](/help/#a2a-extension) |
 | Streamlit | \`vouch.integrations.streamlit\` | Media-sealing UI helper for Streamlit apps |
 | Vertex AI | \`vouch.integrations.vertex_ai\` | Google Vertex AI tool integration |
 | Google ADK | \`vouch.integrations.adk\` | Agent Development Kit integration |
@@ -4887,7 +4887,29 @@ Rust, C++, .NET, Java and Swift use the same words in their own style, such as \
 
 ## Agent card addresses {#card-addresses}
 
-Every address in a card must belong to the agent that signed it, as plain \`https\`. A card signed by \`did:web:agents.acme.com\` can list \`https://agents.acme.com/a2a\`. An address on another host is refused unless your policy lists the signer. For your own computer, \`http://localhost:4000\` works when the policy lists the signer. \`sign_agent_card\` tells you which member to change. An interface's \`tenant\` is one plain name, such as \`t1\`.
+Every address in a card must belong to the agent that signed it, as plain \`https\`. A card signed by \`did:web:agents.acme.com\` can list \`https://agents.acme.com/a2a\`. An address on another host is refused unless your policy lists the signer. For your own computer, \`http://localhost:4000\` works when the policy lists the signer. \`sign_agent_card\` tells you which member to change. An interface's \`tenant\` is one plain name, such as \`t1\`. \`acme/billing\` is refused.
+
+New in 5.1.0: a gRPC interface may give a host and a port, such as \`agents.acme.com:443\`. Its \`protocolBinding\` must be \`GRPC\`.
+
+The provider's website, the documents, the icon and the login service may be on any host. Each has to be in the member A2A gives it, with that exact name: \`provider.url\` is fine, \`Provider.url\` is not.
+
+## The A2A extension {#a2a-extension}
+
+A2A lets an agent card list extensions. Each one keeps its data in its own \`params\`, so nothing else on the card changes. Vouch Protocol is one of them. New in 5.1.0.
+
+1. List the extension once in the card: \`"capabilities": {"extensions": [{"uri": A2A_EXTENSION_URI}]}\`. The address is \`https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md\`, and \`vouch.integrations.a2a\` has it as \`A2A_EXTENSION_URI\`.
+2. Sign the card with \`sign_agent_card(agent, card)\`, or in another language with your agent: \`agent.signAgentCard(card)\` in TypeScript, Java and Swift, \`agent.SignAgentCard\` in Go and .NET, \`agent.sign_agent_card\` in Rust and C++. The credential goes in that entry, at \`params.vouchCredential\`. Sign the card exactly as you will serve it.
+3. Check it with \`check_agent_card(guard, card)\`, or the same check in any other language. Give it the text of the card as you received it. It reads the credential only there. A card with a second credential at the top is refused, and so is one that lists the extension twice.
+
+**A2A libraries can rewrite a card.** Then it is another card, and the credential no longer fits. So give \`sign_agent_card(agent, card)\` the \`AgentCard\` of A2A's own Python library (\`a2a-sdk\`), and serve the JSON it returns. It signs the card the way the library serves it. In TypeScript, \`agent.signAgentCard(card)\` takes the \`AgentCard\` of \`@a2a-js/sdk\`.
+
+**How long it lasts.** 30 days, unless you say another time: \`sign_agent_card(agent, card, valid_seconds=86400)\` is one day. Sign again before it ends, and then with your A2A library again too. A card you replaced still passes until its credential ends, so choose a shorter time if your addresses change often.
+
+**A2A's own signatures.** The card can carry those too. Sign with Vouch Protocol first, then with your A2A library. Our check does not verify \`signatures\`, and someone can add or remove them without breaking our credential. If you rely on them, verify them with your A2A library.
+
+**Messages.** To send a signed call to another agent, put what \`sign_call\` returns in the message at \`metadata[A2A_EXTENSION_URI]\`. The receiver passes it to \`guard.check_call\` before it runs the tool. The message's \`taskId\`, \`contextId\` and \`messageId\` are not signed: only the call's own arguments count, and each credential works once. To tie a call to one task, make the task's id one of its arguments.
+
+A card that does not list the extension is signed and checked as before. [The full guide](https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md) has an example you can run.
 
 ## Go reads DID documents
 
@@ -9839,7 +9861,7 @@ The hosted Vouch Protocol AI Assistant uses the DID \`did:web:agent.vouch-protoc
 Other agents can reach it over A2A (agent-to-agent messages):
 
 - \`POST /a2a\` takes a JSON-RPC 2.0 \`message/send\` request with text parts. It answers the same way the chat does, with the same 4000-character limit. The reply's signed Vouch Protocol credential is in \`metadata.vouchCredential\`. It only answers questions here: no actions can be run through it.
-- \`GET /.well-known/agent-card.json\` returns the signed A2A agent card. It's signed with \`vouch.integrations.a2a.sign_agent_card\` when the sidecar starts, is valid for 90 days, and lists \`https://agent.vouch-protocol.com/a2a\` as its URL.
+- \`GET /.well-known/agent-card.json\` returns the signed A2A agent card. It's signed with \`vouch.integrations.a2a.sign_agent_card\`, is valid for 30 days, and lists \`https://agent.vouch-protocol.com/a2a\` as its URL.
 
 If you run your own, set \`VOUCH_A2A_URL\` to your own A2A endpoint. The DID resolves once your hostname reaches the app over HTTPS, so it needs a DNS record and a TLS certificate.
 
@@ -9946,7 +9968,7 @@ The Agent Trust Index also reads the agent card when the domain has no usable id
 
 - **Post-quantum**: a well-formed ML-DSA-44 public key (1312 bytes) controlled by the DID and listed in \`assertionMethod\`.
 - **Revocation**: a \`BitstringStatusList\` service whose https endpoint returns a \`BitstringStatusListCredential\` issued by the same DID, inside its validity period, with a decodable \`encodedList\` and an \`eddsa-jcs-2022\` proof that verifies against an \`assertionMethod\` key.
-- **Agent card**: \`verified\` when the card's \`vouchCredential\` is issued by the domain's DID, bound to the card URL, and verifies; \`declared\` when the card only names a DID; \`no\` otherwise.
+- **Agent card**: \`verified\` when the card's \`vouchCredential\` is issued by the domain's DID, bound to the card URL, and verifies (in the card's A2A extension, when the card lists it), and the card was not changed since; \`declared\` when the card only names a DID, or was changed after it was signed; \`no\` otherwise.
 
 These signals don't change the score: it stays 60 for the DID and 40 for the key. Fix lines say what was found.
 

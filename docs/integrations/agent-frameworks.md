@@ -274,3 +274,7 @@ Each example runs offline, with a stand-in model, and shows an allowed call and 
 ## Checking the calls on the receiving side
 
 The service the tool talks to checks each credential with `vouch.guard` (Python) or `Guard` (TypeScript). By default the guard compares the signed resource with the JCS form of the call's arguments, so a call whose arguments changed after signing is refused. With `trust.roots`, a guard accepts any agent whose grant chain starts at a party it trusts.
+
+## Agents that talk over A2A
+
+When one agent calls another over A2A (Agent2Agent), the signed call travels in the message's `metadata`, and the agent's card can carry a credential that shows who stands behind it. Both use one A2A extension, so no A2A object gets a new field. `vouch.integrations.a2a` signs the card, and `vouch.guard.a2a` checks it. [The Vouch Protocol A2A extension](../interop/a2a-extension-v1.md) shows both, with an example you can run.

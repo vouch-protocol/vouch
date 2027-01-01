@@ -1,0 +1,282 @@
+{
+  "description": "What A2A's own Python library makes of an Agent Card. Each card was read into its AgentCard and written by its agent_card_to_dict, which is how its server serves a card. README.md says what each member is.",
+  "library": "a2a-sdk 1.4.1",
+  "credential": {
+    "id": "urn:example:credential"
+  },
+  "cases": [
+    {
+      "name": "a card that also lists an interface of A2A 0.3",
+      "card": {
+        "name": "Billing agent",
+        "description": "Looks up customers and sends invoices.",
+        "version": "1.0.0",
+        "supportedInterfaces": [
+          {
+            "url": "https://agents.acme.com/billing",
+            "protocolBinding": "JSONRPC",
+            "protocolVersion": "1.0"
+          },
+          {
+            "url": "https://agents.acme.com/billing",
+            "protocolBinding": "JSONRPC",
+            "protocolVersion": "0.3"
+          }
+        ],
+        "capabilities": {
+          "streaming": false,
+          "extensions": [
+            {
+              "uri": "https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md",
+              "required": false,
+              "params": {}
+            }
+          ]
+        },
+        "defaultInputModes": [
+          "text/plain"
+        ],
+        "defaultOutputModes": [
+          "text/plain"
+        ],
+        "skills": []
+      },
+      "written": {
+        "name": "Billing agent",
+        "description": "Looks up customers and sends invoices.",
+        "supportedInterfaces": [
+          {
+            "url": "https://agents.acme.com/billing",
+            "protocolBinding": "JSONRPC",
+            "protocolVersion": "1.0"
+          },
+          {
+            "url": "https://agents.acme.com/billing",
+            "protocolBinding": "JSONRPC",
+            "protocolVersion": "0.3"
+          }
+        ],
+        "version": "1.0.0",
+        "capabilities": {
+          "streaming": false,
+          "extensions": [
+            {
+              "uri": "https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md",
+              "params": {},
+              "required": false
+            }
+          ]
+        },
+        "defaultInputModes": [
+          "text/plain"
+        ],
+        "defaultOutputModes": [
+          "text/plain"
+        ],
+        "preferredTransport": "JSONRPC",
+        "protocolVersion": "0.3",
+        "skills": [],
+        "url": "https://agents.acme.com/billing"
+      },
+      "cardSignedThenWritten": {
+        "name": "Billing agent",
+        "description": "Looks up customers and sends invoices.",
+        "supportedInterfaces": [
+          {
+            "url": "https://agents.acme.com/billing",
+            "protocolBinding": "JSONRPC",
+            "protocolVersion": "1.0"
+          },
+          {
+            "url": "https://agents.acme.com/billing",
+            "protocolBinding": "JSONRPC",
+            "protocolVersion": "0.3"
+          }
+        ],
+        "version": "1.0.0",
+        "capabilities": {
+          "streaming": false,
+          "extensions": [
+            {
+              "uri": "https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md",
+              "params": {
+                "vouchCredential": {
+                  "id": "urn:example:credential"
+                }
+              },
+              "required": false
+            }
+          ]
+        },
+        "defaultInputModes": [
+          "text/plain"
+        ],
+        "defaultOutputModes": [
+          "text/plain"
+        ],
+        "preferredTransport": "JSONRPC",
+        "protocolVersion": "0.3",
+        "skills": [],
+        "url": "https://agents.acme.com/billing"
+      },
+      "writtenSignedThenWritten": {
+        "name": "Billing agent",
+        "description": "Looks up customers and sends invoices.",
+        "supportedInterfaces": [
+          {
+            "url": "https://agents.acme.com/billing",
+            "protocolBinding": "JSONRPC",
+            "protocolVersion": "1.0"
+          },
+          {
+            "url": "https://agents.acme.com/billing",
+            "protocolBinding": "JSONRPC",
+            "protocolVersion": "0.3"
+          }
+        ],
+        "version": "1.0.0",
+        "capabilities": {
+          "streaming": false,
+          "extensions": [
+            {
+              "uri": "https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md",
+              "params": {
+                "vouchCredential": {
+                  "id": "urn:example:credential"
+                }
+              },
+              "required": false
+            }
+          ]
+        },
+        "defaultInputModes": [
+          "text/plain"
+        ],
+        "defaultOutputModes": [
+          "text/plain"
+        ],
+        "preferredTransport": "JSONRPC",
+        "protocolVersion": "0.3",
+        "skills": [],
+        "url": "https://agents.acme.com/billing"
+      }
+    },
+    {
+      "name": "a card of A2A 1.0 with no skills",
+      "card": {
+        "name": "Billing agent",
+        "description": "Looks up customers and sends invoices.",
+        "version": "1.0.0",
+        "supportedInterfaces": [
+          {
+            "url": "https://agents.acme.com/billing",
+            "protocolBinding": "JSONRPC",
+            "protocolVersion": "1.0"
+          }
+        ],
+        "capabilities": {
+          "extensions": [
+            {
+              "uri": "https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md",
+              "required": false,
+              "params": {}
+            }
+          ]
+        },
+        "defaultInputModes": [
+          "text/plain"
+        ],
+        "defaultOutputModes": [
+          "text/plain"
+        ],
+        "skills": []
+      },
+      "written": {
+        "name": "Billing agent",
+        "description": "Looks up customers and sends invoices.",
+        "supportedInterfaces": [
+          {
+            "url": "https://agents.acme.com/billing",
+            "protocolBinding": "JSONRPC",
+            "protocolVersion": "1.0"
+          }
+        ],
+        "version": "1.0.0",
+        "capabilities": {
+          "extensions": [
+            {
+              "uri": "https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md",
+              "params": {}
+            }
+          ]
+        },
+        "defaultInputModes": [
+          "text/plain"
+        ],
+        "defaultOutputModes": [
+          "text/plain"
+        ]
+      },
+      "cardSignedThenWritten": {
+        "name": "Billing agent",
+        "description": "Looks up customers and sends invoices.",
+        "supportedInterfaces": [
+          {
+            "url": "https://agents.acme.com/billing",
+            "protocolBinding": "JSONRPC",
+            "protocolVersion": "1.0"
+          }
+        ],
+        "version": "1.0.0",
+        "capabilities": {
+          "extensions": [
+            {
+              "uri": "https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md",
+              "params": {
+                "vouchCredential": {
+                  "id": "urn:example:credential"
+                }
+              }
+            }
+          ]
+        },
+        "defaultInputModes": [
+          "text/plain"
+        ],
+        "defaultOutputModes": [
+          "text/plain"
+        ]
+      },
+      "writtenSignedThenWritten": {
+        "name": "Billing agent",
+        "description": "Looks up customers and sends invoices.",
+        "supportedInterfaces": [
+          {
+            "url": "https://agents.acme.com/billing",
+            "protocolBinding": "JSONRPC",
+            "protocolVersion": "1.0"
+          }
+        ],
+        "version": "1.0.0",
+        "capabilities": {
+          "extensions": [
+            {
+              "uri": "https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md",
+              "params": {
+                "vouchCredential": {
+                  "id": "urn:example:credential"
+                }
+              }
+            }
+          ]
+        },
+        "defaultInputModes": [
+          "text/plain"
+        ],
+        "defaultOutputModes": [
+          "text/plain"
+        ]
+      }
+    }
+  ]
+}

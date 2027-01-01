@@ -63,8 +63,11 @@ verification method. Every signal comes from `evidence.js`, the same checks as
   period, with an `encodedList` that decodes and an `eddsa-jcs-2022` proof that
   verifies against an `assertionMethod` key of the DID document.
 - `card_identity`: `verified` when the agent card's `vouchCredential` is issued
-  by the domain's DID, bound to the card's `url`, and verifies against that DID
-  document; `declared` when the card only names a DID; `no` otherwise.
+  by the domain's DID, bound to the card's `url`, carries the digest of the card
+  as it is now (`cardDigest`), and verifies against that DID document;
+  `declared` when the card only names a DID, or was changed after it was
+  signed; `no` otherwise. A card
+  that lists the Vouch Protocol A2A extension has its credential there.
   `has_card_identity` is true only for `verified`.
 
 The shared vectors in `test-vectors/grade/` pin the signals, the reasons and the

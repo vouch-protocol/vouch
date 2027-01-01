@@ -1352,6 +1352,23 @@ static void the_grant_held_comes_before_the_one_vouch_grant_names(const fs::path
   check(intent_of(given, "resource") == "db/C1" && proof_count(Json::parse(given)) == 2, "the grant given comes first");
 }
 
+// A card is signed under the grant given or none: never under the chain an
+// identity holds, nor the one VOUCH_GRANT names, which are for calls.
+static void an_agent_card_is_signed_under_no_grant_it_holds(const fs::path& folder) {
+  const ToolJob f;
+  const vouch::AgentIdentity helper = f.helper();
+  const fs::path file = folder / "card-grant.json";
+  std::ofstream(file) << f.owner.delegate(helper.did(), "operate", "elsewhere", "a2a:agent-card");
+  fs::permissions(file, fs::perms::owner_read | fs::perms::owner_write);
+  ::setenv("VOUCH_GRANT", file.string().c_str(), 1);
+  const std::string card = helper.sign_agent_card(R"({"name":"Billing","url":"https://agents.acme.example/a2a"})");
+  ::unsetenv("VOUCH_GRANT");
+  const std::string credential = Json::parse(card).at("vouchCredential").dump();
+  check(credential.find("parentGrantDigest") == std::string::npos &&
+            credential.find("delegationChain") == std::string::npos,
+        "a card is signed under no grant held or named by VOUCH_GRANT");
+}
+
 static void a_helpers_mcp_and_openai_calls_are_counted() {
   const ToolJob f;
   const vouch::AgentIdentity helper = f.helper();
@@ -1599,6 +1616,7 @@ int main(int argc, char** argv) {
   wrapped_tools_work_under_a_job_card();
   a_call_under_a_pinned_card_is_checked_against_its_workload();
   the_grant_held_comes_before_the_one_vouch_grant_names(folder);
+  an_agent_card_is_signed_under_no_grant_it_holds(folder);
   a_helpers_mcp_and_openai_calls_are_counted();
   a_wrapped_tool_signs_what_it_runs();
   a_lead_keeps_its_own_tool_calls();

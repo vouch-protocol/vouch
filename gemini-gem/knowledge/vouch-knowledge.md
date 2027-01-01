@@ -6419,12 +6419,25 @@ Each of these checks something specific. For each one, here's whom you trust and
   - A later block signed by a different key for the same email shows "Identity Changed!".
 - **A2A agent cards** (`vouch.guard.a2a`).
   - `check_agent_card(guard, card)` needs the issuer to be in `trust.issuers` or `trust.keys`. Otherwise the card verifies only when its issuer is the `did:web` of the same host as the card's https url.
-  - The same goes for every address in the card: its `url`, each entry of `supportedInterfaces` and `additionalInterfaces`, and the addresses in members A2A does not define. There, an address is text that starts as one does (such as `https://` or `wss://`), a host and a port such as `agents.acme.com:443`, and any text in a member whose name ends in `url`, `uri` or `endpoint`. The provider's website, the documents, the icon and the login service may be on any host.
+  - The same goes for every address in the card: its `url`, each entry of `supportedInterfaces` and `additionalInterfaces`, and the addresses in members A2A does not define. There, an address is text that starts as one does (such as `https://` or `wss://`), a host and a port such as `agents.acme.com:443`, and any text in a member whose name ends in `url`, `uri` or `endpoint`. The provider's website, the documents, the icon and the login service may be on any host, when each is in the member A2A gives it, with that exact name. So an address in `provider.url` may be on any host, and one in `Provider.url` may not.
   - Under a grant from one of `trust.roots`, the grant's `target` lists every address of the card (one text, or a list).
-  - Each address is a plain https address. A card for your own computer may use `http://localhost:4000`, and `localhost:4001` for gRPC. An interface's `tenant` is one plain name, such as `t1`.
+  - Each address is a plain https address. A card for your own computer may use `http://localhost:4000`, and `localhost:4001` for gRPC. A gRPC interface (`protocolBinding` is `GRPC`) may give a host and a port, such as `agents.acme.com:443` (new in 5.1.0). An interface's `tenant` is one plain name, such as `t1`; `acme/billing` is refused, whoever signed the card.
+  - A `did:web` with no path speaks for every path on its host. One with a path speaks only for addresses under that path.
   - `sign_agent_card` checks the same before it signs, and its error says which address to change. It also needs the card's url spelled as A2A spells it: `url`, or the `url` of the first entry of `supportedInterfaces`.
   - The credential carries a digest of the whole card, so a credential lifted onto another card is refused.
   - `vouch.integrations.a2a` binds a card to a Vouch Protocol identity.
+- **A2A extension** (new in 5.1.0, in every language).
+  - A2A lets a card list extensions, and each one keeps its own data in its `params`. List `https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md` once in the card's `capabilities.extensions`. `sign_agent_card` then puts the credential in that entry's `params.vouchCredential`, and a check reads it only there. In code the address is `A2A_EXTENSION_URI` from `vouch.integrations.a2a`.
+  - A check refuses a card that lists the extension twice, one with a second credential at the top, and one that lists it and has no credential in it.
+  - A card that does not list it is signed and checked as in 5.0.0, with `vouchCredential` at the top.
+  - Such a card can also carry A2A's own `signatures`. Sign with Vouch Protocol first, then with your A2A library. The check does not verify `signatures`, and someone can add or remove them without breaking the credential. If you rely on them, verify them with your A2A library.
+  - Sign the card exactly as you will serve it. An A2A library may add members or leave some out, and then the card is another card. In Python, give `sign_agent_card(agent, card)` the `AgentCard` of A2A's own library (`a2a-sdk`), and serve the JSON it returns. The card has to list the extension. A card that the library would serve in another way is refused. In TypeScript, `agent.signAgentCard(card)` takes the `AgentCard` of `@a2a-js/sdk`, and its server takes what comes back.
+  - Check the card as you received it. In Python, `check_agent_card(guard, response.text)` takes the text; TypeScript takes the text too. The other languages always do.
+  - The credential lasts 30 days when you do not say how long, which is the most a guard takes by default. `sign_agent_card(agent, card, valid_seconds=86400)` makes it one day. A card you replaced still passes until its credential ends, so choose a shorter time when your addresses change often.
+  - A number above 2^53 - 1 in the card is refused, because not every program reads it the same. Write it as text.
+  - A signed call goes in an A2A message at `metadata[A2A_EXTENSION_URI]`, as `sign_call` returns it. The receiver gives it to `guard.check_call`. The message's `taskId`, `contextId` and `messageId` are not signed. Only the call's own arguments count, and each credential works once. To tie a call to one task, make the task's id one of its arguments.
+  - Every language signs a card and checks one (new in 5.1.0; before, only Python signed). In Python it is `sign_agent_card(agent, card)`. Elsewhere it is a method of the agent: `agent.signAgentCard(card)` in TypeScript, Java and Swift, `agent.SignAgentCard` in Go and .NET, `agent.sign_agent_card` in Rust and C++. Rust, C++, .NET, Java and Swift take the card as JSON text and give text back.
+  - The guide, with an example to run, is [the A2A extension](https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md).
 - **AAT chains**.
   - `verify_chain_file(path, expected_root=...)` takes the root key from your own configuration. A chain file's own root key is never the anchor.
   - The MCP signer reads it from `--aat-root-key`.
@@ -9721,8 +9734,10 @@ reason, in the CLI text and in `--json` under `signals.reasons`.
   - has an `eddsa-jcs-2022` proof that verifies against an `assertionMethod` key.
 - **Agent card.** There are three values:
   - `verified`: the card's `vouchCredential` is issued by the domain's DID,
-    bound to the card URL, and verifies.
-  - `declared`: the card only names a DID.
+    bound to the card URL, and verifies. The card is still the one that was
+    signed (from 5.1.0): change a card, and you sign it again.
+    The credential counts in the card's A2A extension too, when the card lists it.
+  - `declared`: the card only names a DID, or it was changed after it was signed.
   - `no`: anything else.
 
   `--json` adds `card_identity` with this value. `has_card_identity` is true
@@ -16548,8 +16563,8 @@ Other agents can talk to it over A2A (the agent-to-agent protocol):
 
 Its A2A agent card (a public description of the agent) is at
 `/.well-known/agent-card.json`. The card is signed with
-`vouch.integrations.a2a.sign_agent_card` when the sidecar starts. It's valid
-for 90 days and lists `https://agent.vouch-protocol.com/a2a` as its URL.
+`vouch.integrations.a2a.sign_agent_card` by the sidecar, which signs it again
+each day it is asked for. It's valid for 30 days and lists `https://agent.vouch-protocol.com/a2a` as its URL.
 
 #### Privacy and safety
 

@@ -237,6 +237,28 @@ describe.each(Object.entries(WRAPPERS))('%s under a job card', (_name, wrap) => 
     expect(await outcome(good('crm_lookup', { customer_id: 'C4' }))).toBe('ran');
   });
 
+  // A card is signed under the grant given or none: never under the chain an
+  // identity holds, nor the one VOUCH_GRANT names, which are for calls.
+  it('signs an agent card under no grant it holds', async () => {
+    const mine = await job();
+    const helper = await mine.helper();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-grant-'));
+    try {
+      const file = path.join(dir, 'grant.json');
+      const grant = await mine.owner.sign({
+        intent: { action: 'operate', target: 'elsewhere', resource: 'a2a:agent-card', delegatee: helper.did } as never,
+      });
+      fs.writeFileSync(file, JSON.stringify(grant), { mode: 0o600 });
+      vi.stubEnv('VOUCH_GRANT', file);
+      const signed = await helper.signAgentCard({ name: 'Billing', url: 'https://agents.acme.example/a2a' });
+      const credential = JSON.stringify((signed as { vouchCredential: unknown }).vouchCredential);
+      expect(credential).not.toContain('parentGrantDigest');
+      expect(credential).not.toContain('delegationChain');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('takes the grant given first, then the one held, then VOUCH_GRANT', async () => {
     const mine = await job();
     const other = await job();

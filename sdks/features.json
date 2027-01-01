@@ -689,6 +689,24 @@
       ]
     },
     {
+      "id": "agent_card.sign",
+      "what": "Sign an agent card (A2A), so others can check who stands behind it.",
+      "names": {
+        "python": "vouch.integrations.a2a.sign_agent_card",
+        "typescript": "AgentIdentity.signAgentCard",
+        "go": "signer.AgentIdentity.SignAgentCard",
+        "rust": "sdk::AgentIdentity::sign_agent_card",
+        "cpp": "vouch::AgentIdentity::sign_agent_card",
+        "dotnet": "AgentIdentity.SignAgentCard",
+        "java": "AgentIdentity.signAgentCard",
+        "swift": "AgentIdentity.signAgentCard(_:options:)"
+      },
+      "also": [
+        "AgentCardOptions", "AgentIdentity.AgentCardOptions", "AgentIdentity.AgentCardOptions.*",
+        "AgentIdentity::sign_agent_card_with", "Signer.SignAgentCard"
+      ]
+    },
+    {
       "id": "guard.agent_card",
       "what": "Check a signed agent card (A2A) before you talk to the agent.",
       "names": {

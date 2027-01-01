@@ -136,8 +136,7 @@ struct CallAccess {
     return out;
   }
 
-  // Sign the core's "sign" object under `grant`. The one VOUCH_GRANT names is
-  // read where every credential is made.
+  // Sign the core's "sign" object under `grant`, and under nothing else.
   static std::string sign(const AgentIdentity& agent, const Json& sign, const Grant& grant, bool post_quantum) {
     Json what = Json::object();
     for (const char* name : {"action", "target", "resource", "amount"}) {
@@ -148,9 +147,8 @@ struct CallAccess {
     const Json* valid = sign.find("validSeconds");
     const int64_t seconds =
         valid != nullptr && !valid->is_null() ? static_cast<int64_t>(valid->as_number()) : 0;
-    const bool named = !grant.parent.is_null() && !grant.from_environment;
-    return agent.made(std::move(what), seconds, Amount(), named ? grant.parent.dump() : std::string(), post_quantum,
-                      false);
+    return agent.made(std::move(what), seconds, Amount(), grant.parent.is_null() ? std::string() : grant.parent.dump(),
+                      post_quantum, false);
   }
 
   // The arguments must be one JSON object.

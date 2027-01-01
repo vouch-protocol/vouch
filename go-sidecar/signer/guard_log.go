@@ -47,6 +47,8 @@ var guardFixedDetails = map[string]bool{
 	GuardDetailCardChanged:                               true,
 	GuardDetailCardAddress:                               true,
 	GuardDetailCardForeign:                               true,
+	GuardDetailCardPlace:                                 true,
+	GuardDetailCardSignatures:                            true,
 	GuardDetailNotCanonical:                              true,
 	GuardDetailOwnCredential:                             true,
 	GuardDetailStarFromFunction:                          true,

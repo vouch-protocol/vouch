@@ -178,6 +178,21 @@ class JobToolsTest {
         assertEquals(2, proofs(given));
     }
 
+    // A card is signed under the grant given or none: never under the chain an
+    // identity holds, nor the one VOUCH_GRANT names, which are for calls.
+    @Test
+    void anAgentCardIsSignedUnderNoGrantItHolds() throws Exception {
+        AgentIdentity helper = helper("crm_lookup");
+        File file = temp.resolve("card-grant.json").toFile();
+        Files.writeString(file.toPath(), owner.delegate(helper.did(), "operate", "elsewhere", "a2a:agent-card"));
+        assertTrue(file.setReadable(false, false) && file.setReadable(true, true));
+        env.put("VOUCH_GRANT", file.getPath());
+        String signed = helper.signAgentCard("{\"name\":\"Billing\",\"url\":\"https://agents.acme.example/a2a\"}");
+        String credential = GuardNative.write(map(JsonReader.parseStrict(signed)).get("vouchCredential"));
+        assertFalse(credential.contains("parentGrantDigest"), credential);
+        assertFalse(credential.contains("delegationChain"), credential);
+    }
+
     @Test
     void theGuardGivenCountsEachCallHere() {
         AgentIdentity first = helper("crm_lookup");

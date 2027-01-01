@@ -250,6 +250,27 @@
           "file": "sdks/dotnet/VouchCore/AgentIdentity.cs"
         },
         {
+          "name": "AgentCardOptions",
+          "kind": "class",
+          "summary": "What `AgentIdentity.SignAgentCard` can also say.",
+          "members": [
+            {
+              "signature": "public string? ParentCredential",
+              "summary": "The grant, or the grant chain, to sign under, as JSON. Left out, the card is signed under none: the one VOUCH_GRANT names is for calls."
+            },
+            {
+              "signature": "public int? ValidSeconds",
+              "summary": "How long the credential lasts. Left out, 30 days for a card that lists the extension (the most a guard takes by default), and the identity's own default for any other card."
+            },
+            {
+              "signature": "public bool PostQuantum",
+              "summary": "Sign the card with the post-quantum keys too. Default: true. False signs with the Ed25519 key alone."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/AgentIdentity.cs",
+          "newIn": "5.1.0"
+        },
+        {
           "name": "AgentVerifyOptions",
           "kind": "class",
           "summary": "How `AgentIdentity.VerifyWithOptions` judges a credential.",
@@ -309,6 +330,11 @@
             {
               "signature": "public string Delegate(string to, string action, string target, string resource, DelegateOptions? options = null)",
               "summary": "Give another agent (to, its DID) a permission: this action, at this service, on this and what is under it. Returns the grant, or under VOUCH_GRANT or the chain this identity holds (`Helper`) the whole chain, ready to hand on."
+            },
+            {
+              "signature": "public string SignAgentCard(string card, AgentCardOptions? options = null)",
+              "summary": "Sign an A2A Agent Card. card is the card as JSON text, as it will be served. What comes back is the card with this identity's credential on it: in the extension `Guard.A2AExtensionUri` when the card declares it, else as its vouchCredential. Whoever receives it checks it with Guard.CheckAgentCard.",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public VerifyOutcome VerifyWithOptions(string credentialJson, AgentVerifyOptions options)",
@@ -1158,6 +1184,11 @@
             {
               "signature": "public Decision CheckWithAmount(string? credential, Call call, Func<double?> amount)",
               "summary": "`Check` for a call whose amount only your tool can say. amount is asked once every other check passed, so a refused call asks for nothing. Null, or a throw, refuses the call. `Call.Amount` is not used."
+            },
+            {
+              "signature": "public const string A2AExtensionUri = \"https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md\"",
+              "summary": "The A2A extension of Vouch Protocol. An agent card that declares it holds its credential in the params of that declaration, and a signed call goes in the metadata of an A2A message under it.",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public Decision CheckAgentCard(string card, bool singleUse = false)",
@@ -6180,7 +6211,7 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 1217,
+      "memberCount": 1222,
       "undocumented": 202
     },
     {
@@ -6288,6 +6319,11 @@
             {
               "signature": "public static final class DelegateOptions",
               "summary": "What `#delegate(String, String, String, String, DelegateOptions)` can also say."
+            },
+            {
+              "signature": "public static final class AgentCardOptions",
+              "summary": "What `#signAgentCard(String, AgentCardOptions)` can also say.",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public static final class HelperOptions",
@@ -6429,6 +6465,16 @@
             {
               "signature": "public final String signJobStop(String cardJson)",
               "summary": "The owner's signed stop of a card, as this identity: a file every device that counts the card on its own honours (a counter's `stop` with it and the card), for the card's whole window. It stops that one card."
+            },
+            {
+              "signature": "public final String signAgentCard(String card, AgentCardOptions options)",
+              "summary": "Sign an A2A Agent Card. `card` is the card as JSON text, as it will be served. What comes back is the card with this identity's credential on it: in the extension `Guard#A2A_EXTENSION_URI` when the card declares it, else as its `vouchCredential`. Whoever receives it checks it with `Guard.checkAgentCard`.\n\naddress, or does not belong to this identity. The message says which one, and what to do.",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public final String signAgentCard(String card)",
+              "summary": "`#signAgentCard(String, AgentCardOptions)` with nothing more to say.",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public static final int DEFAULT_REPLICA_SECONDS = 86400",
@@ -7245,6 +7291,11 @@
             {
               "signature": "public Decision checkWithAmount(String credential, Call call, Supplier<Double> amount)",
               "summary": "`#check` for a call whose amount only your tool can say. The amount is asked once every other check passed, so a refused call asks for nothing. A null refuses the call, and `Call#amount` is not used."
+            },
+            {
+              "signature": "public static final String A2A_EXTENSION_URI = \"https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md\"",
+              "summary": "The A2A extension of Vouch Protocol. An agent card that declares it holds its credential in the `params` of that declaration, and a signed call goes in the `metadata` of an A2A message under it.",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public Decision checkAgentCard(String card, boolean singleUse)",
@@ -12641,7 +12692,7 @@
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VouchTransport.java"
         }
       ],
-      "memberCount": 1387,
+      "memberCount": 1391,
       "undocumented": 125
     },
     {
@@ -12923,6 +12974,11 @@
               "summary": "Give another agent (`to`, its DID) a permission: this action, at this service, on this and what is under it. Returns the grant, or under VOUCH_GRANT or the chain this identity was made with the whole chain, ready to hand on."
             },
             {
+              "signature": "public func signAgentCard(_ card: String, options: AgentCardOptions = AgentCardOptions()) throws -> String",
+              "summary": "Sign an A2A Agent Card. `card` is the card as JSON text, as it will be served. What comes back is the card with this identity's credential on it: in the extension `Guard.a2aExtensionURI` when the card declares it, else as its `vouchCredential`. Whoever receives it checks it with `Guard.checkAgentCard`.\n\nThrows when an address in the card is not a plain https address, or does not belong to this identity. The error says which one, and what to do.",
+              "newIn": "5.1.0"
+            },
+            {
               "signature": "public func call(_ session: McpSession, _ tool: String, arguments: String = \"{}\", target: String? = nil, parentCredential: String? = nil) throws -> String",
               "summary": "Call `tool` on a guarded MCP server: sign exactly what the server publishes for it, then send it. `arguments` is a JSON object. Returns the result of tools/call; a refusal by the server comes back the same way. A call that is not sent throws `CallNotSent`. The call carries the Ed25519 proof and the post-quantum proof. Under a job card it carries the Ed25519 proof alone, as `signCall` signs it. A grant given comes first, then the one this identity holds, then the one VOUCH_GRANT names."
             },
@@ -12972,6 +13028,31 @@
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/AgentIdentity.swift"
+        },
+        {
+          "name": "AgentCardOptions",
+          "kind": "struct",
+          "summary": "What `AgentIdentity/signAgentCard(_:options:)` can also say.",
+          "members": [
+            {
+              "signature": "public var parentCredential: String?",
+              "summary": "The grant, or the grant chain, to sign under, as JSON. Left out, the card is signed under none: the one VOUCH_GRANT names is for calls."
+            },
+            {
+              "signature": "public var validSeconds: Int64?",
+              "summary": "How long the credential lasts. Left out, 30 days for a card that lists the extension (the most a guard takes by default), and the identity's own default for any other card."
+            },
+            {
+              "signature": "public var postQuantum: Bool",
+              "summary": "Sign the card with the post-quantum keys too. True when left out. False signs with the Ed25519 key alone."
+            },
+            {
+              "signature": "public init(parentCredential: String? = nil, validSeconds: Int64? = nil, postQuantum: Bool = true)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/AgentIdentity.swift",
+          "newIn": "5.1.0"
         },
         {
           "name": "DelegateOptions",
@@ -13665,6 +13746,11 @@
             {
               "signature": "public func checkWithAmount(_ credential: String?, _ call: Call, amount: () -> Double?) -> Decision",
               "summary": "The same as `check`, for a call whose amount only your tool can say. `amount` is asked once every other check passed, so a refused call asks for nothing. Nil refuses the call, and `Call/amount` is not used."
+            },
+            {
+              "signature": "public static let a2aExtensionURI = \"https://github.com/vouch-protocol/vouch/blob/main/docs/interop/a2a-extension-v1.md\"",
+              "summary": "The A2A extension of Vouch Protocol. An agent card that declares it holds its credential in the `params` of that declaration, and a signed call goes in the `metadata` of an A2A message under it.",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public func checkAgentCard(_ card: String, singleUse: Bool = false) -> Decision",
@@ -18401,8 +18487,8 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 1122,
-      "undocumented": 290
+      "memberCount": 1128,
+      "undocumented": 291
     }
   ],
   "released": {

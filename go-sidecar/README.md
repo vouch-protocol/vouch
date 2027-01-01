@@ -649,8 +649,13 @@ oa := g.CheckOpenAIToolCall(call, sign("pay", "invoice/5"), signer.OpenAIToolCal
 fmt.Println(oa.Allowed)
 
 // A signed A2A agent card (this one carries no credential, so it is refused)
+// A card that lists signer.A2AExtensionURI has its credential in that entry.
 card := []byte(`{"name":"Helper","url":"https://helper.example.com/a2a"}`)
 fmt.Println(g.CheckAgentCard(card, false).Reason)
+
+// Sign a card of your own, exactly as you will serve it. Every address in it must be yours.
+mine := must(agent.SignAgentCard(card, signer.AgentCardOptions{}))
+fmt.Println(mine["vouchCredential"] != nil)
 
 // Hasura: give a role to a request whose credential passes the guard
 hook := must(signer.NewHasuraWebhook(g, signer.HasuraOptions{

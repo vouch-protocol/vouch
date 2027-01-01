@@ -147,6 +147,22 @@ public sealed class JobToolsTests : IDisposable
         Assert.Equal(2, Proofs(given));
     }
 
+    // A card is signed under the grant given or none: never under the chain an
+    // identity holds, nor the one VOUCH_GRANT names, which are for calls.
+    [Fact]
+    public void AnAgentCardIsSignedUnderNoGrantItHolds()
+    {
+        AgentIdentity helper = Helper("crm_lookup");
+        string file = Path.Combine(Environment.GetEnvironmentVariable("VOUCH_DIR")!, "card-grant.json");
+        File.WriteAllText(file, _owner.Delegate(helper.Did, "operate", "elsewhere", "a2a:agent-card"));
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        Environment.SetEnvironmentVariable("VOUCH_GRANT", file);
+        string signed = helper.SignAgentCard("""{"name":"Billing","url":"https://agents.acme.example/a2a"}""");
+        string credential = JsonNode.Parse(signed)!["vouchCredential"]!.ToJsonString();
+        Assert.DoesNotContain("parentGrantDigest", credential);
+        Assert.DoesNotContain("delegationChain", credential);
+    }
+
     [Fact]
     public async Task TheGuardGivenCountsEachCallHere()
     {

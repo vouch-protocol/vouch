@@ -98,8 +98,8 @@ pub use guard::{
 };
 pub use heartbeat::{HeartbeatSession, HeartbeatTarget, HeartbeatsAtOptions};
 pub use identity::{
-    grant_chain, AgentIdentity, DelegateOptions, SignFunction, SignOptions, VerifyOptions,
-    VerifyOutcome,
+    grant_chain, AgentCardOptions, AgentIdentity, DelegateOptions, SignFunction, SignOptions,
+    VerifyOptions, VerifyOutcome,
 };
 pub use job::{CheckCallOptions, HelperOptions, SignCallOptions};
 pub use job_store::{jobs_folder, JobStore, MemoryJobStore};
