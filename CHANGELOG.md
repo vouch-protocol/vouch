@@ -102,6 +102,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Wrappers build every core request from parsed values.** C++, Java, .NET, Swift and Go now check that each piece of JSON you pass, such as a credential or a signer, is exactly one JSON object before it goes to the core. Text that is not is refused with a message that names it, such as `credentialJson must be a JSON object`.
+- **Two sidecars can share one heartbeat folder.** A sidecar that starts no longer removes the files another sidecar is writing there.
+- **A task grant's call is counted only when the call is allowed.** In the Go sidecar, a call refused at the last step, such as one sent twice, no longer uses one of the grant's calls.
 - **A call sent again after a crash no longer uses a second slot.** Before, a program that stopped in the middle of counting a call used a slot, and the same call sent again used another. Now the guard keeps the call first and counts it second. If a program stops in between, the same call sent again is refused as used, so the agent signs a new one, and that one takes the slot. A program that stops after the count still uses that slot. Never more than the limit runs. This holds in every language that counts in the folder under `~/.vouch/jobs`.
 - **The job card example in the Python docs runs as written.** It pins the owner's keys with `trust_key(owner)` and allows job calls with `allow("crm_lookup", resource="job:*/*")`. One help page had the same missing pin.
 - **The guard's log says how to pin a missing key.** When a guard refuses a call because it does not know a key, the log line shows the policy line to add and the command that prints the key: `vouch whoami --mldsa-key`.

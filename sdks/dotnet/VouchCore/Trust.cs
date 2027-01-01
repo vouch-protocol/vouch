@@ -79,6 +79,23 @@ internal static class TrustNative
         }
     }
 
+    // Caller text that goes into a request as one member: exactly one JSON
+    // object, read strictly (no name twice, nothing after it), or a
+    // VouchException naming the member.
+    internal static JsonObject ObjectPart(string? text, string name)
+    {
+        if (text is null || text.IndexOf('\0') >= 0) throw new VouchException(name + " must be a JSON object");
+        try
+        {
+            Take(vouch_check_json_no_duplicates(text, out IntPtr err), err);
+            if (JsonNode.Parse(text, null, new JsonDocumentOptions { MaxDepth = 256 }) is JsonObject read) return read;
+        }
+        catch (Exception e) when (e is VouchException or JsonException or ArgumentException)
+        {
+        }
+        throw new VouchException(name + " must be a JSON object");
+    }
+
     internal static JsonArray TextList(IEnumerable<string> values)
         => new(values.Select(v => (JsonNode?)JsonValue.Create(v)).ToArray());
 

@@ -509,8 +509,8 @@ func taskUnavailable(note string) *GuardDecision {
 }
 
 // Check decides one call. arguments are the tool's arguments alone, an object
-// or its JSON text. A call refused here is not marked used and uses none of the
-// grant's calls.
+// or its JSON text. A call refused here uses none of the grant's calls, and one
+// refused before the guard marks its credential used can be sent again.
 func (t *TaskGrantGuard) Check(credential any, tool string, arguments any) TaskDecision {
 	text, _ := limitText(credential).(string)
 	args, _ := limitText(arguments).(string)
@@ -525,23 +525,50 @@ func (t *TaskGrantGuard) Check(credential any, tool string, arguments any) TaskD
 	}
 	call := GuardCall{Action: tool, Resource: resource}
 	call.logArgs, _ = first["logArgs"].(string)
+	// The grant's rule is asked in the guard's last check, and one of its
+	// calls is taken in the guard's take, after the credential is marked
+	// used and checked again: a call refused at any step takes no call.
+	var parsed map[string]any
+	var counting map[string]any
+	taken := false
 	call.then = func(allowed GuardDecision) *GuardDecision {
-		refusal := t.refusal(text, tool, args)
+		if decodeExact([]byte(args), &parsed) != nil {
+			d := guardDeny(GuardReasonMismatch, "")
+			return &d
+		}
+		refusal, step := t.refusal(text, tool, args)
 		if refusal != nil {
 			refusal.Issuer = allowed.Issuer
+			return refusal
 		}
-		return refusal
+		counting = step
+		return nil
+	}
+	call.take = func() *GuardDecision {
+		if counting == nil {
+			return taskUnavailable(errNoCoreAnswer.Error())
+		}
+		if d := t.count(counting); d != nil {
+			return d
+		}
+		taken = true
+		return nil
 	}
 	out := TaskDecision{GuardDecision: t.guard.Check(text, call)}
-	if out.Allowed && decodeExact([]byte(args), &out.Arguments) != nil {
-		out.GuardDecision = guardDeny(GuardReasonMismatch, "")
+	if out.Allowed && !taken {
+		// Never a yes that did not take one of the grant's calls.
+		out.GuardDecision = *taskUnavailable(errNoCoreAnswer.Error())
+	}
+	if out.Allowed {
+		out.Arguments = parsed
 	}
 	return out
 }
 
-// refusal is what the task grant says of a call the guard would allow. nil when
-// it may run, and then it is counted.
-func (t *TaskGrantGuard) refusal(credential, tool, arguments string) *GuardDecision {
+// refusal is what the task grant says of a call the guard would allow: a
+// refusal, or the core's counting step when it may run. The step is counted
+// later, in the guard's take.
+func (t *TaskGrantGuard) refusal(credential, tool, arguments string) (*GuardDecision, map[string]any) {
 	request := map[string]any{
 		"fn": "governor.task", "tool": tool, "arguments": arguments, "credential": credential,
 		"governor": t.opts.GovernorDID, "now": formatProtocolTime(t.guard.now()),
@@ -559,34 +586,34 @@ func (t *TaskGrantGuard) refusal(credential, tool, arguments string) *GuardDecis
 	failed := &GuardDecision{Reason: GuardReasonDidNotVerify, Detail: GuardDetailFailed}
 	step, err := taskAsk(request)
 	if err != nil {
-		return failed
+		return failed, nil
 	}
 	if step["next"] == "epochs" {
 		dids, ok := step["dids"].([]any)
 		if !ok || t.opts.Epochs == nil {
-			return failed
+			return failed, nil
 		}
 		known := map[string]any{}
 		for _, item := range dids {
 			did, ok := item.(string)
 			if !ok {
-				return failed
+				return failed, nil
 			}
 			known[did] = askEpoch(t.opts.Epochs, did)
 		}
 		request["epochs"] = known
 		if step, err = taskAsk(request); err != nil {
-			return failed
+			return failed, nil
 		}
 	}
 	switch step["next"] {
 	case "done":
 		d := answeredTask(step["answer"])
-		return &d
+		return &d, nil
 	case "mark":
-		return t.count(step)
+		return nil, step
 	}
-	return taskUnavailable(errNoCoreAnswer.Error())
+	return taskUnavailable(errNoCoreAnswer.Error()), nil
 }
 
 // askEpoch is the epoch of did: a number, nil when unknown, false when the
