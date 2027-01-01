@@ -1503,6 +1503,10 @@ public final class AgentIdentity {
     public final synchronized VerifyOutcome verifyWithOptions(String credentialJson, AgentVerifyOptions options) {
         try {
             Map<String, Object> own = publicKeys();
+            // The core takes this identity's own DID in "own" only, so an ML-DSA
+            // key pinned for it goes there, when it holds none of its own.
+            String[] pinnedOwn = trustedMldsa.get(did);
+            if (own.get("mldsaPublicKey") == null && pinnedOwn != null) own.put("mldsaPublicKey", pinnedOwn[0]);
             Map<String, Object> roots = new LinkedHashMap<>();
             for (Map.Entry<String, String> e : trusted.entrySet()) {
                 if (e.getKey().equals(did)) continue;
@@ -1837,11 +1841,13 @@ public final class AgentIdentity {
         }
         keys.append('}');
         // The ML-DSA keys, as Multikeys: this identity's own, and those pinned.
+        // A key pinned for this identity's own DID counts too: its own key, when
+        // it holds one, comes first.
         StringJoiner mldsaKeys = new StringJoiner(",", "{", "}");
         String own = mldsaPublicKeyB64();
         if (own != null) mldsaKeys.add(VouchCredentials.str(did) + ":" + VouchCredentials.str(mldsaMultikey(own)));
         for (Map.Entry<String, String[]> e : trustedMldsa.entrySet()) {
-            if (e.getKey().equals(did)) continue;
+            if (own != null && e.getKey().equals(did)) continue;
             mldsaKeys.add(VouchCredentials.str(e.getKey()) + ":" + VouchCredentials.str(e.getValue()[1]));
         }
         // No StatusCheck at all is the same as one with no lists.

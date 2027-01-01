@@ -561,8 +561,13 @@ public sealed partial class AgentIdentity
         try
         {
             var trusted = new JsonObject();
+            var own = PublicKeys();
             lock (_lock)
             {
+                // The core takes this identity's own DID in "own" only, so an
+                // ML-DSA key pinned for it goes there, when it holds none of its own.
+                if (own["mldsaPublicKey"] is null && _trustedMldsa.TryGetValue(_did, out var pinned))
+                    own["mldsaPublicKey"] = pinned.B64;
                 foreach (var entry in _trusted)
                 {
                     if (entry.Key == _did) continue;
@@ -576,7 +581,7 @@ public sealed partial class AgentIdentity
                 ["fn"] = "verifyStep",
                 ["credential"] = credentialJson,
                 ["now"] = Iso(DateTimeOffset.UtcNow),
-                ["own"] = PublicKeys(),
+                ["own"] = own,
                 ["trusted"] = trusted,
                 ["checkStatus"] = true,
                 ["requirePostQuantum"] = options.RequirePostQuantum,
@@ -796,9 +801,10 @@ public sealed partial class AgentIdentity
             keys[_did] = JwkText(_publicB64);
             foreach (var entry in _trusted)
                 if (entry.Key != _did) keys[entry.Key] = JwkText(entry.Value);
+            // A key pinned for this identity's own DID counts too: its own key,
+            // when it holds one, comes first.
+            foreach (var entry in _trustedMldsa) mldsaKeys[entry.Key] = entry.Value.Multikey;
             if (MldsaPublicKeyB64 is string own) mldsaKeys[_did] = MldsaMultikey(own);
-            foreach (var entry in _trustedMldsa)
-                if (entry.Key != _did) mldsaKeys[entry.Key] = entry.Value.Multikey;
         }
         // No StatusCheck at all is the same as one with no lists.
         status ??= StatusCheck.NoLists;

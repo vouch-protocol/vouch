@@ -301,6 +301,29 @@ int main() {
     }
   }
 
+  // An ML-DSA key pinned for the identity's own DID counts: a credential of
+  // that DID with the Ed25519 proof alone is refused, under
+  // require_post_quantum false too.
+  {
+    vouch::AgentIdentity agent = vouch::AgentIdentity::create("", 300, "");
+    check(agent.mldsa_public_key_b64().empty(), "self pin: no ML-DSA key of its own");
+    const auto none = vouch::StatusCheck::lists({});
+    vouch::AgentVerifyOptions loose;
+    loose.require_post_quantum = false;
+    check(agent.verify(agent.sign("read", "t", "r", classical()), none, false).valid, "self pin: none yet");
+    check(agent.verify(agent.sign("read", "t", "r", classical()), loose).valid, "self pin: none yet, options");
+    const std::string pinned = Reader{vouch::generate_mldsa()}.value().at("public_b64").text;
+    agent.trust(agent.did(), agent.public_key_b64(), pinned);
+    check(!agent.verify(agent.sign("read", "t", "r", classical()), none, false).valid, "self pin: refused");
+    check(!agent.verify(agent.sign("read", "t", "r", classical()), loose).valid, "self pin: refused, options");
+    // An identity with an ML-DSA key of its own checks with that key.
+    vouch::AgentIdentity both = vouch::AgentIdentity::create();
+    both.trust(both.did(), both.public_key_b64(), pinned);
+    check(both.verify(both.sign("read", "t", "r"), none, true).valid, "self pin: its own key first");
+    check(both.verify(both.sign("read", "t", "r"), vouch::AgentVerifyOptions()).valid,
+          "self pin: its own key first, options");
+  }
+
   if (failures == 0) {
     std::printf("ALL %d C++ AGENT VERIFY CHECKS PASSED\n", checks);
     return 0;
