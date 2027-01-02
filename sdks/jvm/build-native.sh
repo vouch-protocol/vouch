@@ -29,7 +29,7 @@ if [ -n "${1:-}" ]; then
   esac
   rustup target add "$TARGET"
   echo "==> building $NAME for $JNA ($TARGET)"
-  ( cd "$CORE" && cargo build --release --target "$TARGET" )
+  ( cd "$CORE" && cargo build --release --locked --target "$TARGET" )
   mkdir -p "src/main/resources/$JNA"
   cp "$CORE/target/$TARGET/release/$LIB" "src/main/resources/$JNA/$LIB"
   echo "==> placed src/main/resources/$JNA/$LIB"
@@ -37,7 +37,7 @@ if [ -n "${1:-}" ]; then
 fi
 
 echo "==> building host native lib"
-( cd "$CORE" && cargo build --release )
+( cd "$CORE" && cargo build --release --locked )
 
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64)  JNA="linux-x86-64";  EXT="so";;
@@ -52,7 +52,7 @@ cp "$CORE/target/release/lib$NAME.$EXT" "lib/"
 cp "$CORE/target/release/lib$NAME.$EXT" "src/main/resources/$JNA/"
 
 echo "==> refreshing UniFFI Kotlin binding"
-( cd "$CORE" && cargo run -q --release --bin uniffi-bindgen -- generate src/vouch_core.udl --language kotlin --out-dir generated/kotlin )
+( cd "$CORE" && cargo run -q --release --locked --bin uniffi-bindgen -- generate src/vouch_core.udl --language kotlin --out-dir generated/kotlin )
 cp "$CORE/generated/kotlin/uniffi/vouch_core/vouch_core.kt" src/main/kotlin/vouch_core.kt
 
 cat <<'NOTE'
