@@ -750,17 +750,64 @@ def _did_for_domain(domain: str) -> Tuple[Optional[str], Optional[str]]:
 
 
 def _asks_for_passphrase(args: argparse.Namespace) -> bool:
-    """Whether to ask for a passphrase at the terminal: not with --yes or
-    --no-passphrase, and never without a terminal, so nothing hangs."""
-    return not (
-        getattr(args, "yes", False)
-        or getattr(args, "no_passphrase", False)
-        or not sys.stdin.isatty()
-    )
+    """Whether to ask for a new identity's passphrase, when there is no OS
+    vault and none is set: never with --no-passphrase, and never without a
+    terminal, so a script does not hang. --yes asks no other question, but a
+    person at a terminal (input and output both) is asked this one, since
+    nothing could be saved otherwise."""
+    if getattr(args, "no_passphrase", False) or not sys.stdin.isatty():
+        return False
+    return not getattr(args, "yes", False) or sys.stdout.isatty()
 
 
 class _NothingSaved(Exception):
     """No identity was saved; the reason is already printed."""
+
+
+#: How long ``vouch init`` waits for each passphrase typed at a terminal.
+PASSPHRASE_WAIT = 120.0
+
+
+def _passphrase_terminal() -> Optional[int]:
+    """This program's terminal, opened to read a passphrase, or None."""
+    from vouch._person import _open_terminal
+
+    return _open_terminal()
+
+
+def _read_passphrase(prompt: str) -> str:
+    """Read one passphrase at the terminal without showing it, waiting at most
+    :data:`PASSPHRASE_WAIT` seconds. With no terminal of its own to open, it
+    reads as ``getpass`` does.
+
+    Raises:
+      TimeoutError: no answer came in time.
+      EOFError: the end of the input.
+    """
+    fd = _passphrase_terminal()
+    if fd is None:
+        return getpass.getpass(prompt)
+    try:
+        import termios
+
+        from vouch._person import read_line
+
+        before = termios.tcgetattr(fd)
+        quiet = termios.tcgetattr(fd)
+        quiet[3] &= ~termios.ECHO
+        termios.tcsetattr(fd, termios.TCSAFLUSH, quiet)
+        try:
+            os.write(fd, prompt.encode("utf-8"))
+            line = read_line(fd, time.monotonic() + PASSPHRASE_WAIT)
+        finally:
+            termios.tcsetattr(fd, termios.TCSAFLUSH, before)
+            with contextlib.suppress(OSError):
+                os.write(fd, b"\n")
+    finally:
+        os.close(fd)
+    if line is None:
+        raise TimeoutError
+    return line
 
 
 def _locked_save(args: argparse.Namespace, did: str, save: Any, out=None) -> Optional[str]:
@@ -770,8 +817,10 @@ def _locked_save(args: argparse.Namespace, did: str, save: Any, out=None) -> Opt
 
     The lock, in this order: none at all with --no-passphrase; a random lock
     kept in the OS vault; VOUCH_KEY_PASSPHRASE; a passphrase typed at a
-    terminal (never with --yes or without a terminal). Any other error of
-    ``save`` is raised.
+    terminal (with --yes too, when both its input and its output are a
+    terminal; never without one). Each passphrase is waited for
+    :data:`PASSPHRASE_WAIT` seconds at most. Any other error of ``save`` is
+    raised.
     """
     from vouch.keys.vault import NoVaultError, no_vault_refusal, rerun_command
 
@@ -789,8 +838,9 @@ def _locked_save(args: argparse.Namespace, did: str, save: Any, out=None) -> Opt
         "with a passphrase.",
         file=out,
     )
-    answered, passphrase = ask_new_passphrase(did, out)
+    answered, passphrase = ask_new_passphrase(did, out, read=_read_passphrase)
     if not answered:
+        print("   Nothing was saved. Run the same command again to try once more.", file=sys.stderr)
         return None
     if not passphrase:
         print(
@@ -1881,7 +1931,10 @@ def _check_parent_grants(signer: Signer, parent: Any, path: str) -> None:
         did = unchecked.get("did")
         if unchecked.get("what") == "post-quantum proof" and showable_did(did):
             # A did:key names its Ed25519 key alone: the ML-DSA key is pinned.
-            check += f" --mldsa-key {did}=KEY (vouch whoami --mldsa-key prints KEY)"
+            check += (
+                " --mldsa-key agent.txt (make agent.txt where that identity is: "
+                "vouch whoami --keys > agent.txt)"
+            )
         print(f"Note: {unchecked_grant_note(unchecked)}; check it with: {check}", file=sys.stderr)
 
     signer._on_unchecked_grant = note
@@ -2404,9 +2457,10 @@ def _mldsa_pin_lines(did: Any, token: str) -> List[str]:
         shlex.quote(token) if len(token) < 200 and not token.lstrip().startswith("{") else "FILE"
     )
     return [
-        "   A did:key names its Ed25519 key alone. Ask its signer for the ML-DSA key",
-        "   (vouch whoami --mldsa-key prints it), then check it with:",
-        f"   vouch verify {shown} --trust {did} --mldsa-key {did}=KEY",
+        "   A did:key names its Ed25519 key alone. Ask its signer for its keys file,",
+        "   made where that identity is with: vouch whoami --keys > agent.txt",
+        "   Then check it with:",
+        f"   vouch verify {shown} --trust agent.txt",
     ]
 
 
@@ -2719,6 +2773,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
     from vouch.policy._revoked import RevokedList, refused_by, words
 
     trusted_roots: Optional[List[str]] = None
+    trust_pins: Dict[str, Dict[str, str]] = {}
     any_issuer, no_grants, callers = False, None, set()
     policy_file = getattr(args, "policy", None)
     revoked: Optional[str] = None
@@ -2727,13 +2782,13 @@ def cmd_verify(args: argparse.Namespace) -> int:
         listed = None if policy is None else RevokedList.of(policy)
         revoked = None if listed is None else listed.text()
         if getattr(args, "trust", None):
-            trusted_roots = [_root_did(r) for r in args.trust]
+            trusted_roots, trust_pins = _trust_arguments(args.trust)
         elif policy is not None:
             trusted_roots = policy.trust.chain_roots() or None
             any_issuer = policy.trust.allow_any_issuer
             no_grants = _takes_no_grants(policy.trust)
             callers = {*policy.trust.issuers, *policy.trust.keys, *policy.trust.roots}
-    except (PolicyError, TrustedRootError) as e:
+    except (PolicyError, TrustedRootError, OSError, ValueError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
 
@@ -2741,6 +2796,16 @@ def cmd_verify(args: argparse.Namespace) -> int:
     network = None if policy is None else policy.network
     try:
         pins = _key_pins(getattr(args, "mldsa_key", None))
+        for did, keys in trust_pins.items():
+            mine = pins.setdefault(did, {})
+            for kind, key in keys.items():
+                if mine.setdefault(kind, key) != key:
+                    name = "SLH-DSA" if kind == "slhdsa128" else "ML-DSA"
+                    raise ValueError(
+                        f"--trust and --mldsa-key give two different {name} keys for {did}, so "
+                        "neither is used. Give that identity's keys once, with --trust and the "
+                        f"file it made. {_MAKE_KEYS_FILE}"
+                    )
     except (OSError, ValueError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
@@ -3435,6 +3500,54 @@ def _verify_grant_chain(
     return 0
 
 
+#: Said after a keys line or file that cannot be used: how to make a good one.
+_MAKE_KEYS_FILE = "Make it where that identity is: vouch whoami --keys > agent.txt"
+
+
+def _trust_arguments(given: Sequence[str]) -> Tuple[List[str], Dict[str, Dict[str, str]]]:
+    """The DIDs ``vouch verify --trust`` names, and the post-quantum keys a
+    keys file or line gave with them (``{did: {"mldsa", "slhdsa128"}}``).
+
+    A value is a DID, a domain or its web address, the line ``vouch whoami
+    --keys`` prints, or a file with that line (``agent.txt``). A file or a
+    line names the DID and its keys at once, so a did:key needs no
+    ``--mldsa-key`` too.
+
+    Raises:
+      ValueError: a keys file or line that cannot be read.
+      OSError: the file cannot be read.
+    """
+    from vouch.cli._agent_line import is_file_name, read_named
+
+    roots: List[str] = []
+    keys: Dict[str, Dict[str, str]] = {}
+    for value in given:
+        text = value.strip()
+        # A .txt file or a path: a file. acme.com stays the domain it reads
+        # as, even beside a file of that name.
+        as_keys = is_file_name(text) or (text.startswith("did:") and "=" in text)
+        if not as_keys:
+            roots.append(_root_did(value))
+            continue
+        try:
+            named = read_named(text)
+        except ValueError as e:
+            if str(e.args[0] if e.args else "").endswith(_MAKE_KEYS_FILE):
+                raise
+            raise ValueError(f"--trust {value}: {e}. {_MAKE_KEYS_FILE}") from None
+        if named is None:
+            raise ValueError(f"--trust {value}: the file holds no DID. {_MAKE_KEYS_FILE}")
+        roots.append(named.did)
+        if named.keys and named.keys.get("mldsa"):
+            if keys.get(named.did, named.keys) != named.keys:
+                raise ValueError(
+                    f"--trust names {named.did} twice, with two different keys, so neither is "
+                    f"used. Give it once. {_MAKE_KEYS_FILE}"
+                )
+            keys[named.did] = dict(named.keys)
+    return roots, keys
+
+
 def _root_did(value: str) -> str:
     """The DID a --trust or --root names: a DID, a domain, or the web address
     a domain was copied from."""
@@ -3712,14 +3825,47 @@ def cmd_revoke(args: argparse.Namespace) -> int:
 
     path = None
     broken: List[str] = []  # records of published lists that cannot be read
+    # A job's id (st_..., as vouch job prints it) always names that job here,
+    # even beside a file of that name: such a file is given as ./st_...
+    # The card is read and checked once, and that card, never the file again,
+    # is what the rest of this uses.
+    checked_card = None
+    stopped_job = None
+    by_id = None
+    if args.what is not None and args.list is None:
+        from vouch.cli._job import JOB_ID
+
+        if JOB_ID.fullmatch(args.what.strip()):
+            by_id = args.what.strip()
+    if by_id is not None:
+        from vouch.cli._job import job_card, stop_job_by_id
+
+        card_file, checked_card = job_card(by_id)
+        if checked_card is None:
+            if args.undo:
+                print(
+                    f"Error: the card of {by_id} cannot be checked, so nothing can be "
+                    "taken back by its id",
+                    file=sys.stderr,
+                )
+                return 1
+            stop_job_by_id(by_id)
+            print(
+                f"Stopped the job {by_id}: every call under its card is refused. Its "
+                "card could not be checked, so no server's revoked list was changed."
+            )
+            return 0
+        args.what = card_file
     # A job card's file stops its job on this computer first: every call under
     # the card is refused at its counter from the next one on. The card's grant
     # then goes on this server's revoked list, when there is one.
-    stopped_job = None
     if args.what is not None and not args.undo and args.list is None and not args.refresh:
-        from vouch.cli._job import is_stop_file, stop_job_of
+        from vouch.cli._job import is_stop_file, stop_job_card, stop_job_of
 
-        stopped_job = stop_job_of(args.what)
+        if checked_card is not None:
+            stopped_job = stop_job_card(checked_card, args.what)
+        else:
+            stopped_job, checked_card = stop_job_of(args.what)
         if stopped_job:
             print(
                 f"Stopped the job {stopped_job}: every call under its card, by the agent and "
@@ -3728,13 +3874,13 @@ def cmd_revoke(args: argparse.Namespace) -> int:
         if getattr(args, "vitals", None):
             from vouch.cli._job import stop_at_vitals
 
-            at = stop_at_vitals(args.what, args.vitals, args.vitals_did)
+            at = stop_at_vitals(args.what, args.vitals, args.vitals_did, card=checked_card)
             print(
                 f"Stopped the job {at} at {args.vitals}: every server that counts there refuses "
                 "its calls, by the agent and every helper it made, from the next one on."
             )
             stopped_job = stopped_job or at
-        if is_stop_file(args.what):
+        if checked_card is None and is_stop_file(args.what):
             if stopped_job is None:
                 print(
                     "Error: no counter of this stop file's job card is on this computer",
@@ -3805,7 +3951,7 @@ def cmd_revoke(args: argparse.Namespace) -> int:
         calls = _revoke_calls(args)
         try:
             entry, slots, stranger = entry_for(
-                _typed_what(args.what, args.undo),
+                checked_card if checked_card is not None else _typed_what(args.what, args.undo),
                 undo=args.undo,
                 policy=policy,
                 broken=broken,
@@ -5275,12 +5421,17 @@ def _key_pins(
             if name == "mldsa" and vouch_multikey.mldsa_algorithm_of_length(len(raw)) != algorithm:
                 raise ValueError(f"{flag} for {did}: the key is not an ML-DSA public key")
             if keys.get(name, key) != key:
-                raise ValueError(f"{flag} for {did}: it holds two different keys of one kind")
+                raise ValueError(
+                    f"{flag} for {did}: it holds two different keys of one kind. {_MAKE_KEYS_FILE}"
+                )
             keys[name] = key
         if "mldsa" not in keys:
             raise ValueError(f"{flag} for {did}: there is no ML-DSA public key in it")
         if pins.get(did, keys) != keys:
-            raise ValueError(f"{flag} names {did} twice, with two different keys")
+            raise ValueError(
+                f"{flag} names {did} twice, with two different keys, so neither is used. Give it "
+                f"once. {_MAKE_KEYS_FILE}"
+            )
         pins[did] = keys
     return pins
 
@@ -7115,6 +7266,16 @@ def cmd_scan(args) -> int:
     return 0
 
 
+def _breaker_start(value: Optional[str]) -> Optional[List[str]]:
+    """Turn --breaker-start's comma list (or "none") into labels."""
+    if value is None:
+        return None
+    value = value.strip()
+    if value.lower() == "none" or value == "":
+        return []
+    return [part.strip() for part in value.split(",") if part.strip()]
+
+
 def cmd_run(args) -> int:
     """Run a command inside a file-access fence (``vouch run -- <command>``).
 
@@ -7165,9 +7326,11 @@ def cmd_run(args) -> int:
                 kernel_enforce.load_grant_file(args.grant),
                 trusted_issuer=args.grant_issuer,
                 check_status=not args.grant_offline,
+                breaker_start=_breaker_start(args.breaker_start),
             )
         elif (
             args.audit
+            or args.breaker_start is not None
             or args.kernel_optional
             or args.grant_offline
             or args.allow_privileged_agent
@@ -7176,9 +7339,9 @@ def cmd_run(args) -> int:
             or args.grant_any_issuer
         ):
             print(
-                "vouch run: --audit, --kernel-optional, --grant-offline, --grant-issuer, "
-                "--grant-any-issuer, --allow-privileged-agent and --grant-without-landlock "
-                "need --grant",
+                "vouch run: --audit, --breaker-start, --kernel-optional, --grant-offline, "
+                "--grant-issuer, --grant-any-issuer, --allow-privileged-agent and "
+                "--grant-without-landlock need --grant",
                 file=sys.stderr,
             )
             return fence.EXIT_LAUNCHER_ERROR
@@ -7615,7 +7778,8 @@ def _run_command(argv: "list[str] | None") -> int:
         action="store_true",
         help=(
             "Non-interactive: ask no questions. The key's lock is kept in the OS vault, else "
-            "the key is encrypted with VOUCH_KEY_PASSPHRASE; with neither, nothing is saved"
+            "the key is encrypted with VOUCH_KEY_PASSPHRASE. With neither, a person at a "
+            "terminal is asked for a passphrase; a script saves nothing"
         ),
     )
     p_init.add_argument(
@@ -7820,9 +7984,11 @@ def _run_command(argv: "list[str] | None") -> int:
         action="append",
         metavar="DID_OR_DOMAIN",
         help=(
-            "A trusted starting point for a delegation chain (repeatable). Without it, "
-            "the ones your policy trusts are used: --policy, VOUCH_POLICY, ./vouch-policy.json, "
-            "else $VOUCH_DIR/policy.json (which 'vouch trust' writes)"
+            "A trusted starting point for a delegation chain (repeatable): a DID, a domain, or "
+            "the keys file that vouch whoami --keys > agent.txt makes, which gives a did:key's "
+            "ML-DSA key too. Without it, the ones your policy trusts are used: --policy, "
+            "VOUCH_POLICY, ./vouch-policy.json, else $VOUCH_DIR/policy.json (which 'vouch trust' "
+            "writes)"
         ),
     )
     p_verify.add_argument(
@@ -7847,9 +8013,9 @@ def _run_command(argv: "list[str] | None") -> int:
         action="append",
         metavar="DID=KEY",
         help=(
-            "A signer's ML-DSA public key, to check its post-quantum proof with (repeatable). "
-            "A did:key names its Ed25519 key alone, so pin the other one here: the signer "
-            "prints it with vouch whoami --mldsa-key"
+            "A signer's ML-DSA public key, to check its post-quantum proof with (repeatable): "
+            "DID=KEY, or the keys file that vouch whoami --keys > agent.txt makes. A did:key "
+            "names its Ed25519 key alone, so pin the other one here"
         ),
     )
     p_verify.add_argument("--json", action="store_true", help="Output as JSON")
@@ -8014,9 +8180,9 @@ def _run_command(argv: "list[str] | None") -> int:
     p_revoke.add_argument(
         "what",
         nargs="?",
-        help="The agent's DID, the file its grant is in, a job card file, or a job's stop file "
-        "(a card file writes one for devices that count on their own). With nothing, show the "
-        "list",
+        help="The agent's DID, the file its grant is in, a job card file or a job's id (st_..., "
+        "as vouch job prints it), or a job's stop file (a card file writes one for devices that "
+        "count on their own). With nothing, show the list",
     )
     p_revoke.add_argument(
         "--vitals",
@@ -8272,7 +8438,8 @@ def _run_command(argv: "list[str] | None") -> int:
         action="store_true",
         help=(
             "Non-interactive: ask no questions. The key's lock is kept in the OS vault, else "
-            "the key is encrypted with VOUCH_KEY_PASSPHRASE; with neither, nothing is saved"
+            "the key is encrypted with VOUCH_KEY_PASSPHRASE. With neither, a person at a "
+            "terminal is asked for a passphrase; a script saves nothing"
         ),
     )
     p_root_init.add_argument(
@@ -8414,8 +8581,8 @@ def _run_command(argv: "list[str] | None") -> int:
         action="store_true",
         help=(
             "Non-interactive: ask no questions. A generated agent key's lock is kept in the "
-            "OS vault, else it is encrypted with VOUCH_KEY_PASSPHRASE; with neither, nothing "
-            "is saved"
+            "OS vault, else it is encrypted with VOUCH_KEY_PASSPHRASE. With neither, a person "
+            "at a terminal is asked for a passphrase; a script saves nothing"
         ),
     )
     p_agent_enroll.add_argument(
@@ -8716,6 +8883,17 @@ def _run_command(argv: "list[str] | None") -> int:
         ),
     )
     p_run.add_argument(
+        "--breaker-start",
+        dest="breaker_start",
+        metavar="LABELS",
+        help=(
+            "With a grant that labels its entries, what the agent's standard streams "
+            "already give it: a comma list of private_data, untrusted_input and "
+            "exfiltration, or none (default: worked out from the streams; a socket "
+            "counts as untrusted_input and exfiltration, a terminal as nothing)"
+        ),
+    )
+    p_run.add_argument(
         "--ebpf-helper",
         dest="ebpf_helper",
         metavar="CMD",
@@ -8905,7 +9083,17 @@ def _run_command(argv: "list[str] | None") -> int:
     # Bare `vouch` at an interactive terminal: offer a short menu instead of a
     # wall of help. Piped/non-TTY runs keep the old behaviour (print help).
     if args.command is None and sys.stdin.isatty() and sys.stdout.isatty():
-        chosen = _guided_start()
+        try:
+            chosen = _guided_start()
+        except EOFError:
+            # A terminal with nothing to read, such as a container started
+            # with -t and no -i: the help, as when nothing is a terminal.
+            print()
+            parser.print_help()
+            return 0
+        except KeyboardInterrupt:
+            print()
+            return 130
         if chosen is None:
             return 0
         args = parser.parse_args(chosen)

@@ -474,7 +474,7 @@ Otherwise the answer is not valid, with the reason "the issuer is a did:key that
 
 - The same holds for `Verifier.verify` and `Verifier.check_vouch_credential`.
 - Code that decides which issuers to trust after the call (a guard does) passes `require_pinned_did_key=False`.
-- `vouch verify` on the command line accepts your own saved identities, and takes `--trust <DID>` or `--key` for others.
+- `vouch verify` on the command line accepts your own saved identities. For another agent's did:key, it takes that agent's keys file: `vouch verify credential.json --trust agent.txt`, where the agent made `agent.txt` with `vouch whoami --keys > agent.txt`.
 
 ## The agent's grant, with no change to its code
 

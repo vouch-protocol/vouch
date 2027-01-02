@@ -93,6 +93,16 @@ func pathKey(cgroup uint64, prefix string) (enforcerPathKey, error) {
 // remove a guarded folder, because the single-use path beneath it would
 // then have a name without the limit.
 func fileEntries(cgroup uint64, set rules.RuleSet) ([]fileEntry, error) {
+	return fileEntriesIn(cgroup, set, nil)
+}
+
+// fileEntriesIn is fileEntries for a tree with a breaker plan. Every pattern
+// the plan labels, from any grant of the chain, gets its two rows at this
+// level too, with this level's own answer there, so what the level allows
+// does not change. Every row carries the labels of every planned pattern
+// that covers it. A labeled pattern's own row is pinned (it is not moved
+// away), and every folder above one is guarded, as for single use.
+func fileEntriesIn(cgroup uint64, set rules.RuleSet, plan *treePlan) ([]fileEntry, error) {
 	rows := map[string]enforcerRuleValue{}
 	var order []string
 	put := func(prefix string, v enforcerRuleValue) {
@@ -114,11 +124,29 @@ func fileEntries(cgroup uint64, set rules.RuleSet) ([]fileEntry, error) {
 		put(r.Path+"/", value)
 		put(r.Path+"\x00", value)
 	}
-	for _, r := range set.Rules {
-		if r.Kind != rules.KindFile || !r.SingleUse {
+	labeled := plan.labeledPatterns()
+	for _, p := range labeled {
+		if p == "/" {
+			if _, ok := rows["/"]; !ok {
+				put("/", answerValue(set, "/"))
+			}
 			continue
 		}
-		for _, folder := range strictAncestors(r.Path) {
+		for _, key := range []string{p + "/", p + "\x00"} {
+			if _, ok := rows[key]; !ok {
+				put(key, answerValue(set, p))
+			}
+		}
+	}
+	var guardFor []string
+	for _, r := range set.Rules {
+		if r.Kind == rules.KindFile && r.SingleUse {
+			guardFor = append(guardFor, r.Path)
+		}
+	}
+	guardFor = append(guardFor, labeled...)
+	for _, path := range guardFor {
+		for _, folder := range strictAncestors(path) {
 			key := folder + "\x00"
 			value, ok := rows[key]
 			if !ok {
@@ -128,13 +156,27 @@ func fileEntries(cgroup uint64, set rules.RuleSet) ([]fileEntry, error) {
 			put(key, value)
 		}
 	}
+	for _, p := range labeled {
+		if p == "/" {
+			continue
+		}
+		v := rows[p+"\x00"]
+		v.Flags |= rulePinned
+		rows[p+"\x00"] = v
+	}
 	out := make([]fileEntry, 0, len(order))
 	for _, p := range order {
 		k, err := pathKey(cgroup, p)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, fileEntry{Key: k, Value: rows[p]})
+		v := rows[p]
+		path := strings.TrimSuffix(strings.TrimSuffix(p, "\x00"), "/")
+		if path == "" {
+			path = "/"
+		}
+		v.Flags |= plan.fileLabelsAt(path) << labelShift
+		out = append(out, fileEntry{Key: k, Value: v})
 	}
 	return out, nil
 }
@@ -215,6 +257,13 @@ func memberFlags(set rules.RuleSet) uint32 {
 // rows up when a connection is made or a datagram addressed, and again for
 // every packet the agent's sockets send.
 func netEntries(cgroup uint64, set rules.RuleSet, bound map[string][]netip.Addr) ([]netEntry, error) {
+	return netEntriesIn(cgroup, set, bound, nil)
+}
+
+// netEntriesIn is netEntries for a tree with a breaker plan: every row
+// carries the labels the plan gives its address, port and kind, from every
+// grant of the chain and every host bound there.
+func netEntriesIn(cgroup uint64, set rules.RuleSet, bound map[string][]netip.Addr, plan *treePlan) ([]netEntry, error) {
 	var out []netEntry
 	for i, r := range set.Rules {
 		if !isNetKind(r.Kind) {
@@ -227,7 +276,9 @@ func netEntries(cgroup uint64, set rules.RuleSet, bound map[string][]netip.Addr)
 		if r.Kind == rules.KindICMP {
 			value := enforcerRuleValue{Ops: opPing, Grant: noRule, Rule: uint32(i)}
 			for _, addr := range addrs {
-				out = append(out, netEntry{Key: icmpKey(cgroup, addr), Value: value})
+				v := value
+				v.Flags |= plan.netLabelsAt(netLabelKey{addr: addr, icmp: true}) << labelShift
+				out = append(out, netEntry{Key: icmpKey(cgroup, addr), Value: v})
 			}
 			continue
 		}
@@ -238,7 +289,9 @@ func netEntries(cgroup uint64, set rules.RuleSet, bound map[string][]netip.Addr)
 			value.Grant = uint32(i)
 		}
 		for _, addr := range addrs {
-			out = append(out, netEntry{Key: netKey(cgroup, addr, r.Port), Value: value})
+			v := value
+			v.Flags |= plan.netLabelsAt(netLabelKey{addr: addr, port: r.Port}) << labelShift
+			out = append(out, netEntry{Key: netKey(cgroup, addr, r.Port), Value: v})
 		}
 	}
 	return out, nil

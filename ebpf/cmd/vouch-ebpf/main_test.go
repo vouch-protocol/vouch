@@ -144,3 +144,33 @@ func TestCompileRefusedThroughSudo(t *testing.T) {
 		t.Fatal("compile ran through sudo")
 	}
 }
+
+// A chain with breaker labels needs the launcher's starting labels, and
+// every writable entry in every grant must state its labels.
+func TestCheckRequestBreaker(t *testing.T) {
+	labeled := grant(`[{"kind": "file", "path": "/srv/secret", "ops": ["read"], "labels": ["private_data"]},
+		{"kind": "file", "path": "/srv/work", "ops": ["read", "write"], "labels": []}]`)
+	start := []string{}
+	ok := request{Grants: []json.RawMessage{labeled}, Digests: []string{digest(t, labeled)}, BreakerStart: &start}
+	if _, err := checkRequest(ok); err != nil {
+		t.Fatalf("a good breaker request was refused: %v", err)
+	}
+	noStart := ok
+	noStart.BreakerStart = nil
+	if _, err := checkRequest(noStart); err == nil || !strings.Contains(err.Error(), "breakerStart") {
+		t.Errorf("no breakerStart: %v", err)
+	}
+	// The root has no labels of its own, and leaves a writable place
+	// unlabeled; its child turns the breaker on.
+	root := grant(`[{"kind": "file", "path": "/srv", "ops": ["read", "write"]}]`)
+	child := grant(`[{"kind": "file", "path": "/srv/secret", "ops": ["read"], "labels": ["private_data"]}]`)
+	chain := request{Grants: []json.RawMessage{root, child}, Digests: []string{digest(t, root), digest(t, child)}, BreakerStart: &start}
+	if _, err := checkRequest(chain); err == nil || !strings.Contains(err.Error(), "grant 1") {
+		t.Errorf("an unlabeled writable place in the chain: %v", err)
+	}
+	// Without labels anywhere, nothing changes.
+	plain := request{Grants: []json.RawMessage{root}, Digests: []string{digest(t, root)}}
+	if _, err := checkRequest(plain); err != nil {
+		t.Errorf("a chain without labels: %v", err)
+	}
+}

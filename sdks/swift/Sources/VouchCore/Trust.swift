@@ -618,7 +618,9 @@ public enum RootOfTrust {
         public var actionCredential: String?
         public var rootCredential: String?
         public var requiredAction = RootOfTrust.actionIssueAgentIdentity
-        /// DID to Ed25519 public key: the keys you already hold.
+        /// DID to Ed25519 public key: the keys you already hold. A pinned key
+        /// only finds a DID's key and never makes that DID trusted: a chain of
+        /// grants the action carries must start at the trusted root.
         public var pinnedKeys: [String: Data] = [:]
         /// DID to ML-DSA public key, as ``AgentIdentity/mldsaPublicKey`` gives
         /// it. A did:key names only its Ed25519 key, so pin each ML-DSA key here.
@@ -791,8 +793,13 @@ public enum RootOfTrust {
                 let text = which == "identity" ? identityCredential : recognizedIssuerCredential
                 revoked.append((which, .bool(options.isRevoked?(text) ?? false)))
             case "action" where options.actionCredential != nil:
-                used = decideAction(options, mldsaKeys)
-                verdict = object([("valid", .bool(used != nil)), ("issuer", .text(used?.issuer))])
+                var refusal: String?
+                used = decideAction(trustedRoot, options, mldsaKeys, &refusal)
+                // The verifier's refusal goes with the verdict, so the core can tell a
+                // chain that does not start at the trusted root from a bad signature.
+                verdict = object([
+                    ("valid", .bool(used != nil)), ("issuer", .text(used?.issuer)), ("reason", .text(refusal)),
+                ])
             default:
                 return .refused("malformed_request")
             }
@@ -822,8 +829,14 @@ public enum RootOfTrust {
     }
 
     // The core's decision on the action credential, nil when it does not verify.
-    private static func decideAction(_ options: ChainOptions, _ mldsaKeys: Json) -> Used? {
+    // The pinned keys only find keys. A chain of grants the action carries must
+    // start at trustedRoot, never at a DID that is only pinned; an action with
+    // no chain is the agent's own and needs none.
+    private static func decideAction(
+        _ trustedRoot: String, _ options: ChainOptions, _ mldsaKeys: Json, _ refusal: inout String?
+    ) -> Used? {
         var pairs: [(String, Json)] = [
+            ("trustedRoot", .array([.string(trustedRoot)])), ("chainRequiredOutsideRoots", .bool(false)),
             ("credential", .text(options.actionCredential)), ("now", .string(micros(Date()))),
             ("clockSkewSeconds", .number(String(options.clockSkewSeconds))),
             ("statusLists", object([])), ("checkStatus", .bool(true)), ("callersByName", .array([])),
@@ -838,9 +851,14 @@ public enum RootOfTrust {
             }
             pairs.append(("trustedKeys", object(keys)))
         }
-        guard let answer = try? askCore({ try VouchCore.verifyDecision(requestJson: $0) }, object(pairs)),
-            answer["valid"]?.bool == true,
-            let issuer = answer["passport"]?["issuer"]?.string,
+        guard let answer = try? askCore({ try VouchCore.verifyDecision(requestJson: $0) }, object(pairs)) else {
+            return nil
+        }
+        if answer["valid"]?.bool != true {
+            refusal = answer["reason"]?.string
+            return nil
+        }
+        guard let issuer = answer["passport"]?["issuer"]?.string,
             let replay = answer["replay"], let key = replay["key"]?.string,
             let expires = replay["expiresAt"]?.double, let single = replay["singleUse"]?.bool
         else { return nil }

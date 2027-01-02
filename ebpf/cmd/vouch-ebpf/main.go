@@ -18,6 +18,13 @@
 //	{"status": "off", ...}      this machine cannot enforce; the reason says why
 //	{"status": "refused", ...}  the grants or digests are wrong; do not run
 //
+// When any grant carries breaker labels, the request must also hold
+// "breakerStart": the labels the agent's standard streams already give it
+// (["exfiltration"] for an output that reaches another party, say), and every
+// grant's writable file entries must state their labels. The ready line
+// then says "breaker": "on", and the done line gives the breaker's final
+// state.
+//
 // After "ready" the launcher sends {"place": PID} for its agent process, which
 // must be a direct child of the launcher running as the same user, and gets
 // {"placed": PID} back. One agent is placed per session. When the launcher
@@ -133,9 +140,10 @@ func probe() int {
 }
 
 type request struct {
-	Launcher int               `json:"launcher"`
-	Grants   []json.RawMessage `json:"grants"`
-	Digests  []string          `json:"digests"`
+	Launcher     int               `json:"launcher"`
+	Grants       []json.RawMessage `json:"grants"`
+	Digests      []string          `json:"digests"`
+	BreakerStart *[]string         `json:"breakerStart"`
 }
 
 type groupInfo struct {
@@ -211,6 +219,19 @@ func serve(args []string, in io.Reader, out io.Writer) int {
 		s.reply(map[string]any{"status": status, "reason": err.Error()})
 		return 0
 	}
+	var start []string
+	if req.BreakerStart != nil {
+		start = *req.BreakerStart
+	}
+	if err := e.PlanTree(sets, start); err != nil {
+		_, _ = e.Close()
+		status := "refused"
+		if errors.Is(err, enforcer.ErrUnavailable) {
+			status = "off"
+		}
+		s.reply(map[string]any{"status": status, "reason": err.Error()})
+		return 0
+	}
 	var groups []groupInfo
 	var parent *enforcer.Group
 	for i, set := range sets {
@@ -267,6 +288,12 @@ func serve(args []string, in io.Reader, out io.Writer) int {
 	if killErr == nil {
 		ready["killFile"] = killFile
 	}
+	if b, on := e.Breaker(); on {
+		ready["breaker"] = "on"
+		ready["breakerStart"] = b.Start
+	} else {
+		ready["breaker"] = "off"
+	}
 	s.reply(ready)
 
 	placed := false
@@ -295,14 +322,22 @@ func serve(args []string, in io.Reader, out io.Writer) int {
 	endErr := e.EndTree()
 	e.StopEvents()
 	wg.Wait()
+	breaker, breakerOn := e.Breaker()
 	stats, closeErr := e.Close()
 	closeErr = errors.Join(endErr, closeErr)
 	done := map[string]any{"status": "done", "stats": stats}
+	if breakerOn {
+		done["breaker"] = breaker
+	}
 	if closeErr != nil {
 		done["warning"] = closeErr.Error()
 	}
 	if audit != nil {
-		audit(map[string]any{"type": "summary", "stats": stats})
+		summary := map[string]any{"type": "summary", "stats": stats}
+		if breakerOn {
+			summary["breaker"] = breaker
+		}
+		audit(summary)
 	}
 	s.reply(done)
 	return 0
@@ -348,8 +383,16 @@ func checkRequest(req request) ([]rules.RuleSet, error) {
 		return nil, fmt.Errorf("a grant chain may hold at most %d grants", enforcer.MaxDepth)
 	}
 	sets := make([]rules.RuleSet, len(req.Grants))
+	// One grant with labels turns the breaker on for the whole chain, so
+	// every grant is compiled knowing it.
+	chainOn := false
+	for _, raw := range req.Grants {
+		if scope, err := rules.ScopeOf(raw); err == nil && rules.BreakerOn(scope) {
+			chainOn = true
+		}
+	}
 	for i, raw := range req.Grants {
-		set, err := rules.CompileGrant(raw)
+		set, err := rules.CompileGrantIn(raw, chainOn)
 		if err != nil {
 			return nil, fmt.Errorf("grant %d: %w", i+1, err)
 		}
@@ -362,6 +405,15 @@ func checkRequest(req request) ([]rules.RuleSet, error) {
 			}
 		}
 		sets[i] = set
+	}
+	on := false
+	for _, set := range sets {
+		on = on || set.Breaker
+	}
+	if on {
+		if req.BreakerStart == nil {
+			return nil, errors.New("the grants use the two-of-three breaker, and the request has no breakerStart")
+		}
 	}
 	return sets, nil
 }

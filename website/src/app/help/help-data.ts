@@ -75,7 +75,7 @@ DID: did:key:z6MknVDoE9wyyV6CmQg9RKSHP8fCzRgEVNyGeLp8EkJ1iShQ
 
 Your identity holds two keys. One is Ed25519, the signature in wide use today. The other is ML-DSA, which is built to hold up against quantum computers. Your computer's own vault keeps the lock (the macOS Keychain, Windows, or the keyring or TPM on Linux), so there is nothing to type.
 
-No vault on this computer, such as a server or a container? Then \`vouch init\` stops and says so. To try things out there, run \`vouch init --no-passphrase\`. It saves the identity in a file only you can read.
+No vault on this computer, such as a server or a container? Then \`vouch init\` asks you for a passphrase to lock the key with, even with \`--yes\`. In a script, with no terminal, it stops and prints the command to run. To try things out with no lock, run \`vouch init --no-passphrase\`. It saves the identity in a file only you can read.
 
 ## Step 3: sign a credential
 
@@ -589,7 +589,7 @@ bash build-native.sh
 go build ./cmd/vouch-sidecar
 \`\`\`
 
-Building needs Rust, Go and a C compiler, because the sidecar runs its rules on the Rust core.
+Building needs Rust, Go and a C compiler, because the sidecar runs its rules on the Rust core. Run \`bash build-native.sh\` before \`go build\`: a \`go build\` before it stops with an error that says to run it.
 
 Or skip the build:
 
@@ -951,7 +951,7 @@ Every Vouch Protocol SDK now uses one name for one thing. If you know the name i
 
 An empty list trusts nobody. \`trusted_root=[]\` names no trusted root, so a credential with a chain of grants is refused. With no trusted root at all, such a credential is refused too.
 
-The identity chain check (\`verify_identity_chain\`) takes both: \`trusted_root\` is the one root you trust, and \`pinned_keys\` is a map of keys you already hold. They are two different things, so you can give both.
+The identity chain check (\`verify_identity_chain\`) takes both: \`trusted_root\` is the one root you trust, and \`pinned_keys\` is a map of keys you already hold. They are two different things, so you can give both. A pinned key only tells the check which key goes with a DID. It never makes that DID trusted. So a did:web agent whose key you pinned is found, and a chain of grants on its action must still start at \`trusted_root\`. Every SDK gives the same answer here. This is separate from \`trust.keys\` in a guard policy. There, a key you keep does make that DID a trusted caller.
 
 ## The names {#shared-names-table}
 
@@ -2731,7 +2731,7 @@ This guide helps you give an agent one job card for a whole job. Use it when one
 
 ## Vouch Protocol checks actions, not thoughts
 
-A job card lists what the agent may do: free, only so many times, or only after asking you. Every guarded action is checked against it before it runs, and an action past it is refused. Vouch Protocol cannot see why the agent does something. A mistake your limits allow still gets through, such as reading April's sales when you meant March. So write the card as narrow as the job.
+A job card lists what the agent may do: free, only so many times, or only after asking you. Every call that goes through a guard is checked against it before it runs, and a call past it is refused. A tool the agent calls as a plain function, with no guard, is not checked. Vouch Protocol cannot see why the agent does something. A mistake your limits allow still gets through, such as reading April's sales when you meant March. So write the card as narrow as the job.
 
 ## Write the limits yourself (the main way)
 
@@ -3089,7 +3089,7 @@ The [job card demo](/demos/job-card/) runs the whole story in your browser. For 
 - **Limited:** allowed up to a number, for the whole family of agents. For example, 20 different customers, or 1 email, only to asha@acme.com.
 - **Ask me first:** each call waits for your yes. For example, deploy, delete or pay.
 
-Anything that is not on the card is refused.
+A guard refuses anything that is not on the card.
 
 A call that leaves out an argument a line rules on is refused too. The tool would run with its own default for it, which nobody checked. A call with two arguments whose names differ only in letter case is refused as well.
 
@@ -3132,13 +3132,15 @@ Note: test code the agent writes runs as you. Vouch Protocol checks tool calls, 
 
 Say Yes, Change or No. Change opens the card's text in your editor. Only a yes signs the card, with your key. Then \`vouch job\` makes a fresh identity for the agent and starts your command with it and the card, in \`VOUCH_KEY\`, \`VOUCH_DID\` and \`VOUCH_GRANT\`.
 
-The agent's code stays as it is. \`sign_tools\` signs each call under the card by itself.
+\`sign_tools\` signs each call under the card by itself, so the agent passes no grant.
+
+The card holds only for calls that reach a guard: a tool wrapped with \`sign_tools(tools, guard=guard)\`, or a tool on a server with a guard (see The tool side below). A tool the agent calls as a plain function, with no guard, is not checked or counted. When the agent stops, \`vouch job\` says what the guards checked, or that no call reached one.
 
 ## Your key is never the agent's key
 
 You and the agent are two programs, so the agent can never sign as you.
 
-- **On Linux** (with Landlock), the agent runs inside a fence that can't reach your key or the counts.
+- **On Linux** (with Landlock), the agent runs inside a fence that can't reach your key or the counts. A Python agent's own Python and virtual environment are opened for it to read and run, with no flag: their bin, lib and include folders, and only for a real Python install. They are never opened for writing. A virtual environment in the workspace is the agent's to change, so nothing more is opened for it: add a folder it needs outside with \`--rx\`.
 - **On other systems**, your key needs a passphrase, and you type it each time \`vouch job\` signs. A key saved without one is refused. So is a key whose lock is kept in your computer's own vault, which is what \`vouch init\` does by default: the agent runs as you, so it could open the vault too.
 
 To make a key locked with a passphrase, run this in a terminal and choose a passphrase when asked:
@@ -3212,8 +3214,10 @@ It shows you the exact call first, and always asks. Your yes covers that one cal
 
 ## Stop the job
 
+Use the job's id, which \`vouch job\` prints (\`st_...\`), or its card file, \`~/.vouch/jobs/<job>/card.json\`:
+
 \`\`\`bash
-vouch revoke ~/.vouch/jobs/<job>/card.json
+vouch revoke st_...
 \`\`\`
 
 Every call under the card is refused from then on, free ones too. Where a server policy is present, the card's grant also goes on that server's revoked list. Work done before the stop stays done.
@@ -6594,6 +6598,29 @@ Anything not listed is refused. That covers every file open, create, remove and 
 - \`vouch run\` stops if the kernel can't enforce both the file and the connection rules, if the agent would run as root, or if a grant has been revoked. \`--kernel-optional\`, \`--allow-privileged-agent\` and \`--grant-offline\` turn those checks off, and the report says so.
 - If the helper stops, \`vouch run\` ends all of the agent's processes at once.
 
+## Two of three, never all three
+
+An agent that holds private data, reads content you do not control, and can send data out can be talked into leaking. So a grant entry can carry labels, and the kernel keeps count:
+
+\`\`\`json
+"kernelScope": [
+  {"kind": "file", "path": "/srv/customers", "ops": ["read"], "labels": ["private_data"]},
+  {"kind": "file", "path": "/srv/work", "ops": ["read", "write"], "labels": []},
+  {"kind": "connect", "host": "api.example.com", "port": 443}
+]
+\`\`\`
+
+- The labels are \`private_data\`, \`untrusted_input\` and \`exfiltration\`, the same names \`vouch trifecta\` uses.
+- Any two pass in one run. The step that would add the third is refused, and \`vouch run\` says which label it was and what to change: drop the label, or split the job into two runs.
+- A \`connect\` or \`icmp\` entry without labels counts as \`exfiltration\` and \`untrusted_input\`. A host name and port 53 must keep both.
+- Once any entry has labels, every entry that allows write must list its labels too (\`[]\` for none).
+- No link may be made in a labeled place. No link, folder or file with a second name (a hard link) may be moved into or within one, so copy it in instead. A labeled folder that already holds a file with a second name is refused before the agent starts, and the message gives the command that fixes it. A program that saves a labeled file by writing a copy and renaming it over the old one is refused, so it has to write in place.
+- The agent's input and output count first: a terminal counts as nothing, a pipe or socket counts. \`vouch run\` prints what it counted. \`--breaker-start none\` says they carry nothing, and \`--breaker-start untrusted_input,exfiltration\` is right when a program drives the terminal. Environment variables are never counted, so keep secrets out of them.
+- File labels need BPF LSM. Without it \`vouch run\` refuses to start, or runs with the count off under \`--kernel-optional\`.
+- The report's \`kernel.breaker\` gives \`state\`, \`start\` and \`trips\`.
+
+Try it in your browser at [vouch-protocol.org/demos/trifecta/](/demos/trifecta/).
+
 The full guide is [docs/fenced-run.md](https://github.com/vouch-protocol/vouch/blob/main/docs/fenced-run.md).
 `,
       },
@@ -9662,6 +9689,7 @@ Exit code 125 means the policy was refused, or the fence can't be enforced on th
 - \`--grant <FILE>\` have the kernel enforce a signed grant's \`kernelScope\` (needs \`--grant-issuer\`)
 - \`--grant-issuer <DID>\` the DID that must have issued the root grant; \`--grant-any-issuer\` accepts any issuer
 - \`--audit <FILE>\` write each kernel allow and deny decision as a JSON line
+- \`--breaker-start <LABELS>\` with a labeled grant, what the agent's input and output already carry: a comma list of \`private_data\`, \`untrusted_input\` and \`exfiltration\`, or \`none\`
 - \`--kernel-optional\`, \`--allow-privileged-agent\`, \`--grant-offline\` run with a grant even where the kernel cannot enforce all of it, as root, or without a revocation check; the report says so
 
 ## Attribution

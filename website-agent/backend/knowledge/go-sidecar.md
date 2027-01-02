@@ -31,7 +31,7 @@ bash build-native.sh
 go build ./cmd/vouch-sidecar
 ```
 
-`go install ...@latest` can't build it, because the module download has no Rust core to link.
+`go install ...@latest` can't build it, because the module download has no Rust core to link. A `go build` before `bash build-native.sh` stops with an error that says to run it.
 
 ## Run
 
@@ -248,18 +248,13 @@ Three reasons:
 
 ### Docker
 
-```dockerfile
-FROM golang:1.22 AS build
-WORKDIR /src
-COPY . .
-RUN go build -o /vouch-sidecar ./cmd/vouch-sidecar
+The sidecar links the Rust core, so an image is built from the repository root with the Dockerfile in `go-sidecar/`, which builds the core first:
 
-FROM gcr.io/distroless/static
-COPY --from=build /vouch-sidecar /vouch-sidecar
-ENTRYPOINT ["/vouch-sidecar"]
+```bash
+docker build -f go-sidecar/Dockerfile -t vouch-sidecar .
 ```
 
-The published image does this for you. Run it in the folder that holds the policy, so that `vouch revoke` in that folder reaches the sidecar too:
+The published image is built the same way. Run it in the folder that holds the policy, so that `vouch revoke` in that folder reaches the sidecar too:
 
 ```bash
 docker run --rm -p 127.0.0.1:8877:8877 \

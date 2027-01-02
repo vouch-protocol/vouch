@@ -88,7 +88,7 @@ const GROUPS: Group[] = [
             },
             {
                 name: 'vouch run --grant',
-                blurb: 'Kernel enforcement from a signed grant. A small helper, vouch-ebpf, loads eBPF checks that hold every file open, create, remove and rename, every outbound connection and every packet the agent sends to what the grant lists. Anything else is refused, and --audit writes each decision as one line of JSON.',
+                blurb: 'Kernel enforcement from a signed grant. A small helper, vouch-ebpf, loads eBPF checks that hold every file open, create, remove and rename, every outbound connection and every packet the agent sends to what the grant lists. Anything else is refused, and --audit writes each decision as one line of JSON. Label the entries private_data, untrusted_input and exfiltration, and the agent may hold any two in one run: the step that would add the third is refused.',
                 start: 'vouch run --grant grant.json --grant-issuer did:key:z6Mk... -- python agent.py',
                 href: '/help/#fenced-run',
                 hrefLabel: 'The guide →',

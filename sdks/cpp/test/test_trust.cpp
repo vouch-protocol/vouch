@@ -313,8 +313,48 @@ static void roots() {
   CHECK(refusal([&] { rot::build_agent_identity_credential(issuer, agent.did, "{}"); }) != "(no refusal)");
 }
 
+// The shared identity-chain pinned-keys vector: a pinned key finds a DID's
+// key and never makes that DID a starting point for the action's grants.
+static void pinned_keys_vector() {
+  namespace rot = vouch::root_of_trust;
+  const Json v = load("identity-chain-pins/vector.json");
+  vouch::IdentityChainOptions options;
+  options.require_post_quantum = false;
+  options.replay = false;
+  for (const auto& did : {"did:web:pinned.example", "did:web:agent.example", "did:web:root.example"}) {
+    options.pinned_keys[did] = v.at("pinnedKeysBase64").at(did).as_text();
+  }
+  int seen = 0;
+  for (const Json& c : v.at("cases").as_list()) {
+    seen++;
+    const std::string root = c.at("trustedRoot").as_text();
+    const std::string recognized = c.at("recognized").dump();
+    vouch::IdentityChainOptions run = options;
+    run.action_credential = c.at("action").dump();
+    const auto got = rot::verify_identity_chain(c.at("identity").dump(), recognized, root, run);
+    const Json& reason = c.at("expected").at("reason");
+    CHECK(got.ok == c.at("expected").at("ok").as_boolean());
+    CHECK(got.reason == (reason.dump() == "null" ? std::string() : reason.as_text()));
+    if (c.at("name").as_text() == "did_web_agent_pinned_key_no_chain_passes") {
+      vouch::IdentityChainOptions unpinned = run;
+      unpinned.pinned_keys.erase("did:web:agent.example");
+      CHECK(!rot::verify_identity_chain(c.at("identity").dump(), recognized, root, unpinned).ok);
+      vouch::IdentityChainOptions wrong = run;
+      wrong.pinned_keys["did:web:agent.example"] = options.pinned_keys["did:web:pinned.example"];
+      CHECK(!rot::verify_identity_chain(c.at("identity").dump(), recognized, root, wrong).ok);
+    }
+    if (c.at("name").as_text() == "pinned_did_web_root_named_as_trusted_root_passes") {
+      vouch::IdentityChainOptions unpinned = run;
+      unpinned.pinned_keys.erase("did:web:root.example");
+      CHECK(!rot::verify_identity_chain(c.at("identity").dump(), recognized, root, unpinned).ok);
+    }
+  }
+  CHECK(seen == 5);
+}
+
 int main() {
   const Json vectors = load("trust-wrappers/vector.json");
+  pinned_keys_vector();
   keys_and_times(vectors);
   status_lists(vectors);
   live_passes(vectors);

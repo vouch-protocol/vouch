@@ -392,6 +392,353 @@
       "digest": "uEiDSLlGjlwStoDOwbwmSultH38lPDpUbEUfM0TimA9xDRQ"
     },
     {
+      "name": "labels turn the breaker on",
+      "scope": [
+        {
+          "kind": "file",
+          "path": "/srv/secret",
+          "ops": [
+            "read"
+          ],
+          "labels": [
+            "private_data"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/srv/work",
+          "ops": [
+            "read",
+            "write"
+          ],
+          "labels": []
+        },
+        {
+          "kind": "file",
+          "path": "/usr",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "connect",
+          "host": "API.Example.COM",
+          "port": 443
+        },
+        {
+          "kind": "connect",
+          "host": "10.0.0.5",
+          "port": 5432,
+          "labels": [
+            "private_data"
+          ]
+        },
+        {
+          "kind": "connect",
+          "host": "10.0.0.6",
+          "port": 123,
+          "labels": []
+        },
+        {
+          "kind": "icmp",
+          "host": "gateway.example.com"
+        },
+        {
+          "kind": "file",
+          "path": "/srv/inbox",
+          "ops": [
+            "read"
+          ],
+          "labels": [
+            "untrusted_input"
+          ]
+        }
+      ],
+      "ruleSet": {
+        "profile": "vouch-kernel-rules/1",
+        "rules": [
+          {
+            "kind": "connect",
+            "host": "10.0.0.5",
+            "port": 5432,
+            "ops": [
+              "connect"
+            ],
+            "singleUse": false,
+            "labels": [
+              "private_data"
+            ]
+          },
+          {
+            "kind": "connect",
+            "host": "10.0.0.6",
+            "port": 123,
+            "ops": [
+              "connect"
+            ],
+            "singleUse": false,
+            "labels": []
+          },
+          {
+            "kind": "connect",
+            "host": "api.example.com",
+            "port": 443,
+            "ops": [
+              "connect"
+            ],
+            "singleUse": false,
+            "labels": [
+              "exfiltration",
+              "untrusted_input"
+            ]
+          },
+          {
+            "kind": "file",
+            "path": "/srv/inbox",
+            "ops": [
+              "read"
+            ],
+            "singleUse": false,
+            "labels": [
+              "untrusted_input"
+            ]
+          },
+          {
+            "kind": "file",
+            "path": "/srv/secret",
+            "ops": [
+              "read"
+            ],
+            "singleUse": false,
+            "labels": [
+              "private_data"
+            ]
+          },
+          {
+            "kind": "file",
+            "path": "/srv/work",
+            "ops": [
+              "read",
+              "write"
+            ],
+            "singleUse": false,
+            "labels": []
+          },
+          {
+            "kind": "file",
+            "path": "/usr",
+            "ops": [
+              "read"
+            ],
+            "singleUse": false,
+            "labels": []
+          },
+          {
+            "kind": "icmp",
+            "host": "gateway.example.com",
+            "ops": [
+              "ping"
+            ],
+            "singleUse": false,
+            "labels": [
+              "exfiltration",
+              "untrusted_input"
+            ]
+          }
+        ]
+      },
+      "canonical": "{\"profile\":\"vouch-kernel-rules/1\",\"rules\":[{\"host\":\"10.0.0.5\",\"kind\":\"connect\",\"labels\":[\"private_data\"],\"ops\":[\"connect\"],\"port\":5432,\"singleUse\":false},{\"host\":\"10.0.0.6\",\"kind\":\"connect\",\"labels\":[],\"ops\":[\"connect\"],\"port\":123,\"singleUse\":false},{\"host\":\"api.example.com\",\"kind\":\"connect\",\"labels\":[\"exfiltration\",\"untrusted_input\"],\"ops\":[\"connect\"],\"port\":443,\"singleUse\":false},{\"kind\":\"file\",\"labels\":[\"untrusted_input\"],\"ops\":[\"read\"],\"path\":\"/srv/inbox\",\"singleUse\":false},{\"kind\":\"file\",\"labels\":[\"private_data\"],\"ops\":[\"read\"],\"path\":\"/srv/secret\",\"singleUse\":false},{\"kind\":\"file\",\"labels\":[],\"ops\":[\"read\",\"write\"],\"path\":\"/srv/work\",\"singleUse\":false},{\"kind\":\"file\",\"labels\":[],\"ops\":[\"read\"],\"path\":\"/usr\",\"singleUse\":false},{\"host\":\"gateway.example.com\",\"kind\":\"icmp\",\"labels\":[\"exfiltration\",\"untrusted_input\"],\"ops\":[\"ping\"],\"singleUse\":false}]}",
+      "digest": "uEiAHQjyGg_1nfXImduQ4g3Jb3dgRiHx5w40TWfiOjDdA9A"
+    },
+    {
+      "name": "labels merge by union",
+      "scope": [
+        {
+          "kind": "file",
+          "path": "/srv/shared",
+          "ops": [
+            "read"
+          ],
+          "labels": [
+            "private_data"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/srv/shared/",
+          "ops": [
+            "write"
+          ],
+          "labels": [
+            "exfiltration",
+            "exfiltration"
+          ]
+        },
+        {
+          "kind": "connect",
+          "host": "10.0.0.5",
+          "port": 443,
+          "labels": []
+        },
+        {
+          "kind": "connect",
+          "host": "10.0.0.5",
+          "port": 443,
+          "labels": [
+            "private_data"
+          ]
+        },
+        {
+          "kind": "connect",
+          "host": "hooks.example.com",
+          "port": 443,
+          "labels": [
+            "untrusted_input",
+            "private_data",
+            "exfiltration"
+          ]
+        },
+        {
+          "kind": "connect",
+          "host": "hooks.example.com",
+          "port": 443
+        }
+      ],
+      "ruleSet": {
+        "profile": "vouch-kernel-rules/1",
+        "rules": [
+          {
+            "kind": "connect",
+            "host": "10.0.0.5",
+            "port": 443,
+            "ops": [
+              "connect"
+            ],
+            "singleUse": false,
+            "labels": [
+              "private_data"
+            ]
+          },
+          {
+            "kind": "connect",
+            "host": "hooks.example.com",
+            "port": 443,
+            "ops": [
+              "connect"
+            ],
+            "singleUse": false,
+            "labels": [
+              "exfiltration",
+              "private_data",
+              "untrusted_input"
+            ]
+          },
+          {
+            "kind": "file",
+            "path": "/srv/shared",
+            "ops": [
+              "read",
+              "write"
+            ],
+            "singleUse": false,
+            "labels": [
+              "exfiltration",
+              "private_data"
+            ]
+          }
+        ]
+      },
+      "canonical": "{\"profile\":\"vouch-kernel-rules/1\",\"rules\":[{\"host\":\"10.0.0.5\",\"kind\":\"connect\",\"labels\":[\"private_data\"],\"ops\":[\"connect\"],\"port\":443,\"singleUse\":false},{\"host\":\"hooks.example.com\",\"kind\":\"connect\",\"labels\":[\"exfiltration\",\"private_data\",\"untrusted_input\"],\"ops\":[\"connect\"],\"port\":443,\"singleUse\":false},{\"kind\":\"file\",\"labels\":[\"exfiltration\",\"private_data\"],\"ops\":[\"read\",\"write\"],\"path\":\"/srv/shared\",\"singleUse\":false}]}",
+      "digest": "uEiCxxFVHoD_I2DBUKJsgcrZw-6AlZOpn78OdOXXFk-Cn1A"
+    },
+    {
+      "name": "empty labels on name lookups change nothing",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "10.0.0.53",
+          "port": 53,
+          "labels": []
+        },
+        {
+          "kind": "connect",
+          "host": "api.example.com",
+          "port": 443,
+          "labels": []
+        }
+      ],
+      "ruleSet": {
+        "profile": "vouch-kernel-rules/1",
+        "rules": [
+          {
+            "kind": "connect",
+            "host": "10.0.0.53",
+            "port": 53,
+            "ops": [
+              "connect"
+            ],
+            "singleUse": false
+          },
+          {
+            "kind": "connect",
+            "host": "api.example.com",
+            "port": 443,
+            "ops": [
+              "connect"
+            ],
+            "singleUse": false
+          }
+        ]
+      },
+      "canonical": "{\"profile\":\"vouch-kernel-rules/1\",\"rules\":[{\"host\":\"10.0.0.53\",\"kind\":\"connect\",\"ops\":[\"connect\"],\"port\":53,\"singleUse\":false},{\"host\":\"api.example.com\",\"kind\":\"connect\",\"ops\":[\"connect\"],\"port\":443,\"singleUse\":false}]}",
+      "digest": "uEiAxsdeJc7PNsR2ODHOZtvknjcp8Mw5hVKy77ozMEO5Q-w"
+    },
+    {
+      "name": "empty labels change nothing",
+      "scope": [
+        {
+          "kind": "file",
+          "path": "/srv/project",
+          "ops": [
+            "write",
+            "read"
+          ],
+          "labels": []
+        },
+        {
+          "kind": "connect",
+          "host": "10.0.0.5",
+          "port": 8080,
+          "labels": []
+        }
+      ],
+      "ruleSet": {
+        "profile": "vouch-kernel-rules/1",
+        "rules": [
+          {
+            "kind": "connect",
+            "host": "10.0.0.5",
+            "port": 8080,
+            "ops": [
+              "connect"
+            ],
+            "singleUse": false
+          },
+          {
+            "kind": "file",
+            "path": "/srv/project",
+            "ops": [
+              "read",
+              "write"
+            ],
+            "singleUse": false
+          }
+        ]
+      },
+      "canonical": "{\"profile\":\"vouch-kernel-rules/1\",\"rules\":[{\"host\":\"10.0.0.5\",\"kind\":\"connect\",\"ops\":[\"connect\"],\"port\":8080,\"singleUse\":false},{\"kind\":\"file\",\"ops\":[\"read\",\"write\"],\"path\":\"/srv/project\",\"singleUse\":false}]}",
+      "digest": "uEiARpQdF3ukQXAp3S0QqlfuT604Uh6cY673qbmBdjaXr0w"
+    },
+    {
       "name": "names that only look like numbers",
       "scope": [
         {
@@ -512,6 +859,51 @@
       },
       "canonical": "{\"profile\":\"vouch-kernel-rules/1\",\"rules\":[{\"host\":\"09a\",\"kind\":\"connect\",\"ops\":[\"connect\"],\"port\":80,\"singleUse\":false},{\"host\":\"0x\",\"kind\":\"connect\",\"ops\":[\"connect\"],\"port\":80,\"singleUse\":false},{\"host\":\"0x100000000\",\"kind\":\"connect\",\"ops\":[\"connect\"],\"port\":80,\"singleUse\":false},{\"host\":\"0x7f.example\",\"kind\":\"connect\",\"ops\":[\"connect\"],\"port\":80,\"singleUse\":false},{\"host\":\"0xg1\",\"kind\":\"connect\",\"ops\":[\"connect\"],\"port\":80,\"singleUse\":false},{\"host\":\"1.2.3.0x100\",\"kind\":\"connect\",\"ops\":[\"connect\"],\"port\":80,\"singleUse\":false},{\"host\":\"cafe\",\"kind\":\"connect\",\"ops\":[\"connect\"],\"port\":80,\"singleUse\":false},{\"host\":\"0xdeadbeef.example\",\"kind\":\"icmp\",\"ops\":[\"ping\"],\"singleUse\":false}]}",
       "digest": "uEiDlZa8yfXJzbwkN9mIUVsrryKEaTeE1JxBobwBR8n524w"
+    },
+    {
+      "name": "a chain with the breaker on leaves this rule set alone",
+      "scope": [
+        {
+          "kind": "file",
+          "path": "/srv/work",
+          "ops": [
+            "read",
+            "write"
+          ],
+          "labels": []
+        },
+        {
+          "kind": "connect",
+          "host": "10.0.0.5",
+          "port": 443
+        }
+      ],
+      "chainBreaker": true,
+      "ruleSet": {
+        "profile": "vouch-kernel-rules/1",
+        "rules": [
+          {
+            "kind": "connect",
+            "host": "10.0.0.5",
+            "port": 443,
+            "ops": [
+              "connect"
+            ],
+            "singleUse": false
+          },
+          {
+            "kind": "file",
+            "path": "/srv/work",
+            "ops": [
+              "read",
+              "write"
+            ],
+            "singleUse": false
+          }
+        ]
+      },
+      "canonical": "{\"profile\":\"vouch-kernel-rules/1\",\"rules\":[{\"host\":\"10.0.0.5\",\"kind\":\"connect\",\"ops\":[\"connect\"],\"port\":443,\"singleUse\":false},{\"kind\":\"file\",\"ops\":[\"read\",\"write\"],\"path\":\"/srv/work\",\"singleUse\":false}]}",
+      "digest": "uEiDfw53-Ko8wShxP0P1T8LxBn_Yv-DNASPk6tcJmAP6dxw"
     }
   ],
   "refuse": [
@@ -826,6 +1218,319 @@
       "name": "not an object",
       "scope": [
         "/srv"
+      ]
+    },
+    {
+      "name": "hex address as a name",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "0x7f000001",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "hex address upper case",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "0X7F000001",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "hex address mixed case",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "0x7F00a001",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "hex address other",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "0xc0000201",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "hex last part, short form",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "127.0x1",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "hex last part, three parts",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "127.0.0x1",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "hex parts, full form",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "0x7f.0x0.0x0.0x1",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "hex first part, short form",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "0x7f.1",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "octal address as a name",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "017700000001",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "octal parts",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "0177.0.0.01",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "octal and hex mixed",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "0177.0x0.0.1",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "short form two parts",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "127.1",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "short form three parts",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "10.0.1",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "single number",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "2130706433",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "hex zero",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "0x0",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "hex address trailing dot",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "0x7f000001.",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "short form trailing dot",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "127.0x1.",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "icmp hex address as a name",
+      "scope": [
+        {
+          "kind": "icmp",
+          "host": "0x7F000001"
+        }
+      ]
+    },
+    {
+      "name": "icmp octal and short form",
+      "scope": [
+        {
+          "kind": "icmp",
+          "host": "0177.0x1"
+        }
+      ]
+    },
+    {
+      "name": "labels not a list",
+      "scope": [
+        {
+          "kind": "file",
+          "path": "/srv",
+          "ops": [
+            "read"
+          ],
+          "labels": "private_data"
+        }
+      ]
+    },
+    {
+      "name": "unknown label",
+      "scope": [
+        {
+          "kind": "file",
+          "path": "/srv",
+          "ops": [
+            "read"
+          ],
+          "labels": [
+            "secret"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "label not text",
+      "scope": [
+        {
+          "kind": "file",
+          "path": "/srv",
+          "ops": [
+            "read"
+          ],
+          "labels": [
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "name": "lowered labels on a host name",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "api.example.com",
+          "port": 443,
+          "labels": [
+            "private_data"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "no labels on a host name",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "api.example.com",
+          "port": 443,
+          "labels": []
+        },
+        {
+          "kind": "file",
+          "path": "/srv",
+          "ops": [
+            "read"
+          ],
+          "labels": [
+            "private_data"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ping a host name with one label",
+      "scope": [
+        {
+          "kind": "icmp",
+          "host": "gateway.example.com",
+          "labels": [
+            "exfiltration"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "name lookups with lowered labels",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "10.0.0.53",
+          "port": 53,
+          "labels": [
+            "exfiltration"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a writable place without labels while the breaker is on",
+      "scope": [
+        {
+          "kind": "file",
+          "path": "/srv/secret",
+          "ops": [
+            "read"
+          ],
+          "labels": [
+            "private_data"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/srv/work",
+          "ops": [
+            "read",
+            "write"
+          ]
+        }
       ]
     },
     {
@@ -1923,6 +2628,44 @@
           ]
         }
       ]
+    },
+    {
+      "name": "a writable place without labels in a chain with the breaker on",
+      "scope": [
+        {
+          "kind": "file",
+          "path": "/srv/work",
+          "ops": [
+            "read",
+            "write"
+          ]
+        }
+      ],
+      "chainBreaker": true
+    },
+    {
+      "name": "name lookups with empty labels in a chain with the breaker on",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "10.0.0.53",
+          "port": 53,
+          "labels": []
+        }
+      ],
+      "chainBreaker": true
+    },
+    {
+      "name": "a host name with empty labels in a chain with the breaker on",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "api.example.com",
+          "port": 443,
+          "labels": []
+        }
+      ],
+      "chainBreaker": true
     }
   ],
   "narrower": [

@@ -148,6 +148,15 @@ Good to know:
 
 The SDK needs Node 20 or newer. Upgrade Node.
 
+### Building the TypeScript SDK from a copy of the repo stops with a type error
+
+Between releases, the code in the repo can need a WASM core newer than the one
+on npm. In `packages/sdk-ts`, run `npm run build:local` instead of
+`npm run build`. It builds the core from the same copy (it needs Rust from
+https://rustup.rs, and adds the wasm32 target and wasm-pack when missing),
+uses it, and builds the SDK. It leaves `package.json` as it is. Run it again
+after any `npm install`.
+
 ### Go build error: `package github.com/cloudflare/circl/sign/mldsa/mldsa44`
 
 Make sure `go mod tidy` has run. The post-quantum signer uses Cloudflare's CIRCL
@@ -686,6 +695,20 @@ Check that:
 - TLS handshake at the network boundary: if the sidecar is over the network,
   make sure its TLS certificate is valid
 
+### `vouch run` says the two-of-three breaker refused a step
+
+The agent saw "operation not permitted". Its grant labels what it may reach,
+and that step would have given it all three of `private_data`,
+`untrusted_input` and `exfiltration` in one run.
+
+- The message names the label the step would have added and what the agent
+  already held. The audit file (`--audit`) lists every refusal.
+- Drop that label from the grant entry the agent needed, if it is wrong, or
+  split the job into two runs that each need only two of the three.
+- If the count started too high, check the start line: a pipe or socket on
+  the agent's input or output counts. Pass `--breaker-start none` when they
+  carry nothing that matters.
+
 ### `vouch run` stops with exit code 125
 
 The launcher refused the policy, or the kernel can't enforce the fence.
@@ -744,8 +767,11 @@ so the checker is missing the second one.
 - For robots: `mldsa_keys={did: signer.public_key_mldsa_multikey()}`.
 - A did:web agent needs nothing more.
 
-On the command line, `vouch verify` accepts your own saved identities and takes
-`--trust <DID>` or `--key` for anyone else.
+On the command line, `vouch verify` accepts your own saved identities. For
+another agent's did:key, ask it for a keys file, made where that agent is with
+`vouch whoami --keys > agent.txt`, then run
+`vouch verify credential.json --trust agent.txt`. The file names the DID and
+both keys.
 
 ## Checking for leaked keys: vouch scan
 

@@ -38,7 +38,7 @@
 
 ## Swarms of agents: approve the job once
 
-Every helper stays inside it. You write one job card, or check a draft made from your prompt, and read it in ten seconds: what your agent is free to do, what it may do only so many times, and what it must ask you about first. Your agent and every helper it makes share one set of limits.
+Every helper stays inside it. You write one job card, or check a draft made from your prompt, and read it in ten seconds: what your agent is free to do, what it may do only so many times, and what it must ask you about first. Your agent and every helper it makes share one set of limits. A guard in front of each tool checks each call to that tool against the card.
 
 - One limit for the whole swarm, however many agents it creates.
 - Hit a limit, and only that kind of action stops. The rest carries on.
@@ -111,7 +111,7 @@ DID: did:key:z6MknVDoE9wyyV6CmQg9RKSHP8fCzRgEVNyGeLp8EkJ1iShQ
 
 Your identity holds two keys. One is Ed25519, the signature in wide use today. The other is ML-DSA, which is built to hold up against quantum computers. Your computer's own vault keeps the lock (the macOS Keychain, Windows, or the keyring or TPM on Linux), so there is nothing to type.
 
-No vault on this computer, such as a server or a container? Then `vouch init` stops and says so. To try things out there, run `vouch init --no-passphrase`. It saves the identity in a file only you can read.
+No vault on this computer, such as a server or a container? Then `vouch init` asks you for a passphrase to lock the key with, even with `--yes`. In a script, with no terminal, it stops and prints the command to run. To try things out with no lock, run `vouch init --no-passphrase`. It saves the identity in a file only you can read.
 
 #### Step 3: sign a credential
 
@@ -624,9 +624,9 @@ From the command line, your own credential:
 vouch verify credential.json
 ```
 
-Another agent's did:key credential needs both of its public keys. The first is the text after `did:key:`. The second is what `vouch whoami --mldsa-key` prints for them:
+Another agent's did:key credential needs both of its public keys. The agent makes a small keys file with `vouch whoami --keys > agent.txt` and sends it to you. Then:
 ```bash
-vouch verify credential.json --key z6Mk... --mldsa-key did:key:z6Mk...=u...
+vouch verify credential.json --trust agent.txt
 ```
 
 From Python:

@@ -17,7 +17,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--post-quantum-suite SUITE`: Use it when a rule you follow asks for the stronger ML-DSA-65 key. Most people keep the default, ML-DSA-44, which is smaller and faster to check.
 - `--did DID`: Use it when you have saved more than one identity and need to say which one: to add the post-quantum key to it, or to print it with --env.
 - `--replace-old-identity`: Use it when vouch init says your identity was made before Vouch Protocol 5.0. It keeps the old file with .before-5.0 added to its name and makes the identity again with both keys.
-- `--yes, -y`: Use it when nobody is at the keyboard: a CI job, a Dockerfile, a setup script. It asks no questions. The key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved.
+- `--yes, -y`: Use it when nobody is at the keyboard: a CI job, a Dockerfile, a setup script. It asks no questions. The key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved. A person at a terminal is asked for a passphrase instead.
 - `--no-passphrase`: Use it on a throwaway machine, such as a test container, with no OS vault, where a passphrase only gets in the way. The key is saved in plain text, readable only by you, even when VOUCH_KEY_PASSPHRASE is set.
 
 ## vouch whoami
@@ -76,10 +76,10 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 ## vouch verify
 
 - `--key KEY`: Use it when you already have the signer's public key and want to check against that key, not the one the credential points to. For example a key you got from the signer in person.
-- `--trust DID_OR_DOMAIN`: Use it when you check a delegated credential and need to say whose grants you accept as the starting point, for example your company's own DID. Repeat it for several. Without it, the roots in your policy are used.
+- `--trust DID_OR_DOMAIN`: Use it when you check a delegated credential and need to say whose grants you accept as the starting point, for example your company's own DID. Repeat it for several. Without it, the roots in your policy are used. For another agent's did:key, give its keys file (agent.txt, which vouch whoami --keys > agent.txt makes where that agent is): it names the DID and both keys, so no --mldsa-key is needed.
 - `--policy FILE`: Use it when the roots you trust live in a policy file other than the default one, for example a policy shared by your team.
 - `--did-log FILE`: Use it when you check a did:webvh identity that is not hosted yet, or while offline: read the log from a file instead of fetching it. The log is still checked.
-- `--mldsa-key DID=KEY`: Use it when a did:key signer's credential carries the post-quantum proof: its DID names the Ed25519 key alone. Repeat it for each signer in a chain. The signer prints KEY with vouch whoami --mldsa-key.
+- `--mldsa-key DID=KEY`: Use it when a did:key signer's credential carries the post-quantum proof: its DID names the Ed25519 key alone. Repeat it for each signer in a chain. Give the keys file the signer makes with vouch whoami --keys > agent.txt, or DID=KEY.
 - `--json`: Use it when a script reads the answer: a CI step or a gateway. You get JSON to parse, not text to read.
 
 ## vouch audit export
@@ -186,7 +186,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--domain DOMAIN`: Use it when the root should be tied to your own domain, as a did:web, so people can fetch its DID document from your site. Without it the root is a did:key.
 - `--out OUT`: Use it to choose where the Root of Trust credential is written. The default is root-of-trust.json in the current folder.
 - `--reference`: Use it when you set up a root for testing and want that said on screen. It prints a notice that this is a self-hosted reference root, and that verifiers must pin its DID out of band.
-- `--yes, -y`: Use it when nobody is at the keyboard: a CI job or a setup script. It asks no questions. The key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved.
+- `--yes, -y`: Use it when nobody is at the keyboard: a CI job or a setup script. It asks no questions. The key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved. A person at a terminal is asked for a passphrase instead.
 - `--no-passphrase`: Use it on a throwaway machine, such as a test container. The key is saved in plain text, readable only by you, even when VOUCH_KEY_PASSPHRASE is set.
 
 ## vouch root recognize
@@ -221,7 +221,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--recognition RECOGNITION`: Use it to include the credential that shows a root recognizes your issuer. It travels in the bundle, so a verifier needs nothing more.
 - `--action ACTION`: Use it when the bundle should also carry an action credential, for example the agent's first signed task. Give its file.
 - `--out OUT`: Use it to choose where the identity bundle is written. The default is identity-bundle.json.
-- `--yes, -y`: Use it when nobody is at the keyboard, for example a provisioning script. It asks no questions. A newly generated agent key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved.
+- `--yes, -y`: Use it when nobody is at the keyboard, for example a provisioning script. It asks no questions. A newly generated agent key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved. A person at a terminal is asked for a passphrase instead.
 - `--no-passphrase`: Use it when a newly generated agent key should be saved without a passphrase on purpose, for example in a throwaway test, at a terminal too. The key is saved in plain text, readable only by you.
 
 ## vouch agent verify
@@ -294,7 +294,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--contacts FILE`: Use it when the job mentions people by name, so a send tool is pinned to their exact address. The file is a JSON list of objects with a name and values, for example [{"name": "Asha", "values": {"email": "asha@acme.com"}}].
 - `--workspace DIR`: Use it for a coding job, so file tools stay inside this folder. On Linux the agent runs inside the fence there.
 - `--ro PATH`: Use it on Linux when the agent must read a folder outside its workspace, such as data it works on.
-- `--rx PATH`: Use it on Linux when the agent's interpreter or tools live outside the system folders, such as a virtual environment.
+- `--rx PATH`: Use it on Linux when the agent needs a toolchain outside the system folders, such as ~/.nvm. A Python agent needs no flag: its Python and its virtual environment are opened for reading and running on their own.
 - `--rw PATH`: Use it on Linux when the agent must change files outside its workspace. Keep it rare: the fence only protects what you leave out.
 - `--target TARGET`: Give the name your guard uses as its target. A call signed for one target is not taken at another.
 - `--job ID`: Use it with approve, --export or the view when more than one job runs on this computer. Leave it out and every job is looked at; a request number open in two jobs asks you to name one.
@@ -339,6 +339,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--grant-offline`: Use it on a machine with no network, such as an air-gapped lab. The grant's revocation status is not checked, so a revoked grant would still be accepted.
 - `--allow-privileged-agent`: Use it with --grant when the agent runs as administrator or with capabilities. Kernel rules cannot hold back such an agent, so use it only when you accept that.
 - `--grant-without-landlock`: Use it with --grant and --allow-unfenced on a kernel without Landlock. Without the BPF security programs, nothing then keeps the agent out of your other processes.
+- `--breaker-start LABELS`: Use it with a grant whose entries carry breaker labels, when vouch run counts the agent's input and output wrongly. Pass none when a pipe carries nothing that matters, or untrusted_input,exfiltration when a program drives the terminal.
 - `--ebpf-helper CMD`: Use it when the vouch-ebpf helper is not on your PATH, or you want to try a build of it from another folder. It can also come from VOUCH_EBPF_HELPER.
 
 ## vouch mcp-signer

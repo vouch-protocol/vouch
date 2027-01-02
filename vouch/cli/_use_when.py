@@ -75,7 +75,8 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--yes, -y": (
             "Use it when nobody is at the keyboard: a CI job, a Dockerfile, a setup script. It "
             "asks no questions. The key's lock goes to the OS vault; with no vault, set "
-            "VOUCH_KEY_PASSPHRASE first or nothing is saved."
+            "VOUCH_KEY_PASSPHRASE first or nothing is saved. A person at a terminal is asked for a "
+            "passphrase instead."
         ),
         "--no-passphrase": (
             "Use it on a throwaway machine, such as a test container, with no OS vault, where a "
@@ -264,7 +265,9 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--trust DID_OR_DOMAIN": (
             "Use it when you check a delegated credential and need to say whose grants you accept"
             " as the starting point, for example your company's own DID. Repeat it for several. "
-            "Without it, the roots in your policy are used."
+            "Without it, the roots in your policy are used. For another agent's did:key, give "
+            "its keys file (agent.txt, which vouch whoami --keys > agent.txt makes where that "
+            "agent is): it names the DID and both keys, so no --mldsa-key is needed."
         ),
         "--policy FILE": (
             "Use it when the roots you trust live in a policy file other than the default one, "
@@ -276,8 +279,8 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
         "--mldsa-key DID=KEY": (
             "Use it when a did:key signer's credential carries the post-quantum proof: its DID "
-            "names the Ed25519 key alone. Repeat it for each signer in a chain. The signer prints "
-            "KEY with vouch whoami --mldsa-key."
+            "names the Ed25519 key alone. Repeat it for each signer in a chain. Give the keys "
+            "file the signer makes with vouch whoami --keys > agent.txt, or DID=KEY."
         ),
         "--json": (
             "Use it when a script reads the answer: a CI step or a gateway. You get JSON to "
@@ -416,8 +419,9 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "data it works on."
         ),
         "--rx PATH": (
-            "Use it on Linux when the agent's interpreter or tools live outside the system "
-            "folders, such as a virtual environment."
+            "Use it on Linux when the agent needs a toolchain outside the system folders, such "
+            "as ~/.nvm. A Python agent needs no flag: its Python and its virtual environment "
+            "are opened for reading and running on their own."
         ),
         "--rw PATH": (
             "Use it on Linux when the agent must change files outside its workspace. Keep it "
@@ -697,7 +701,8 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--yes, -y": (
             "Use it when nobody is at the keyboard: a CI job or a setup script. It asks no "
             "questions. The key's lock goes to the OS vault; with no vault, set "
-            "VOUCH_KEY_PASSPHRASE first or nothing is saved."
+            "VOUCH_KEY_PASSPHRASE first or nothing is saved. A person at a terminal is asked for a "
+            "passphrase instead."
         ),
         "--no-passphrase": (
             "Use it on a throwaway machine, such as a test container. The key is saved in plain "
@@ -799,7 +804,8 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--yes, -y": (
             "Use it when nobody is at the keyboard, for example a provisioning script. It asks no"
             " questions. A newly generated agent key's lock goes to the OS vault; with no vault, "
-            "set VOUCH_KEY_PASSPHRASE first or nothing is saved."
+            "set VOUCH_KEY_PASSPHRASE first or nothing is saved. A person at a terminal is asked for a "
+            "passphrase instead."
         ),
         "--no-passphrase": (
             "Use it when a newly generated agent key should be saved without a passphrase on "
@@ -1052,6 +1058,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--grant-without-landlock": (
             "Use it with --grant and --allow-unfenced on a kernel without Landlock. Without the "
             "BPF security programs, nothing then keeps the agent out of your other processes."
+        ),
+        "--breaker-start LABELS": (
+            "Use it with a grant whose entries carry breaker labels, when vouch run counts the "
+            "agent's input and output wrongly. Pass none when a pipe carries nothing that "
+            "matters, or untrusted_input,exfiltration when a program drives the terminal."
         ),
         "--ebpf-helper CMD": (
             "Use it when the vouch-ebpf helper is not on your PATH, or you want to try a build of"

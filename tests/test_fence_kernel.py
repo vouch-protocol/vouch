@@ -184,6 +184,9 @@ FAKE_HELPER = textwrap.dedent(
     group = {"cgroupId": 7, "digest": request["digests"][0]}
     ready = {"status": "ready", "files": files, "filesReason": "no BPF LSM here", "network": "on",
              "profile": "vouch-kernel-rules/1", "groups": [group]}
+    if "breakerStart" in request and mode != "no-breaker":
+        ready["breaker"] = "on"
+        ready["breakerStart"] = request["breakerStart"]
     if os.environ.get("FAKE_CGROUP"):
         group["cgroup"] = os.environ["FAKE_CGROUP"]
         ready["killFile"] = os.environ["FAKE_KILL_FILE"]
@@ -200,6 +203,11 @@ FAKE_HELPER = textwrap.dedent(
             continue
         say({"placed": pid})
         say({"event": {"type": "decision", "decision": "deny", "object": "/etc/shadow"}})
+        if mode == "trip":
+            say({"event": {"type": "decision", "decision": "deny", "reason": "breaker",
+                           "breaker": {"before": ["private_data", "untrusted_input"],
+                                       "after": ["private_data", "untrusted_input"],
+                                       "refused": ["exfiltration"]}}})
         if mode == "dies":
             # Killed outright while the agent runs: the output just ends.
             import time
@@ -210,7 +218,10 @@ FAKE_HELPER = textwrap.dedent(
         sys.exit(0)
     say({"event": {"type": "summary", "stats": {"denied": 1}}})
     lost = 2 if mode == "flooded" else 0
-    say({"status": "done", "stats": {"denied": 1, "allowed": 0, "unreportedDenials": lost}})
+    done = {"status": "done", "stats": {"denied": 1, "allowed": 0, "unreportedDenials": lost}}
+    if ready.get("breaker") == "on":
+        done["breaker"] = {"state": ["private_data"], "start": ready["breakerStart"], "trips": 1}
+    say(done)
     """
 )
 
@@ -401,7 +412,7 @@ def test_audit_inside_the_fence_refused(tmp_path, keys, fake_helper):
 
 
 def test_session_start_without_helper():
-    session = KernelSession.start(SimpleNamespace(grants=[], digests=[]), None)
+    session = KernelSession.start(SimpleNamespace(grants=[], digests=[], breaker=False), None)
     assert not session.enforced and "not installed" in session.reason
 
 
@@ -751,7 +762,7 @@ STDIO_SOCKET_RUN = textwrap.dedent(
     from types import SimpleNamespace
     from vouch.tools import fence
 
-    plan = SimpleNamespace(grants=[], digests=[])
+    plan = SimpleNamespace(grants=[], digests=[], breaker=False)
     try:
         fence.run_fenced(["true"], fence.FencePolicy(workspace=sys.argv[1]), allow_unfenced=True,
                          kernel=plan, kernel_helper=["false"], require_kernel=False)
@@ -2034,3 +2045,264 @@ def test_kernel_end_to_end(tmp_path, keys):
         assert results["write_outside"] in (errno.EPERM, errno.EACCES)
         assert not (outside / "new").exists()
         assert str(secret) in denied_objects
+
+
+# ---------------------------------------------------------------------------
+# The two-of-three breaker
+# ---------------------------------------------------------------------------
+
+BREAKER_SCOPE = [
+    {"kind": "file", "path": "/srv/secret", "ops": ["read"], "labels": ["private_data"]},
+    {"kind": "file", "path": "/srv/project", "ops": ["read", "write"], "labels": []},
+    {"kind": "connect", "host": "127.0.0.1", "port": 8443},
+]
+
+
+def test_plan_breaker_on_only_with_labels(keys):
+    assert not _plan(keys).breaker
+    plan = plan_kernel([_grant(keys.root, BREAKER_SCOPE)], breaker_start=["exfiltration"])
+    assert plan.breaker and plan.breaker_start == ["exfiltration"]
+    assert plan.to_dict()["breaker"] is True
+
+
+def test_plan_breaker_start_checked(keys):
+    with pytest.raises(KernelRefusedError, match="all three"):
+        plan_kernel(
+            [_grant(keys.root, BREAKER_SCOPE)],
+            breaker_start=["private_data", "untrusted_input", "exfiltration"],
+        )
+    with pytest.raises(KernelRefusedError, match="not a breaker label"):
+        plan_kernel([_grant(keys.root, BREAKER_SCOPE)], breaker_start=["secret"])
+
+
+def test_plan_breaker_needs_labels_on_every_writable_entry(keys):
+    """A grant in the chain that has no labels of its own still may not leave
+    a writable place unlabeled once the tree's breaker is on."""
+    root = _grant(
+        keys.root,
+        [
+            {"kind": "file", "path": "/srv/project", "ops": ["read", "write"]},
+            {"kind": "connect", "host": "127.0.0.1", "port": 8443},
+        ],
+        delegatee=keys.agent.did,
+    )
+    child = _grant(
+        keys.agent,
+        [
+            {
+                "kind": "file",
+                "path": "/srv/project/secret",
+                "ops": ["read"],
+                "labels": ["private_data"],
+            }
+        ],
+        delegatee=keys.sub.did,
+        parent=root,
+    )
+    with pytest.raises(
+        KernelRefusedError, match="grant 1: kernelScope entry 1: with labels in use"
+    ):
+        plan_kernel([root, child])
+
+
+def test_stdio_labels(tmp_path):
+    from vouch.tools.kernel_enforce import stdio_labels
+
+    rule_sets = [compile_grant({"credentialSubject": {"intent": {"kernelScope": BREAKER_SCOPE}}})]
+    null = os.open(os.devnull, os.O_RDWR)
+    read_end, write_end = os.pipe()
+    left, right = socket.socketpair()
+    secret_dir = tmp_path / "srv" / "secret"
+    secret_dir.mkdir(parents=True)
+    try:
+        assert stdio_labels(rule_sets, (null,)) == []
+        assert stdio_labels(rule_sets, (read_end,)) == ["untrusted_input"]
+        assert stdio_labels(rule_sets, (write_end,)) == ["exfiltration"]
+        assert stdio_labels(rule_sets, (left.fileno(),)) == ["exfiltration", "untrusted_input"]
+        assert stdio_labels(rule_sets, (999,)) == []
+        # A file takes the labels of its path too.
+        path = str(secret_dir / "out")
+        private_rules = [
+            compile_grant(
+                {
+                    "credentialSubject": {
+                        "intent": {
+                            "kernelScope": [
+                                {
+                                    "kind": "file",
+                                    "path": str(secret_dir),
+                                    "ops": ["read"],
+                                    "labels": ["private_data"],
+                                }
+                            ]
+                        }
+                    }
+                }
+            )
+        ]
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT, 0o600)
+        try:
+            assert stdio_labels(private_rules, (fd,)) == ["exfiltration", "private_data"]
+        finally:
+            os.close(fd)
+    finally:
+        for fd in (null, read_end, write_end):
+            os.close(fd)
+        left.close()
+        right.close()
+
+
+def test_breaker_start_goes_to_the_helper_and_the_report(tmp_path, keys, fake_helper):
+    marker = tmp_path / "ws" / "marker"
+    audit = tmp_path / "audit.jsonl"
+    report = tmp_path / "report.json"
+    plan = plan_kernel([_grant(keys.root, BREAKER_SCOPE)], breaker_start=[])
+    ws = _workspace(tmp_path)
+    policy = fence.FencePolicy(workspace=str(ws), read_execute=(sys.prefix, sys.base_prefix))
+    code = fence.run_fenced(
+        [sys.executable, "-c", "open('%s', 'w').write('ran')" % marker],
+        policy,
+        allow_unfenced=True,
+        kernel=plan,
+        kernel_helper=fake_helper("ready"),
+        audit_path=str(audit),
+        report_path=str(report),
+        notice=lambda _m: None,
+    )
+    assert code == 0 and marker.read_text() == "ran"
+    log = [json.loads(line) for line in fake_helper.log.read_text().splitlines()]
+    assert log[0]["request"]["breakerStart"] == []
+    status = json.loads(audit.read_text().splitlines()[0])
+    assert status["breaker"] == "on" and status["breakerStart"] == []
+    kernel = json.loads(report.read_text())["kernel"]
+    assert kernel["breaker"] == {"state": ["private_data"], "start": [], "trips": 1}
+
+
+AGENT_CORE = textwrap.dedent(
+    """
+    import resource, sys
+
+    core = resource.RLIMIT_CORE
+    tries = []
+    for fn in (lambda: resource.setrlimit(core, (0, 1)), lambda: resource.prlimit(0, core, (0, 0))):
+        try:
+            fn()
+            tries.append("set")
+        except (OSError, ValueError):
+            # Python reports a refused setrlimit as ValueError.
+            tries.append("refused")
+    open(sys.argv[1], "w").write(repr((resource.getrlimit(core), tries)))
+    """
+)
+
+
+@needs_filter
+@pytest.mark.parametrize("mode", ["ready", "ready-net"])
+def test_breaker_core_dumps_off(tmp_path, keys, fake_helper, mode):
+    """A breaker run starts the agent with a core dump limit of one byte,
+    and the agent cannot change it, with or without BPF LSM."""
+    out = tmp_path / "ws" / "limit"
+    plan = plan_kernel([_grant(keys.root, BREAKER_SCOPE)], breaker_start=[])
+    ws = _workspace(tmp_path)
+    policy = fence.FencePolicy(workspace=str(ws), read_execute=(sys.prefix, sys.base_prefix))
+    code = fence.run_fenced(
+        [sys.executable, "-c", AGENT_CORE, str(out)],
+        policy,
+        allow_unfenced=True,
+        kernel=plan,
+        kernel_helper=fake_helper(mode),
+        require_kernel=False,
+        notice=lambda _m: None,
+    )
+    assert code == 0
+    assert out.read_text() == repr(((1, 1), ["refused", "refused"]))
+
+
+def test_breaker_refused_by_a_helper_that_does_not_run_it(tmp_path, keys, fake_helper):
+    plan = plan_kernel([_grant(keys.root, BREAKER_SCOPE)], breaker_start=[])
+    ws = _workspace(tmp_path)
+    policy = fence.FencePolicy(workspace=str(ws), read_execute=(sys.prefix, sys.base_prefix))
+    with pytest.raises(fence.FenceUnavailableError, match="two-of-three breaker"):
+        fence.run_fenced(
+            [sys.executable, "-c", "pass"],
+            policy,
+            allow_unfenced=True,
+            kernel=plan,
+            kernel_helper=fake_helper("no-breaker"),
+            notice=lambda _m: None,
+        )
+
+
+def test_cli_breaker_start_parsing():
+    from vouch.cli import _breaker_start
+
+    assert _breaker_start(None) is None
+    assert _breaker_start("none") == []
+    assert _breaker_start("exfiltration, untrusted_input") == ["exfiltration", "untrusted_input"]
+
+
+def _breaker_run(tmp_path, keys, helper, start=(), **kwargs):
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    plan = plan_kernel(
+        [_grant(keys.root, BREAKER_SCOPE)],
+        breaker_start=None if start is None else list(start),
+    )
+    ws = _workspace(tmp_path)
+    policy = fence.FencePolicy(workspace=str(ws), read_execute=(sys.prefix, sys.base_prefix))
+    notices = []
+    code = fence.run_fenced(
+        [sys.executable, "-c", "pass"],
+        policy,
+        allow_unfenced=True,
+        kernel=plan,
+        kernel_helper=helper,
+        notice=notices.append,
+        **kwargs,
+    )
+    return code, notices
+
+
+def test_breaker_trip_is_explained(tmp_path, keys, fake_helper):
+    """The agent only sees "operation not permitted"; the operator is told
+    which label was refused, what the tree held and what to change."""
+    code, notices = _breaker_run(tmp_path, keys, fake_helper("trip"))
+    assert code == 0
+    [said] = [n for n in notices if "two-of-three breaker refused" in n]
+    assert "would have added exfiltration" in said
+    assert "already held (private_data, untrusted_input)" in said
+    assert "split the job into two runs" in said
+
+
+def test_breaker_start_from_the_streams_is_said(tmp_path, keys, fake_helper, monkeypatch):
+    from vouch.tools import kernel_enforce
+
+    monkeypatch.setattr(kernel_enforce, "stdio_labels", lambda rule_sets: ["exfiltration"])
+    code, notices = _breaker_run(tmp_path, keys, fake_helper("ready"), start=None)
+    assert code == 0
+    assert any(
+        "counts exfiltration from the start" in n and "--breaker-start none" in n for n in notices
+    )
+    log = [json.loads(line) for line in fake_helper.log.read_text().splitlines()]
+    assert log[0]["request"]["breakerStart"] == ["exfiltration"]
+    # Nothing counted: the terminal counts as nothing, and the notice says
+    # what to do when a program drives it.
+    monkeypatch.setattr(kernel_enforce, "stdio_labels", lambda rule_sets: [])
+    code, notices = _breaker_run(tmp_path / "c", keys, fake_helper("ready"), start=None)
+    assert any(
+        "the terminal counts as nothing" in n
+        and "--breaker-start untrusted_input,exfiltration" in n
+        for n in notices
+    )
+    # A start given on the command line is not repeated back.
+    code, notices = _breaker_run(tmp_path / "b", keys, fake_helper("ready"), start=["exfiltration"])
+    assert not any("from the start" in n for n in notices)
+
+
+def test_breaker_without_bpf_lsm_refuses_to_start(tmp_path, keys, fake_helper):
+    """File labels need BPF LSM: the helper answers off, and the run stops,
+    or with --kernel-optional runs and says the breaker is off."""
+    with pytest.raises(fence.FenceUnavailableError, match="kernel enforcement is off"):
+        _breaker_run(tmp_path, keys, fake_helper("off"))
+    code, notices = _breaker_run(tmp_path / "b", keys, fake_helper("off"), require_kernel=False)
+    assert code == 0
+    assert any("two-of-three breaker is off too" in n for n in notices)

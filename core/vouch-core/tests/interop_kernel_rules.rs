@@ -9,7 +9,8 @@
 //! They are ignored by default. Run them with `--ignored` and name a file
 //! of cases Python wrote; without the file they fail. The files are
 //! `VOUCH_KERNEL_RULES_CASES` (one JSON object per line: `scope` or
-//! `grant` text and Python's `answer`, or `child`, `parent` and Python's
+//! `grant` text and Python's `answer`, with `chainBreaker` when the scope is
+//! one grant of a chain whose breaker another grant turns on, or `child`, `parent` and Python's
 //! `answer`) and
 //! `VOUCH_KEY_SCAN_CASES` (one per line: `text`, the planted `keys`, and
 //! Python's `findings` or its `error`).
@@ -33,13 +34,24 @@ fn compile(scope: &Value) -> Value {
     rules_json(&json!({"fn": "kernelRules", "scope": scope})).unwrap()
 }
 
+/// A vector case compiled as the case says: alone, or as one grant of a
+/// chain whose breaker another grant turns on (`chainBreaker`).
+fn compile_case(case: &Value) -> Value {
+    if case["chainBreaker"] == true {
+        rules_json(&json!({"fn": "kernelRules", "scope": case["scope"], "chainBreaker": true}))
+            .unwrap()
+    } else {
+        compile(&case["scope"])
+    }
+}
+
 #[test]
 fn compile_cases_give_the_same_rule_set_and_digest() {
     let v = vectors();
     let cases = v["compile"].as_array().unwrap();
     assert!(cases.len() >= 7);
     for case in cases {
-        let out = compile(&case["scope"]);
+        let out = compile_case(case);
         assert_eq!(out["ruleSet"], case["ruleSet"], "{}", case["name"]);
         assert_eq!(out["canonical"], case["canonical"], "{}", case["name"]);
         assert_eq!(out["digest"], case["digest"], "{}", case["name"]);
@@ -53,7 +65,7 @@ fn refuse_cases_are_refused() {
     let cases = v["refuse"].as_array().unwrap();
     assert!(cases.len() >= 31);
     for case in cases {
-        let out = compile(&case["scope"]);
+        let out = compile_case(case);
         assert!(out["refused"].is_string(), "{}", case["name"]);
         assert!(out.get("ruleSet").is_none(), "{}", case["name"]);
     }
@@ -261,7 +273,7 @@ fn kernel_rules_match_python_on_random_scopes() {
     let (mut compared, mut stricter, mut differences) = (0, 0, Vec::new());
     for case in &cases {
         let out = if case.get("scope").is_some() {
-            compile(&case["scope"])
+            compile_case(case)
         } else if case.get("grant").is_some() {
             rules_json(&json!({"fn": "kernelRules", "grant": case["grant"]})).unwrap()
         } else {

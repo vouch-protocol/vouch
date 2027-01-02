@@ -2079,6 +2079,7 @@ A verifier is given an Agent Identity Credential, its Recognized Issuer Credenti
 5. The Agent Identity Credential's `issuer` MUST equal the `credentialSubject.id` of the Recognized Issuer Credential.
 6. If a Root of Trust credential is supplied, it MUST verify, MUST be self-issued, and its subject MUST equal the pinned trusted root DID.
 7. If an action credential is supplied, it MUST verify (Section 8) and its issuer MUST equal the Agent Identity Credential's `credentialSubject.id`.
+8. If that action credential carries a delegation chain, the chain MUST start at the pinned trusted root DID. A public key the verifier holds in advance for some DID (a pinned key) only tells it which key checks that DID's signatures: it MUST NOT make that DID a starting point for the chain. An action credential with no delegation chain needs none. A chain that does not start at the trusted root is refused with `action_chain_untrusted_root`. This is separate from a guard policy's `trust.keys`, where a key the guard keeps does make that DID a trusted caller.
 
 Each credential MUST be within its validity window (Section 5) at verification time. Because the Recognized Issuer Credential is re-checked on every verification, an Agent Identity Credential is honored only while the recognition that authorized its issuer remains valid.
 
@@ -2088,7 +2089,7 @@ A verifier MUST return a structured reason on failure so that callers can distin
 
 The pinned root DID is the single trust decision a verifier makes in advance. It MAY be obtained by direct configuration, by resolving a well-known `did:web` root, or from a trust list. All subsequent checks follow cryptographically from that anchor.
 
-When every DID in the chain is a `did:key`, verification is fully offline, because each key is derived from its identifier (Section 6.1.2). A `did:web` DID in the chain requires HTTPS resolution and inherits the trust of that domain.
+When every DID in the chain is a `did:key`, verification is fully offline, because each key is derived from its identifier (Section 6.1.2). A `did:web` DID in the chain requires HTTPS resolution and inherits the trust of that domain. A verifier MAY instead hold that DID's public key in advance (a pinned key), which keeps verification offline; the pinned key only finds the key and adds no trust.
 
 ### 18.4 Revocation
 

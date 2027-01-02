@@ -63,7 +63,7 @@ import subprocess
 import sys
 import tempfile
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Mapping, NoReturn, Optional, Sequence, Set, Tuple
 
@@ -280,6 +280,9 @@ class FencePolicy:
     drop_env: Tuple[str, ...] = ()
     system_paths: bool = True
     allow_local_services: bool = False
+    # Read-and-run paths already checked as real paths (vouch job's Python
+    # folders): opened exactly as they are, never resolved again.
+    _checked_read_execute: Tuple[str, ...] = field(default=(), repr=False)
 
 
 @dataclass(frozen=True)
@@ -545,6 +548,8 @@ _FILE_IOCTLS = (
     0xC0406619,  # FS_IOC_REMOVE_ENCRYPTION_KEY_ALL_USERS
 )
 
+_RLIMIT_CORE = 4
+
 # (audit architecture, system call numbers) for the machines the filter is
 # written for.
 _FILTER_ARCH: Dict[str, Tuple[int, Dict[str, Any]]] = {
@@ -558,6 +563,7 @@ _FILTER_ARCH: Dict[str, Tuple[int, Dict[str, Any]]] = {
             "ioctl": 16,
             "io_uring_setup": 425,
             "prlimit64": 302,
+            "setrlimit": 160,
             "setpriority": 141,
             "ioprio_set": 251,
             "sched_setparam": 142,
@@ -598,6 +604,7 @@ _FILTER_ARCH: Dict[str, Tuple[int, Dict[str, Any]]] = {
             "ioctl": 29,
             "io_uring_setup": 425,
             "prlimit64": 261,
+            "setrlimit": 164,
             "setpriority": 140,
             "ioprio_set": 30,
             "sched_setparam": 118,
@@ -685,6 +692,7 @@ def _syscall_filter(
     local_services: bool = False,
     launcher: Optional[Tuple[int, int]] = None,
     supervisor: Optional[int] = None,
+    core_limit: bool = False,
 ) -> Optional[bytes]:
     """The seccomp program for a fenced agent, or None when this machine is
     not one the filter is written for.
@@ -753,6 +761,11 @@ def _syscall_filter(
     passes. A limit of 0 open files on the supervisor would blind its sweep;
     a CPU limit on the launcher would end it before its checks.
 
+    With ``core_limit`` (a grant with two-of-three breaker labels), the
+    core dump size limit the launcher set cannot be changed: ``setrlimit``
+    and ``prlimit64`` that set ``RLIMIT_CORE`` are refused, and reading it
+    passes. A core dump would carry the agent's memory out of its tree.
+
     With ``fallback`` as well (the kernel does not run BPF security
     programs, so the kernel's own socket and process checks are not loaded):
     only TCP, UDP and routing netlink sockets may be made; Unix sockets only
@@ -804,6 +817,8 @@ def _syscall_filter(
         f.jeq(nr["socket"], "plain_socket")
         f.jeq(nr["socketpair"], "socketpair")
     f.jeq(nr["fcntl"], "fcntl")
+    if core_limit:
+        f.jeq(nr["setrlimit"], "setrlimit")
     # Another process's limits, priority and scheduling: in every mode.
     f.jeq(nr["prlimit64"], "prlimit")
     f.jeq(nr["setpriority"], "setpriority")
@@ -913,6 +928,9 @@ def _syscall_filter(
     # prlimit64(pid, resource, new_limit, old_limit): another process's
     # limits may be read (new_limit NULL, all 64 bits), not set.
     f.label("prlimit")
+    if core_limit:
+        f.load_arg(1)
+        f.jeq(_RLIMIT_CORE, "prlimit_core")
     f.load_arg(0)
     f.jeq(0, "allow")
     f.load_arg(2)
@@ -920,6 +938,17 @@ def _syscall_filter(
     f.label("prlimit_high")
     f.load_arg_high(2)
     f.jeq(0, "allow", "deny")
+    if core_limit:
+        # RLIMIT_CORE may be read (new_limit NULL), never set.
+        f.label("prlimit_core")
+        f.load_arg(2)
+        f.jeq(0, "prlimit_core_high", "deny")
+        f.label("prlimit_core_high")
+        f.load_arg_high(2)
+        f.jeq(0, "allow", "deny")
+        f.label("setrlimit")
+        f.load_arg(0)
+        f.jeq(_RLIMIT_CORE, "deny", "allow")
     # setpriority(which, who, ...) and ioprio_set(which, who, ...): one
     # process, and that process is the caller (who 0).
     f.label("setpriority")
@@ -1040,18 +1069,72 @@ def _fd_real_path(fd: int, fallback: str) -> str:
         return os.path.realpath(fallback)
 
 
-def _open_grant(path: str, kind: str, required: bool, abi: int) -> Optional[_Prepared]:
+def _real_paths(paths: Sequence[str]) -> Tuple[str, ...]:
+    """Each of ``paths`` as its real path, with ``~`` and every link resolved.
+    A path that is not there is left as it was, for the fence to refuse by
+    name."""
+    out: List[str] = []
+    for path in paths:
+        expanded = os.path.expanduser(path)
+        out.append(os.path.realpath(expanded) if os.path.lexists(expanded) else path)
+    return tuple(out)
+
+
+def _open_with_no_links(path: str) -> int:
+    """Open ``path`` as an ``O_PATH`` handle one step at a time from ``/``,
+    following no link. So the handle is exactly the path named, whatever is
+    changed on the way while it is opened.
+
+    Raises:
+      FenceError: a step of the path is a link (or turned into one).
+      OSError: a step is not there.
+    """
+    o_path = os.O_PATH  # type: ignore[attr-defined]
+    fd = os.open("/", o_path | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        for step in [p for p in os.path.normpath(path).split(os.sep) if p]:
+            following = os.open(step, o_path | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=fd)
+            os.close(fd)
+            fd = following
+            if stat.S_ISLNK(os.fstat(fd).st_mode):
+                raise FenceError(
+                    "path %r has a link in it, or one was put in its place while the fence was "
+                    "set up, so it is not opened; give its real path (%s)"
+                    % (path, os.path.realpath(path))
+                )
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _open_grant(
+    path: str, kind: str, required: bool, abi: int, exact: bool = False
+) -> Optional[_Prepared]:
     """Resolve one requested path into a grant bound to an open handle.
 
     The handle is what the kernel rule attaches to, and the protected-path
     check runs on that same handle's real path, so the path checked and the
-    path granted are the same object.
+    path granted are the same object. ``exact`` is for a read-and-run path
+    the caller gave: it is opened with no link followed, and must open as
+    itself.
     """
     fd: Optional[int] = None
     try:
         expanded = path_as_found(os.path.expanduser(path))
         o_path = getattr(os, "O_PATH", None)
-        if o_path is not None:
+        if o_path is not None and exact:
+            # A path the caller checked as a real path: opened with no link
+            # followed, and it must still be that path.
+            fd = _open_with_no_links(os.path.abspath(expanded))
+            mode = os.fstat(fd).st_mode
+            real = _fd_real_path(fd, expanded)
+            if real != os.path.normpath(os.path.abspath(expanded)):
+                os.close(fd)
+                raise FenceError(
+                    "path %r opened as %s, not as itself, so it is not opened" % (path, real)
+                )
+        elif o_path is not None:
             fd = os.open(expanded, o_path | os.O_CLOEXEC)
             mode = os.fstat(fd).st_mode
             real = _fd_real_path(fd, expanded)
@@ -1081,22 +1164,28 @@ def _prepare(
     policy: FencePolicy, abi: int, temp_dir: Optional[str], environ: Mapping[str, str]
 ) -> List[_Prepared]:
     """Resolve the policy into grants, refusing any that expose a protected path."""
-    requests: List[Tuple[str, str, bool]] = [(policy.workspace, KIND_WORKSPACE, True)]
+    # (path, kind, required, exact): see _open_grant.
+    requests: List[Tuple[str, str, bool, bool]] = [(policy.workspace, KIND_WORKSPACE, True, False)]
     if temp_dir is not None:
-        requests.append((temp_dir, KIND_TEMP, True))
-    requests.extend((path, KIND_READ_WRITE, True) for path in policy.read_write)
-    requests.extend((path, KIND_READ_EXECUTE, True) for path in policy.read_execute)
-    requests.extend((path, KIND_READ_ONLY, True) for path in policy.read_only)
+        requests.append((temp_dir, KIND_TEMP, True, False))
+    requests.extend((path, KIND_READ_WRITE, True, False) for path in policy.read_write)
+    # Each read-and-run path is resolved once, here, and then opened with no
+    # link followed: a link put in its place after this is refused.
+    requests.extend(
+        (path, KIND_READ_EXECUTE, True, True) for path in _real_paths(policy.read_execute)
+    )
+    requests.extend((path, KIND_READ_EXECUTE, True, True) for path in policy._checked_read_execute)
+    requests.extend((path, KIND_READ_ONLY, True, False) for path in policy.read_only)
     if policy.system_paths:
-        requests.extend((path, KIND_READ_EXECUTE, False) for path in _SYSTEM_READ_EXECUTE)
-        requests.extend((path, KIND_READ_ONLY, False) for path in _SYSTEM_READ_ONLY)
-        requests.extend((path, KIND_DEVICE, False) for path in _SYSTEM_DEVICES)
+        requests.extend((path, KIND_READ_EXECUTE, False, False) for path in _SYSTEM_READ_EXECUTE)
+        requests.extend((path, KIND_READ_ONLY, False, False) for path in _SYSTEM_READ_ONLY)
+        requests.extend((path, KIND_DEVICE, False, False) for path in _SYSTEM_DEVICES)
 
     protected = _protected_paths(policy, environ)
     prepared: List[_Prepared] = []
     try:
-        for path, kind, required in requests:
-            item = _open_grant(path, kind, required, abi)
+        for path, kind, required, exact in requests:
+            item = _open_grant(path, kind, required, abi, exact)
             if item is None:
                 continue
             prepared.append(item)
@@ -1157,6 +1246,172 @@ def _resolve_executable(name: str, launch_cwd: str, search_path: Optional[str]) 
     if found is None:
         raise FenceCommandNotFoundError("command not found: %s" % name)
     return path_as_found(found)
+
+
+#: A program name that is a Python interpreter: python, python3, python3.12,
+#: python3.13t.
+_PYTHON_NAME = re.compile(r"python(\d+(\.\d+)?t?)?(\.exe)?")
+
+
+def _venv_config(env_dir: str) -> Dict[str, str]:
+    """The ``key = value`` lines of a virtual environment's ``pyvenv.cfg``,
+    or nothing when there is none."""
+    found: Dict[str, str] = {}
+    try:
+        with open(os.path.join(env_dir, "pyvenv.cfg"), encoding="utf-8") as handle:
+            for line in handle:
+                key, sep, value = line.partition("=")
+                if sep and value.strip():
+                    found.setdefault(key.strip(), value.strip())
+    except (OSError, UnicodeDecodeError):
+        return {}
+    return found
+
+
+#: ``3.12`` from ``3.12.3``, ``3.13.0rc1`` or ``python3.12``.
+_VERSION = re.compile(r"(?:python)?(3\.\d{1,2})[.\w]*")
+
+
+def _install_folder(path: str) -> str:
+    """``/opt/py/bin`` and ``/opt/py/bin/python`` both give ``/opt/py``."""
+    folder = path if os.path.isdir(path) else os.path.dirname(path)
+    return os.path.dirname(folder) if os.path.basename(folder) in ("bin", "sbin") else folder
+
+
+def _is_install(prefix: str, version: Optional[str]) -> bool:
+    """True when ``prefix`` really holds a Python: ``lib/pythonX.Y/os.py``,
+    for the version ``X.Y`` when one is given, else for some version."""
+    lib = os.path.join(prefix, "lib")
+    if version is not None:
+        return os.path.isfile(os.path.join(lib, "python" + version, "os.py"))
+    try:
+        names = os.listdir(lib)
+    except OSError:
+        return False
+    return any(
+        _VERSION.fullmatch(name) and os.path.isfile(os.path.join(lib, name, "os.py"))
+        for name in names
+    )
+
+
+def _prefix_parts(prefix: str, with_config: bool = False) -> List[str]:
+    """What a Python needs of the folder it is installed in (or of a virtual
+    environment): its ``bin``, ``lib`` (``lib64`` too) and ``include``, and
+    ``pyvenv.cfg`` for an environment. Never the whole folder, which may
+    hold much else. Each must really lie in the folder, not lead out of it."""
+    real = os.path.realpath(prefix)
+    names = ["bin", "include"]
+    try:
+        names += sorted(n for n in os.listdir(real) if n.startswith("lib"))
+    except OSError:
+        return []
+    parts: List[str] = []
+    for name in names:
+        part = os.path.realpath(os.path.join(real, name))
+        if os.path.isdir(part) and _is_within(part, real) and part != real:
+            parts.append(part)
+    if with_config:
+        config = os.path.realpath(os.path.join(real, "pyvenv.cfg"))
+        if os.path.isfile(config) and os.path.dirname(config) == real:
+            parts.append(config)
+    return parts
+
+
+def _python_paths(
+    command: Sequence[str],
+    launch_cwd: str = ".",
+    environ: Optional[Mapping[str, str]] = None,
+    writable: Sequence[str] = (),
+) -> Tuple[str, ...]:
+    """The folders a Python command needs to start inside the fence.
+
+    When ``command`` starts a Python interpreter, these are the parts a
+    Python needs (``bin``, ``lib`` and ``include``, and ``pyvenv.cfg`` for a
+    virtual environment) of this Python (``sys.prefix`` and
+    ``sys.base_prefix``, where Vouch Protocol itself is installed), of the
+    virtual environment of the command's own interpreter, and of the Python
+    install that environment was made from. They are for read and execute
+    only, never for writing. For any other command, nothing.
+
+    An install counts only when it really is one: it holds
+    ``lib/pythonX.Y/os.py``, for the version the environment's
+    ``pyvenv.cfg`` names, and the interpreter really lies in it. A ``home``
+    in ``pyvenv.cfg`` that is not a full path counts for nothing.
+
+    Nothing is given that holds or sits above a path that always stays
+    outside the fence (the key store), your home folder or ``/``, nor
+    anything in ``/etc``, nor a system folder the fence already opens.
+
+    ``writable`` names the folders the agent may change (its workspace and
+    its read-write paths). An interpreter there, its link and its
+    ``pyvenv.cfg`` may have been changed by an agent in an earlier run, so
+    nothing is read from them: only this Python's own folders are given.
+    """
+    environ = os.environ if environ is None else environ
+    if not command:
+        return ()
+    try:
+        executable = _resolve_executable(command[0], launch_cwd, environ.get("PATH"))
+    except FenceCommandNotFoundError:
+        return ()
+    real = os.path.realpath(executable)
+    if not (
+        _PYTHON_NAME.fullmatch(os.path.basename(executable))
+        or real == os.path.realpath(sys.executable)
+    ):
+        return ()
+    protected = _protected_paths(FencePolicy(workspace=launch_cwd), environ)
+    homes = {
+        os.path.realpath(h)
+        for h in (os.path.expanduser("~"), environ.get("HOME") or "")
+        if h and os.path.isabs(h)
+    }
+
+    def unsafe(path: str) -> bool:
+        return (
+            path == os.sep
+            or _is_within(path, "/etc")
+            or any(_is_within(path, system) for system in _SYSTEM_READ_EXECUTE)
+            or any(_is_within(h, path) for h in homes)
+            or any(_overlaps(path, secret) for secret in protected)
+        )
+
+    this_python = ".".join(str(n) for n in sys.version_info[:2])
+    # (folder, is a virtual environment)
+    found: List[Tuple[str, bool]] = [(sys.prefix, sys.prefix != sys.base_prefix)]
+    if _is_install(sys.base_prefix, this_python):
+        found.append((sys.base_prefix, False))
+    changeable = [os.path.realpath(os.path.expanduser(w)) for w in writable]
+    env_dir = os.path.dirname(os.path.dirname(executable))
+    if not any(
+        _is_within(os.path.realpath(p), w) for p in (executable, env_dir) for w in changeable
+    ):
+        config = _venv_config(env_dir)
+        if config:
+            version = _VERSION.fullmatch(config.get("version_info") or config.get("version") or "")
+            home = config.get("home", "")
+            if version is not None and os.path.isabs(home):
+                base = os.path.realpath(_install_folder(home))
+                if (
+                    not unsafe(base)
+                    and _is_install(base, version.group(1))
+                    and _is_within(real, base)
+                ):
+                    found += [(env_dir, True), (base, False)]
+        else:
+            named = _VERSION.fullmatch(os.path.basename(real))
+            base = os.path.realpath(_install_folder(real))
+            if not unsafe(base) and _is_install(base, named.group(1) if named else None):
+                found.append((base, False))
+    out: List[str] = []
+    for prefix, is_env in found:
+        prefix = os.path.realpath(prefix)
+        if not os.path.isdir(prefix) or unsafe(prefix):
+            continue
+        for part in _prefix_parts(prefix, with_config=is_env):
+            if not unsafe(part) and part not in out:
+                out.append(part)
+    return tuple(out)
 
 
 def _require_executable_inside(executable: str, prepared: Sequence[_Prepared]) -> None:
@@ -1657,8 +1912,14 @@ def _spawn_and_wait(
     on_exit: Optional[Callable[[], None]] = None,
     no_new_privs: bool = False,
     outcome: Optional[Dict[str, Any]] = None,
+    no_core_dumps: bool = False,
 ) -> int:
     """Start the agent and return its exit code.
+
+    With ``no_core_dumps`` the agent's tree starts with a core dump size
+    limit of 1 byte, soft and hard: the value at which the kernel skips every
+    core dump, to a file or to a program. A crash then never carries the
+    agent's memory out of the tree.
 
     The launcher starts a supervisor for the run, and the supervisor starts
     the agent, in a PID namespace of its own where the machine allows one
@@ -1734,6 +1995,10 @@ def _spawn_and_wait(
             if gate_write is not None:
                 os.close(gate_write)
             os.close(status_read)
+            if no_core_dumps:
+                import resource
+
+                resource.setrlimit(resource.RLIMIT_CORE, (1, 1))
             _supervisor(
                 error_read,
                 error_write,
@@ -2954,10 +3219,15 @@ def run_fenced(
 
         if audit_file is not None:
             audit = _open_audit(audit_file)
+        breaker = kernel is not None and kernel.breaker
         if kernel is not None:
             session = _start_kernel(kernel, kernel_helper, audit, require_kernel, notice)
             files_on = session.enforced and session.ready.get("files") == "on"
-            _filter_settings = dict(fallback=not files_on, launcher=launcher)
+            _filter_settings = dict(
+                fallback=not files_on,
+                launcher=launcher,
+                core_limit=breaker,
+            )
             syscall_filter = _syscall_filter(**_filter_settings)
             if syscall_filter is None:
                 # The filter keeps the agent away from the launcher and the
@@ -3038,6 +3308,7 @@ def run_fenced(
                 on_exit,
                 no_new_privs=kernel is not None and sys.platform.startswith("linux"),
                 outcome=outcome,
+                no_core_dumps=breaker,
             )
         except OSError as exc:
             raise FenceStartError(str(exc))
@@ -3087,6 +3358,9 @@ def run_fenced(
                     "%d kernel refusals were made but not written out (the queue was full); "
                     "the report counts them" % unreported
                 )
+            trip = session.first_trip
+            if trip is not None:
+                (notice or logger.warning)(_breaker_trip_notice(trip, report["kernel"]))
         try:
             _report_git(git_before, plan.workspace, report, notice)
         finally:
@@ -3612,6 +3886,29 @@ def _open_audit(path: str) -> Any:
     return os.fdopen(fd, "w", encoding="utf-8")
 
 
+def _label_list(labels: Any) -> str:
+    return ", ".join(labels) if labels else "nothing"
+
+
+def _breaker_trip_notice(trip: Dict[str, Any], kernel_report: Dict[str, Any]) -> str:
+    """What to tell the operator when the two-of-three breaker refused an
+    operation: the agent only saw "operation not permitted"."""
+    trips = (kernel_report.get("breaker") or {}).get("trips")
+    return (
+        "the two-of-three breaker refused %s of the agent's operations (the agent saw "
+        '"operation not permitted"). The first would have added %s to what the agent\'s '
+        "tree already held (%s), making all three of private_data, untrusted_input and "
+        "exfiltration. To let it run, drop that label from the grant entry the agent "
+        "needed, or split the job into two runs that each need only two of the three; "
+        "the audit file lists every refusal"
+        % (
+            trips if isinstance(trips, int) else "some",
+            _label_list(trip.get("refused")),
+            _label_list(trip.get("before")),
+        )
+    )
+
+
 def _start_kernel(
     kernel: Any,
     helper: Optional[Sequence[str]],
@@ -3630,6 +3927,11 @@ def _start_kernel(
         "kernelEnforcement": "on" if session.enforced else "off",
         "ruleSetDigests": list(kernel.digests),
     }
+    breaker = kernel.breaker
+    if breaker:
+        status["breaker"] = session.ready.get("breaker", "off") if session.enforced else "off"
+        if session.enforced:
+            status["breakerStart"] = session.ready.get("breakerStart")
     if session.enforced:
         status["files"] = session.ready.get("files")
         status["network"] = session.ready.get("network")
@@ -3651,6 +3953,20 @@ def _start_kernel(
             "kernel. The Landlock fence governs files, and a system call filter refuses "
             "local (Unix) sockets, listening and socket kinds other than TCP and UDP."
             % session.reason
+            + (
+                " The grant's two-of-three breaker is off too: nothing counts private "
+                "data, untrusted content and ways out."
+                if breaker
+                else ""
+            )
+        )
+    elif breaker and session.ready.get("breaker") != "on":
+        # The helper refuses a labeled chain it cannot count, so this is a
+        # helper that does not know the breaker.
+        session.finish()
+        raise FenceUnavailableError(
+            "kernel enforcement is partly off: the vouch-ebpf helper does not run the "
+            "grant's two-of-three breaker; install a newer vouch-ebpf"
         )
     elif session.ready.get("files") != "on":
         if require:
@@ -3665,4 +3981,21 @@ def _start_kernel(
             "call filter refuses local (Unix) sockets, listening and socket kinds other "
             "than TCP and UDP." % session.ready.get("filesReason")
         )
+    if session.enforced and breaker and session.ready.get("breaker") == "on":
+        start = session.ready.get("breakerStart") or []
+        if kernel.breaker_start is None:
+            if start:
+                said = (
+                    "the two-of-three breaker counts %s from the start: the agent's standard "
+                    "streams (a pipe, a file or a socket) already give it that. If they carry "
+                    "nothing private, untrusted or outgoing, pass --breaker-start none"
+                    % _label_list(start)
+                )
+            else:
+                said = (
+                    "the two-of-three breaker counts nothing from the start: the terminal "
+                    "counts as nothing. If a program drives this terminal, use "
+                    "--breaker-start untrusted_input,exfiltration"
+                )
+            (notice or logger.warning)(said)
     return session

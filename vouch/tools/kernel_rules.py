@@ -15,6 +15,12 @@ A ``connect`` entry allows TCP and UDP to one host and port. An ``icmp``
 entry allows ICMP echo requests (ping) to one host; without one, the agent
 sends no ICMP at all.
 
+Any entry may also carry ``labels`` for the two-of-three breaker: ``private_data``
+(data that must not leak), ``untrusted_input`` (content the operator does not
+control) and ``exfiltration`` (a way to send data out). The kernel counts which of
+the three an agent's tree has touched in one run and refuses the operation
+that would add the third. See :func:`compile_scope` for how labels compile.
+
 :func:`compile_scope` applies a fixed procedure (profile ``PROFILE_ID``) and
 returns the rule set. :func:`rule_set_digest` writes it in the JSON
 Canonicalization Scheme (RFC 8785) and hashes it. Anyone who holds the grant
@@ -35,6 +41,20 @@ The procedure:
 5. Rules are sorted by kind, then path bytes, or host bytes then port.
 6. The result is written in canonical form, and its SHA-256 is the digest.
 
+Labels add four steps, and change nothing for a scope without them:
+
+- The breaker is on when any entry has a non-empty ``labels`` list.
+- When it is on, a ``connect`` or ``icmp`` entry without ``labels`` gets
+  ``["exfiltration", "untrusted_input"]``, and a file entry that allows ``write`` must
+  say its labels (``[]`` is allowed), so an unlabeled writable place is
+  always a written choice.
+- A ``connect`` or ``icmp`` entry for a host *name* that lists labels must
+  include ``exfiltration`` and ``untrusted_input``: other names can share its
+  addresses. Only an IP address may have fewer.
+- Merged entries take the union of their labels. When the breaker is on,
+  every rule carries its sorted ``labels`` list; when it is off, no rule
+  carries one, so the rule set and its digest are exactly as before.
+
 Everything is denied unless a rule allows it. A file rule covers its path and
 everything beneath it. A single-use rule allows one use, after which the
 kernel refuses it. The kernel checks network rules when a connection is made
@@ -50,8 +70,10 @@ import string
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from vouch.crypto.jcs import canonicalize
+from vouch.tools.trifecta import EXFILTRATION, PRIVATE_DATA, UNTRUSTED_INPUT
 
 __all__ = [
+    "LABELS",
     "KIND_CONNECT",
     "KIND_FILE",
     "KIND_ICMP",
@@ -61,7 +83,10 @@ __all__ = [
     "compile_grant",
     "compile_scope",
     "kernel_scope_of",
+    "breaker_on",
+    "chain_breaker_on",
     "rule_set_digest",
+    "tree_file_labels",
 ]
 
 PROFILE_ID = "vouch-kernel-rules/1"
@@ -75,6 +100,17 @@ OP_PING = "ping"
 OP_READ = "read"
 OP_WRITE = "write"
 
+# The breaker's labels are the three classes ``vouch trifecta`` names.
+LABEL_EXFILTRATION = EXFILTRATION
+LABEL_PRIVATE_DATA = PRIVATE_DATA
+LABEL_UNTRUSTED_INPUT = UNTRUSTED_INPUT
+#: The breaker's three classes, in sorted order.
+LABELS = (LABEL_EXFILTRATION, LABEL_PRIVATE_DATA, LABEL_UNTRUSTED_INPUT)
+#: What a network entry carries when the breaker is on and it lists none.
+NETWORK_DEFAULT_LABELS = (LABEL_EXFILTRATION, LABEL_UNTRUSTED_INPUT)
+
+#: Name lookups: a connect entry for this port always keeps the network labels.
+DNS_PORT = 53
 MAX_PATH_BYTES = 200
 MAX_ENTRIES = 128
 MAX_HOST_BYTES = 253
@@ -104,9 +140,10 @@ def kernel_scope_of(grant: Any) -> List[Any]:
     return scope
 
 
-def compile_grant(grant: Any) -> Dict[str, Any]:
-    """Compile a grant's kernel scope into a rule set."""
-    return compile_scope(kernel_scope_of(grant))
+def compile_grant(grant: Any, chain_breaker: bool = False) -> Dict[str, Any]:
+    """Compile a grant's kernel scope into a rule set (see
+    :func:`compile_scope` for ``chain_breaker``)."""
+    return compile_scope(kernel_scope_of(grant), chain_breaker=chain_breaker)
 
 
 def _only_fields(entry: Dict[str, Any], i: int, allowed: Sequence[str]) -> None:
@@ -122,6 +159,63 @@ def _single_use(entry: Dict[str, Any], i: int) -> bool:
     if not isinstance(value, bool):
         raise KernelRuleError("kernelScope entry %d: singleUse must be true or false" % (i + 1))
     return value
+
+
+def _labels(entry: Dict[str, Any], i: int) -> Optional[List[str]]:
+    """An entry's ``labels``, sorted, or None when it has no such field."""
+    if "labels" not in entry:
+        return None
+    raw = entry["labels"]
+    if not isinstance(raw, list):
+        raise KernelRuleError("kernelScope entry %d: labels must be a list" % (i + 1))
+    out = set()
+    for item in raw:
+        if not isinstance(item, str) or item not in LABELS:
+            raise KernelRuleError(
+                'kernelScope entry %d: labels are "private_data", "untrusted_input" and "exfiltration"'
+                % (i + 1)
+            )
+        out.add(item)
+    return sorted(out)
+
+
+def _breaker_on(scope: Sequence[Any]) -> bool:
+    return any(
+        isinstance(entry, dict) and isinstance(entry.get("labels"), list) and entry["labels"]
+        for entry in scope
+    )
+
+
+def _is_address(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
+
+
+def _network_labels(
+    labels: Optional[List[str]], host: str, port: int, on: bool, chain: bool, i: int
+) -> List[str]:
+    """A connect or icmp entry's labels. ``on``: this scope has the breaker
+    on; ``chain``: another grant of the chain does. With neither, empty
+    lists change nothing and are not checked."""
+    if labels is None:
+        return list(NETWORK_DEFAULT_LABELS) if on else []
+    if not (on or chain):
+        return labels
+    if not _is_address(host) and not {LABEL_EXFILTRATION, LABEL_UNTRUSTED_INPUT} <= set(labels):
+        raise KernelRuleError(
+            'kernelScope entry %d: labels for the host name %r must include "exfiltration" and '
+            '"untrusted_input", because other names can share its addresses; use an IP address '
+            "for fewer" % (i + 1, host)
+        )
+    if port == DNS_PORT and not {LABEL_EXFILTRATION, LABEL_UNTRUSTED_INPUT} <= set(labels):
+        raise KernelRuleError(
+            'kernelScope entry %d: labels for port 53 must include "exfiltration" and "untrusted_input", because name lookups carry data out and bring answers in'
+            % (i + 1)
+        )
+    return labels
 
 
 def _normalize_path(raw: Any, i: int) -> str:
@@ -270,8 +364,12 @@ def _port(raw: Any, i: int) -> int:
     return raw
 
 
-def compile_scope(scope: Sequence[Any]) -> Dict[str, Any]:
+def compile_scope(scope: Sequence[Any], chain_breaker: bool = False) -> Dict[str, Any]:
     """Compile a kernel scope list into a rule set (a JSON-ready dict).
+
+    ``chain_breaker`` says that another grant of the same chain turns the
+    breaker on: every writable file entry here must then list its labels
+    too. It changes what is refused, never the rule set or its digest.
 
     Raises:
         KernelRuleError: an entry was refused.
@@ -282,9 +380,11 @@ def compile_scope(scope: Sequence[Any]) -> Dict[str, Any]:
         raise KernelRuleError(
             "kernelScope has %d entries; the most allowed is %d" % (len(scope), MAX_ENTRIES)
         )
+    on = _breaker_on(scope)
     files: Dict[str, Dict[str, Any]] = {}
     nets: Dict[Tuple[str, int], Dict[str, Any]] = {}
     pings: Dict[str, Dict[str, Any]] = {}
+    labels_of: Dict[int, set] = {}
     for i, entry in enumerate(scope):
         if not isinstance(entry, dict):
             raise KernelRuleError("kernelScope entry %d is not an object" % (i + 1))
@@ -293,19 +393,28 @@ def compile_scope(scope: Sequence[Any]) -> Dict[str, Any]:
             raise KernelRuleError("kernelScope entry %d has no kind" % (i + 1))
         single = _single_use(entry, i)
         if kind == KIND_FILE:
-            _only_fields(entry, i, ("kind", "path", "ops", "singleUse"))
+            _only_fields(entry, i, ("kind", "path", "ops", "singleUse", "labels"))
             path = _normalize_path(entry.get("path"), i)
             ops = _file_ops(entry.get("ops"), i)
+            labels = _labels(entry, i)
+            if (on or chain_breaker) and labels is None and OP_WRITE in ops:
+                raise KernelRuleError(
+                    "kernelScope entry %d: with labels in use, an entry that allows write "
+                    "must list its labels (an empty list for none)" % (i + 1)
+                )
             if path in files:
                 rule = files[path]
                 rule["ops"] = sorted(set(rule["ops"]) | set(ops))
                 rule["singleUse"] = rule["singleUse"] or single
             else:
-                files[path] = {"kind": KIND_FILE, "path": path, "ops": ops, "singleUse": single}
+                rule = {"kind": KIND_FILE, "path": path, "ops": ops, "singleUse": single}
+                files[path] = rule
+            labels_of.setdefault(id(rule), set()).update(labels or [])
         elif kind == KIND_CONNECT:
-            _only_fields(entry, i, ("kind", "host", "port", "ops", "singleUse"))
+            _only_fields(entry, i, ("kind", "host", "port", "ops", "singleUse", "labels"))
             host = _normalize_host(entry.get("host"), i)
             port = _port(entry.get("port"), i)
+            labels = _network_labels(_labels(entry, i), host, port, on, chain_breaker, i)
             if "ops" in entry and entry["ops"] != [OP_CONNECT]:
                 raise KernelRuleError(
                     'kernelScope entry %d: a connect entry\'s ops must be ["connect"]' % (i + 1)
@@ -321,16 +430,19 @@ def compile_scope(scope: Sequence[Any]) -> Dict[str, Any]:
                     "ops": [OP_CONNECT],
                     "singleUse": single,
                 }
+            labels_of.setdefault(id(nets[key]), set()).update(labels)
         elif kind == KIND_ICMP:
-            _only_fields(entry, i, ("kind", "host", "ops"))
+            _only_fields(entry, i, ("kind", "host", "ops", "labels"))
             host = _normalize_host(entry.get("host"), i)
+            labels = _network_labels(_labels(entry, i), host, 0, on, chain_breaker, i)
             if "ops" in entry and entry["ops"] != [OP_PING]:
                 raise KernelRuleError(
                     'kernelScope entry %d: an icmp entry\'s ops must be ["ping"]' % (i + 1)
                 )
-            pings.setdefault(
+            rule = pings.setdefault(
                 host, {"kind": KIND_ICMP, "host": host, "ops": [OP_PING], "singleUse": False}
             )
+            labels_of.setdefault(id(rule), set()).update(labels)
         else:
             raise KernelRuleError(
                 'kernelScope entry %d has kind %r; the kinds are "file", "connect" and "icmp"'
@@ -339,6 +451,9 @@ def compile_scope(scope: Sequence[Any]) -> Dict[str, Any]:
     connect_rules = sorted(nets.values(), key=lambda r: (r["host"].encode("utf-8"), r["port"]))
     file_rules = sorted(files.values(), key=lambda r: r["path"].encode("utf-8"))
     icmp_rules = sorted(pings.values(), key=lambda r: r["host"].encode("utf-8"))
+    if on:
+        for rule in connect_rules + file_rules + icmp_rules:
+            rule["labels"] = sorted(labels_of.get(id(rule), set()))
     return {"profile": PROFILE_ID, "rules": connect_rules + file_rules + icmp_rules}
 
 
@@ -361,6 +476,35 @@ def _file_answer(rule_set: Dict[str, Any], path: str) -> Tuple[set, bool]:
             ops |= set(rule["ops"])
             single = single or rule["singleUse"]
     return ops, single
+
+
+def tree_file_labels(rule_sets: Sequence[Dict[str, Any]], path: str) -> List[str]:
+    """The breaker labels that the rule sets of one tree give a file path:
+    the labels of every file rule, at any level, that covers it."""
+    out: set = set()
+    for rule_set in rule_sets:
+        for rule in rule_set["rules"]:
+            if rule["kind"] == KIND_FILE and _covers(rule["path"], path):
+                out.update(rule.get("labels", ()))
+    return sorted(out)
+
+
+def chain_breaker_on(grants: Sequence[Any]) -> bool:
+    """True when any grant of a chain has an entry with a non-empty
+    ``labels`` list (a grant whose scope cannot be read counts as none)."""
+    for grant in grants:
+        try:
+            scope = kernel_scope_of(grant)
+        except KernelRuleError:
+            continue
+        if _breaker_on(scope):
+            return True
+    return False
+
+
+def breaker_on(rule_sets: Sequence[Dict[str, Any]]) -> bool:
+    """True when any rule set of a tree carries labels."""
+    return any("labels" in rule for rule_set in rule_sets for rule in rule_set["rules"])
 
 
 def check_narrower(child: Dict[str, Any], parent: Dict[str, Any]) -> Optional[str]:

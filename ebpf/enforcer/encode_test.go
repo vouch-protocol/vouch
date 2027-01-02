@@ -42,8 +42,9 @@ func TestRowSizesMatchKernelTables(t *testing.T) {
 	check("net_rules", enforcerNetKey{}, enforcerRuleValue{})
 	check("grants", enforcerGrantKey{}, enforcerGrantValue{})
 	check("members", uint64(0), enforcerMember{})
-	if got := binary.Size(enforcerEvent{}); got != 336 {
-		t.Errorf("event: %d bytes, want 336", got)
+	check("breakers", uint64(0), enforcerBreakerSlot{})
+	if got := binary.Size(enforcerEvent{}); got != 344 {
+		t.Errorf("event: %d bytes, want 344", got)
 	}
 }
 

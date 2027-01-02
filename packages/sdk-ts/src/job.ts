@@ -3,9 +3,10 @@
  *
  * You give your agent one prompt. A job card says what the agent, and every
  * helper it makes, is free to do, may do only so many times, and must ask
- * you about first. You sign it once. Every call goes through a guard, which
- * checks it against the card and counts it in one place, so the whole family
- * shares one set of limits.
+ * you about first. You sign it once. Each tool sits behind a guard, which
+ * checks each call against the card and counts it in one place, so the whole
+ * family shares one set of limits. A tool called as a plain function, with no
+ * guard, is not checked: put a guard in front of it.
  *
  * Every rule is the Rust core's (`jobRules` in core-wasm), so TypeScript
  * decides exactly as Python and the other SDKs do: the suggester (no model,

@@ -142,11 +142,11 @@
             "-y"
           ],
           "positional": false,
-          "help": "Non-interactive: ask no questions. The key's lock is kept in the OS vault, else the key is encrypted with VOUCH_KEY_PASSPHRASE; with neither, nothing is saved",
+          "help": "Non-interactive: ask no questions. The key's lock is kept in the OS vault, else the key is encrypted with VOUCH_KEY_PASSPHRASE. With neither, a person at a terminal is asked for a passphrase; a script saves nothing",
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Use it when nobody is at the keyboard: a CI job, a Dockerfile, a setup script. It asks no questions. The key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved."
+          "useWhen": "Use it when nobody is at the keyboard: a CI job, a Dockerfile, a setup script. It asks no questions. The key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved. A person at a terminal is asked for a passphrase instead."
         },
         {
           "name": "--no-passphrase",
@@ -826,11 +826,11 @@
             "--trust"
           ],
           "positional": false,
-          "help": "A trusted starting point for a delegation chain (repeatable). Without it, the ones your policy trusts are used: --policy, VOUCH_POLICY, ./vouch-policy.json, else $VOUCH_DIR/policy.json (which 'vouch trust' writes)",
+          "help": "A trusted starting point for a delegation chain (repeatable): a DID, a domain, or the keys file that vouch whoami --keys > agent.txt makes, which gives a did:key's ML-DSA key too. Without it, the ones your policy trusts are used: --policy, VOUCH_POLICY, ./vouch-policy.json, else $VOUCH_DIR/policy.json (which 'vouch trust' writes)",
           "required": false,
           "repeatable": true,
           "takesValue": true,
-          "useWhen": "Use it when you check a delegated credential and need to say whose grants you accept as the starting point, for example your company's own DID. Repeat it for several. Without it, the roots in your policy are used."
+          "useWhen": "Use it when you check a delegated credential and need to say whose grants you accept as the starting point, for example your company's own DID. Repeat it for several. Without it, the roots in your policy are used. For another agent's did:key, give its keys file (agent.txt, which vouch whoami --keys > agent.txt makes where that agent is): it names the DID and both keys, so no --mldsa-key is needed."
         },
         {
           "name": "--policy FILE",
@@ -862,11 +862,11 @@
             "--mldsa-key"
           ],
           "positional": false,
-          "help": "A signer's ML-DSA public key, to check its post-quantum proof with (repeatable). A did:key names its Ed25519 key alone, so pin the other one here: the signer prints it with vouch whoami --mldsa-key",
+          "help": "A signer's ML-DSA public key, to check its post-quantum proof with (repeatable): DID=KEY, or the keys file that vouch whoami --keys > agent.txt makes. A did:key names its Ed25519 key alone, so pin the other one here",
           "required": false,
           "repeatable": true,
           "takesValue": true,
-          "useWhen": "Use it when a did:key signer's credential carries the post-quantum proof: its DID names the Ed25519 key alone. Repeat it for each signer in a chain. The signer prints KEY with vouch whoami --mldsa-key."
+          "useWhen": "Use it when a did:key signer's credential carries the post-quantum proof: its DID names the Ed25519 key alone. Repeat it for each signer in a chain. Give the keys file the signer makes with vouch whoami --keys > agent.txt, or DID=KEY."
         },
         {
           "name": "--json",
@@ -895,6 +895,11 @@
         {
           "command": "vouch verify credential.json --trust acme.com",
           "says": "Accept a delegation chain only when it starts at acme.com.",
+          "runs": false
+        },
+        {
+          "command": "vouch verify credential.json --trust agent.txt",
+          "says": "Check another agent's did:key credential with the keys file it sent you (vouch whoami --keys > agent.txt).",
           "runs": false
         }
       ]
@@ -1291,7 +1296,7 @@
           "name": "what",
           "flags": [],
           "positional": true,
-          "help": "The agent's DID, the file its grant is in, a job card file, or a job's stop file (a card file writes one for devices that count on their own). With nothing, show the list",
+          "help": "The agent's DID, the file its grant is in, a job card file or a job's id (st_..., as vouch job prints it), or a job's stop file (a card file writes one for devices that count on their own). With nothing, show the list",
           "required": false,
           "repeatable": false,
           "takesValue": true
@@ -2158,11 +2163,11 @@
             "-y"
           ],
           "positional": false,
-          "help": "Non-interactive: ask no questions. The key's lock is kept in the OS vault, else the key is encrypted with VOUCH_KEY_PASSPHRASE; with neither, nothing is saved",
+          "help": "Non-interactive: ask no questions. The key's lock is kept in the OS vault, else the key is encrypted with VOUCH_KEY_PASSPHRASE. With neither, a person at a terminal is asked for a passphrase; a script saves nothing",
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Use it when nobody is at the keyboard: a CI job or a setup script. It asks no questions. The key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved."
+          "useWhen": "Use it when nobody is at the keyboard: a CI job or a setup script. It asks no questions. The key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved. A person at a terminal is asked for a passphrase instead."
         },
         {
           "name": "--no-passphrase",
@@ -2514,11 +2519,11 @@
             "-y"
           ],
           "positional": false,
-          "help": "Non-interactive: ask no questions. A generated agent key's lock is kept in the OS vault, else it is encrypted with VOUCH_KEY_PASSPHRASE; with neither, nothing is saved",
+          "help": "Non-interactive: ask no questions. A generated agent key's lock is kept in the OS vault, else it is encrypted with VOUCH_KEY_PASSPHRASE. With neither, a person at a terminal is asked for a passphrase; a script saves nothing",
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Use it when nobody is at the keyboard, for example a provisioning script. It asks no questions. A newly generated agent key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved."
+          "useWhen": "Use it when nobody is at the keyboard, for example a provisioning script. It asks no questions. A newly generated agent key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved. A person at a terminal is asked for a passphrase instead."
         },
         {
           "name": "--no-passphrase",
@@ -3215,7 +3220,7 @@
     {
       "path": "job",
       "summary": "Give an agent one job card: what it may do freely, so many times, or after asking you",
-      "description": "Give an agent a job card: the limits you write in a file (--limits), or a draft from your prompt's words for you to check. It is shown, signed with your key on Yes, and the agent runs under it. With no prompt, show the jobs on this computer. vouch job approve N says yes to request N. vouch job watch <card file> shows the job's family live, from the vitals service that counts it, with a link to the live page. To stop a job: vouch revoke <its card file>.",
+      "description": "Give an agent a job card: the limits you write in a file (--limits), or a draft from your prompt's words for you to check. It is shown, signed with your key on Yes, and the agent runs under it. With no prompt, show the jobs on this computer. vouch job approve N says yes to request N. vouch job watch <card file> shows the job's family live, from the vitals service that counts it, with a link to the live page. To stop a job: vouch revoke <its id or card file>.",
       "usage": "vouch job [-h] [--limits FILE] [--tools FILE] [--contacts FILE] [--workspace DIR] [--ro PATH] [--rx PATH] [--rw PATH] [--target TARGET] [--job ID] [--export N] [--import FILE] [--file FILE] [--vitals URL] [--once] [--card FILE] [--vitals-did DID] [--unlocked-owner-key] [prompt ...]",
       "group": false,
       "source": "python",
@@ -3295,11 +3300,11 @@
             "--rx"
           ],
           "positional": false,
-          "help": "Extra path the agent may read and run (an interpreter or toolchain)",
+          "help": "Extra path the agent may read and run, such as a toolchain. A Python agent's own Python and virtual environment are added on their own",
           "required": false,
           "repeatable": true,
           "takesValue": true,
-          "useWhen": "Use it on Linux when the agent's interpreter or tools live outside the system folders, such as a virtual environment."
+          "useWhen": "Use it on Linux when the agent needs a toolchain outside the system folders, such as ~/.nvm. A Python agent needs no flag: its Python and its virtual environment are opened for reading and running on their own."
         },
         {
           "name": "--rw PATH",
@@ -3452,8 +3457,8 @@
           "runs": false
         },
         {
-          "command": "vouch revoke ~/.vouch/jobs/st_.../card.json",
-          "says": "Stop a job: every call under its card is refused.",
+          "command": "vouch revoke st_...",
+          "says": "Stop a job by the id vouch job prints: every call under its card is refused.",
           "runs": false
         }
       ]
@@ -3594,7 +3599,7 @@
       "path": "run",
       "summary": "Run an agent inside a file-access fence (vouch run -- python agent.py)",
       "description": "Run a command where the kernel only lets it reach its workspace, the system runtime folders, and the paths listed here. The Vouch Protocol key store always stays outside.",
-      "usage": "vouch run [-h] [--workspace DIR] [--ro PATH] [--rx PATH] [--rw PATH] [--protect PATH] [--drop-env NAME] [--no-system-paths] [--allow-unfenced] [--allow-local-services] [--report FILE] [--plan] [--grant FILE] [--grant-issuer DID] [--grant-any-issuer] [--audit FILE] [--kernel-optional] [--grant-offline] [--allow-privileged-agent] [--grant-without-landlock] [--ebpf-helper CMD] ...",
+      "usage": "vouch run [-h] [--workspace DIR] [--ro PATH] [--rx PATH] [--rw PATH] [--protect PATH] [--drop-env NAME] [--no-system-paths] [--allow-unfenced] [--allow-local-services] [--report FILE] [--plan] [--grant FILE] [--grant-issuer DID] [--grant-any-issuer] [--audit FILE] [--kernel-optional] [--grant-offline] [--allow-privileged-agent] [--grant-without-landlock] [--breaker-start LABELS] [--ebpf-helper CMD] ...",
       "group": false,
       "source": "python",
       "options": [
@@ -3826,6 +3831,19 @@
           "repeatable": false,
           "takesValue": false,
           "useWhen": "Use it with --grant and --allow-unfenced on a kernel without Landlock. Without the BPF security programs, nothing then keeps the agent out of your other processes."
+        },
+        {
+          "name": "--breaker-start LABELS",
+          "flags": [
+            "--breaker-start"
+          ],
+          "positional": false,
+          "help": "With a grant that labels its entries, what the agent's standard streams already give it: a comma list of private_data, untrusted_input and exfiltration, or none (default: worked out from the streams; a socket counts as untrusted_input and exfiltration, a terminal as nothing)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it with a grant whose entries carry breaker labels, when vouch run counts the agent's input and output wrongly. Pass none when a pipe carries nothing that matters, or untrusted_input,exfiltration when a program drives the terminal.",
+          "newIn": "5.1.0"
         },
         {
           "name": "--ebpf-helper CMD",

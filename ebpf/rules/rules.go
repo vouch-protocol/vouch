@@ -12,6 +12,12 @@
 // allows ICMP echo requests (ping) to one host; without one, an agent sends
 // no ICMP at all.
 //
+// Any entry may carry "labels" for the two-of-three breaker: "private_data"
+// (data that must not leak), "untrusted_input" (content the operator does not
+// control) and "exfiltration" (a way to send data out). The kernel counts which
+// of the three an agent's tree has touched in one run and refuses the
+// operation that would add the third.
+//
 // Compile applies a fixed procedure (profile ProfileID) to that list and
 // returns a RuleSet. Canonical writes the rule set in the JSON
 // Canonicalization Scheme (RFC 8785) and Digest hashes those bytes. Anyone who
@@ -32,6 +38,19 @@
 //  4. Each rule's operations are sorted.
 //  5. Rules are sorted by kind, then path bytes, or host bytes then port.
 //  6. The result is written in canonical form, and its SHA-256 is the digest.
+//
+// Labels add four steps, and change nothing for a scope without them:
+//
+//   - The breaker is on when any entry has a non-empty labels list.
+//   - When it is on, a connect or icmp entry without labels gets
+//     ["exfiltration", "untrusted_input"], and a file entry that allows write must say
+//     its labels ([] is allowed).
+//   - A connect or icmp entry for a host name that lists labels must include
+//     "exfiltration" and "untrusted_input": other names can share its addresses. Only an
+//     IP address may have fewer.
+//   - Merged entries take the union of their labels. When the breaker is on,
+//     every rule carries its sorted labels list; when it is off, no rule
+//     carries one, so the rule set and its digest are exactly as before.
 package rules
 
 import (
@@ -64,6 +83,16 @@ const (
 	OpWrite   = "write"
 )
 
+// Breaker labels, in sorted order.
+const (
+	LabelExfiltration   = "exfiltration"
+	LabelPrivateData    = "private_data"
+	LabelUntrustedInput = "untrusted_input"
+)
+
+// Labels lists the breaker's three classes, sorted.
+var Labels = []string{LabelExfiltration, LabelPrivateData, LabelUntrustedInput}
+
 // Limits that are part of the profile.
 const (
 	// MaxPathBytes is the longest path pattern accepted, in bytes. The kernel
@@ -83,12 +112,18 @@ type Rule struct {
 	Port      int    // connect rules
 	Ops       []string
 	SingleUse bool
+	// Labels are the rule's breaker labels, sorted. They are written out
+	// only when the rule set's Breaker is true.
+	Labels []string
 }
 
 // RuleSet is the compiled kernel scope of one grant.
 type RuleSet struct {
 	Profile string
 	Rules   []Rule
+	// Breaker is true when some entry carried labels. Then every rule
+	// carries its labels list, empty or not.
+	Breaker bool
 }
 
 // Error is a refusal with a plain reason.
@@ -145,9 +180,26 @@ func CompileGrant(grantJSON []byte) (RuleSet, error) {
 	return Compile(scope)
 }
 
+// CompileGrantIn is CompileGrant for a grant of a chain whose breaker is
+// on (chainBreaker, see CompileIn).
+func CompileGrantIn(grantJSON []byte, chainBreaker bool) (RuleSet, error) {
+	scope, err := ScopeOf(grantJSON)
+	if err != nil {
+		return RuleSet{}, err
+	}
+	return CompileIn(scope, chainBreaker)
+}
+
 // Compile turns a kernel scope list (decoded with json.Decoder.UseNumber, or
 // built from Go values) into a rule set.
 func Compile(scope []any) (RuleSet, error) {
+	return CompileIn(scope, false)
+}
+
+// CompileIn is Compile with chainBreaker: another grant of the same chain
+// turns the breaker on, so every writable file entry here must list its
+// labels too. It changes what is refused, never the rule set or its digest.
+func CompileIn(scope []any, chainBreaker bool) (RuleSet, error) {
 	if len(scope) > MaxEntries {
 		return RuleSet{}, refuse("kernelScope has %d entries; the most allowed is %d", len(scope), MaxEntries)
 	}
@@ -159,6 +211,7 @@ func Compile(scope []any) (RuleSet, error) {
 	files := map[fileKey]*Rule{}
 	nets := map[netKey]*Rule{}
 	pings := map[string]*Rule{}
+	on := breakerOn(scope)
 	for i, raw := range scope {
 		entry, ok := raw.(map[string]any)
 		if !ok {
@@ -174,7 +227,7 @@ func Compile(scope []any) (RuleSet, error) {
 		}
 		switch kind {
 		case KindFile:
-			if err := onlyFields(entry, i, "kind", "path", "ops", "singleUse"); err != nil {
+			if err := onlyFields(entry, i, "kind", "path", "ops", "singleUse", "labels"); err != nil {
 				return RuleSet{}, err
 			}
 			path, err := normalizePath(entry["path"], i)
@@ -185,15 +238,23 @@ func Compile(scope []any) (RuleSet, error) {
 			if err != nil {
 				return RuleSet{}, err
 			}
+			labels, given, err := labelsOf(entry, i)
+			if err != nil {
+				return RuleSet{}, err
+			}
+			if (on || chainBreaker) && !given && contains(ops, OpWrite) {
+				return RuleSet{}, refuse("kernelScope entry %d: with labels in use, an entry that allows write must list its labels (an empty list for none)", i+1)
+			}
 			key := fileKey{path}
 			if r, seen := files[key]; seen {
 				r.Ops = union(r.Ops, ops)
 				r.SingleUse = r.SingleUse || single
+				r.Labels = union(r.Labels, labels)
 			} else {
-				files[key] = &Rule{Kind: KindFile, Path: path, Ops: ops, SingleUse: single}
+				files[key] = &Rule{Kind: KindFile, Path: path, Ops: ops, SingleUse: single, Labels: union(nil, labels)}
 			}
 		case KindConnect:
-			if err := onlyFields(entry, i, "kind", "host", "port", "ops", "singleUse"); err != nil {
+			if err := onlyFields(entry, i, "kind", "host", "port", "ops", "singleUse", "labels"); err != nil {
 				return RuleSet{}, err
 			}
 			host, err := normalizeHost(entry["host"], i)
@@ -201,6 +262,10 @@ func Compile(scope []any) (RuleSet, error) {
 				return RuleSet{}, err
 			}
 			port, err := portOf(entry["port"], i)
+			if err != nil {
+				return RuleSet{}, err
+			}
+			labels, err := networkLabels(entry, host, port, on, chainBreaker, i)
 			if err != nil {
 				return RuleSet{}, err
 			}
@@ -213,14 +278,19 @@ func Compile(scope []any) (RuleSet, error) {
 			key := netKey{host, port}
 			if r, seen := nets[key]; seen {
 				r.SingleUse = r.SingleUse || single
+				r.Labels = union(r.Labels, labels)
 			} else {
-				nets[key] = &Rule{Kind: KindConnect, Host: host, Port: port, Ops: []string{OpConnect}, SingleUse: single}
+				nets[key] = &Rule{Kind: KindConnect, Host: host, Port: port, Ops: []string{OpConnect}, SingleUse: single, Labels: union(nil, labels)}
 			}
 		case KindICMP:
-			if err := onlyFields(entry, i, "kind", "host", "ops"); err != nil {
+			if err := onlyFields(entry, i, "kind", "host", "ops", "labels"); err != nil {
 				return RuleSet{}, err
 			}
 			host, err := normalizeHost(entry["host"], i)
+			if err != nil {
+				return RuleSet{}, err
+			}
+			labels, err := networkLabels(entry, host, 0, on, chainBreaker, i)
 			if err != nil {
 				return RuleSet{}, err
 			}
@@ -230,14 +300,16 @@ func Compile(scope []any) (RuleSet, error) {
 					return RuleSet{}, refuse("kernelScope entry %d: an icmp entry's ops must be [\"ping\"]", i+1)
 				}
 			}
-			if _, seen := pings[host]; !seen {
-				pings[host] = &Rule{Kind: KindICMP, Host: host, Ops: []string{OpPing}}
+			if r, seen := pings[host]; seen {
+				r.Labels = union(r.Labels, labels)
+			} else {
+				pings[host] = &Rule{Kind: KindICMP, Host: host, Ops: []string{OpPing}, Labels: union(nil, labels)}
 			}
 		default:
 			return RuleSet{}, refuse("kernelScope entry %d has kind %q; the kinds are \"file\", \"connect\" and \"icmp\"", i+1, kind)
 		}
 	}
-	set := RuleSet{Profile: ProfileID}
+	set := RuleSet{Profile: ProfileID, Breaker: on}
 	for _, r := range nets {
 		set.Rules = append(set.Rules, *r)
 	}
@@ -284,6 +356,86 @@ func onlyFields(entry map[string]any, i int, allowed ...string) error {
 		}
 	}
 	return nil
+}
+
+// BreakerOn reports whether any entry of a kernel scope has a non-empty
+// labels list.
+func BreakerOn(scope []any) bool {
+	return breakerOn(scope)
+}
+
+// breakerOn reports whether any entry has a non-empty labels list.
+func breakerOn(scope []any) bool {
+	for _, raw := range scope {
+		entry, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		if list, ok := entry["labels"].([]any); ok && len(list) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// labelsOf returns an entry's labels, sorted, and whether it has the field.
+func labelsOf(entry map[string]any, i int) ([]string, bool, error) {
+	raw, present := entry["labels"]
+	if !present {
+		return nil, false, nil
+	}
+	list, ok := raw.([]any)
+	if !ok {
+		return nil, true, refuse("kernelScope entry %d: labels must be a list", i+1)
+	}
+	var out []string
+	for _, item := range list {
+		l, ok := item.(string)
+		if !ok || !contains(Labels, l) {
+			return nil, true, refuse("kernelScope entry %d: labels are \"private_data\", \"untrusted_input\" and \"exfiltration\"", i+1)
+		}
+		out = union(out, []string{l})
+	}
+	return out, true, nil
+}
+
+// dnsPort is name lookups: a connect entry for it always keeps the network
+// labels.
+const dnsPort = 53
+
+// networkLabels returns a connect or icmp entry's labels: its own, or
+// exfiltration and untrusted_input when the breaker is on and it lists none.
+func networkLabels(entry map[string]any, host string, port int, on, chain bool, i int) ([]string, error) {
+	labels, given, err := labelsOf(entry, i)
+	if err != nil {
+		return nil, err
+	}
+	if !given {
+		if on {
+			return []string{LabelExfiltration, LabelUntrustedInput}, nil
+		}
+		return nil, nil
+	}
+	// With the breaker off in the whole chain, empty lists change nothing.
+	if !on && !chain {
+		return labels, nil
+	}
+	if _, err := netip.ParseAddr(host); err != nil && !(contains(labels, LabelExfiltration) && contains(labels, LabelUntrustedInput)) {
+		return nil, refuse("kernelScope entry %d: labels for the host name %q must include \"exfiltration\" and \"untrusted_input\", because other names can share its addresses; use an IP address for fewer", i+1, host)
+	}
+	if port == dnsPort && !(contains(labels, LabelExfiltration) && contains(labels, LabelUntrustedInput)) {
+		return nil, refuse("kernelScope entry %d: labels for port 53 must include \"exfiltration\" and \"untrusted_input\", because name lookups carry data out and bring answers in", i+1)
+	}
+	return labels, nil
+}
+
+func contains(list []string, x string) bool {
+	for _, y := range list {
+		if y == x {
+			return true
+		}
+	}
+	return false
 }
 
 func singleUse(entry map[string]any, i int) (bool, error) {

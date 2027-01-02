@@ -873,6 +873,30 @@ It uses a small helper program, \`vouch-ebpf\`, and needs administrator rights t
         helpLinks: [{ label: 'Kernel enforcement from a grant', href: '/help/#fenced-run' }],
       },
       {
+        q: 'Can the kernel stop an agent that holds private data, untrusted input and a way out all at once?',
+        a: `Yes, with labels in the grant you give \`vouch run --grant\`. Each entry can say what it is: \`private_data\` (data that must not leak), \`untrusted_input\` (content you do not control) or \`exfiltration\` (a way to send data out). These are the same three names \`vouch trifecta\` uses.
+
+\`\`\`json
+[
+  {"kind": "file", "path": "/srv/customers", "ops": ["read"], "labels": ["private_data"]},
+  {"kind": "file", "path": "/srv/work", "ops": ["read", "write"], "labels": []},
+  {"kind": "connect", "host": "api.example.com", "port": 443}
+]
+\`\`\`
+
+The kernel counts which of the three the agent and its sub-agents have touched in one run. Any two pass. The step that would add the third is refused, in any order, and the count can't be reset during the run. Here, once the agent has read the customer files, a connection to api.example.com is refused, because a host name always counts as \`exfiltration\` and \`untrusted_input\`. \`vouch run\` then tells you which label was refused and what to change.
+
+A few rules keep the count honest:
+
+- Once any entry has labels, every entry that allows write must list its labels too. Write \`[]\` for none.
+- A host name, and port 53 for name lookups, always keep \`exfiltration\` and \`untrusted_input\`.
+- No link may be made in a labeled place. No link, folder or file with a second name (a hard link) may be moved into or within one, so copy it in instead. A labeled folder that already holds a file with a second name is refused before the agent starts, and the message gives the command that fixes it.
+- The agent's input and output count from the start: a terminal counts as nothing, a pipe or socket counts. \`--breaker-start\` says what they carry.
+
+File labels need BPF LSM in the kernel. Without it \`vouch run\` refuses to start, or runs with the count off under \`--kernel-optional\`. A grant without labels works exactly as before.`,
+        helpLinks: [{ label: 'Kernel enforcement from a grant', href: '/help/#fenced-run' }],
+      },
+      {
         q: 'Can someone who copies my agent\'s key file work under its job card?',
         a: `Not when the card is counted at your vitals service. Name it in the card: \`countedAt: {"vitals": "<its DID>"}\`. If the service also has a post-quantum key, the card can name that too, in \`vitalsKeys\` beside it (new in 5.1.0).
 
@@ -1519,11 +1543,21 @@ All 100 share one set of limits from your job card, so 100 helpers can't do more
       },
       {
         q: 'Do they share one limit?',
-        a: `Yes. Every call by the agent and any helper counts against the limits on the job card you approved.
+        a: `Yes. Every call by the agent and any helper that goes through a guard counts against the limits on the job card you approved.
 
 "20 different customers" means 20 for the whole family, never 20 each. Looking up the same customer twice uses one slot.`,
         helpLinks: [{ label: 'Try it: one limit for the whole family', href: '/demos/job-card/' }],
         meta: 'Specification 9.2.1. New in 5.0.0.',
+      },
+      {
+        q: 'My agent called its own tools past the card and nothing was refused. Why?',
+        a: `The card is checked by a guard, a small check in front of each tool. A tool your agent calls as a plain Python function, with no guard in front, is never checked or counted.
+
+Give each tool a guard. Wrap the tools with \`sign_tools(tools, guard=guard)\`, or call tools on a server that has a guard. Then a call past the card is refused before the tool runs.
+
+When the agent stops, \`vouch job\` tells you what the guards checked. If no call reached a guard, it says so: the card checked nothing.`,
+        helpLinks: [{ label: 'Job cards', href: '/help/#job-cards' }],
+        meta: 'Specification 9.2.1. The message when no call reached a guard is new in 5.1.1.',
       },
       {
         q: 'My agent works all night. How does it stay trusted, and how do I stop it?',
@@ -1531,7 +1565,7 @@ All 100 share one set of limits from your job card, so 100 helpers can't do more
 
 Its heartbeat shows it is alive and still allowed. It does not show the agent is behaving. Guards decide that, one call at a time, against the job card.
 
-To stop it in the middle, run \`vouch revoke\` with the card's file, and every call under the card is refused from then on. Work done before the stop stays done.`,
+To stop it in the middle, run \`vouch revoke\` with the card's file, or \`vouch revoke st_...\` with the id \`vouch job\` printed, and every call under the card is refused from then on. Work done before the stop stays done.`,
         helpLinks: [
           { label: 'Long sessions, explained', href: '/concepts/long-sessions/' },
           { label: 'Stopping an agent', href: '/help/#stop-an-agent' },
@@ -1541,10 +1575,10 @@ To stop it in the middle, run \`vouch revoke\` with the card's file, and every c
         q: 'Can I stop them all?',
         a: `Yes, at a server. Revoke the lead, and every helper under it is refused there at once. Other servers see it within about 5 minutes.
 
-To stop a whole job, revoke its card:
+To stop a whole job, revoke it by the id \`vouch job\` prints (or by its card file):
 
 \`\`\`bash
-vouch revoke ~/.vouch/jobs/<job>/card.json
+vouch revoke st_...
 \`\`\`
 
 Every call under that card is then refused on this computer. Work done before the stop stays done.`,
@@ -2576,7 +2610,7 @@ A did:key carries its own key, so anyone can make one in a second. A verifier gi
 
 So say which issuer you trust, and give both of its public keys, because the credential carries two signatures. Pass \`public_key=\` and \`mldsa_public_key=\` to \`vouch.verify\`, or pin both in a policy that names the issuer.
 
-On the command line, \`vouch verify\` accepts your own saved identities. For any other did:key, pass \`--key\` and \`--mldsa-key DID=KEY\`.`,
+On the command line, \`vouch verify\` accepts your own saved identities. For any other did:key, ask its owner for a keys file, made with \`vouch whoami --keys > agent.txt\`, and run \`vouch verify credential.json --trust agent.txt\`.`,
         helpLinks: [{ label: 'Verifying a credential', href: '/help/#quickstart-python' }],
       },
       {

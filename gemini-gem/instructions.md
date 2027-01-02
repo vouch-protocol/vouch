@@ -134,7 +134,7 @@ a `vouch-core` build for the Pico and ESP32-C3. Gemini Robotics-ER 2 tool calls 
 
 One line each:
 - SPIFFE: `vouch.identity.spiffe` binds an agent DID to its SPIFFE ID (in all eight SDK languages). MCP and HTTP guards can read it from the TLS client certificate.
-- Kernel enforcement: `vouch run --grant FILE --grant-issuer DID` has the Linux kernel hold an agent to the files, connections and pings its signed grant lists.
+- Kernel enforcement: `vouch run --grant FILE --grant-issuer DID` has the Linux kernel hold an agent to the files, connections and pings its signed grant lists. With the labels `private_data`, `untrusted_input` and `exfiltration` on its entries, the agent may hold any two in one run, and the step that would add the third is refused.
 - OpenTelemetry: `vouch.telemetry.enable()` / `enableTelemetry(tracer)`.
 - History: `vouch history <did>` shows one agent's checked timeline.
 - Heartbeats: `agent.heartbeat(to=vitals.did)` and `Vitals(identity).check(...)`, with `agent.start_heartbeats(...)` on a timer, in all eight SDK languages (named in each language's style).

@@ -34,6 +34,12 @@ its standard input and output:
    A helper that ends without confirming that it ended the tree leaves the
    run recorded as not enforced, and the launcher ends what is left.
 
+When any grant labels its entries (private_data, untrusted_input, exfiltration), the helper
+also runs the two-of-three breaker over the whole tree: any two of the three
+pass, and the operation that would add the third is refused. The agent's
+standard streams are open before its first instruction, so the launcher
+tells the helper what they already give it (see :func:`stdio_labels`).
+
 Every decision the kernel makes can be written to an audit file, one JSON
 line per decision. If writing it fails (a full disk, say), the launcher goes
 on reading the helper and the report says the audit file is incomplete.
@@ -47,6 +53,7 @@ import queue
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import tempfile
 import threading
@@ -55,10 +62,16 @@ from dataclasses import dataclass, field
 from typing import IO, Any, Dict, List, Optional, Sequence
 
 from vouch.tools.kernel_rules import (
+    LABELS,
+    LABEL_EXFILTRATION,
+    LABEL_UNTRUSTED_INPUT,
     KernelRuleError,
+    breaker_on,
+    chain_breaker_on,
     check_narrower,
     compile_grant,
     rule_set_digest,
+    tree_file_labels,
 )
 
 __all__ = [
@@ -69,6 +82,7 @@ __all__ = [
     "find_helper",
     "load_grant_file",
     "plan_kernel",
+    "stdio_labels",
 ]
 
 #: Environment variable naming the helper command, for example
@@ -112,10 +126,14 @@ class KernelPlan:
     issuers: List[str]
     status_checked: bool = True
     issuer_pinned: bool = False
+    breaker_start: Optional[List[str]] = None
+    #: True when any grant labels its entries, so the two-of-three breaker
+    #: runs over the agent's tree.
+    breaker: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         """The plan as a JSON-ready report."""
-        return {
+        out = {
             "statusChecked": self.status_checked,
             "issuerPinned": self.issuer_pinned,
             "profile": self.rule_sets[0]["profile"] if self.rule_sets else None,
@@ -124,6 +142,11 @@ class KernelPlan:
                 for issuer, digest, rule_set in zip(self.issuers, self.digests, self.rule_sets)
             ],
         }
+        if self.breaker:
+            out["breaker"] = True
+            if self.breaker_start is not None:
+                out["breakerStart"] = list(self.breaker_start)
+        return out
 
 
 def load_grant_file(path: str) -> List[Dict[str, Any]]:
@@ -154,6 +177,7 @@ def plan_kernel(
     public_key: Optional[Any] = None,
     check_status: bool = True,
     status_fetch: Optional[Any] = None,
+    breaker_start: Optional[Sequence[str]] = None,
 ) -> KernelPlan:
     """Check a grant chain and compile its kernel rules.
 
@@ -179,6 +203,10 @@ def plan_kernel(
             says the status was not checked.
         status_fetch: Optional ``url -> status list credential`` used in
             place of the built-in fetch (a local copy, for example).
+        breaker_start: For grants with breaker labels, the labels the
+            agent holds before it starts. None works them out from the
+            launcher's standard streams when the helper starts
+            (:func:`stdio_labels`).
 
     Raises:
         KernelRefusedError: A grant or its rules were refused.
@@ -230,9 +258,10 @@ def plan_kernel(
             raise KernelRefusedError("grant %d is not bound to the grant before it" % (i + 1))
 
     rule_sets: List[Dict[str, Any]] = []
+    chain_on = chain_breaker_on(grants)
     for i, grant in enumerate(grants):
         try:
-            rule_set = compile_grant(grant)
+            rule_set = compile_grant(grant, chain_breaker=chain_on)
         except KernelRuleError as exc:
             raise KernelRefusedError("grant %d: %s" % (i + 1, exc))
         if rule_sets:
@@ -242,6 +271,19 @@ def plan_kernel(
                     "grant %d allows more than grant %d: %s" % (i + 1, i, problem)
                 )
         rule_sets.append(rule_set)
+    start: Optional[List[str]] = None
+    breaker = breaker_on(rule_sets)
+    if breaker:
+        if breaker_start is not None:
+            start = sorted(set(breaker_start))
+            for label in start:
+                if label not in LABELS:
+                    raise KernelRefusedError(
+                        "%r is not a breaker label (the labels are private_data, untrusted_input "
+                        "and exfiltration)" % label
+                    )
+            if len(start) == len(LABELS):
+                raise KernelRefusedError("the breaker cannot start with all three labels")
     return KernelPlan(
         grants=grants,
         rule_sets=rule_sets,
@@ -249,7 +291,67 @@ def plan_kernel(
         issuers=issuers,
         status_checked=check_status and verify_signatures,
         issuer_pinned=trusted_issuer is not None and verify_signatures,
+        breaker_start=start,
+        breaker=breaker,
     )
+
+
+def _is_null_device(st: os.stat_result) -> bool:
+    try:
+        null = os.stat(os.devnull)
+    except OSError:
+        return False
+    return stat.S_ISCHR(st.st_mode) and st.st_rdev == null.st_rdev
+
+
+def stdio_labels(rule_sets: Sequence[Dict[str, Any]], fds: Sequence[int] = (0, 1, 2)) -> List[str]:
+    """The breaker labels the launcher's standard streams give the agent.
+
+    The agent's streams are open before its first instruction, so no kernel
+    check sees what passes through them. Each one counts:
+
+    - a terminal, or /dev/null: nothing (the operator's own screen and
+      keyboard);
+    - a socket: ``untrusted_input`` and ``exfiltration`` (another party, both ways);
+    - anything else (a pipe, a file, a device): ``untrusted_input`` if the agent
+      can read it, ``exfiltration`` if it can write it, plus, for a file, the
+      labels its path has under the rule sets;
+    - a closed descriptor: nothing.
+    """
+    import fcntl
+
+    out: set = set()
+    for fd in fds:
+        try:
+            st = os.fstat(fd)
+        except OSError:
+            continue
+        if stat.S_ISSOCK(st.st_mode):
+            out.update((LABEL_UNTRUSTED_INPUT, LABEL_EXFILTRATION))
+            continue
+        if _is_null_device(st):
+            continue
+        try:
+            if os.isatty(fd):
+                continue
+        except OSError:
+            pass
+        try:
+            mode = fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_ACCMODE
+        except OSError:
+            mode = os.O_RDWR
+        if mode in (os.O_RDONLY, os.O_RDWR):
+            out.add(LABEL_UNTRUSTED_INPUT)
+        if mode in (os.O_WRONLY, os.O_RDWR):
+            out.add(LABEL_EXFILTRATION)
+        if stat.S_ISREG(st.st_mode):
+            try:
+                path = os.readlink("/proc/self/fd/%d" % fd)
+            except OSError:
+                path = ""
+            if path.startswith("/"):
+                out.update(tree_file_labels(rule_sets, path))
+    return sorted(out)
 
 
 def find_helper(explicit: Optional[str] = None) -> Optional[List[str]]:
@@ -326,6 +428,7 @@ class KernelSession:
     _lost_reason: str = ""
     _unconfirmed: bool = False
     _audit_error: Optional[str] = None
+    _first_trip: Optional[Dict[str, Any]] = None
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
     @property
@@ -350,6 +453,12 @@ class KernelSession:
         return self._unconfirmed
 
     @property
+    def first_trip(self) -> Optional[Dict[str, Any]]:
+        """The breaker part (``before``, ``refused``) of the first operation
+        the two-of-three breaker refused, or None."""
+        return self._first_trip
+
+    @property
     def audit_error(self) -> Optional[str]:
         """Why writing the audit file failed, or None while it is complete."""
         return self._audit_error
@@ -371,6 +480,17 @@ class KernelSession:
         Raises:
             KernelRefusedError: The helper refused the grants or digests.
         """
+        start: Optional[List[str]] = None
+        if plan.breaker:
+            start = plan.breaker_start
+            if start is None:
+                start = stdio_labels(plan.rule_sets)
+            if len(start) == len(LABELS):
+                raise KernelRefusedError(
+                    "the agent's standard streams already give it all three of private "
+                    "data, untrusted content and a way out (%s); pass --breaker-start to "
+                    "say what they carry" % ", ".join(start)
+                )
         if not helper:
             return cls(status="off", reason="the vouch-ebpf helper is not installed")
         errors = tempfile.TemporaryFile()
@@ -390,7 +510,13 @@ class KernelSession:
             errors.close()
             return cls(status="off", reason="the vouch-ebpf helper could not start: %s" % exc)
         session = cls(status="starting", _proc=proc, _audit=audit, _errors=errors)
-        request = {"launcher": os.getpid(), "grants": plan.grants, "digests": plan.digests}
+        request: Dict[str, Any] = {
+            "launcher": os.getpid(),
+            "grants": plan.grants,
+            "digests": plan.digests,
+        }
+        if start is not None:
+            request["breakerStart"] = start
         try:
             session._send(request)
         except OSError:
@@ -459,7 +585,15 @@ class KernelSession:
                 if not isinstance(message, dict):
                     continue
                 if "event" in message:
-                    self._write_audit(message["event"])
+                    event = message["event"]
+                    change = event.get("breaker") if isinstance(event, dict) else None
+                    if (
+                        self._first_trip is None
+                        and isinstance(change, dict)
+                        and change.get("refused")
+                    ):
+                        self._first_trip = change
+                    self._write_audit(event)
                     continue
                 self._replies.put(message)
         except Exception as exc:  # any failure here ends enforcement, below
@@ -722,4 +856,12 @@ class KernelSession:
             out["limits"] = self.ready["limits"]
         if self.done.get("stats") is not None:
             out["stats"] = self.done["stats"]
+        if self.ready.get("breaker") == "on":
+            # Without the helper's last word, the start is all that is
+            # known: the state and the trips are not.
+            out["breaker"] = self.done.get("breaker") or {
+                "state": None,
+                "start": self.ready.get("breakerStart"),
+                "trips": None,
+            }
         return out

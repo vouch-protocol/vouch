@@ -216,7 +216,7 @@ func egressStep(s step) error {
 	case "treesignals":
 		return treeSignals()
 	}
-	return fmt.Errorf("unknown step %q", s.Op)
+	return breakerStep(s)
 }
 
 // treeSignals starts a child, which is in the agent's tree, and signals and
