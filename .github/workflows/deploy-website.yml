@@ -9,10 +9,23 @@ name: Deploy Website
 # not start it again: docs/** is not in the paths filter, and the commit
 # message carries [skip ci], so no other workflow runs on it either. The push
 # is made with the main deploy key (see .github/scripts/main-push-key.sh).
+#
+# Pull requests that touch the same paths build the site and deploy nothing:
+# only the build job runs, with a read-only token and no secrets, so a break is
+# caught before it reaches main. The two paths lists below must stay the same.
 
 on:
   push:
     branches: [main]
+    paths:
+      - 'website/**'
+      - '.github/workflows/deploy-website.yml'
+      - 'funding.json'
+      - 'vouch/**'
+      - 'packages/sdk-ts/src/**'
+      - 'packages/sdk-ts/typedoc.json'
+      - 'scripts/reference/**'
+  pull_request:
     paths:
       - 'website/**'
       - '.github/workflows/deploy-website.yml'
@@ -28,9 +41,10 @@ permissions:
   contents: read
 
 # If a new push comes in while one is running, cancel the in-flight job
-# so the latest version is the one that ships.
+# so the latest version is the one that ships. Runs are grouped by branch, so
+# a pull request build or a manual run on another branch never cancels a deploy.
 concurrency:
-  group: deploy-website
+  group: deploy-website-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -132,6 +146,8 @@ jobs:
   # The main-push environment holds the deploy key and only main may use it.
   # This job runs no Python and no third-party action before the push.
   deploy:
+    # Never on a pull request: this job holds the deploy key and pushes.
+    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     environment: main-push

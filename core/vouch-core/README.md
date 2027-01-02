@@ -937,7 +937,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 use serde_json::{json, Value};
 use vouch_core::authority_state::{self, BuildAuthorityStateOptions};
 use vouch_core::keys::Ed25519KeyPair;
-use vouch_core::record_proof::ProofRule;
+use vouch_core::record_proof::{ProofRule, SecondProof};
 use vouch_core::{lineage, live_pass, reasoning, time};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -980,14 +980,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "../../test-vectors/trust-wrappers/vector.json")?)?;
     let case = &vectors["livePass"]["cases"][0];
     let at = time::parse_protocol_time_ns(case["now"].as_str().unwrap_or_default())? / 1000;
-    let live = live_pass::verify_live_pass(&case["livePass"], Some(&case["key"]), at, 30, false, None)?;
+    // It was made with 5.0.0, so it has one signature. A newer one has two: use
+    // SecondProof::Required, and give both keys as {"ed25519": .., "mldsa": ..}.
+    let live = live_pass::verify_live_pass_with(&case["livePass"], Some(&case["key"]),
+        SecondProof::Skipped, at, 30, false, None)?;
     assert_eq!(live, Ok(()));
 
     // Proof that one key signed two different versions of a session.
     let vectors: Value = serde_json::from_str(&std::fs::read_to_string(
         "../../test-vectors/heartbeat-equivocation/vector.json")?)?;
     let public_key = vectors["ed25519"]["public_key_b64"].as_str().unwrap_or_default();
-    let verdict = lineage::verify_equivocation_proof_text_key(&vectors["cases"][0]["proof"], public_key);
+    let verdict = lineage::verify_equivocation_proof_text_key_with(
+        &vectors["cases"][0]["proof"], public_key, SecondProof::Skipped.with_key(None));
     assert!(verdict.valid, "{}", verdict.reason);
     Ok(())
 }

@@ -1110,6 +1110,7 @@ class Swarm:
             session_id, seed, session_key_ = copy._job_seed[0], copy._job_seed[1], copy._job_seed[2]
             request = rule(
                 "job.passRequestBuild",
+                postQuantum=False,
                 agent=key.did,
                 agentSeed=key._signer._raw_priv.private_bytes_raw().hex(),
                 sessionId=session_id,
@@ -1173,6 +1174,7 @@ class Swarm:
             with signers_on(self.clock):
                 report = rule(
                     "job.reportBuild",
+                    postQuantum=False,
                     kind="guard",
                     by=by.did,
                     seed=by._signer._raw_priv.private_bytes_raw().hex(),

@@ -42,16 +42,29 @@ internal sealed class TryReporter
     private readonly HashSet<string> _sent = new(StringComparer.Ordinal);
     private readonly Queue<string> _sentOrder = new();
     private readonly BlockingCollection<Send> _waiting = new(MaxWaiting);
+    private readonly bool _postQuantum;
+    private readonly JsonObject _pins;
     private Thread? _worker;
     private int _done;
 
-    /// <summary><paramref name="clock"/> dates each report: the guard passes its own clock.</summary>
-    internal TryReporter(AgentIdentity identity, IJobStore? store, Action<string> log, Func<DateTimeOffset> clock)
+    /// <summary>
+    /// <paramref name="clock"/> dates each report: the guard passes its own clock. <paramref name="postQuantum"/>
+    /// false signs each report with the Ed25519 key alone. <paramref name="pins"/> is the policy's trust.keys.
+    /// </summary>
+    internal TryReporter(AgentIdentity identity, IJobStore? store, Action<string> log, Func<DateTimeOffset> clock,
+        bool postQuantum = true, JsonObject? pins = null)
     {
         if (!identity.HoldsKey || !identity.Did.StartsWith("did:key:", StringComparison.Ordinal))
             throw new PolicyException("a guard's identity is a did:key with an Ed25519 key it holds");
         _store = store as VitalsJobStore
             ?? throw new PolicyException("a guard with an identity reports to a vitals service: give it a VitalsJobStore (JobStore)");
+        // Said now: a report that cannot be signed would never be sent.
+        if (postQuantum && identity.MldsaSecretKeyB64 is null)
+            throw new PolicyException("a guard signs its reports with both signatures, and " + identity.Did
+                + " holds no ML-DSA key. Add one: vouch init --add-post-quantum-key, or set \"signing\": {\"hybrid\": false} "
+                + "in the policy to sign with the Ed25519 key alone");
+        _postQuantum = postQuantum;
+        _pins = pins ?? new JsonObject();
         _identity = identity;
         _log = log;
         _clock = clock;
@@ -71,7 +84,7 @@ internal sealed class TryReporter
                 ["credential"] = JsonNode.Parse(credential), ["arguments"] = arguments.DeepClone(),
             };
             if (ObjectOf(livePass) is JsonObject pass) ask["livePass"] = pass;
-            if (ObjectOf(sessionProof) is JsonObject proof) ask["sessionProof"] = proof;
+            if (ProofOf(sessionProof) is JsonNode proof) ask["sessionProof"] = proof;
             if (Job.Ask(ask)["try"] is not JsonObject found) return;
             if (found["job"]?.GetValue<string>() is not string job || found["member"]?.GetValue<string>() is not string member
                 || found["mark"]?.GetValue<string>() is not string mark || found["card"] is not JsonObject card
@@ -126,6 +139,21 @@ internal sealed class TryReporter
         }
     }
 
+    // A session proof: one proof, or the list of two.
+    private static JsonNode? ProofOf(string? json)
+    {
+        if (string.IsNullOrEmpty(json)) return null;
+        try
+        {
+            JsonNode? read = JsonNode.Parse(json);
+            return read is JsonObject or JsonArray ? read : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
     private void Run()
     {
         foreach (Send next in _waiting.GetConsumingEnumerable())
@@ -153,11 +181,24 @@ internal sealed class TryReporter
         {
             var tried = new JsonArray(batch.Select(t => (JsonNode)t.Attempt.DeepClone()).ToArray());
             string seed = _identity.OwnerSeedHex();
-            JsonObject made = Job.Ask("job.reportBuild",
-                ("kind", "guard"), ("by", _identity.Did), ("seed", seed), ("job", next.Key.Job),
-                ("member", next.Key.Member), ("tries", tried), ("now", Job.Time(_clock())));
+            var ask = new JsonObject
+            {
+                ["fn"] = "job.reportBuild", ["kind"] = "guard", ["by"] = _identity.Did, ["seed"] = seed,
+                ["job"] = next.Key.Job, ["member"] = next.Key.Member, ["tries"] = tried, ["now"] = Job.Time(_clock()),
+            };
+            if (_postQuantum)
+            {
+                ask["mldsaSecretKey"] = _identity.MldsaSecretKeyB64;
+                ask["mldsaPublicKey"] = _identity.MldsaPublicKeyB64;
+            }
+            else
+            {
+                ask["postQuantum"] = false;
+            }
+            JsonObject made = Job.Ask(ask);
             if (made["report"] is not JsonObject report) throw new VouchException("the core built no report");
-            _store.Report(report.ToJsonString(TrustNative.Writing), next.Card.ToJsonString(TrustNative.Writing));
+            ((VitalsJobStore)KeyedStore.For(_store, _pins, next.Card, checkedCard: false))
+                .Report(report.ToJsonString(TrustNative.Writing), next.Card.ToJsonString(TrustNative.Writing));
         }
         catch (Exception e)
         {
@@ -183,5 +224,44 @@ internal sealed class TryReporter
             while (_sentOrder.Count > MaxKept * MaxTries) _sent.Remove(_sentOrder.Dequeue());
         }
         Interlocked.Increment(ref _done);
+    }
+}
+
+/// <summary>The ML-DSA key of a vitals store that was given none.</summary>
+internal static class KeyedStore
+{
+    /// <summary>The first grant of the credential's chain, or the credential itself: where a call under a job card has its card.</summary>
+    internal static JsonObject FirstGrant(JsonObject credential)
+        => credential["credentialSubject"] is JsonObject subject && subject["delegationChain"] is JsonArray chain && chain.Count > 0
+            && chain[0] is JsonObject link && link["parentCredential"] is JsonObject card
+            ? card
+            : credential;
+
+    /// <summary>
+    /// <paramref name="store"/>, with the ML-DSA key of its vitals service: the one the policy pins (<paramref name="pins"/>
+    /// is its trust.keys), else the one <paramref name="card"/> names when the policy pins the ML-DSA key of the card's owner.
+    /// <paramref name="checkedCard"/> is false for a card whose signatures nothing has checked yet.
+    /// </summary>
+    internal static IVitalsKeyed For(IVitalsKeyed store, JsonObject pins, JsonObject card, bool checkedCard)
+    {
+        if (store.MldsaKey is not null) return store;
+        try
+        {
+            string? Pinned(string? did)
+                => did is not null && pins[did] is JsonObject pin && pin["mldsa"] is JsonValue key
+                    && key.TryGetValue(out string? text) ? text : null;
+            if (Pinned(store.Vitals) is string given) return store.WithMldsaKey(given);
+            JsonNode? issuer = card["issuer"] is JsonObject named ? named["id"] : card["issuer"];
+            if (Pinned((issuer as JsonValue)?.GetValue<string>()) is not string owner) return store;
+            if (!checkedCard) Job.Ask("job.cardVerify", ("card", card.DeepClone()));
+            JsonObject said = Job.Ask("job.vitalsKeys", ("card", card.DeepClone()), ("ownerMldsaPublicKey", owner));
+            return said["vitals"]?.GetValue<string>() == store.Vitals && said["keys"]?["mldsa"]?.GetValue<string>() is string mldsa
+                ? store.WithMldsaKey(mldsa)
+                : store;
+        }
+        catch (Exception)
+        {
+            return store; // not a card that can be read: no key from it
+        }
     }
 }

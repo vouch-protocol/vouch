@@ -326,15 +326,24 @@ def vitals_keys(
     )
 
 
-def session_proof(call: Mapping[str, Any], session_seed: bytes, created: str) -> Dict[str, Any]:
+def session_proof(
+    call: Mapping[str, Any],
+    session_seed: bytes,
+    created: str,
+    *,
+    mldsa_keypair: Any = None,
+    post_quantum: bool = True,
+) -> Any:
     """The session proof of ``call``, the signed call credential, by the
-    session key with this 32-byte Ed25519 seed, made at ``created`` (a
-    protocol time). It travels beside the call: as
+    session key with this 32-byte Ed25519 seed and the session's ML-DSA key
+    (``mldsa_keypair``), made at ``created`` (a protocol time): a list of two
+    proofs. With ``post_quantum=False`` it is the Ed25519 proof alone. It travels beside the call: as
     ``_meta["com.vouch-protocol/session-proof"]`` in MCP and as the
     ``Vouch-Session-Proof`` header in HTTP.
 
     Raises:
-      ValueError: the seed is not 32 bytes, or the call is not an object.
+      ValueError: the seed is not 32 bytes, the call is not an object, or
+        there is no ML-DSA key and ``post_quantum`` is not False.
     """
     if not isinstance(session_seed, (bytes, bytearray)) or len(session_seed) != 32:
         raise ValueError("the session seed must be 32 bytes")
@@ -343,7 +352,26 @@ def session_proof(call: Mapping[str, Any], session_seed: bytes, created: str) ->
         call=dict(call),
         sessionSeed=bytes(session_seed).hex(),
         created=created,
+        postQuantum=post_quantum,
+        **_mldsa_members(mldsa_keypair),
     )["sessionProof"]
+
+
+def _mldsa_members(keypair: Any) -> Dict[str, str]:
+    """An ML-DSA key pair (public key, secret key) as the core's rules take
+    it."""
+    if keypair is None:
+        return {}
+    from vouch.crypto._proofcore import b64
+
+    public, secret = keypair
+    return {"mldsaPublicKey": b64(public), "mldsaSecretKey": b64(secret)}
+
+
+def signer_members(signer: Any) -> Dict[str, str]:
+    """``signer``'s ML-DSA key pair, as the core's rules take it."""
+    signer._ensure_mldsa_keypair()
+    return _mldsa_members((signer._mldsa_public, signer._mldsa_secret))
 
 
 def session_key(session_seed: bytes) -> str:
@@ -355,18 +383,29 @@ def session_key(session_seed: bytes) -> str:
         call={},
         sessionSeed=bytes(session_seed).hex(),
         created="1970-01-01T00:00:00Z",
+        postQuantum=False,
     )["sessionKey"]
 
 
 def session_proof_problem(
-    proof: Any, call: Mapping[str, Any], session_key_text: str, now: str
+    proof: Any,
+    call: Mapping[str, Any],
+    session_key_text: str,
+    now: str,
+    *,
+    session_mldsa_key: Optional[str] = None,
+    require_post_quantum: bool = True,
 ) -> Optional[str]:
-    """Why ``proof`` is not the session key's proof of ``call`` at ``now``,
-    or None when it holds."""
+    """Why ``proof`` is not the session's proof of ``call`` at ``now``, or None
+    when it holds. ``session_mldsa_key`` is the ``sessionMldsaKey`` of the
+    verified pass. ``require_post_quantum=False`` checks the Ed25519 proof
+    alone."""
     return rule(
         "job.sessionProofVerify",
         sessionProof=proof,
         call=dict(call),
         sessionKey=session_key_text,
+        sessionMldsaKey=session_mldsa_key,
+        requirePostQuantum=require_post_quantum,
         now=now,
     )["problem"]

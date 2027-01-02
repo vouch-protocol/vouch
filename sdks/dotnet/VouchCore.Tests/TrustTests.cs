@@ -125,17 +125,20 @@ public class TrustTests
         foreach (JsonNode? c in v["cases"]!.AsArray())
         {
             string key = Text(c!["key"]);
-            var got = LivePass.Verify(c["livePass"]!.ToJsonString(), key.Length == 0 ? null : key, At(c["now"]));
+            // The vectors carry the Ed25519 signature alone.
+            var got = LivePass.Verify(c["livePass"]!.ToJsonString(), key.Length == 0 ? null : key, At(c["now"]), requirePostQuantum: false);
             Assert.Equal(c["ok"]!.GetValue<bool>(), got.Ok);
             Assert.Equal(Text(c["reason"]), got.Reason);
         }
         JsonNode q = v["quorum"]!;
         List<string> dids = q["vitals"]!.AsArray().Select(Text).ToList();
         string livePass = q["livePass"]!.ToJsonString();
-        var short1 = LivePass.VerifyQuorum(livePass, dids, 2, At(q["now"]));
+        var short1 = LivePass.VerifyQuorum(livePass, dids, 2, At(q["now"]), requirePostQuantum: false);
         Assert.False(short1.Ok);
         Assert.Equal(Text(q["reason"]), short1.Reason);
-        Assert.True(LivePass.VerifyQuorum(livePass, dids, 1, At(q["now"])).Ok);
+        Assert.True(LivePass.VerifyQuorum(livePass, dids, 1, At(q["now"]), requirePostQuantum: false).Ok);
+        // By default both signatures are needed.
+        Assert.False(LivePass.VerifyQuorum(livePass, dids, 1, At(q["now"])).Ok);
         Same("threshold must be a whole number from 1 to 2", () => LivePass.VerifyQuorum(livePass, dids, 3));
         Assert.Equal("live_pass_malformed:not plain JSON", LivePass.Verify("{", dids[0]).Reason);
 

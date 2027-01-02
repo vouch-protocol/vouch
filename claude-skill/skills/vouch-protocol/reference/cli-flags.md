@@ -117,7 +117,8 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 ## vouch revoke
 
 - `--vitals URL`: Use it with a job card file when the job's guards run on several servers and count at one vitals service. The stop is signed with your key and sent there, and every server refuses the job's calls from the next one on.
-- `--vitals-did DID`: Use it with --vitals when the card does not name its vitals service. Give the did:key that vouch vitals prints when it starts. Only answers signed by that DID are believed, so a program in between cannot answer for it.
+- `--vitals-did DID=KEY`: Use it with --vitals. Give the did:key and the ML-DSA key of the vitals service, which vouch vitals prints together when it starts. Only answers signed with both are believed, so a program in between cannot answer for it.
+- `--no-require-post-quantum`: Use it with --vitals when the vitals service still runs an older version, which signs its answers with one key.
 - `--undo`: Use it to let an agent or a grant in again at this server. A grant you took back in a list on your website stays taken back: give the agent a new grant.
 - `--list [FILE]`: Use it when several servers are to share one list, or when each release of your server gets a new folder. Run it in the folder of each server's policy, then start that server again. Whoever is stopped stays stopped. It changes the policy, so put the same line in the copy you deploy from.
 - `--new-list`: Use it with --list the first time, to make the list that your servers share, or alone when the policy names a list and there never was one. When a list went missing, put it back: a new one stops nobody.
@@ -304,7 +305,8 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--vitals URL`: Use it with approve when the job's guards run on several servers and count at one vitals service. Your yes is kept there and used once, at whichever server the call comes to. Give --card too. Use it with watch to follow the job's family at that vitals service.
 - `--once`: Use it with watch to print the job's family once and stop, for a script or a log, instead of following it live.
 - `--card FILE`: Use it with approve --vitals: the card file of the job, so the request is read and your yes is signed for that card.
-- `--vitals-did DID`: Use it with --vitals when the card does not name its vitals service. Give the did:key that vouch vitals prints when it starts. Only answers signed by that DID are believed, so a program in between cannot answer for it.
+- `--vitals-did DID=KEY`: Use it with --vitals. Give the did:key and the ML-DSA key of the vitals service, which vouch vitals prints together when it starts. Only answers signed with both are believed, so a program in between cannot answer for it.
+- `--no-require-post-quantum`: Use it with --vitals when the vitals service still runs an older version, which signs its answers with one key.
 - `--unlocked-owner-key`: Use it only where the agent cannot be fenced (not Linux, or no Landlock), your key has no passphrase, and you accept the risk: the agent runs as you and could read that key. The card then says so.
 
 ## vouch connect
@@ -383,13 +385,15 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--port PORT`: Use it when the default port is taken, or when you run several vitals services on one machine.
 - `--trusted-authority TRUSTED_AUTHORITIES`: Use it when an authority publishes the state of your agents and the vitals service should follow it. Give DID=KEY, or a did:key DID alone. Repeat for several, and give every member of a quorum the same list.
 - `--require-post-quantum-states, --no-require-post-quantum-states`: A state needs both signatures by default. Use --no-require-post-quantum-states while an authority still runs an older version, which signs with one.
+- `--require-post-quantum, --no-require-post-quantum`: A heartbeat needs both signatures by default. Use --no-require-post-quantum while some of your agents still run an older version, which signs with one.
+- `--post-quantum-passes, --no-post-quantum-passes`: Live passes and count answers carry both signatures by default. Use --no-post-quantum-passes while a guard still runs an older version, which reads one.
 - `--post-quantum-logs, --no-post-quantum-logs`: The job logs carry both signatures by default. Use --no-post-quantum-logs when the service's key has no ML-DSA key beside it and you can't add one.
 - `--require-post-quantum-logs, --no-require-post-quantum-logs`: A job log needs both signatures by default. Start once with --no-require-post-quantum-logs for logs made with an older version. They are signed again with both.
 - `--max-authority-state-seconds MAX_AUTHORITY_STATE_SECONDS`: Use it to cap how long an authority state can be valid. Lower it when you want stale states refused sooner.
 - `--session-lineage {off,report,enforce}`: Use it to catch a copied agent. With report, problems are recorded and reported. With enforce, a session that does not follow the agent's last one is refused. Start with report, and move to enforce once the output is quiet.
 - `--lapse-requires-reset`: Use it when a lapsed session should stay closed until POST /reset clears it, also after a restart. Off by default: a lapse is no sign of a copy. When lapsed sessions fill the room for agents you did not list, new ones are turned away: send POST /reset {"unlisted_lapsed": true}, or list your agents in heartbeat.vitalsService.agents.
 - `--counter`: Use it when the guards of one job run on different servers: each one counts the job card's limits here, so the whole family of agents shares one set. Start one vitals service for each job, and put the store id it prints in the card.
-- `--mldsa-key DID=KEY`: Use it with --counter when you know a card owner's ML-DSA key: then only cards, yeses and stops signed with that very key count here. Give the key vouch whoami --mldsa-key prints for the owner.
+- `--mldsa-key DID=KEY`: Use it for each did:key agent, so the second signature of its heartbeats can be checked. Give the key vouch whoami --mldsa-key prints on the agent's machine. With --counter, give a card owner's key too: then only cards, yeses and stops signed with that very key count here.
 - `--data-dir DATA_DIR`: Use it when the default ~/.vouch/vitals is wrong for your machine, for example a mounted volume that survives restarts. Give each vitals service its own folder on a local disk: replicas do not share revocations.
 
 ## vouch onboard

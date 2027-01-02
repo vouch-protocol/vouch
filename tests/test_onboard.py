@@ -184,7 +184,7 @@ def test_heartbeat_manifest_meets_the_restricted_pod_security_standard(quorum):
 def test_regulated_manifest_asks_verifiers_for_a_quorum_they_can_check():
     text = onboard._heartbeat_manifest(DID, 3)
     assert "at least 2 of the 3" in text
-    assert "vouch.heartbeat.live_pass.verify_live_pass" in text and "GET /healthz" in text
+    assert "vouch.heartbeat.live_pass.verify_live_pass" in text and '"keys": "DID=KEY"' in text
     assert "every one of" not in text
     assert "Regulated tier" not in onboard._heartbeat_manifest(DID, 1)
 
@@ -817,3 +817,12 @@ def test_no_vault_at_a_terminal_asks_for_a_passphrase(workspace, monkeypatch):
     onboard.step_identity(state, io)
     assert KeyManager().is_locked(DID)
     assert KeyManager().load_identity(DID, "correct horse battery staple").did == DID
+
+
+def test_the_manifest_runs_the_heartbeat_image_of_this_release():
+    """An image from before 5.1.0 refuses heartbeats with two signatures."""
+    text = onboard._heartbeat_manifest(DID, 1)
+    assert f"image: {onboard.HEARTBEAT_IMAGE}" in text
+    tag = onboard.HEARTBEAT_IMAGE.rsplit(":", 1)[1]
+    assert tuple(int(n) for n in tag.split(".")) >= (5, 1, 0)
+    assert "heartbeat:4." not in text

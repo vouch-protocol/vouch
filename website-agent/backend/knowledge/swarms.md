@@ -153,9 +153,7 @@ A helper has two keys, Ed25519 and ML-DSA, and signs each call with both. Its gr
 
 The only setup is your pin. Pin the owner with both keys in `trust.keys`: `{"ed25519": "z6Mk...", "mldsa": "u..."}`. A guard reads the lead's keys from your job card and each helper's keys from its grant, so no server has to be told of a helper.
 
-A grant for a DID alone (`to=helper.did`), a card for a DID alone, or a helper made with 5.0.0 names no second key. When your guard pins the card's owner with both keys, it then checks that agent's Ed25519 signature. The log and the answer (`one_signature`, `oneSignature` in TypeScript) name the agent. Make the grant or the card again for the agent itself, and both signatures are checked. If the owner is not pinned with both keys, the guard refuses the call.
-
-Once a grant, a card or your policy names an agent's second key, each of its calls needs both signatures. To take one signature for every call, set `"credential": {"requirePostQuantum": false}` in the policy, name the DID alone, and pass `post_quantum=False` (TypeScript `postQuantum: false`) to each call that signs.
+A grant for a DID alone (`to=helper.did`), or a helper made with 5.0.0, names no second key. The guard refuses its calls, and its log says what to make again. To take one signature instead, set `"credential": {"requirePostQuantum": false}` in the policy, name the DID alone, and pass `post_quantum=False` (TypeScript `postQuantum: false`) to each call that signs.
 
 If a call fails because your policy has no ML-DSA key for a `did:key` it trusts, the guard's log line says so and shows the `trust.keys` entry to add. The caller is not told.
 

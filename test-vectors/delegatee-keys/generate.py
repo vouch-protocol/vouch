@@ -24,8 +24,8 @@ keys and the answer.
 the DIDs its adapter names, and the answer. All are under a job card, with the
 owner alone pinned unless the name says otherwise. A guard asks for both
 signatures there too, and takes each agent's ML-DSA key from the card or the
-grant above it. An agent whose key none of them names is checked on its
-Ed25519 proof, under the card of a pinned owner alone. An entry with
+grant above it. An agent whose key none of them names is refused, as is one
+signature where two are asked for. An entry with
 ``documents`` says what the guard's fetch of a DID document gives, for each
 DID. What it gives may be anything: ``{}``, another DID's document, a document
 without an ``id``, or no object at all. ``bodies`` gives the text a server
@@ -478,22 +478,20 @@ def guards() -> List[Dict[str, Any]]:
         "a-grant-with-one-signature",
         call(helper, grant(lead, helper, card, both=False, **job), **under),
     )
-    # Nothing names the caller's key: under a pinned owner's card its Ed25519
-    # proof is checked. Not for a caller this server names, nor for a card
-    # whose owner is not pinned.
+    # Nothing names the caller's key: it is refused, for a caller this server
+    # names too, and under a card whose owner is not pinned.
     unnamed = grant(lead, helper, card, names=False, **job)
-    add("good-a-grant-that-names-no-key", call(helper, unnamed, **under))
+    add("a-grant-that-names-no-key", call(helper, unnamed, **under))
     add("a-grant-that-names-no-key-for-a-named-helper", call(helper, unnamed, **under), [helper])
-    add("good-a-card-that-names-no-key", call(lead, bare, **under))
+    add("a-card-that-names-no-key", call(lead, bare, **under))
     add("a-card-that-names-no-key-and-no-pin", call(lead, bare, **under), owner_pinned=False)
     add("good-a-card-that-names-no-key-and-a-pin", call(lead, bare, **under), pinned=[lead])
     add("a-card-with-a-key-added-on-the-way", call(lead, {**card, "proof": bare["proof"]}, **under))
     add("a-call-with-a-key-of-its-own", call(borrowed, part, **under))
-    # A card that names no key of the lead: its grant counts on Ed25519 alone.
-    # The key it names for the helper is asked for all the same, and so on
-    # down the chain.
+    # A card that names no key of the lead: its grant is refused, and so is
+    # everything below it, whatever keys it names.
     below = grant(lead, helper, bare, **job)
-    add("good-a-helper-named-below-a-bare-card", call(helper, below, **under))
+    add("a-helper-named-below-a-bare-card", call(helper, below, **under))
     add(
         "a-helper-named-below-a-bare-card-with-one-signature",
         call(helper, below, **under, both=False),
@@ -501,14 +499,14 @@ def guards() -> List[Dict[str, Any]]:
     add("a-helper-named-below-a-bare-card-with-another-key", call(borrowed, below, **under))
     add("a-named-helper-below-a-bare-card", call(helper, below, **under), [helper])
     below = grant(lead, helper, bare, both=False, **job)
-    add("good-a-helper-named-on-ed25519-alone", call(helper, below, **under))
+    add("a-helper-named-on-ed25519-alone", call(helper, below, **under))
     add(
         "a-helper-named-on-ed25519-alone-with-one-signature",
         call(helper, below, **under, both=False),
     )
     last = Party()
     below = grant(helper, last, grant(lead, helper, bare, **job), **job)
-    add("good-a-second-helper-named-below-a-bare-card", call(last, below, **under))
+    add("a-second-helper-named-below-a-bare-card", call(last, below, **under))
     add(
         "a-second-helper-named-below-a-bare-card-with-one-signature",
         call(last, below, **under, both=False),
@@ -561,9 +559,10 @@ def guards() -> List[Dict[str, Any]]:
         add(f"a-grant-with-a-did-document-{name}-and-both-pins", below, pinned=[web], **given)
     given = {"documents": {web.did: own}}
     made = call(web, for_web, **under)
-    add("good-a-did-document-that-names-no-second-key", made, **halves, **given)
+    # The document names no second key, and no pin does: refused.
+    add("a-did-document-that-names-no-second-key", made, **halves, **given)
     made = call(helper, grant(web, helper, for_web, **job), **under)
-    add("good-a-grant-with-a-did-document-that-names-no-second-key", made, **halves, **given)
+    add("a-grant-with-a-did-document-that-names-no-second-key", made, **halves, **given)
     # A did:webvh agent: its log comes and is refused, or does not come.
     good = web_log(lead, "good")
     ended = web_log(lead, "ended")
@@ -588,20 +587,20 @@ def guards() -> List[Dict[str, Any]]:
         given = {"logs": {log.did: text}}
         one = {owner.did: owner.pin(), log.did: there.pin(mldsa=False)}
         one_pin = {"more": {"trust": {"roots": [owner.did], "keys": one}}}
-        passes = {"": log is good, "-and-both-pins": log in (good, offline)}
+        # With one pin the ML-DSA key is not known, so even a good log is refused.
+        passes = {"": False, "-and-both-pins": log in (good, offline)}
         for pins, with_pins in (("", one_pin), ("-and-both-pins", {"pinned": [there]})):
             say = ("good-" if passes[pins] else "") + "{}-did-log-" + name + pins
             add(say.format("a"), call(there, for_log, **under), **with_pins, **given)
             add(say.format("a-grant-with-a"), call(helper, part_, **under), **with_pins, **given)
-    # One signature is enough where no grant names a key: under a pinned
-    # owner's card, or where the policy says so.
+    # One signature is enough only where the policy says so.
     lax = {"credential": {"requirePostQuantum": False}}
     plain = grant(lead, helper, bare, names=False, both=False, **job)
 
     def alone() -> Any:
         return call(helper, plain, **under, both=False)
 
-    add("good-one-signature-each", alone())
+    add("one-signature-each", alone())
     add("one-signature-each-and-no-pin", alone(), owner_pinned=False)
     add("good-one-signature-each-where-the-policy-says-so", alone(), more=lax)
     add(

@@ -55,7 +55,7 @@ class JobToolsTest {
         owner = AgentIdentity.create(null);
         lead = AgentIdentity.create(null);
         store = new MemoryJobStore();
-        card = JobGuardTest.issueCard(owner, lead.did(), BODY, store.storeId());
+        card = JobGuardTest.issueCard(owner, lead.agentLine(), BODY, store.storeId());
         policy = Policy.fromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + owner.did()
                 + "\"],\"keys\":" + PinnedKeys.text(owner) + "},\"checks\":{\"revocation\":false},"
                 + "\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
@@ -367,7 +367,7 @@ class JobToolsTest {
         String onCard = (String) intent(card).get("resource");
         for (AgentIdentity who : List.of(helper, lead)) {
             AgentIdentity worker = AgentIdentity.create(null);
-            String chain = who.delegate(worker.did(), "crm_lookup", "acme-dev", onCard);
+            String chain = who.delegate(worker.agentLine(), "crm_lookup", "acme-dev", onCard);
             assertEquals(2, lastProofs(chain));
             String call = worker.signCall("crm_lookup", customer("C1"),
                     new AgentIdentity.SignCallOptions().parentCredential(chain));
@@ -588,15 +588,14 @@ class JobToolsTest {
     }
 
     // At a guard that pins the card's owner and checks the caller's workload,
-    // the binding is held to the rule the call was checked under: both proofs
-    // once the lead's ML-DSA key is pinned, or published in its DID document.
+    // the binding is held to the rule the call was checked under: both proofs,
+    // with the lead's ML-DSA key named by the card, pinned, or published in its
+    // DID document. A lead whose ML-DSA key nothing names is refused.
     @Test
     void aCallUnderAPinnedCardIsCheckedAgainstItsWorkload() {
-        assertEquals("allowed", atWorkload("no", true, true, "lead"));
-        assertEquals("allowed", atWorkload("no", false, true, "lead"));
-        assertEquals("allowed", atWorkload("no", true, false, "lead"));
-        assertEquals("the mTLS peer SPIFFE ID does not match the binding", atWorkload("no", true, true, "other"));
-        for (String known : List.of("pinned", "published")) {
+        assertEquals("signature, issuer binding, or validity window failed", atWorkload("no", true, true, "lead"));
+        assertEquals("the mTLS peer SPIFFE ID does not match the binding", atWorkload("named", true, true, "other"));
+        for (String known : List.of("named", "pinned", "published")) {
             assertEquals("allowed", atWorkload(known, true, true, "lead"), known);
             assertEquals("the SPIFFE binding did not verify", atWorkload(known, false, true, "lead"), known);
             assertEquals("signature, issuer binding, or validity window failed",
@@ -608,7 +607,7 @@ class JobToolsTest {
     // binding and the call each carry both proofs, or the Ed25519 one alone.
     private String atWorkload(String known, boolean bothOnBinding, boolean bothOnCall, String workload) {
         AgentIdentity agent = AgentIdentity.create(known.equals("published") ? "lead.example.com" : null);
-        String under = JobGuardTest.issueCard(owner, agent.did(), BODY, store.storeId());
+        String under = JobGuardTest.issueCard(owner, known.equals("named") ? agent.agentLine() : agent.did(), BODY, store.storeId());
         String call = run(agent, "crm_lookup", customer("C1"), options().parentCredential(under));
         assertEquals(2, proofs(call));
         List<String> methods = new ArrayList<>();

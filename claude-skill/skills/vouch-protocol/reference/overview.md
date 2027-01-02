@@ -71,7 +71,7 @@ One Rust core (`vouch-core`) does the cryptography once. Every platform is a thi
 - Go: the Go module and the `vouch-sidecar` binary, which run the same rules on the core through cgo
 - Browser and Node.js (WebAssembly): `npm install @vouch-protocol-official/core-wasm`
 - Swift (iOS and macOS): the `VouchCore` Swift package, over the core via UniFFI
-- JVM (Java and Kotlin): the `io.github.vouch-protocol:vouch-core` Gradle module
+- JVM (Java and Kotlin): on Maven Central, `implementation("io.github.vouch-protocol:vouch-core:5.1.1")` (Java 21 or later)
 - .NET: `VouchProtocol.Core` on NuGet, over the C ABI
 - C and C++: the C bindings shipped with the core (header plus prebuilt library)
 - Microcontrollers (Raspberry Pi Pico, ESP32-C3): `vouch-core` built without the standard library; see microcontrollers.md

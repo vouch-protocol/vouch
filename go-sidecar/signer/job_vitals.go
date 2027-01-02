@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pqdefault"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/shown"
 )
 
 // Count a job card at a vitals service, for guards on many servers.
@@ -23,14 +25,15 @@ import (
 // place is the vitals service the card counts at (vouch vitals --counter).
 // Give each guard a VitalsJobStore:
 //
-//	store, err := signer.NewVitalsJobStore("http://127.0.0.1:8088", signer.VitalsJobStoreOptions{Vitals: vitalsDID, StoreID: storeID})
+//	store, err := signer.NewVitalsJobStore("http://127.0.0.1:8088", signer.VitalsJobStoreOptions{Vitals: vitalsDID, StoreID: storeID, MLDSAKey: vitalsMLDSAKey})
 //	guard, err := signer.NewGuard(policy, signer.WithGuardJobStore(store))
 //
 // For each call under the card, the guard sends the signed call to the
 // vitals service (POST /count). The vitals service checks the call again
-// itself, counts it in its own store, and signs its answer. The guard takes
-// the answer only when it is that vitals service's answer to this very call
-// and this very request (the core's job.countVerify).
+// itself, counts it in its own store, and signs its answer with both of its
+// keys. The guard takes the answer only when it is that vitals service's
+// answer to this very call and this very request (the core's
+// job.countVerify), with both signatures: MLDSAKey checks the second.
 //
 // Once the count says yes, the guard takes a last look (POST /still-allowed)
 // as its last step before it allows the call. A stop that landed after the
@@ -76,6 +79,16 @@ type VitalsJobStoreOptions struct {
 	// seconds). Past it, the same request is sent once more; past a second
 	// wait, the call is refused.
 	Timeout time.Duration
+	// MLDSAKey is the vitals service's ML-DSA key ("u..."), which checks the
+	// second signature of its answers. `vouch vitals` prints it when it
+	// starts. A guard whose policy pins the key in trust.keys, or trusts the
+	// owner of a card that names it (countedAt.vitalsKeys), finds it there
+	// (new in 5.1.0).
+	MLDSAKey string
+	// RequirePostQuantum nil, the default, means true: an answer needs both
+	// signatures. Bool(false) takes an answer on its Ed25519 signature
+	// alone, for a vitals service on an older version (new in 5.1.0).
+	RequirePostQuantum *bool
 }
 
 // VitalsJobStore is the job counter at a vitals service, over POST /count.
@@ -87,6 +100,9 @@ type VitalsJobStore struct {
 	token   string
 	timeout time.Duration
 	client  *http.Client
+	// mldsaKey is the vitals service's ML-DSA key, "" when nobody named it.
+	mldsaKey           string
+	requirePostQuantum bool
 }
 
 // errNoReply is a request that got nothing back in time: down, slow or cut
@@ -120,12 +136,19 @@ func NewVitalsJobStore(address string, opts VitalsJobStoreOptions) (*VitalsJobSt
 	if timeout < 0 || timeout > 30*time.Second {
 		return nil, errors.New("Timeout must be more than 0 and at most 30 seconds")
 	}
+	if opts.MLDSAKey != "" {
+		if alg, raw, err := MultikeyDecode(opts.MLDSAKey); err != nil || !isMLDSALevel(alg) || !usableMLDSA(raw) {
+			return nil, errors.New("MLDSAKey must be the vitals service's ML-DSA key (u...)")
+		}
+	}
 	return &VitalsJobStore{
-		url:     parts.Scheme + "://" + parts.Host,
-		vitals:  opts.Vitals,
-		storeID: opts.StoreID,
-		token:   opts.Token,
-		timeout: timeout,
+		mldsaKey:           opts.MLDSAKey,
+		requirePostQuantum: pqdefault.Resolve(opts.RequirePostQuantum),
+		url:                parts.Scheme + "://" + parts.Host,
+		vitals:             opts.Vitals,
+		storeID:            opts.StoreID,
+		token:              opts.Token,
+		timeout:            timeout,
 		client: &http.Client{
 			Timeout: timeout,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -137,6 +160,20 @@ func NewVitalsJobStore(address string, opts VitalsJobStoreOptions) (*VitalsJobSt
 
 // StoreID is the store the vitals service counts in.
 func (s *VitalsJobStore) StoreID() string { return s.storeID }
+
+// usableMLDSA reports whether raw is an ML-DSA public key of some level.
+func usableMLDSA(raw []byte) bool {
+	_, err := ParseMLDSAPublicKey(raw)
+	return err == nil
+}
+
+// withKey is this store with the vitals service's ML-DSA key, for the calls
+// under one card that names it.
+func (s *VitalsJobStore) withKey(mldsaKey string) *VitalsJobStore {
+	keyed := *s
+	keyed.mldsaKey = mldsaKey
+	return &keyed
+}
 
 // signedCallCounter is a job store that counts signed calls somewhere else,
 // such as a vitals service. The guard hands it the signed call and takes a
@@ -163,7 +200,7 @@ func (s *VitalsJobStore) count(credential json.RawMessage, arguments map[string]
 		"credential":   credential,
 		"arguments":    arguments,
 		"livePass":     jsonObjectOf(livePass),
-		"sessionProof": jsonObjectOf(sessionProof),
+		"sessionProof": sessionProofOf(sessionProof),
 	})
 	if err != nil {
 		return unavailable("the count request could not be made: " + err.Error())
@@ -242,6 +279,16 @@ const mostWaitedSeconds = 120
 // an answer that came slowly, but within this store's wait, is checked as
 // fresh when it came, now plus the seconds waited.
 func (s *VitalsJobStore) verified(kind string, sent, signed map[string]any, now string, asked time.Time) (map[string]any, error) {
+	if s.requirePostQuantum && s.mldsaKey == "" {
+		return nil, fmt.Errorf("mldsa_key_missing: the ML-DSA key of the vitals service %s is not known, so the "+
+			"second signature of its answer cannot be checked. Give the one `vouch vitals` prints when it starts: "+
+			"MLDSAKey: \"u...\". For a service on an older version, give RequirePostQuantum: signer.Bool(false)",
+			shown.DID(s.vitals))
+	}
+	var second any
+	if s.mldsaKey != "" {
+		second = s.mldsaKey
+	}
 	waited := 0
 	if now == "" {
 		now = jobNowOr("")
@@ -250,13 +297,15 @@ func (s *VitalsJobStore) verified(kind string, sent, signed map[string]any, now 
 		waited = min(max(waited, 0), mostWaitedSeconds)
 	}
 	out, err := jobRule("job.countVerify", map[string]any{
-		"answer":  signed,
-		"vitals":  s.vitals,
-		"kind":    kind,
-		"request": sent,
-		"store":   s.storeID,
-		"now":     now,
-		"waited":  waited,
+		"answer":             signed,
+		"vitals":             s.vitals,
+		"mldsaPublicKey":     second,
+		"requirePostQuantum": s.requirePostQuantum,
+		"kind":               kind,
+		"request":            sent,
+		"store":              s.storeID,
+		"now":                now,
+		"waited":             waited,
 	})
 	if err != nil {
 		return nil, err
@@ -353,6 +402,31 @@ func jsonObjectOf(v any) any {
 		return objectText([]byte(value))
 	}
 	return nil
+}
+
+// sessionProofOf is a session proof as it goes in a request: one proof, or
+// the list of two (Ed25519 and ML-DSA), from its value or its JSON. Nil for
+// anything else.
+func sessionProofOf(v any) any {
+	switch value := v.(type) {
+	case []any:
+		return value
+	case json.RawMessage, []byte, string:
+		var text []byte
+		switch t := value.(type) {
+		case json.RawMessage:
+			text = t
+		case []byte:
+			text = t
+		case string:
+			text = []byte(t)
+		}
+		var list []any
+		if json.Unmarshal(text, &list) == nil && list != nil {
+			return json.RawMessage(text)
+		}
+	}
+	return jsonObjectOf(v)
 }
 
 func objectText(text []byte) any {

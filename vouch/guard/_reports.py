@@ -32,20 +32,32 @@ class TryReporter:
     """Reports one guard's tries. ``identity`` is the guard's own
     ``AgentIdentity`` or ``Signer`` (did:key, Ed25519). ``clock`` gives the
     time each report is dated with: the guard's own clock, so a report and
-    the guard's answer read the same time."""
+    the guard's answer read the same time. Reports are signed with both of
+    the identity's keys; ``post_quantum=False`` signs with the Ed25519 key alone,
+    for a vitals service on an older version."""
 
     def __init__(
-        self, identity: Any, store: Any, clock: Optional[Callable[[], datetime]] = None
+        self,
+        identity: Any,
+        store: Any,
+        clock: Optional[Callable[[], datetime]] = None,
+        post_quantum: bool = True,
+        store_for: Optional[Callable[[Mapping[str, Any]], Any]] = None,
     ) -> None:
+        from vouch.crypto.record_proofs import check_signer
+
         signer = getattr(identity, "_signer", identity)
         key = getattr(signer, "_raw_priv", None)
         did = signer.get_did() if callable(getattr(signer, "get_did", None)) else None
         if key is None or not isinstance(did, str) or not did.startswith("did:key:"):
             raise ValueError("a guard's identity is a did:key with an Ed25519 key")
+        check_signer(signer, post_quantum)
+        self.post_quantum = post_quantum
         self.did = did
         # The key is read again for each report: no copy of the seed is kept.
         self._signer = signer
-        self._store = store
+        # The store for one card: with the vitals service's key the card names.
+        self._store_for = store_for if store_for is not None else lambda card: store
         self._clock = clock
         self._lock = threading.Lock()
         # (card digest, agent) -> credential digest -> the try, not yet sent.
@@ -80,6 +92,8 @@ class TryReporter:
         ):
             if isinstance(value, Mapping):
                 asked[name] = dict(value)
+            elif name == "sessionProof" and isinstance(value, list):
+                asked[name] = value
         said = rule("job.reportNote", **asked)["try"]
         if said is None:
             return
@@ -123,7 +137,7 @@ class TryReporter:
                 self._waiting.task_done()
 
     def _send(self, card: Dict[str, Any], digest: str, member: str) -> None:
-        from vouch.job._rules import now_text, rule
+        from vouch.job._rules import now_text, rule, signer_members
 
         with self._lock:
             tries = self._unsent.get((digest, member))
@@ -136,12 +150,14 @@ class TryReporter:
                 kind="guard",
                 by=self.did,
                 seed=self._signer._raw_priv.private_bytes_raw().hex(),
+                postQuantum=self.post_quantum,
+                **(signer_members(self._signer) if self.post_quantum else {}),
                 job=digest,
                 member=member,
                 tries=[t for _, t in batch],
                 now=now_text(self._clock() if self._clock is not None else None),
             )["report"]
-            self._store.report(report, card)
+            self._store_for(card).report(report, card)
         except Exception as e:  # noqa: BLE001 - kept, and sent with the next try
             logger.warning(
                 "Vouch Protocol: a report of %d tries by %s could not be sent (%s); it goes "

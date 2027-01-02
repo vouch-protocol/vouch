@@ -57,21 +57,21 @@ def test_the_vitals_service_starts_again_after_a_freeze_and_an_unfreeze(home):  
 
     owner, lead = AgentIdentity(persist=False), AgentIdentity(persist=False)
     pin = owner.signer.public_key_mldsa_multikey()
-    service = Service(home, owner.did, pin)
+    service = Service(home, owner.did, pin, lead)
     try:
         vitals = service.start()["vitals"]
-        card = issue_card(
-            owner, lead.did, _body(vitals), store_id=new_ids()["storeId"], target=TARGET
-        )
-        _beat(lead, service.url, card)
-        guard = _guard(owner, service.url, card)
+        card = issue_card(owner, lead, _body(vitals), store_id=new_ids()["storeId"], target=TARGET)
+        _beat(lead, service, card)
+        guard = _guard(owner, service, card)
         assert _call(guard, lead, card, "crm_lookup", customer_id="C1").allowed
         first = _beats._beats[lead.did].session.session_id
         for _ in range(2):
             _second_holder(lead, service.url, vitals, first)
         # The owner's store, waiting as `vouch job unfreeze` does: the vitals
         # service writes the unfreeze to disk before it answers.
-        store = VitalsJobStore.of(service.url, card, timeout=MOST_TIMEOUT)
+        store = VitalsJobStore.of(
+            service.url, card, timeout=MOST_TIMEOUT, mldsa_key=service.said["mldsaKey"]
+        )
         assert store.frozen(lead.did)["frozen"] is True
         lead.stop_heartbeats()
         service.stop()
@@ -235,13 +235,18 @@ def test_someone_elses_word_never_lifts_it(kept):
         assert kept.lead.did in kept.open(**known)
 
 
-def test_a_word_for_another_freeze_is_no_file_of_this_service(kept):
+def test_a_word_for_another_freeze_lifts_nothing_and_the_service_starts(kept, caplog):
+    """Only this service writes the log, and signs each line, so such a line
+    comes from a freeze whose own line was never saved. It lifts nothing: the
+    agent stays frozen, and the log says how to lift it."""
     kept.proof, real = {"kind": "other"}, kept.proof
     word = kept.word()
     kept.proof = real
     kept.lifted(word)
-    with pytest.raises(ValueError, match="is not a job pass freeze this vitals service wrote"):
-        kept.open(owner_keys=kept.pins())
+    with caplog.at_level("WARNING", logger="vouch.vitals"):
+        again = kept.open(owner_keys=kept.pins())
+    assert kept.lead.did in again
+    assert "lifts nothing" in caplog.text
 
 
 def test_a_word_with_ed25519_alone_counts_from_an_owner_with_no_ml_dsa_pin(kept):

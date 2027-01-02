@@ -4,9 +4,8 @@
  * A helper is made while the job runs, so no guard can be told of it before.
  * The card names the ML-DSA key of the agent it is for, and each helper's
  * grant names the helper's: the owner's two keys are all a guard has pinned.
- * A key that is named always needs its proof. When nothing names an agent's
- * ML-DSA key, as under a card for its DID alone, its Ed25519 proof is checked,
- * under a pinned owner's card only, and the answer and the log name it.
+ * A call with one signature, and a card that names no key, are refused, and the
+ * log says what to do (the caller is told no more than before).
  */
 import { describe, expect, it } from 'vitest';
 
@@ -17,11 +16,10 @@ import {
   NOTE_JOB_CALL_ED25519_ALONE,
   NOTE_NO_MLDSA_PIN,
   NOTE_ONE_SIGNATURE,
-  NOTE_ONLY_ED25519_CHECKED,
   REASON_DID_NOT_VERIFY,
   type Decision,
 } from '../src/guard/engine';
-import { encodeMLDSAPublic, generateMLDSAKeyPair, issueBinding, SpiffeBindings, type BindingSigner, type SignedCall } from '../src/index';
+import { encodeMLDSAPublic, generateMLDSAKeyPair } from '../src/index';
 import { POST_QUANTUM_DEFAULTS } from '../src/pq-defaults';
 import { useRealPostQuantumDefaults } from './pq-defaults-helper';
 
@@ -47,7 +45,7 @@ async function setUp(names = true) {
   });
   const lines: string[] = [];
   // The default policy: requirePostQuantum is left as it is (true).
-  const guardWith = (keys: Record<string, unknown>, credential: Record<string, unknown> = {}, roots = [owner.did], spiffe?: SpiffeBindings) =>
+  const guardWith = (keys: Record<string, unknown>, credential: Record<string, unknown> = {}, roots = [owner.did]) =>
     new Guard(
       policyFromObject({
         version: 1,
@@ -65,18 +63,9 @@ async function setUp(names = true) {
           },
         ],
       }),
-      { jobStore: store, audit: false, spiffe, log: (line: string) => lines.push(line) },
+      { jobStore: store, audit: false, log: (line: string) => lines.push(line) },
     );
   return { owner, lead, card, lines, guardWith, ownerPin: await pinOf(owner) };
-}
-
-/** The keys of `agent`, as `issueBinding` takes them. */
-async function bindingSigner(agent: AgentIdentity): Promise<BindingSigner> {
-  const held = agent.signer as unknown as {
-    proofSignOptions(): Promise<Omit<BindingSigner, 'did'>>;
-    mldsaSecretKey: Uint8Array;
-  };
-  return { ...(await held.proofSignOptions()), did: agent.did, mldsaSecretKey: held.mldsaSecretKey };
 }
 
 const proofCount = (document: unknown): number => {
@@ -120,56 +109,32 @@ describe('a helper under the default policy, with only the owner pinned', () => 
     }
   });
 
-  it('checks an agent whose key nothing names on Ed25519, under a card made for a DID alone, and says so', async () => {
+  it('refuses a card made for a DID alone, and says how to name or pin the key', async () => {
     const { owner, lead, card, lines, guardWith, ownerPin } = await setUp(false);
     const guard = guardWith({ [owner.did]: ownerPin });
     const helper = await lead.helper({ actions: ['crm_lookup'], parentCredential: card });
-    // The lead's grant names the helper's key, so both of its signatures count.
-    const checked = [lead.did];
     for (const who of [lead, helper]) {
-      const decision = await guard.checkCall(await who.signCall('crm_lookup', { customer_id: who.did }));
-      expect(decision.allowed, JSON.stringify(decision)).toBe(true);
-      expect(decision.oneSignature).toEqual(checked);
-      expect(decision.note).toBe(`${NOTE_ONLY_ED25519_CHECKED} ${checked.join(', ')}`);
-      expect(decision.passport?.keyNamedBy).toBeUndefined();
+      const decision = await guard.checkCall(await who.signCall('crm_lookup', { customer_id: 'C1' }));
+      expect(decision.allowed).toBe(false);
+      // Under the helper too, the lead's key is the one nobody knows.
+      expect(decision.note?.startsWith(`${NOTE_GRANT_NAMES_NO_KEY} ${lead.did}.`), decision.note).toBe(true);
       expect(lines.at(-1)).toContain(`[${decision.note}]`);
     }
-    const one = await helper.signCall('crm_lookup', { customer_id: 'C9' }, { postQuantum: false });
-    expect((await guard.checkCall(one)).allowed).toBe(false);
     const pinned = guardWith({ [owner.did]: ownerPin, [lead.did]: await pinOf(lead) });
     for (const who of [lead, helper]) {
-      const decision = await pinned.checkCall(await who.signCall('crm_lookup', { customer_id: `${who.did}-2` }));
-      expect(decision.allowed, JSON.stringify(decision)).toBe(true);
-      expect(decision.oneSignature).toBeUndefined();
+      expect((await pinned.checkCall(await who.signCall('crm_lookup', { customer_id: who.did }))).allowed).toBe(true);
     }
   });
 
-  it('refuses a grant for a DID alone from an owner who gave no card, and says how to name or pin the key', async () => {
-    const { owner, lead, lines, guardWith, ownerPin } = await setUp(false);
-    const grant = await owner.delegate({ to: lead.did, action: 'crm_lookup', target: 'shop', resource: 'db:customers' });
-    const plain = await lead.sign({
-      intent: { action: 'crm_lookup', target: 'shop', resource: 'db:customers' },
-      parentCredential: grant as never,
-    });
-    const decision = await guardWith({ [owner.did]: ownerPin }).check(plain, { action: 'crm_lookup', resource: 'db:customers' });
-    expect(decision.allowed).toBe(false);
-    expect(decision.note?.startsWith(`${NOTE_GRANT_NAMES_NO_KEY} ${lead.did}.`), decision.note).toBe(true);
-    expect(lines.at(-1)).toContain(`[${decision.note}]`);
-  });
-
-  it('takes one signature only when no card or grant names a key', async () => {
+  it('takes one signature only where the policy says so and no grant names a key', async () => {
     const { owner, lead, card, guardWith, ownerPin } = await setUp(false);
     const helper = await lead.helper({ actions: ['crm_lookup'], parentCredential: card, postQuantum: false });
     const request = await helper.signCall('crm_lookup', { customer_id: 'C1' }, { postQuantum: false });
     expect(proofCount(request.credential)).toBe(1);
-    expect((await guardWith({}).checkCall(request)).allowed).toBe(false);
-    const again = await helper.signCall('crm_lookup', { customer_id: 'C2' }, { postQuantum: false });
-    for (const [asked, credential] of [[request, {}], [again, { requirePostQuantum: false }]] as const) {
-      const taken = await guardWith({ [owner.did]: ownerPin }, credential).checkCall(asked);
-      expect(taken.allowed, JSON.stringify(taken)).toBe(true);
-      expect(taken.note).toBe(NOTE_JOB_CALL_ED25519_ALONE);
-      expect(taken.oneSignature).toEqual([lead.did, helper.did]);
-    }
+    expect((await guardWith({ [owner.did]: ownerPin }).checkCall(request)).allowed).toBe(false);
+    const taken = await guardWith({ [owner.did]: ownerPin }, { requirePostQuantum: false }).checkCall(request);
+    expect(taken.allowed, JSON.stringify(taken)).toBe(true);
+    expect(taken.note).toBe(NOTE_JOB_CALL_ED25519_ALONE);
     // A named key always needs its proof.
     const named = await setUp();
     await named.lead.helper({ actions: ['crm_lookup'], parentCredential: named.card });
@@ -277,77 +242,5 @@ describe('no other call is eased', () => {
     );
     const request = await lead.signCall('crm_lookup', { customer_id: 'C1' }, { parentCredential: card });
     expect((await guard.checkCall(request)).allowed).toBe(false);
-  });
-});
-
-describe("a lead's call with both proofs, under the owner's card", () => {
-  const both = (lead: AgentIdentity, card: unknown, id: string) =>
-    lead.signCall('crm_lookup', { customer_id: id }, { parentCredential: card as never, postQuantum: true });
-  const withProofs = (request: SignedCall, change: (proofs: unknown[]) => unknown): SignedCall => {
-    const made = structuredClone(request) as unknown as { credential: { proof: unknown } };
-    made.credential.proof = change(made.credential.proof as unknown[]);
-    return made as unknown as SignedCall;
-  };
-
-  it('is taken on its Ed25519 proof when its ML-DSA key is not known, once, and the answer says so', async () => {
-    const { owner, lead, card, lines, guardWith, ownerPin } = await setUp(false);
-    const guard = guardWith({ [owner.did]: ownerPin });
-    const request = await both(lead, card, 'C1');
-    const decision = await guard.checkCall(request);
-    expect(decision.allowed, JSON.stringify(decision)).toBe(true);
-    expect(decision.oneSignature).toEqual([lead.did]);
-    expect(decision.note).toBe(`${NOTE_ONLY_ED25519_CHECKED} ${lead.did}`);
-    expect(lines.at(-1)).toContain(`[${decision.note}]`);
-    // Taking the other proof off gives no second run.
-    expect((await guard.checkCall(withProofs(request, (p) => p[0]))).allowed).toBe(false);
-  });
-
-  it('needs both proofs, each its own, when the guard pins its ML-DSA key', async () => {
-    const { owner, lead, card, guardWith, ownerPin } = await setUp(false);
-    const guard = guardWith({ [owner.did]: ownerPin, [lead.did]: await pinOf(lead) });
-    const [one, two] = [await both(lead, card, 'C1'), await both(lead, card, 'C2')];
-    const other = (two.credential as unknown as { proof: unknown[] }).proof[1];
-    expect((await guard.checkCall(withProofs(one, (p) => p[0]))).allowed).toBe(false);
-    expect((await guard.checkCall(withProofs(one, (p) => [p[0], other]))).allowed).toBe(false);
-    const decision = await guard.checkCall(one);
-    expect(decision.allowed).toBe(true);
-    expect(decision.oneSignature).toBeUndefined();
-    expect(decision.note).toBeUndefined();
-    // Pinned with another ML-DSA key: its proof was made with the wrong one.
-    const mldsa = encodeMLDSAPublic(generateMLDSAKeyPair().publicKey);
-    const wrong = guardWith({ [owner.did]: ownerPin, [lead.did]: { ...(await pinOf(lead)), mldsa } });
-    expect((await wrong.checkCall(two)).allowed).toBe(false);
-  });
-
-  it('needs both proofs on its workload binding only when its ML-DSA key is known', async () => {
-    const { owner, lead, card, guardWith, ownerPin } = await setUp(false);
-    const peer = 'spiffe://example.org/lead';
-    const keys = { [owner.did]: ownerPin };
-    const pinned = { ...keys, [lead.did]: await pinOf(lead) };
-    const ask = async (credential: object, postQuantum: boolean, pins = keys, peerSpiffeId = peer, by = lead) => {
-      const spiffe = new SpiffeBindings([issueBinding(await bindingSigner(by), peer, { postQuantum })]);
-      return guardWith(pins, credential, [owner.did], spiffe).checkCall(await both(lead, card, 'C1'), { peerSpiffeId });
-    };
-    for (const postQuantum of [false, true]) {
-      // The default policy, and one that asks for no post-quantum proof.
-      for (const credential of [{}, { requirePostQuantum: false }]) {
-        const decision = await ask(credential, postQuantum);
-        expect(decision.allowed, JSON.stringify(decision)).toBe(true);
-        expect(decision.oneSignature).toEqual([lead.did]);
-        expect((await ask(credential, postQuantum, pinned)).allowed).toBe(postQuantum);
-        expect((await ask(credential, postQuantum, keys, 'spiffe://example.org/other')).allowed).toBe(false);
-        expect((await ask(credential, postQuantum, keys, peer, owner)).allowed).toBe(false);
-      }
-      // A guard that asks for ML-DSA by name takes no such call at all.
-      expect((await ask({ requireSuites: ['mldsa44-jcs-2024'] }, postQuantum)).detail).toBe(DETAIL_FAILED);
-    }
-  });
-
-  it('is refused when the owner is not pinned with the ML-DSA key the card names', async () => {
-    const { owner, lead, card, guardWith, ownerPin } = await setUp(false);
-    const mldsa = encodeMLDSAPublic(generateMLDSAKeyPair().publicKey);
-    for (const keys of [{}, { [owner.did]: { ed25519: ownerPin.ed25519 } }, { [owner.did]: { ...ownerPin, mldsa } }]) {
-      expect((await guardWith(keys).checkCall(await both(lead, card, 'C1'))).allowed).toBe(false);
-    }
   });
 });

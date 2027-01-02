@@ -262,7 +262,7 @@ ok, reason = verify_live_pass({}, authority.public_key_jwk)
 print(ok, reason)                                     # False, and why
 ```
 
-A vitals service also gives you a proof when one key signed two different versions of a session. `verify_equivocation_proof(proof, public_key)` returns `(True, "ok")` for a good one.
+A vitals service also gives you a proof when one key signed two different versions of a session. `verify_equivocation_proof(proof, public_key, mldsa_public_key=second_key)` returns `(True, "equivocation_proven")` for a good one.
 
 ## Records, outcomes and waiting
 

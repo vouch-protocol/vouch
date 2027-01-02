@@ -7,10 +7,11 @@ core call, the Python freshness step, the job rule wrappers and the guard.
 
 from __future__ import annotations
 
+import base64
 import json
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Tuple
 
 import pytest
 
@@ -68,7 +69,8 @@ def test_the_python_freshness_step_passes_the_job_on(case: Dict[str, Any]) -> No
         live_pass=request["livePass"],
         issuer=request["issuer"],
         issuer_key=None,
-        vitals_keys={},
+        vitals_keys=request.get("vitals") or {},
+        require_post_quantum=request.get("requirePostQuantum", True),
         quorum=request["quorum"],
         revoked_list=None,
         now=NOW,
@@ -83,20 +85,43 @@ def test_the_python_freshness_step_passes_the_job_on(case: Dict[str, Any]) -> No
         assert refusal is not None and refusal[0] == _reasons()[case["code"]]
 
 
+def _mldsa_pair() -> Tuple[bytes, bytes]:
+    return base64.b64decode(PROOF["mldsaPublicKey"]), base64.b64decode(PROOF["mldsaSecretKey"])
+
+
 def test_the_session_proof_is_made_byte_for_byte() -> None:
     seed = bytes.fromhex(PROOF["sessionSeed"])
-    assert session_proof(PROOF["call"], seed, PROOF["created"]) == PROOF["sessionProof"]
+    one = session_proof(PROOF["call"], seed, PROOF["created"], post_quantum=False)
+    assert one == PROOF["oneSignature"]
+    both = session_proof(
+        PROOF["call"], seed, PROOF["created"], mldsa_keypair=_mldsa_pair(), post_quantum=True
+    )
+    # The Ed25519 proof is always the same; an ML-DSA one differs each time.
+    assert both[0] == PROOF["sessionProof"][0]
+    assert both[1]["verificationMethod"] == PROOF["sessionProof"][1]["verificationMethod"]
     assert session_key(seed) == PROOF["sessionKey"]
     with pytest.raises(ValueError):
-        session_proof(PROOF["call"], seed[:31], PROOF["created"])
+        session_proof(PROOF["call"], seed[:31], PROOF["created"], post_quantum=False)
+
+
+@pytest.mark.post_quantum_default
+def test_a_session_proof_needs_its_ml_dsa_key() -> None:
+    seed = bytes.fromhex(PROOF["sessionSeed"])
+    with pytest.raises(ValueError, match="post_quantum=False|postQuantum"):
+        session_proof(PROOF["call"], seed, PROOF["created"])
 
 
 @pytest.mark.parametrize("check", PROOF["checks"], ids=lambda c: c["what"])
 def test_each_session_proof_check(check: Dict[str, Any]) -> None:
     problem = session_proof_problem(
-        check["sessionProof"], check["call"], PROOF["sessionKey"], check["now"]
+        check["sessionProof"],
+        check["call"],
+        PROOF["sessionKey"],
+        check["now"],
+        session_mldsa_key=check.get("sessionMldsaKey", PROOF["sessionMldsaKey"]),
+        require_post_quantum=check.get("requirePostQuantum", True),
     )
-    assert (problem is None) == check["ok"]
+    assert (problem is None) == check["ok"], problem
 
 
 def test_the_pass_context_names_the_cards_vitals() -> None:

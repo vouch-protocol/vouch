@@ -508,12 +508,20 @@ struct LivePass {
   // Check that a live pass is authentic and inside its window. `vitals_key` is
   // the vitals service's did:key, Multikey or JWK; empty means none was given. `now`
   // is a protocol time; empty is the current time.
+  //
+  // A live pass has two signatures. Give the service's ML-DSA key too
+  // (`vitals_mldsa_key`, "u...", new in 5.1.0; `vouch whoami --mldsa-key`
+  // prints it). require_post_quantum = false checks the Ed25519 one alone.
   static LivePassCheck verify(const std::string& live_pass_json, const std::string& vitals_key,
                              const std::string& now = "", int64_t clock_skew_seconds = 30,
-                             bool allow_self_issued = false, const std::string& subject_public_key = "") {
+                             bool allow_self_issued = false, const std::string& subject_public_key = "",
+                             const std::string& vitals_mldsa_key = "", bool require_post_quantum = true) {
     detail::Json request = detail::Json::object();
-    request.set("vitals", detail::Json::text(vitals_key));
+    request.set("vitals", vitals_mldsa_key.empty() || vitals_key.empty()
+                              ? detail::Json::text(vitals_key)
+                              : both_keys(vitals_key, vitals_mldsa_key));
     request.set("allowSelfIssued", detail::Json::boolean(allow_self_issued));
+    request.set("requirePostQuantum", detail::Json::boolean(require_post_quantum));
     LivePassCheck out = ask(request, live_pass_json, now, clock_skew_seconds, subject_public_key);
     if (vitals_key.empty() && out.reason.compare(0, 21, "live_pass_unverified:") == 0) {
       out.reason = "live_pass_unverified:no vitals service key supplied";
@@ -524,20 +532,32 @@ struct LivePass {
   // At least `threshold` of the vitals services (did:key DIDs) signed the live pass.
   static LivePassCheck verify_quorum(const std::string& live_pass_json, const std::vector<std::string>& vitals_services,
                                     int64_t threshold, const std::string& now = "",
-                                    int64_t clock_skew_seconds = 30, const std::string& subject_public_key = "") {
+                                    int64_t clock_skew_seconds = 30, const std::string& subject_public_key = "",
+                                    const std::map<std::string, std::string>& vitals_mldsa_keys = {},
+                                    bool require_post_quantum = true) {
     detail::Json dids = detail::Json::array();
     for (const auto& did : vitals_services) dids.push(detail::Json::text(did));
-    return quorum(live_pass_json, dids, vitals_services.size(), threshold, now, clock_skew_seconds, subject_public_key);
+    if (!vitals_mldsa_keys.empty()) {
+      dids = detail::Json::object();
+      for (const auto& did : vitals_services) dids.set(did, service_keys(did, did, vitals_mldsa_keys));
+    }
+    return quorum(live_pass_json, dids, vitals_services.size(), threshold, now, clock_skew_seconds, subject_public_key,
+                  require_post_quantum);
   }
 
   // The same with a key for each vitals service DID.
   static LivePassCheck verify_quorum(const std::string& live_pass_json,
                                     const std::map<std::string, std::string>& vitals_services, int64_t threshold,
                                     const std::string& now = "", int64_t clock_skew_seconds = 30,
-                                    const std::string& subject_public_key = "") {
+                                    const std::string& subject_public_key = "",
+                                    const std::map<std::string, std::string>& vitals_mldsa_keys = {},
+                                    bool require_post_quantum = true) {
     detail::Json keys = detail::Json::object();
-    for (const auto& entry : vitals_services) keys.set(entry.first, detail::Json::text(entry.second));
-    return quorum(live_pass_json, keys, vitals_services.size(), threshold, now, clock_skew_seconds, subject_public_key);
+    for (const auto& entry : vitals_services) {
+      keys.set(entry.first, service_keys(entry.first, entry.second, vitals_mldsa_keys));
+    }
+    return quorum(live_pass_json, keys, vitals_services.size(), threshold, now, clock_skew_seconds, subject_public_key,
+                  require_post_quantum);
   }
 
   // How much trust is left in a live pass, against a threshold.
@@ -559,15 +579,29 @@ struct LivePass {
   }
 
  private:
+  static detail::Json both_keys(const std::string& ed25519, const std::string& mldsa) {
+    detail::Json keys = detail::Json::object();
+    keys.set("ed25519", detail::Json::text(ed25519));
+    keys.set("mldsa", detail::Json::text(mldsa));
+    return keys;
+  }
+  // One service's key, with its ML-DSA key when `mldsa` names one for its DID.
+  static detail::Json service_keys(const std::string& did, const std::string& ed25519,
+                                   const std::map<std::string, std::string>& mldsa) {
+    const auto found = mldsa.find(did);
+    return found == mldsa.end() ? detail::Json::text(ed25519) : both_keys(ed25519, found->second);
+  }
+
   static LivePassCheck quorum(const std::string& live_pass_json, const detail::Json& vitals_services, size_t count,
                              int64_t threshold, const std::string& now, int64_t skew,
-                             const std::string& subject_public_key) {
+                             const std::string& subject_public_key, bool require_post_quantum) {
     if (threshold < 1 || threshold > static_cast<int64_t>(count)) {
       throw VouchError("threshold must be a whole number from 1 to " + std::to_string(count));
     }
     detail::Json request = detail::Json::object();
     request.set("vitals", vitals_services);
     request.set("threshold", detail::Json::integer(threshold));
+    request.set("requirePostQuantum", detail::Json::boolean(require_post_quantum));
     return ask(request, live_pass_json, now, skew, subject_public_key);
   }
 

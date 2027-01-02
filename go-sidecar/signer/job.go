@@ -345,6 +345,28 @@ func (a *AgentIdentity) ownerKeys(ask map[string]any) (func(), error) {
 	return func() { clear(seed); clear(secret) }, nil
 }
 
+// mldsaMembers adds this signer's ML-DSA key pair, as a core rule signs the
+// second signature of a live message with it: mldsaSecretKey and
+// mldsaPublicKey, base64. A signer with no ML-DSA key is refused, saying how
+// to add one. Call the returned function to clear the secret.
+func (s *Signer) mldsaMembers(ask map[string]any) (func(), error) {
+	if err := s.recordKey(); err != nil {
+		return nil, err
+	}
+	held, err := s.mldsaPrivate.MarshalBinary()
+	if err != nil {
+		return nil, fmt.Errorf("marshal ML-DSA private: %w", err)
+	}
+	defer clear(held)
+	secret := make([]byte, 0, 2+base64.StdEncoding.EncodedLen(len(held)))
+	secret = append(secret, '"')
+	secret = base64.StdEncoding.AppendEncode(secret, held)
+	secret = append(secret, '"')
+	ask["mldsaSecretKey"] = json.RawMessage(secret)
+	ask["mldsaPublicKey"] = base64.StdEncoding.EncodeToString(mldsaPublicBytes(s.mldsaPublic))
+	return func() { clear(secret) }, nil
+}
+
 // SignJobApproval signs the owner's yes to one request a job counter filed
 // (one of Read's "requests"), as this identity, the card's owner. Hand it to
 // the counter's Approve. It is a VouchApproval for that one call, for the

@@ -135,6 +135,12 @@ final class HeartbeatVectorTests: XCTestCase {
             for key in ["expect", "session", "lineage"] {
                 if let value = s[key] { want.append((key, value)) }
             }
+            if let at = want.firstIndex(where: { $0.0 == "session" }), want[at].1.members != nil {
+                // What the reference's own service keeps for job passes.
+                for name in ["session_key", "session_mldsa_key", "job_restart_commitment", "job_clean"] {
+                    want[at].1 = want[at].1.without(name)
+                }
+            }
             var expected = object(want)
             func looked(_ did: Json, _ session: Json?) throws {
                 if let session = session {
@@ -185,6 +191,12 @@ final class HeartbeatVectorTests: XCTestCase {
         for c in cases { try playVitals(c) }
     }
 
+    func testEveryCaseWithBothSignaturesAnswersAsTheReference() throws {
+        let cases = try XCTUnwrap(vectorFile("heartbeat-vitals-both-signatures")["cases"]).list
+        XCTAssertFalse(cases.isEmpty)
+        for c in cases { try playVitals(c) }
+    }
+
     func testEveryRandomVitalsWalkAnswersAsTheReference() throws {
         let cases = try XCTUnwrap(vectorFile("heartbeat-vitals-random")["cases"]).list
         XCTAssertFalse(cases.isEmpty)
@@ -200,7 +212,7 @@ final class HeartbeatVectorTests: XCTestCase {
             ("fn", .string("agentStart")), ("did", spec["did"] ?? .null), ("publicKey", held["publicKey"] ?? .null),
             ("sessionId", spec["sessionId"] ?? .null), ("audience", spec["audience"] ?? .null),
             ("earlierReveals", spec["earlierReveals"] ?? .null), ("predecessor", spec["predecessor"] ?? .null),
-            ("authorityState", spec["authorityState"] ?? .null), ("asText", .bool(true)),
+            ("authorityState", spec["authorityState"] ?? .null), ("asText", .bool(true)), ("postQuantum", .bool(false)),
         ])
         let store = c["lineageStore"]?.string
         if let store = store {
@@ -337,7 +349,7 @@ final class HeartbeatAnswerTests: XCTestCase {
     /// An agent that has built and signed its first heartbeat.
     private func beaten(follow: String? = nil) throws -> (AgentIdentity, HeartbeatSession, Json) {
         let agent = try AgentIdentity.create()
-        let session = try HeartbeatSession(agent, to: vitals, follow: follow)
+        let session = try HeartbeatSession(agent, to: vitals, follow: follow, postQuantum: false)
         return (agent, session, try parsed(session.build()))
     }
 
@@ -347,7 +359,7 @@ final class HeartbeatAnswerTests: XCTestCase {
 
     /// The first heartbeat of a session another holder of `agent`'s key opened.
     private func opening(_ agent: AgentIdentity, follow: String?) throws -> Json {
-        try parsed(HeartbeatSession(agent, to: vitals, follow: follow).build())
+        try parsed(HeartbeatSession(agent, to: vitals, follow: follow, postQuantum: false).build())
     }
 
     private func head(_ opening: Json) -> (String, Json) {
@@ -485,7 +497,7 @@ final class HeartbeatAnswerTests: XCTestCase {
         said = try frozen(session, proof(one, two))
         XCTAssertTrue(said.contains("both openings in the proof are this agent's own"), said)
 
-        said = try frozen(HeartbeatSession(agent, to: vitals), proof(a, b))
+        said = try frozen(HeartbeatSession(agent, to: vitals, postQuantum: false), proof(a, b))
         XCTAssertTrue(said.contains("keeps no record of the openings"), said)
         XCTAssertFalse(said.contains("rotate"), said)
 
@@ -503,6 +515,7 @@ final class HeartbeatAnswerTests: XCTestCase {
                 ("fn", .string("agentStart")), ("did", .string(agent.did)),
                 ("publicKey", .string(String(agent.did.dropFirst("did:key:".count)))),
                 ("sessionId", .string(session.sessionId)), ("audience", .string(vitals)), ("asText", .bool(true)),
+                ("postQuantum", .bool(false)),
             ]))["agent"])
         let built = try rules(object([
             ("fn", .string("agentStep")), ("agent", state),
@@ -595,6 +608,12 @@ final class HeartbeatTests: XCTestCase {
         return agent
     }
 
+    private func service(_ known: AgentIdentity...) throws -> Vitals {
+        let vitals = try Vitals(agent())
+        for one in known { try vitals.trustAgent(one) }
+        return vitals
+    }
+
     private func refused(_ vitals: Vitals, _ heartbeat: String) throws -> HeartbeatRefused {
         do {
             _ = try vitals.check(heartbeat)
@@ -614,7 +633,7 @@ final class HeartbeatTests: XCTestCase {
 
     func testGivesALivePassForAHeartbeatAndTheNextOne() throws {
         let a = try agent()
-        let vitals = try Vitals(agent())
+        let vitals = try service(a)
         let pass = try parsed(vitals.check(a.heartbeat(to: vitals.did)))
         XCTAssertTrue(pass["type"]?.strings?.contains("LivePass") == true)
         XCTAssertEqual(pass["credentialSubject"]?["id"]?.string, a.did)
@@ -626,7 +645,7 @@ final class HeartbeatTests: XCTestCase {
 
     func testRefusesAChangedHeartbeat() throws {
         let a = try agent()
-        let vitals = try Vitals(agent())
+        let vitals = try service(a)
         let heartbeat = try parsed(a.heartbeat(to: vitals.did))
         let digest = try XCTUnwrap(heartbeat["behavioralDigest"]).with("apiCalls", .number("99"))
         XCTAssertEqual(
@@ -636,7 +655,7 @@ final class HeartbeatTests: XCTestCase {
 
     func testRefusesAReplayedHeartbeat() throws {
         let a = try agent()
-        let vitals = try Vitals(agent())
+        let vitals = try service(a)
         let heartbeat = try a.heartbeat(to: vitals.did)
         _ = try vitals.check(heartbeat)
         let refusal = try refused(vitals, heartbeat)
@@ -646,7 +665,7 @@ final class HeartbeatTests: XCTestCase {
 
     func testRefusesAHeartbeatUnderAnotherAgentsName() throws {
         let (a, b) = (try agent(), try agent())
-        let vitals = try Vitals(agent())
+        let vitals = try service(a)
         let heartbeat = try parsed(a.heartbeat(to: vitals.did))
         let refusal = try refused(vitals, heartbeat.with("subject_did", .string(b.did)).text)
         XCTAssertTrue(refusal.reasons[0].hasPrefix("signature_"), refusal.reasons[0])
@@ -654,7 +673,7 @@ final class HeartbeatTests: XCTestCase {
 
     func testRefusesAHeartbeatForAnotherServiceAndKeepsToTheFirst() throws {
         let a = try agent()
-        let (one, two) = (try Vitals(agent()), try Vitals(agent()))
+        let (one, two) = (try service(a), try service(a))
         XCTAssertEqual(try refused(two, a.heartbeat(to: one.did)).reasons, ["audience_mismatch"])
         assertThrows("already sends its heartbeats to") { _ = try a.heartbeat(to: two.did) }
     }
@@ -663,9 +682,10 @@ final class HeartbeatTests: XCTestCase {
         let a = try agent()
         assertThrows("cannot be its own vitals service") { _ = try a.heartbeat(to: a.did) }
         // A heartbeat made by hand under the service's own DID and key.
-        let vitals = try Vitals(a)
+        let vitals = try Vitals(a, requirePostQuantum: false)
         let start = try rules(object([
             ("fn", .string("agentStart")), ("asText", .bool(true)), ("did", .string(a.did)),
+            ("postQuantum", .bool(false)),
             ("publicKey", .string(String(a.did.dropFirst("did:key:".count)))),
             ("sessionId", .string("urn:uuid:00000000-0000-4000-8000-000000000001")),
             ("audience", .string(vitals.did)),
@@ -690,7 +710,7 @@ final class HeartbeatTests: XCTestCase {
 
     func testRefusesHeartbeatsOutOfOrder() throws {
         let a = try agent()
-        let vitals = try Vitals(agent())
+        let vitals = try service(a)
         let session = try HeartbeatSession(a, to: vitals.did)
         try session.recordAction("submit_claim:HC-001")
         let (first, second, third) = (try session.build(), try session.build(), try session.build())
@@ -702,6 +722,7 @@ final class HeartbeatTests: XCTestCase {
     func testLapsesASessionThatMissedTooManyHeartbeats() throws {
         let a = try agent()
         let vitals = try Vitals(agent(), settings: #"{"maxMissed": 0}"#)
+        try vitals.trustAgent(a)
         let session = try HeartbeatSession(a, to: vitals.did)
         let first = try session.build()
         _ = try session.build()
@@ -723,8 +744,9 @@ final class HeartbeatTests: XCTestCase {
             return try Vouch.sign(seed: key.seed, message: input)
         }
         made.append(a)
-        let vitals = try Vitals(agent())
-        let session = try HeartbeatSession(a, to: vitals.did)
+        // A key held elsewhere signs with the Ed25519 key alone.
+        let vitals = try Vitals(agent(), postQuantum: false, requirePostQuantum: false)
+        let session = try HeartbeatSession(a, to: vitals.did, postQuantum: false)
         try session.recordAction("submit_claim:HC-001")
         try session.recordApiCall("https://api.example.com", tokens: 5, resource: "a")
         let first = try session.build()
@@ -738,8 +760,8 @@ final class HeartbeatTests: XCTestCase {
         _ = try vitals.check(session.build())
 
         // A service whose signer fails gives no live pass.
-        let service = try Vitals(a)
-        let heartbeat = try agent().heartbeat(to: service.did)
+        let service = try Vitals(a, postQuantum: false, requirePostQuantum: false)
+        let heartbeat = try agent().heartbeat(to: service.did, postQuantum: false)
         down = true
         assertThrows("the signing backend did not sign") { _ = try service.check(heartbeat) }
     }
@@ -762,7 +784,7 @@ final class HeartbeatTests: XCTestCase {
 
     func testKeepsALivePassOnATimerAndTellsAboutProblems() throws {
         let a = try agent()
-        let vitals = try Vitals(agent())
+        let vitals = try service(a)
         try a.startHeartbeats(vitals, every: 60)
         XCTAssertNotNil(a.livePass)
         assertThrows("run on a timer") { _ = try a.heartbeat(to: vitals.did) }
@@ -790,11 +812,12 @@ final class HeartbeatTests: XCTestCase {
             onProblem: { problem in
                 seen.problem(problem)
                 if seen.problems.count >= 3 { third.fulfill() }
-            }
-        ) { heartbeat in
-            seen.beat(heartbeat)
-            return answer
-        }
+            },
+            // About the timer and the answer, so with one signature.
+            send: { heartbeat in
+                seen.beat(heartbeat)
+                return answer
+            }, postQuantum: false)
         wait(for: [third], timeout: 20)
         a.stopHeartbeats()
         let beats = seen.beats
@@ -826,9 +849,10 @@ final class HeartbeatTests: XCTestCase {
 
     func testKeepsTheFirstLivePassWithAVeryLongInterval() throws {
         let a = try agent()
-        try a.startHeartbeats(to: "did:web:vitals.example.com", every: 1e18) { _ in
-            #"{"ok": true, "livePass": {"id": "p", "validUntil": "2999-01-01T00:00:00Z"}}"#
-        }
+        try a.startHeartbeats(
+            to: "did:web:vitals.example.com", every: 1e18,
+            send: { _ in #"{"ok": true, "livePass": {"id": "p", "validUntil": "2999-01-01T00:00:00Z"}}"# },
+            postQuantum: false)
         XCTAssertEqual(a.livePass?.contains("\"p\""), true)
         a.stopHeartbeats()
     }

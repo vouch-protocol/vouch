@@ -114,6 +114,28 @@ def _ask(request: Dict[str, Any]) -> Tuple[bool, str]:
     return bool(answer["ok"]), answer["reason"]
 
 
+def _vitals_pin(key: Any, mldsa: Any = None, did: Any = None) -> Any:
+    """What the core reads as one vitals service's keys: its Ed25519 key as
+    :func:`_key_text` gives it, with its ML-DSA key beside it when known."""
+    from vouch.crypto.record_proofs import signer_keys
+
+    ed25519, own = signer_keys(key, mldsa, did, name="vitals key")
+    text = None if ed25519 is None else _key_text(ed25519)
+    return text if own is None else {"ed25519": text, "mldsa": own}
+
+
+def _reason(live_pass: Any, answer: Tuple[bool, str]) -> Tuple[bool, str]:
+    """``answer``, with what to do in the log when a second signature or its
+    key is missing."""
+    from vouch.crypto.record_proofs import note
+
+    if answer[1] in ("post_quantum_required", "mldsa_key_missing"):
+        base = live_pass[0] if isinstance(live_pass, list) and live_pass else live_pass
+        issuer = base.get("issuer") if isinstance(base, dict) else None
+        note(answer[1], issuer[0] if isinstance(issuer, list) and issuer else issuer)
+    return answer
+
+
 def _subject_key_text(subject_public_key: Any) -> Optional[str]:
     if subject_public_key is None:
         return None
@@ -131,6 +153,8 @@ def verify_live_pass(
     clock_skew_seconds: int = 30,
     allow_self_issued: bool = False,
     subject_public_key: Any = None,
+    mldsa_public_key: Any = None,
+    require_post_quantum: bool = True,
 ) -> Tuple[bool, str]:
     """
     Check that a LivePass is authentic and inside its validity window.
@@ -146,8 +170,11 @@ def verify_live_pass(
          vitals service's did:key DID. Given as a did:key, the proof must also be
          made by that DID.
       3. An `eddsa-jcs-2022` proof with proofPurpose `assertionMethod`, made
-         by one of the live pass's issuers, verifies under `public_key`
-         -> `live_pass_signature_invalid`.
+         by one of the live pass's issuers, verifies under `public_key`, and
+         an ML-DSA proof of the same issuer under its ML-DSA key
+         -> `live_pass_signature_invalid`. With one signature the reason is
+         `post_quantum_required`, and with no ML-DSA key to check the second
+         it is `mldsa_key_missing`.
       4. `at_time` (default now) is within [validFrom, validUntil], allowing
          `clock_skew_seconds` -> `live_pass_not_yet_valid` / `live_pass_expired`.
       5. It was not issued by its own subject (an agent cannot vouch for
@@ -163,7 +190,15 @@ def verify_live_pass(
     `clock_skew_seconds` is a whole number from 0 to 120, as for every other
     verifier.
 
-    This checks one proof. A live pass meant to carry the proofs of several
+    The ML-DSA key is one you know from the vitals service, never one a live
+    pass names: give `mldsa_public_key`, or give the service's key as
+    `{"ed25519": key, "mldsa": "u..."}`, its DID document or its own identity.
+    The service prints the key with `vouch whoami --mldsa-key`.
+    `require_post_quantum=False` takes a pass with the Ed25519 proof alone, for
+    a service on an older version. An ML-DSA proof that the pass does carry
+    must still hold when you gave the service's ML-DSA key.
+
+    This checks one vitals service. A live pass meant to carry the proofs of several
     vitals services (a quorum) is checked with `verify_live_pass_quorum`.
 
     Returns `(True, "live_pass_ok")` or `(False, reason)`.
@@ -180,10 +215,12 @@ def verify_live_pass(
       agent = AgentIdentity(persist=False)
       vitals_identity = AgentIdentity(persist=False)
       session = HeartbeatSession(subject_did=agent.did, signer=agent.signer)
-      vitals = HeartbeatVitals(vitals_did=vitals_identity.did, interval_seconds=60)
+      vitals = HeartbeatVitals(
+          vitals_did=vitals_identity.did, interval_seconds=60, agent_keys=[agent]
+      )
       result = vitals.validate(session.build_request().to_dict())
       live_pass = sign_live_pass(result.live_pass, vitals_identity.signer)
-      ok, reason = verify_live_pass(live_pass, vitals_identity.did)
+      ok, reason = verify_live_pass(live_pass, vitals_identity)
       print(ok, reason)  # True live_pass_ok
       ```
     """
@@ -194,6 +231,8 @@ def verify_live_pass(
         clock_skew_seconds=clock_skew_seconds,
         allow_self_issued=allow_self_issued,
         subject_public_key=subject_public_key,
+        mldsa_public_key=mldsa_public_key,
+        require_post_quantum=require_post_quantum,
     )
     if not telemetry.enabled():
         return _verify_live_pass(live_pass, public_key, **options)
@@ -220,18 +259,24 @@ def _verify_live_pass(
     clock_skew_seconds: int,
     allow_self_issued: bool,
     subject_public_key: Any,
+    mldsa_public_key: Any = None,
+    require_post_quantum: bool = True,
 ) -> Tuple[bool, str]:
+    from vouch.crypto.record_proofs import check_rule
     from vouch.verifier import _micro
 
     clock_skew_seconds = timefmt.check_clock_skew(clock_skew_seconds)
     subject_key = _subject_key_text(subject_public_key)
-    key = "" if public_key is None else (_key_text(public_key) or "")
+    key = _vitals_pin(public_key, mldsa_public_key) if public_key is not None else None
+    if isinstance(key, dict) and key["ed25519"] is None:
+        key = None
     ok, reason = _ask(
         {
             "livePass": live_pass,
             # A text that is no key: the core reports the live pass's shape
             # first, then the missing or unusable key.
-            "vitals": key,
+            "vitals": key or "",
+            "requirePostQuantum": check_rule(require_post_quantum),
             "subjectKey": subject_key,
             "now": _micro(timefmt.resolve_now(at_time, "at_time")),
             "clockSkewSeconds": clock_skew_seconds,
@@ -240,7 +285,7 @@ def _verify_live_pass(
     )
     if public_key is None and reason.startswith("live_pass_unverified:"):
         return False, "live_pass_unverified:no vitals service key supplied"
-    return ok, reason
+    return _reason(live_pass, (ok, reason))
 
 
 def vitals_key_map(expected_vitals: Any) -> Dict[str, Any]:
@@ -250,11 +295,21 @@ def vitals_key_map(expected_vitals: Any) -> Dict[str, Any]:
     Ed25519PublicKey or the DID itself; for a did:key DID it may be None,
     and the key is read from the DID), or a list of did:key DIDs.
 
+    Each service's Ed25519 key only: a key may also be given with its ML-DSA
+    key beside it, as `verify_live_pass_quorum` takes it.
+
     Raises:
       ValueError: an entry is not a DID, a key cannot be read, the key given
         for a did:key is not the key that DID carries, or two vitals services
         share one key (one key must never count as two vitals services).
     """
+    return {did: key for did, (key, _) in _vitals_keys(expected_vitals).items()}
+
+
+def _vitals_keys(expected_vitals: Any) -> Dict[str, Tuple[Any, Optional[str]]]:
+    """:func:`vitals_key_map` with each service's ML-DSA key (a "u" Multikey),
+    or None."""
+    from vouch.crypto.record_proofs import signer_keys
     from vouch.crypto.ed25519_check import raw_public_key
     from vouch.verifier import _resolve_did_key
 
@@ -268,12 +323,13 @@ def vitals_key_map(expected_vitals: Any) -> Dict[str, Any]:
         )
     if not items:
         raise ValueError("expected vitals services must name at least one vitals service")
-    keys: Dict[str, Any] = {}
+    keys: Dict[str, Tuple[Any, Optional[str]]] = {}
     seen_raw: Dict[bytes, str] = {}
     for did, given in items:
         if not isinstance(did, str) or not did.startswith("did:"):
             raise ValueError(f"expected vitals service {did!r} is not a DID")
         own = _resolve_did_key(did) if did.startswith("did:key:") else None
+        given, mldsa = signer_keys(given, None, did, name=f"the key for {did}")
         if given is None:
             key = own
         else:
@@ -286,7 +342,9 @@ def vitals_key_map(expected_vitals: Any) -> Dict[str, Any]:
         if raw in seen_raw:
             raise ValueError(f"{did} and {seen_raw[raw]} share one key")
         seen_raw[raw] = did
-        keys[did] = key
+        if mldsa is not None and any(mldsa == held for _, held in keys.values()):
+            raise ValueError(f"{did} and another vitals service share one ML-DSA key")
+        keys[did] = (key, mldsa)
     return keys
 
 
@@ -298,6 +356,7 @@ def verify_live_pass_quorum(
     at_time: Optional[datetime] = None,
     clock_skew_seconds: int = 30,
     subject_public_key: Any = None,
+    require_post_quantum: bool = True,
 ) -> Tuple[bool, str]:
     """
     Check that at least `threshold` of the expected vitals services signed a
@@ -310,9 +369,16 @@ def verify_live_pass_quorum(
 
     `vitals_keys` names the vitals services the verifier trusts:
     {vitals DID: key} or a list of did:key DIDs (see `vitals_key_map`).
-    A vitals service counts once, only when a proof by that DID (its
-    verificationMethod) verifies under that vitals service's key and the DID is
-    one of the live pass's issuers. One key cannot count for two DIDs.
+    A vitals service counts once, only when both its proofs (each names that
+    DID in its verificationMethod) verify under that vitals service's keys and
+    the DID is one of the live pass's issuers. One key cannot count for two DIDs.
+    Give each service's keys as {"ed25519": key, "mldsa": "u..."} (for a did:key
+    the "mldsa" part is enough), its DID document or its own identity. The ML-DSA
+    key is one you know from the service, which prints it with
+    `vouch whoami --mldsa-key`. `require_post_quantum=False` checks the Ed25519
+    proofs alone, for services on an older version. A service with one
+    signature gives `post_quantum_required` when it would have made the count,
+    and one whose ML-DSA key is not given `mldsa_key_missing`.
 
     Copies built apart by vitals services in quorum mode
     (`HeartbeatVitals(quorum_members=...)`) are the same live pass, so a
@@ -333,11 +399,12 @@ def verify_live_pass_quorum(
         `subject_public_key` that is not an Ed25519 key).
       ProtocolTimeError: `clock_skew_seconds` is not 0 to 120.
     """
+    from vouch.crypto.record_proofs import check_rule
     from vouch.verifier import _micro
 
     clock_skew_seconds = timefmt.check_clock_skew(clock_skew_seconds)
     subject_key = _subject_key_text(subject_public_key)
-    keys = vitals_key_map(vitals_keys)
+    keys = _vitals_keys(vitals_keys)
     if (
         not isinstance(threshold, int)
         or isinstance(threshold, bool)
@@ -346,16 +413,18 @@ def verify_live_pass_quorum(
         raise ValueError(f"threshold must be a whole number from 1 to {len(keys)}")
     if isinstance(live_pass, tuple):
         live_pass = list(live_pass)
-    return _ask(
+    answer = _ask(
         {
             "livePass": live_pass,
-            "vitals": {did: _key_text(key) for did, key in keys.items()},
+            "vitals": {did: _vitals_pin(key, mldsa) for did, (key, mldsa) in keys.items()},
             "threshold": threshold,
+            "requirePostQuantum": check_rule(require_post_quantum),
             "subjectKey": subject_key,
             "now": _micro(timefmt.resolve_now(at_time, "at_time")),
             "clockSkewSeconds": clock_skew_seconds,
         }
     )
+    return _reason(live_pass, answer)
 
 
 __all__ = [

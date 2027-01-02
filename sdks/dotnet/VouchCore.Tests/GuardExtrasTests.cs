@@ -238,8 +238,10 @@ public partial class GuardVectorTests
                 }
                 else if (kind == "live_pass.verify")
                 {
+                    // The vector's passes carry the Ed25519 signature alone.
                     LivePass.Verify(one["livePass"]!.ToJsonString(), one["vitalsKey"]!.GetValue<string>(),
-                        DateTimeOffset.Parse(one["now"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture));
+                        DateTimeOffset.Parse(one["now"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture),
+                        requirePostQuantum: false);
                 }
                 else continue; // guard spans are checked through the guard
                 ran++;
@@ -260,7 +262,8 @@ public partial class GuardVectorTests
                 .Cast<JsonObject>().First(c => c["name"]!.GetValue<string>() == "a session");
             spans.Clear();
             Assert.True(LivePass.Verify(session["livePass"]!.ToJsonString(), session["vitalsKey"]!.GetValue<string>(),
-                DateTimeOffset.Parse(session["now"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture)).Ok);
+                DateTimeOffset.Parse(session["now"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture),
+                requirePostQuantum: false).Ok);
             Assert.Contains(spans.ToArray(), s => Same(JsonNode.Parse(s), session["span"]));
         }
         finally

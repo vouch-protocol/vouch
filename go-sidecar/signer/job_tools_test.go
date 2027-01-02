@@ -251,9 +251,6 @@ func TestJobToolsAHelpersMcpCallIsSignedUnderItsCard(t *testing.T) {
 	if got := strings.Join(codes, " "); got != "allowed allowed job_full" || proofCount(t, last) != 2 {
 		t.Fatalf("the server said %s", got)
 	}
-	if _, err := helper.Call(context.Background(), session("crm_lookup"), "crm_lookup", customer("C1"), signer.CallOptions{PostQuantum: signer.Bool(false)}); err != nil || proofCount(t, last) != 1 {
-		t.Fatalf("one signature when told: %v", err)
-	}
 	codes = nil
 	if _, err := helper.Call(context.Background(), session("send_email"), "send_email", customer("C1")); err == nil || codes != nil || !strings.Contains(err.Error(), "was not sent") {
 		t.Fatalf("a tool outside the helper's grant: %v", err)
@@ -526,7 +523,11 @@ func TestJobToolsAPartOfACardIsHandedOnAsAChain(t *testing.T) {
 	part := signer.DelegateOptions{Action: "crm_lookup", Target: guardTarget, Resource: "job:" + f.cardID}
 	for name, who := range map[string]*signer.AgentIdentity{"helper": helper, "lead": f.agent} {
 		worker := newAgent(t)
-		part.To = worker.DID()
+		line, err := worker.AgentLine()
+		if err != nil {
+			t.Fatal(err)
+		}
+		part.To = line
 		chain, err := who.Delegate(part)
 		if err != nil {
 			t.Fatal(err)

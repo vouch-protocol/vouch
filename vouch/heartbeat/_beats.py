@@ -87,7 +87,10 @@ def _audience_of(dids: List[str]) -> Union[str, List[str]]:
 class _Beats:
     """One agent DID's heartbeat session in this process, and its timer."""
 
-    def __init__(self, agent: Any, dids: List[str], job_key: bool = False) -> None:
+    def __init__(
+        self, agent: Any, dids: List[str], job_key: bool = False, post_quantum: bool = True
+    ) -> None:
+        self.post_quantum = post_quantum
         self.did: str = agent.did
         self.dids = sorted(dids)
         self.store: Any = None
@@ -134,6 +137,7 @@ class _Beats:
                 predecessor=predecessor,
                 lineage_store=self.store,
                 job_key=self.job_key,
+                post_quantum=self.post_quantum,
             )
         except BaseException:
             self.close()
@@ -163,9 +167,14 @@ class _Beats:
                 self.store = None
 
 
-def _beats_for(agent: Any, to: Any, job_key: bool = False) -> _Beats:
+def _beats_for(
+    agent: Any, to: Any, job_key: bool = False, post_quantum: Optional[bool] = None
+) -> _Beats:
     """The agent's session, made on the first call. `to` must name the same
-    vitals services as the session's, when it is given."""
+    vitals services as the session's, when it is given, and `post_quantum`
+    the same way to sign."""
+    if post_quantum not in (None, True, False):
+        raise HeartbeatError("post_quantum is True or False")
     did = getattr(agent, "did", None)
     if not isinstance(did, str) or not did:
         raise HeartbeatError("the agent has no DID")
@@ -179,10 +188,16 @@ def _beats_for(agent: Any, to: Any, job_key: bool = False) -> _Beats:
                 raise HeartbeatError(
                     "Name the vitals service on the first heartbeat: agent.heartbeat(to=vitals.did)"
                 )
-            beats = _Beats(agent, dids, job_key)
+            signs = {} if post_quantum is None else {"post_quantum": post_quantum}
+            beats = _Beats(agent, dids, job_key, **signs)
             _beats[did] = beats
         elif dids is not None and not beats.same_vitals(dids):
             raise HeartbeatError(_other_vitals_message(beats.dids))
+        elif post_quantum is not None and post_quantum != beats.post_quantum:
+            raise HeartbeatError(
+                "This agent's heartbeat session was opened with "
+                f"post_quantum={beats.post_quantum}. Call agent.stop_heartbeats() first."
+            )
         elif job_key and not beats.job_key:
             raise HeartbeatError(
                 "This agent's heartbeat session was opened without a job card. "
@@ -191,9 +206,11 @@ def _beats_for(agent: Any, to: Any, job_key: bool = False) -> _Beats:
         return beats
 
 
-def heartbeat(agent: Any, to: Any = None, retry: bool = False) -> Dict[str, Any]:
+def heartbeat(
+    agent: Any, to: Any = None, retry: bool = False, post_quantum: Optional[bool] = None
+) -> Dict[str, Any]:
     """See `AgentIdentity.heartbeat`."""
-    beats = _beats_for(agent, to)
+    beats = _beats_for(agent, to, post_quantum=post_quantum)
     with beats.lock:
         if beats.timer is not None:
             raise HeartbeatError(
@@ -265,7 +282,14 @@ class _Timer:
     """A HeartbeatScheduler on a thread of its own, with its own event loop,
     so it starts and stops with plain calls from any program."""
 
-    def __init__(self, beats: _Beats, targets: List[Any], every: float, on_problem: Any) -> None:
+    def __init__(
+        self,
+        beats: _Beats,
+        targets: List[Any],
+        every: float,
+        on_problem: Any,
+        vitals_keys: Optional[Dict[str, Any]] = None,
+    ) -> None:
         from vouch.heartbeat.scheduler import HeartbeatScheduler
 
         self._targets = targets
@@ -280,6 +304,8 @@ class _Timer:
             submit_callback=self._submit,
             on_failure=self._failed,
             learn_audience=False,
+            live_pass_key_resolver=(vitals_keys or {}).get,
+            require_post_quantum=beats.post_quantum,
         )
         self._loop = asyncio.new_event_loop()
         self._stop: Optional[asyncio.Event] = None
@@ -362,6 +388,58 @@ class _Timer:
         self._thread.join(STOP_TIMEOUT_SECONDS)
 
 
+def _keys_of_vitals(given: Any, targets: List[Any]) -> Dict[str, Dict[str, Any]]:
+    """The pins of the vitals services whose signed notes this agent checks:
+    the ones given, and the keys of each service in this program."""
+    from vouch.crypto.record_proofs import mldsa_multikey
+
+    if given is not None and not isinstance(given, dict):
+        raise HeartbeatError('vitals_keys is {the vitals service\'s DID: "u..."}')
+    keys: Dict[str, Dict[str, Any]] = {}
+    for target in targets:
+        if not isinstance(target, str) and hasattr(target, "_signer"):
+            try:
+                keys[target.did] = {"mldsa": target._signer.public_key_mldsa_multikey()}
+            except ValueError:  # it signs with the Ed25519 key alone
+                continue
+    for did, key in (given or {}).items():
+        try:
+            keys[did] = {"mldsa": mldsa_multikey(key, f"vitals_keys for {_plain(did)}")}
+        except ValueError as e:
+            raise HeartbeatError(str(e)) from None
+    for did, pin in keys.items():
+        if str(did).startswith("did:key:"):
+            pin["ed25519"] = did
+    return keys
+
+
+def _add_card_vitals_key(keys: Dict[str, Dict[str, Any]], card: Any) -> None:
+    """Add the ML-DSA key the job card names for its vitals service
+    (``countedAt.vitalsKeys``), as it names the service's DID. The agent takes
+    its own card's word for both. A key given in ``vitals_keys`` that differs
+    is refused, so a mistake never goes unseen."""
+    from vouch.crypto.record_proofs import mldsa_multikey
+    from vouch.job._rules import job_of
+
+    counted = (job_of(dict(card)) or {}).get("countedAt") or {}
+    did, named = counted.get("vitals"), (counted.get("vitalsKeys") or {}).get("mldsa")
+    if not isinstance(did, str) or named is None:
+        return
+    try:
+        key = mldsa_multikey(named, "the card's countedAt.vitalsKeys")
+    except ValueError as e:
+        raise HeartbeatError(str(e)) from None
+    given = keys.get(did, {}).get("mldsa")
+    if given is not None and given != key:
+        raise HeartbeatError(
+            f"the card names another ML-DSA key for the vitals service {_plain(did)} than vitals_keys"
+        )
+    pin = keys.setdefault(did, {})
+    pin["mldsa"] = key
+    if did.startswith("did:key:"):
+        pin["ed25519"] = did
+
+
 def start(
     agent: Any,
     to: Any,
@@ -369,6 +447,8 @@ def start(
     on_problem: Any = None,
     vitals_did: Any = None,
     card: Any = None,
+    vitals_keys: Any = None,
+    post_quantum: Optional[bool] = None,
 ) -> None:
     """See `AgentIdentity.start_heartbeats`."""
     if isinstance(every, bool) or not isinstance(every, (int, float)) or every <= 0:
@@ -402,16 +482,19 @@ def start(
             raise HeartbeatError(
                 "to must be a Vitals service, a vitals service's address (http:// or https://), or a list of them"
             )
+    keys = _keys_of_vitals(vitals_keys, items)
+    if card is not None:
+        _add_card_vitals_key(keys, card)
     job_key = False
     if card is not None:
         from vouch.job._rules import job_of
 
         job_key = "vitals" in ((job_of(dict(card)) or {}).get("countedAt") or {})
-    beats = _beats_for(agent, dids, job_key)
+    beats = _beats_for(agent, dids, job_key, post_quantum)
     with beats.lock:
         if beats.timer is not None:
             raise HeartbeatError("This agent's heartbeats already run on a timer")
-        timer = _Timer(beats, targets, float(every), on_problem)
+        timer = _Timer(beats, targets, float(every), on_problem, keys)
         beats.timer = timer
         beats.card = dict(card) if card is not None else None
         beats.job_pass = None
@@ -481,6 +564,17 @@ def _agent_seed(agent: Any) -> bytes:
     )
 
 
+def _agent_mldsa(agent: Any, post_quantum: bool) -> Dict[str, Any]:
+    """The agent's ML-DSA key as the core's signing rules take it, or the
+    word to sign with the Ed25519 key alone."""
+    from vouch.crypto.record_proofs import check_signer
+    from vouch.job._rules import signer_members
+
+    signer = getattr(agent, "_signer", None)
+    check_signer(signer, post_quantum, HeartbeatError)
+    return signer_members(signer) if post_quantum else {"postQuantum": False}
+
+
 def _left(pass_: Optional[Dict[str, Any]], now: datetime) -> float:
     if not isinstance(pass_, dict):
         return 0.0
@@ -492,6 +586,7 @@ def _left(pass_: Optional[Dict[str, Any]], now: datetime) -> float:
 
 def job_pass(agent: Any, now: Optional[datetime] = None) -> Optional[Dict[str, Any]]:
     """See `AgentIdentity.job_pass`."""
+    from vouch.crypto.multikey import encode_mldsa_public
     from vouch.job._rules import now_text, pass_context, rule
 
     with _lock:
@@ -505,11 +600,14 @@ def job_pass(agent: Any, now: Optional[datetime] = None) -> Optional[Dict[str, A
         if held is None:
             return None
         session_id, _, key = held
+        pair = beats.session.job_mldsa_keypair()
+        mldsa_key = None if pair is None else encode_mldsa_public(pair[0])
         kept = beats.job_pass
         if (
             _left(kept, at) > JOB_PASS_RENEW_SECONDS
             and isinstance(kept, dict)
             and (kept.get("credentialSubject") or {}).get("sessionKey") == key
+            and (kept.get("credentialSubject") or {}).get("sessionMldsaKey") == mldsa_key
         ):
             return kept
         context = pass_context(beats.card)
@@ -528,8 +626,10 @@ def job_pass(agent: Any, now: Optional[datetime] = None) -> Optional[Dict[str, A
             agentSeed=_agent_seed(agent).hex(),
             sessionId=session_id,
             sessionKey=key,
+            sessionMldsaKey=mldsa_key,
             card=context["cardDigest"],
             created=now_text(at),
+            **_agent_mldsa(agent, beats.post_quantum),
         )["request"]
         import httpx
 
@@ -552,11 +652,12 @@ def job_pass(agent: Any, now: Optional[datetime] = None) -> Optional[Dict[str, A
             else None
         )
         subject = got.get("credentialSubject") if isinstance(got, dict) else None
-        # Only a pass for this agent, its session key and this card is kept.
+        # Only a pass for this agent, its session keys and this card is kept.
         if not (
             isinstance(subject, dict)
             and subject.get("id") == agent.did
             and subject.get("sessionKey") == key
+            and subject.get("sessionMldsaKey") == mldsa_key
             and subject.get("job") == context["cardDigest"]
             and got.get("issuer") == [context["vitals"]]
         ):
@@ -579,9 +680,15 @@ def session_proof(
     with _lock:
         beats = _beats.get(getattr(agent, "did", None) or "")
     seed = beats.session_seed if beats is not None else None
-    if seed is None:
+    if beats is None or seed is None:
         return None
-    return build(credential, seed, now_text(timefmt.resolve_now(now)))
+    return build(
+        credential,
+        seed,
+        now_text(timefmt.resolve_now(now)),
+        mldsa_keypair=beats.session.job_mldsa_keypair(),
+        post_quantum=beats.post_quantum,
+    )
 
 
 __all__: List[str] = []

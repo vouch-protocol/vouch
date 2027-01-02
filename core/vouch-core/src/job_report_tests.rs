@@ -3,6 +3,7 @@
 use serde_json::{json, Value};
 
 use super::*;
+use crate::data_integrity::{self, BuildProofOptions};
 use crate::job::tests::{who, Who, NOW};
 
 const JOB: &str = "uEiB1111111111111111111111111111111111111111111";
@@ -22,7 +23,7 @@ fn a_try() -> Value {
 
 fn guard_report(guard: &Who, member: &str, tries: Value) -> Result<Value> {
     build_json(
-        &json!({"fn": "job.reportBuild", "kind": "guard", "by": guard.did,
+        &json!({"fn": "job.reportBuild", "postQuantum": false, "kind": "guard", "by": guard.did,
                        "seed": hex(&guard.seed), "job": JOB, "member": member,
                        "tries": tries, "now": NOW}),
     )
@@ -31,7 +32,7 @@ fn guard_report(guard: &Who, member: &str, tries: Value) -> Result<Value> {
 
 fn self_report(agent: &Who) -> Value {
     build_json(
-        &json!({"fn": "job.reportBuild", "kind": "self", "by": agent.did,
+        &json!({"fn": "job.reportBuild", "postQuantum": false, "kind": "self", "by": agent.did,
                        "seed": hex(&agent.seed), "job": JOB,
                        "refused": [{"action": "payroll", "target": "acme-dev",
                                     "resource": "job:x/payroll", "at": NOW}],
@@ -43,7 +44,7 @@ fn self_report(agent: &Who) -> Value {
 
 fn check(report: &Value, watched: &[&str], now: &str) -> Result<Value> {
     verify_json(
-        &json!({"fn": "job.reportVerify", "report": report, "now": now,
+        &json!({"fn": "job.reportVerify", "requirePostQuantum": false, "report": report, "now": now,
                         "watchedBy": watched}),
     )
 }
@@ -60,12 +61,49 @@ fn a_named_guards_report_checks_out() {
 }
 
 #[test]
+fn a_report_carries_both_signatures_and_both_are_checked() {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let g = who(5);
+    let keys = || crate::pq::MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
+    let (ml, other) = (keys(), keys());
+    let multikey = |key: &crate::pq::MlDsaKeyPair| {
+        json!(crate::multikey::encode_mldsa_public(&key.public_key()).unwrap())
+    };
+    let mut build = json!({"fn": "job.reportBuild", "kind": "guard", "by": g.did,
+        "seed": hex(&g.seed), "job": JOB, "member": "did:key:z6Mkagent",
+        "tries": [a_try()], "now": NOW});
+    let err = build_json(&build).unwrap_err().to_string();
+    assert!(err.contains("postQuantum false"), "{err}");
+    build["mldsaSecretKey"] = json!(STANDARD.encode(ml.secret_key().as_slice()));
+    build["mldsaPublicKey"] = json!(STANDARD.encode(ml.public_key()));
+    let report = build_json(&build).unwrap()["report"].clone();
+    let ask = |report: &Value, keys: Value| {
+        verify_json(
+            &json!({"fn": "job.reportVerify", "report": report, "now": NOW,
+            "watchedBy": [g.did], "mldsaKeys": keys}),
+        )
+        .map_err(|e| e.to_string())
+    };
+    let known = json!({g.did.clone(): multikey(&ml)});
+    assert!(ask(&report, known.clone()).is_ok());
+    // The key of another DID is no key for this one.
+    let err = ask(&report, json!({who(6).did: multikey(&ml)})).unwrap_err();
+    assert!(err.contains("mldsa_key_missing"), "{err}");
+    assert!(ask(&report, json!({g.did.clone(): multikey(&other)})).is_err());
+    let mut one = report.clone();
+    one["proof"] = report["proof"][0].clone();
+    let err = ask(&one, known).unwrap_err();
+    assert!(err.contains("post_quantum_required"), "{err}");
+    assert!(check(&one, &[&g.did], NOW).is_ok());
+}
+
+#[test]
 fn a_report_from_a_guard_the_owner_did_not_name_is_refused() {
     let g = who(5);
     let report = guard_report(&g, "did:key:z6Mkagent", json!([a_try()])).unwrap();
     let err = check(&report, &[&who(6).did], NOW).unwrap_err();
     assert!(err.to_string().contains("watchedBy"), "{err}");
-    assert!(verify_json(&json!({"fn": "job.reportVerify", "report": report, "now": NOW})).is_err());
+    assert!(verify_json(&json!({"fn": "job.reportVerify", "requirePostQuantum": false, "report": report, "now": NOW})).is_err());
 }
 
 #[test]
@@ -97,7 +135,7 @@ fn a_changed_or_forged_report_is_refused() {
     assert!(check(&forged, &[&g.did], NOW).is_err());
     // A guard that is not a did:key: its key cannot be read here.
     assert!(build_json(
-        &json!({"fn": "job.reportBuild", "kind": "guard", "by": "did:web:g.example",
+        &json!({"fn": "job.reportBuild", "postQuantum": false, "kind": "guard", "by": "did:web:g.example",
         "seed": hex(&g.seed), "job": JOB, "member": "did:key:z6Mkagent", "tries": [a_try()],
         "now": NOW})
     )
@@ -135,7 +173,7 @@ fn a_self_report_is_signed_by_the_agent_it_hurts() {
     other["member"] = json!(who(8).did);
     assert!(check(&other, &[], NOW).is_err());
     assert!(build_json(
-        &json!({"fn": "job.reportBuild", "kind": "self", "by": agent.did,
+        &json!({"fn": "job.reportBuild", "postQuantum": false, "kind": "self", "by": agent.did,
         "seed": hex(&agent.seed), "job": JOB, "member": who(8).did,
         "refused": [{"action": "a", "target": "t", "resource": "r", "at": NOW}], "now": NOW})
     )
@@ -146,7 +184,7 @@ fn a_self_report_is_signed_by_the_agent_it_hurts() {
 fn without_a_seed_the_report_comes_back_unsigned_for_the_callers_signer() {
     let g = who(5);
     let said = build_json(
-        &json!({"fn": "job.reportBuild", "kind": "guard", "by": g.did,
+        &json!({"fn": "job.reportBuild", "postQuantum": false, "kind": "guard", "by": g.did,
         "job": JOB, "member": "did:key:z6Mkagent", "tries": [a_try()], "now": NOW}),
     )
     .unwrap();
@@ -163,7 +201,7 @@ fn without_a_seed_the_report_comes_back_unsigned_for_the_callers_signer() {
     let forged = data_integrity::sign(&doc, &who(6).seed, &opts).unwrap();
     assert!(check(&forged, &[&g.did], NOW).is_err());
     assert!(build_json(
-        &json!({"fn": "job.reportBuild", "kind": "guard", "by": "did:web:g.example",
+        &json!({"fn": "job.reportBuild", "postQuantum": false, "kind": "guard", "by": "did:web:g.example",
         "job": JOB, "member": "did:key:z6Mkagent", "tries": [a_try()], "now": NOW})
     )
     .is_err());
@@ -217,6 +255,15 @@ fn a_guard_reports_only_tries_under_a_card_that_names_it() {
         said["attempt"],
         json!({"credential": call, "arguments": {"path": "/etc"}, "livePass": {"p": 1}})
     );
+    // A session proof of two signatures goes along as it came.
+    let two = json!([{"a": 1}, {"b": 2}]);
+    let said = note_json(
+        &json!({"fn": "job.reportNote", "guard": g.did, "code": "job_outside",
+        "credential": call, "arguments": {}, "sessionProof": two}),
+    )
+    .unwrap();
+    assert_eq!(said["try"]["attempt"]["sessionProof"], two);
+    assert!(try_ok(&said["try"]["attempt"]));
     // Not a try, not this guard, or not under a card: nothing to report.
     assert!(
         note(&g.did, "job_full").is_null(),

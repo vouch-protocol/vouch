@@ -165,6 +165,16 @@ OWN_SETUP = {
         "authority_key = authority.get_public_key_multikey()\n"
         "authority_mldsa_key = authority.public_key_mldsa_multikey()"
     ),
+    # The shop's server: it takes a body whose credential covers the rest of it.
+    'json={**body, "vouchProtocol": {"credential": credential}}': (
+        "class requests:\n"
+        "    @staticmethod\n"
+        "    def post(url, json):\n"
+        "        from vouch.guard import http_resource\n"
+        "        sent = json.pop('vouchProtocol')['credential']\n"
+        "        intent = sent['credentialSubject']['intent']\n"
+        "        assert intent['resource'] == http_resource('POST', url, json)"
+    ),
     "guard.revoke(": "from vouch import Guard\nguard = Guard('vouch-policy.json')",
     "sign_reasoned_action(": (
         "from vouch import AgentIdentity\n"

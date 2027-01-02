@@ -1619,6 +1619,7 @@ def create_session(
     valid_seconds: int = 3600,
     decay_lambda: float = 0.0005,
     initial_trust: float = 1.0,
+    post_quantum: bool = True,
 ) -> str:
     """Issue a trust-decaying live pass (Heartbeat Protocol).
 
@@ -1634,13 +1635,16 @@ def create_session(
         decay_lambda: Trust decay rate per second (default 0.0005). It must
             be greater than 0 and at most 1, so trust always decays.
         initial_trust: Starting trust, from 0 to 1 (default 1.0).
+        post_quantum: True by default: the live pass carries two signatures,
+            Ed25519 and ML-DSA. False signs with the Ed25519 key alone, for a
+            reader on an older version or a key with no ML-DSA key beside it.
 
     Issuing needs policy rules that allow this server's DID the
     action 'create_session' on target 'session' with the purpose as the
     resource.
 
     Returns:
-        A compact JSON live pass with an eddsa-jcs-2022 proof.
+        A compact JSON live pass, signed.
     """
     signer = resolve_signer()
     if signer is None:
@@ -1658,8 +1662,7 @@ def create_session(
     if refusal is not None:
         return refusal
     try:
-        from vouch.crypto import data_integrity
-        from vouch.credential import build_live_pass
+        from vouch.credential import build_live_pass, sign_live_pass
 
         live_pass = build_live_pass(
             subject_did=signer.did,
@@ -1670,12 +1673,7 @@ def create_session(
             scope=[purpose],
             valid_seconds=valid_seconds,
         )
-        proof = data_integrity.build_proof(
-            live_pass,
-            private_key=signer._raw_priv,
-            verification_method=signer.verification_method_id(),
-        )
-        live_pass["proof"] = proof
+        live_pass = sign_live_pass(live_pass, signer, post_quantum=bool(post_quantum))
         return json.dumps(live_pass, separators=(",", ":"))
     except Exception as e:
         return f"Error creating session: {e}"
@@ -2956,6 +2954,7 @@ def check_trust(
     threshold: float = 0.5,
     now_iso: Optional[str] = None,
     vitals_public_key: OptionalJsonText = None,
+    vitals_mldsa_public_key: Optional[str] = None,
 ) -> str:
     """Recompute a live pass's live trust and compare it to a threshold.
 
@@ -2981,10 +2980,16 @@ def check_trust(
             issued by this server's create_session. A live pass checked against
             a key given here is refused as self-issued when that key is the
             live pass subject's own key.
+        vitals_mldsa_public_key: The issuing vitals service's ML-DSA key (a
+            "u" Multikey), which checks the live pass's second signature.
+            Defaults to the key the policy pins for it in trust.keys, or to
+            this server's own. A live pass with one signature is accepted only
+            when the policy sets credential.requirePostQuantum to false.
 
     Returns:
         'ALLOW' or 'DENY' with the current trust, threshold, and elapsed age.
     """
+    from vouch.crypto.record_proofs import mldsa_multikey
     from vouch.heartbeat.trust import evaluate_trust
     from vouch.heartbeat.live_pass import verify_live_pass
 
@@ -3020,9 +3025,24 @@ def check_trust(
     unpinned = None if own_live_passes else _against_the_pin(live_pass, key)
     if unpinned is not None:
         return f"DENY\n  reason:    {unpinned}{clock}"
+    mldsa = vitals_mldsa_public_key
+    if own_live_passes and own is not None and mldsa is None:
+        try:
+            mldsa = own.public_key_mldsa_multikey()
+        except ValueError:  # it holds the Ed25519 key alone
+            mldsa = None
+    if mldsa is None:
+        pins = [pin for pin in _pins_of(*_issuers_of(live_pass)) if _same_key(key, pin.ed25519)]
+        mldsa = pins[0].mldsa if pins else None
+    try:
+        mldsa_multikey(mldsa)
+    except ValueError as e:
+        return f"Error: vitals_mldsa_public_key: {e}"
     live_pass_ok, live_pass_reason = verify_live_pass(
         live_pass,
         key,
+        mldsa_public_key=mldsa,
+        require_post_quantum=_policy().credential.require_post_quantum,
         at_time=at_time,
         allow_self_issued=own_live_passes,
         subject_public_key=subject_key,

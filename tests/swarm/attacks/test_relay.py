@@ -238,6 +238,7 @@ class OwnVitals:
                     return
                 answer = rule(
                     "job.countAnswer",
+                    postQuantum=False,
                     vitals=me.did,
                     seed=seed_of(me),
                     kind=kind,

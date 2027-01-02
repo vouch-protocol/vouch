@@ -1287,6 +1287,11 @@ func loadAllowed(path string) (map[string]bool, error) {
 }
 
 
+#: The heartbeat image the manifest runs: the one this release ships. An older
+#: image refuses heartbeats with two signatures.
+HEARTBEAT_IMAGE = "ghcr.io/vouch-protocol/heartbeat:5.1.0"
+
+
 _HEARTBEAT_MANIFEST = """# Vouch Protocol heartbeat vitals services for agent {did}.
 #
 # Runs {quorum} vitals service(s). Each has its own signing key, made on its first
@@ -1299,7 +1304,10 @@ _HEARTBEAT_MANIFEST = """# Vouch Protocol heartbeat vitals services for agent {d
 #
 # Each vitals service reads what it accepts from the heartbeat.vitalsService section of
 # its policy file (the ConfigMap below): it takes heartbeats only from the
-# agents named there.{quorum_note}
+# agents named there. A heartbeat carries two signatures. The second key of a
+# did:web agent comes from its DID document. For a did:key agent, add
+# "--mldsa-key", "DID=KEY" to the args, with the key that
+# `vouch whoami --mldsa-key` prints.{quorum_note}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -1340,7 +1348,7 @@ spec:
         seccompProfile: {{ type: RuntimeDefault }}
       containers:
         - name: vitals service
-          image: ghcr.io/vouch-protocol/heartbeat:4.4.0
+          image: {image}
           args: ["--host", "0.0.0.0", "--create-identity", "--policy", "/etc/vouch/vouch-policy.json"]
           ports:
             - containerPort: 8088
@@ -1379,8 +1387,8 @@ _HEARTBEAT_QUORUM_NOTE = """
 # own and returns its own signed live pass. A verifier can require current
 # live passes from at least {need} of the {quorum} before it trusts the session,
 # checking each one with vouch.heartbeat.live_pass.verify_live_pass and that
-# vitals service's public key: GET /healthz names its did:key, and the key is the
-# part after "did:key:"."""
+# vitals service's two public keys. The service prints them when it starts, as
+# "keys": "DID=KEY" in its first log line."""
 
 
 def _heartbeat_manifest(did: str, quorum: int) -> str:
@@ -1392,6 +1400,7 @@ def _heartbeat_manifest(did: str, quorum: int) -> str:
         quorum=quorum,
         replicas=quorum,
         quorum_note=note,
+        image=HEARTBEAT_IMAGE,
         policy_json=json.dumps(policy, separators=(",", ":")),
     )
 

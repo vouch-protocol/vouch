@@ -65,8 +65,10 @@ The identity `vouch init` saved opens in Python, Go, Rust, C++, .NET, Java and S
   the Rust core compiled to WASM. Runs in browsers and in Node.
 - **Swift, for iOS and macOS**: the `VouchCore` Swift package. It's built as an
   XCFramework over the core via UniFFI. Add it with Swift Package Manager.
-- **JVM, Java and Kotlin** (`io.github.vouch-protocol:vouch-core`): a Gradle module.
+- **JVM, Java and Kotlin** (`io.github.vouch-protocol:vouch-core`): on Maven Central.
+  Install with `implementation("io.github.vouch-protocol:vouch-core:5.1.1")` (Java 21 or later).
   Java users get a plain class. Kotlin users get the generated UniFFI binding.
+  With 5.1.1, Kotlin code that uses that binding sets `uniffi.component.vouch_core.libraryOverride` to `vouch_core_uniffi`. The next release finds it by itself. The Java API needs nothing.
 - **.NET** (`VouchProtocol.Core` on NuGet): a C# library over the C ABI.
 - **C and C++**: the C bindings shipped with the core. That's a header plus a
   prebuilt library, with a Makefile and CMake example. These are bindings, not a

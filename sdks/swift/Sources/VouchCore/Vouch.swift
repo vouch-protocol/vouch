@@ -494,6 +494,27 @@ public enum Vouch {
     public static func authorityStateRules(_ requestJson: String) throws -> String {
         try VouchCore.authorityStateRules(requestJson: requestJson)
     }
+    /// Check a heartbeat equivocation proof with both of the agent's keys (new
+    /// in 5.1.0): `publicKey` is its did:key DID or its raw key in base64, and
+    /// `mldsaPublicKey` its ML-DSA key as a "u" Multikey. `requirePostQuantum`
+    /// false checks the Ed25519 signatures alone, for heartbeats made with 5.0.0
+    /// or older. Gives JSON `{valid, reason}`.
+    public static func verifyEquivocationProof(
+        _ proofJson: String, publicKey: String, mldsaPublicKey: String? = nil, requirePostQuantum: Bool = true
+    ) throws -> String {
+        let proof = try JsonReader.read(proofJson)
+        var members = [
+            Json.Member("fn", .string("verifyEquivocationProof")), Json.Member("publicKey", .string(publicKey)),
+            Json.Member("proof", proof), Json.Member("requirePostQuantum", .bool(requirePostQuantum)),
+        ]
+        if let key = mldsaPublicKey { members.append(Json.Member("mldsaPublicKey", .string(key))) }
+        let answer = try JsonReader.read(try VouchCore.lineageRules(requestJson: Json.object(members).text))
+        guard let said = answer["ok"] else {
+            throw VouchError.Core(message: answer["error"]?.string ?? "the proof was not checked")
+        }
+        return said.text
+    }
+
     /// Authority Freshness: {"tier", "livePassEpoch", "lastSeenEpoch", "currentStatus", "liveCosignOk"}.
     public static func evaluateAuthorityFreshness(_ requestJson: String) throws -> String {
         try VouchCore.evaluateAuthorityFreshnessJson(requestJson: requestJson)

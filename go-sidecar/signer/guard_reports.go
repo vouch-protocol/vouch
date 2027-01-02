@@ -60,6 +60,11 @@ type reportSend struct {
 type tryReporter struct {
 	identity *AgentIdentity
 	store    reportTaker
+	// postQuantum signs each report with both of the identity's keys.
+	postQuantum bool
+	// storeFor is the store for reports under a card: the guard's, with the
+	// vitals service's key from the card. Nil: store.
+	storeFor func(card map[string]any) reportTaker
 	now      func() time.Time // dates each report: the guard's clock
 	mu       sync.Mutex
 	unsent   map[reportKey][]reportTry
@@ -72,9 +77,15 @@ type tryReporter struct {
 	done     atomic.Int64
 }
 
-func newTryReporter(identity *AgentIdentity, store JobStore, now func() time.Time) (*tryReporter, error) {
+func newTryReporter(identity *AgentIdentity, store JobStore, now func() time.Time, postQuantum bool) (*tryReporter, error) {
 	if identity == nil || !identity.signer.HoldsPrivateKey() {
 		return nil, errors.New("a guard's identity is a did:key with an Ed25519 key it holds")
+	}
+	// Said now: a report that cannot be signed would never be sent.
+	if postQuantum {
+		if err := identity.signer.recordKey(); err != nil {
+			return nil, err
+		}
 	}
 	taker, ok := store.(reportTaker)
 	if !ok {
@@ -82,12 +93,13 @@ func newTryReporter(identity *AgentIdentity, store JobStore, now func() time.Tim
 			"(WithGuardJobStore)")
 	}
 	return &tryReporter{
-		identity: identity,
-		store:    taker,
-		now:      now,
-		unsent:   map[reportKey][]reportTry{},
-		sent:     map[string]bool{},
-		waiting:  make(chan reportSend, maxReportsWaiting),
+		identity:    identity,
+		store:       taker,
+		postQuantum: postQuantum,
+		now:         now,
+		unsent:      map[reportKey][]reportTry{},
+		sent:        map[string]bool{},
+		waiting:     make(chan reportSend, maxReportsWaiting),
 	}, nil
 }
 
@@ -110,7 +122,7 @@ func (r *tryReporter) note(text []byte, call GuardCall, code string) {
 	if pass := jsonObjectOf(call.LivePass); pass != nil {
 		ask["livePass"] = pass
 	}
-	if proof := jsonObjectOf(call.SessionProof); proof != nil {
+	if proof := sessionProofOf(call.SessionProof); proof != nil {
 		ask["sessionProof"] = proof
 	}
 	said, err := jobRule("job.reportNote", ask)
@@ -191,10 +203,20 @@ func (r *tryReporter) send(next reportSend) {
 		for i, t := range batch {
 			tries[i] = t.attempt
 		}
-		made, err := jobRuleWithSeed("job.reportBuild", map[string]any{
+		ask := map[string]any{
 			"kind": "guard", "by": r.identity.DID(), "job": next.key.job,
 			"member": next.key.member, "tries": tries, "now": jobTime(r.now()),
-		}, seed)
+		}
+		if r.postQuantum {
+			done, err := r.identity.signer.mldsaMembers(ask)
+			if err != nil {
+				return err
+			}
+			defer done()
+		} else {
+			ask["postQuantum"] = false
+		}
+		made, err := jobRuleWithSeed("job.reportBuild", ask, seed)
 		if err != nil {
 			return err
 		}
@@ -202,7 +224,11 @@ func (r *tryReporter) send(next reportSend) {
 		if report == nil {
 			return errors.New("the core built no report")
 		}
-		_, err = r.store.Report(report, next.card)
+		store := r.store
+		if r.storeFor != nil {
+			store = r.storeFor(next.card)
+		}
+		_, err = store.Report(report, next.card)
 		return err
 	}()
 	if err != nil {

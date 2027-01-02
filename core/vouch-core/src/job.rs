@@ -410,6 +410,20 @@ fn vitals_keys_json(request: &Value) -> Result<Value> {
     })
 }
 
+/// `job.heldVitalsKeys`: `{card}` to `{vitals, keys}`, the vitals service a
+/// job card names (`countedAt.vitals`) and the keys it names beside it
+/// (`countedAt.vitalsKeys`, or null). This is for the agent that holds the
+/// card and sends heartbeats to that service: it takes its own card's word
+/// for the service's keys, as it takes the service's DID from it. A server
+/// that checks a card it was given uses `job.vitalsKeys`, which counts a key
+/// on the card only under the owner's known ML-DSA key.
+fn held_vitals_keys_json(request: &Value) -> Result<Value> {
+    let m = object(request, &["fn", "card"])?;
+    let card = m.get("card").unwrap_or(&Value::Null);
+    let read = Card::read(job_of(card).ok_or_else(|| bad("this is not a job card"))?)?;
+    Ok(json!({"vitals": read.vitals, "keys": read.vitals_keys}))
+}
+
 /// The owner's ML-DSA key as a card names it: an ML-DSA Multikey, the form
 /// a trust pin takes.
 fn read_mldsa(value: Option<&Value>) -> Result<Option<String>> {
@@ -1754,21 +1768,6 @@ pub fn root_card_mldsa(grant: &Value) -> Option<Vec<u8>> {
     crate::decision::mldsa_key_from_json(&json!(key))
 }
 
-/// True when `credential`'s chain starts with a job card, and the card names
-/// for its owner the very ML-DSA key (raw bytes) that `key_of` gives.
-pub(crate) fn card_names_the_key_of(
-    credential: &Value,
-    key_of: impl Fn(&str) -> Option<Vec<u8>>,
-) -> bool {
-    let Some(root) = chain_grants(credential).first().copied() else {
-        return false;
-    };
-    let Some(named) = root_card_mldsa(root) else {
-        return false;
-    };
-    crate::decision::issuer_did(root).and_then(key_of) == Some(named)
-}
-
 /// The grants of a credential's embedded chain, root first.
 pub fn chain_grants(credential: &Value) -> Vec<&Value> {
     crate::nesting::deep_guard!(Vec::new(); credential);
@@ -2642,6 +2641,7 @@ fn rules_table() -> Vec<(&'static str, JobRule)> {
             crate::job_pass_issue::request_attach_json,
         ),
         ("job.vitalsKeys", vitals_keys_json),
+        ("job.heldVitalsKeys", held_vitals_keys_json),
         ("job.validate", validate_json),
         ("job.issue", issue_json),
         ("job.newIds", new_ids_json),
@@ -2755,6 +2755,22 @@ pub fn pass_context(credential: &Value) -> Option<Value> {
         "cardDigest": card_digest(root).ok()?,
         "cardUntil": root.get("validUntil").cloned().unwrap_or(Value::Null),
     }))
+}
+
+/// The post-quantum keys of the vitals service that counts this verified
+/// call's card, as [`vitals_keys`] says, with the DID of the card's owner.
+/// `owner_mldsa` gives the ML-DSA key (raw) this server already has for a DID.
+pub(crate) fn call_vitals_keys(
+    credential: &Value,
+    owner_mldsa: impl Fn(&str) -> Option<Vec<u8>>,
+    given: &crate::delegatee_keys::DelegateeKeys,
+) -> Result<core::result::Result<Option<VitalsKeys>, &'static str>> {
+    let root = chain_grants(credential)
+        .first()
+        .copied()
+        .unwrap_or(credential);
+    let owner = issuer_of(root).and_then(|did| owner_mldsa(&did));
+    vitals_keys(root, owner.as_deref(), given)
 }
 
 /// `job.passContext`: `{credential}` to `{job}`, what [`pass_context`] says

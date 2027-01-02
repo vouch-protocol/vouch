@@ -182,6 +182,10 @@ public class HeartbeatVectorTests
             var want = new JsonObject();
             foreach (string key in new[] { "expect", "session", "lineage" })
                 if (step.ContainsKey(key)) want[key] = Heartbeats.Copy(step[key]);
+            // What the service keeps for the job pass, which the view leaves out.
+            if (want["session"] is JsonObject kept)
+                foreach (string own in new[] { "session_key", "session_mldsa_key", "job_restart_commitment", "job_clean" })
+                    kept.Remove(own);
             JsonNode Session(string did, string sid)
                 => Step(now, new JsonObject { ["type"] = "session", ["did"] = did, ["sessionId"] = sid });
             JsonObject Lineage(string did) => Step(now, new JsonObject { ["type"] = "lineage", ["did"] = did });
@@ -231,6 +235,7 @@ public class HeartbeatVectorTests
     [Theory]
     [InlineData("heartbeat-vitals-vector.json")]
     [InlineData("heartbeat-vitals-random.json")]
+    [InlineData("heartbeat-vitals-both-signatures.json")]
     public void TheVitalsServiceAnswersAsTheReference(string file)
     {
         var cases = (JsonArray)Heartbeats.Load(file)["cases"]!;
@@ -250,7 +255,7 @@ public class HeartbeatVectorTests
             ["publicKey"] = Heartbeats.Copy(key["publicKey"]),
             ["asText"] = true,
         };
-        foreach (string field in new[] { "did", "sessionId", "audience", "earlierReveals", "predecessor", "authorityState" })
+        foreach (string field in new[] { "did", "sessionId", "audience", "earlierReveals", "predecessor", "authorityState", "postQuantum" })
             start[field] = Heartbeats.Copy(spec[field]);
         string? store = scenario["lineageStore"]?.GetValue<string>();
         if (store is not null)
@@ -411,6 +416,7 @@ public class HeartbeatAnswerTests
             ["publicKey"] = publicKey ?? PublicKey,
             ["sessionId"] = session,
             ["audience"] = Heartbeats.Elsewhere,
+            ["postQuantum"] = false,
         };
         if (predecessor == "genesis") request["predecessor"] = "genesis";
         else if (predecessor is not null) request["predecessor"] = new JsonObject { ["session"] = predecessor };
@@ -689,6 +695,14 @@ public class HeartbeatSdkTests : IDisposable
         foreach (var agent in _made) agent.StopHeartbeats();
     }
 
+    // A service that knows the second key of the agent.
+    private Vitals Knowing(AgentIdentity agent, double? every = null, JsonObject? settings = null)
+    {
+        var vitals = new Vitals(Agent(), every, settings);
+        vitals.TrustAgent(agent);
+        return vitals;
+    }
+
     private static HeartbeatRefused Refused(Vitals vitals, JsonObject heartbeat)
         => Assert.Throws<HeartbeatRefused>(() => vitals.Check(heartbeat));
 
@@ -696,7 +710,7 @@ public class HeartbeatSdkTests : IDisposable
     public void AHeartbeatGetsALivePassAndSoDoesTheNext()
     {
         var a = Agent();
-        var vitals = new Vitals(Agent());
+        var vitals = Knowing(a);
         var pass = vitals.Check(a.Heartbeat(vitals.Did));
         Assert.Contains("LivePass", pass["type"]!.ToJsonString());
         Assert.Equal(a.Did, pass["credentialSubject"]!["id"]!.GetValue<string>());
@@ -709,7 +723,7 @@ public class HeartbeatSdkTests : IDisposable
     public void AChangedOrUnsignedHeartbeatIsRefused()
     {
         var a = Agent();
-        var vitals = new Vitals(Agent());
+        var vitals = Knowing(a);
         var hb = a.Heartbeat(vitals.Did);
         var changed = (JsonObject)hb.DeepClone();
         changed["behavioralDigest"]!["apiCalls"] = 99;
@@ -723,7 +737,7 @@ public class HeartbeatSdkTests : IDisposable
     public void TheSameHeartbeatTwiceIsRefused()
     {
         var a = Agent();
-        var vitals = new Vitals(Agent());
+        var vitals = Knowing(a);
         var hb = a.Heartbeat(vitals.Did);
         vitals.Check(hb);
         var refused = Refused(vitals, hb);
@@ -736,7 +750,7 @@ public class HeartbeatSdkTests : IDisposable
     public void AnotherAgentsNameIsRefused()
     {
         AgentIdentity a = Agent(), b = Agent();
-        var vitals = new Vitals(Agent());
+        var vitals = Knowing(a);
         var hb = a.Heartbeat(vitals.Did);
         hb["subject_did"] = b.Did;
         Assert.StartsWith("signature_", Refused(vitals, hb).Reasons[0]);
@@ -746,7 +760,7 @@ public class HeartbeatSdkTests : IDisposable
     public void AHeartbeatForAnotherServiceIsRefused()
     {
         var a = Agent();
-        Vitals one = new(Agent()), two = new(Agent());
+        Vitals one = Knowing(a), two = Knowing(a);
         Assert.Equal(new[] { "audience_mismatch" }, Refused(two, a.Heartbeat(one.Did)).Reasons);
         var moved = Assert.Throws<VouchException>(() => a.Heartbeat(two.Did));
         Assert.Contains("already sends its heartbeats to", moved.Message);
@@ -760,7 +774,7 @@ public class HeartbeatSdkTests : IDisposable
         Assert.Contains("cannot be its own vitals service", own.Message);
         Assert.Throws<VouchException>(() => a.StartHeartbeats(new Vitals(a)));
         // A heartbeat made by hand under the service's own DID and key.
-        var vitals = new Vitals(a);
+        var vitals = new Vitals(a, requirePostQuantum: false);
         var start = Heartbeats.Rules(new JsonObject
         {
             ["fn"] = "agentStart",
@@ -769,6 +783,7 @@ public class HeartbeatSdkTests : IDisposable
             ["publicKey"] = a.Did.Substring("did:key:".Length),
             ["sessionId"] = "urn:uuid:00000000-0000-4000-8000-000000000001",
             ["audience"] = vitals.Did,
+            ["postQuantum"] = false,
         });
         var (commitment, reveal) = new CanaryChain().Next();
         var built = Heartbeats.Rules(new JsonObject
@@ -793,8 +808,9 @@ public class HeartbeatSdkTests : IDisposable
     [Fact]
     public void HeartbeatsOutOfOrderAreRefused()
     {
-        var vitals = new Vitals(Agent());
-        var session = new HeartbeatSession(Agent(), vitals.Did);
+        var a = Agent();
+        var vitals = Knowing(a);
+        var session = new HeartbeatSession(a, vitals.Did);
         JsonObject first = session.Build(), second = session.Build(), third = session.Build();
         vitals.Check(first);
         vitals.Check(third);
@@ -804,8 +820,9 @@ public class HeartbeatSdkTests : IDisposable
     [Fact]
     public void ALapsedSessionIsRefused()
     {
-        var vitals = new Vitals(Agent(), settings: new JsonObject { ["maxMissed"] = 0 });
-        var session = new HeartbeatSession(Agent(), vitals.Did);
+        var a = Agent();
+        var vitals = Knowing(a, settings: new JsonObject { ["maxMissed"] = 0 });
+        var session = new HeartbeatSession(a, vitals.Did);
         var first = session.Build();
         session.Build();
         var third = session.Build();
@@ -818,7 +835,7 @@ public class HeartbeatSdkTests : IDisposable
     public void TheServiceKeepsSessionsAndTheOperatorCanResetThem()
     {
         var a = Agent();
-        var vitals = new Vitals(Agent(), every: 30);
+        var vitals = Knowing(a, every: 30);
         var session = new HeartbeatSession(a, new[] { vitals.Did });
         session.RecordAction("submit_claim:HC-001");
         session.RecordApiCall("claims", tokens: 12, resource: "claims/1");
@@ -861,8 +878,10 @@ public class HeartbeatSdkTests : IDisposable
         var a = AgentIdentity.FromBackend("did:key:" + publicKey, publicKey, input =>
             fail ? throw new InvalidOperationException("locked")
                 : Convert.FromBase64String(HeartbeatCore.Ed25519Sign(seed, input)));
-        var vitals = new Vitals(Agent());
-        var session = new HeartbeatSession(a, vitals.Did);
+        var vitals = new Vitals(Agent(), requirePostQuantum: false);
+        var refused = Assert.Throws<VouchException>(() => new HeartbeatSession(a, vitals.Did));
+        Assert.Contains("postQuantum: false", refused.Message);
+        var session = new HeartbeatSession(a, vitals.Did, postQuantum: false);
         vitals.Check(session.Build());
         fail = true;
         Assert.Throws<VouchException>(() => session.Build());
@@ -901,7 +920,7 @@ public class HeartbeatSdkTests : IDisposable
     public void TheTimerKeepsALivePassAndTellsProblems()
     {
         var a = Agent();
-        var vitals = new Vitals(Agent());
+        var vitals = Knowing(a);
         a.StartHeartbeats(vitals);
         Assert.NotNull(a.LivePass);
         var running = Assert.Throws<VouchException>(() => a.Heartbeat(vitals.Did));
@@ -1015,5 +1034,77 @@ public class HeartbeatSdkTests : IDisposable
     {
         var seen = BeatsAgainst(() => new JsonObject { ["ok"] = false, ["score"] = double.NaN });
         Assert.All(seen, s => Assert.Equal(seen[0], s));
+    }
+}
+
+public class LiveBothSignaturesTests : IDisposable
+{
+    private readonly AgentIdentity _agent = AgentIdentity.Create();
+    private readonly AgentIdentity _service = AgentIdentity.Create();
+
+    public void Dispose() => _agent.StopHeartbeats();
+
+    private static HeartbeatRefused Refused(Vitals vitals, JsonObject heartbeat)
+        => Assert.Throws<HeartbeatRefused>(() => vitals.Check(heartbeat));
+
+    [Fact]
+    public void AHeartbeatAndItsLivePassHaveTwoSignatures()
+    {
+        var vitals = new Vitals(_service);
+        vitals.TrustAgent(_agent.AgentLine());
+        JsonObject hb = _agent.Heartbeat(vitals.Did);
+        Assert.Equal(2, hb["proof"]!.AsArray().Count);
+
+        var one = (JsonObject)hb.DeepClone();
+        one["proof"] = hb["proof"]![0]!.DeepClone();
+        Assert.Contains("post_quantum_required", Refused(vitals, one).Reasons);
+        var changed = (JsonObject)hb.DeepClone();
+        char[] value = changed["proof"]![1]!["proofValue"]!.GetValue<string>().ToCharArray();
+        value[10] = value[10] == '2' ? '3' : '2';
+        changed["proof"]![1]!["proofValue"] = new string(value);
+        Refused(vitals, changed);
+
+        JsonObject pass = vitals.Check(hb);
+        Assert.Equal(2, pass["proof"]!.AsArray().Count);
+        string json = pass.ToJsonString(), did = vitals.Did, key = HeartbeatCore.MldsaMultikey(_service);
+        Assert.True(LivePass.Verify(json, did, vitalsMldsaKey: key).Ok);
+        Assert.Contains("mldsa_key_missing", LivePass.Verify(json, did).Reason);
+        Assert.False(LivePass.Verify(json, did, vitalsMldsaKey: HeartbeatCore.MldsaMultikey(_agent)).Ok);
+        Assert.True(LivePass.VerifyQuorum(json, new[] { did }, 1, mldsaKeys: new Dictionary<string, string> { [did] = key }).Ok);
+    }
+
+    [Fact]
+    public void AnAgentNobodyNamedOrNamedWronglyIsRefused()
+    {
+        var unknown = new Vitals(_service);
+        Assert.Contains("mldsa_key_missing", Refused(unknown, _agent.Heartbeat(unknown.Did)).Reasons);
+        _agent.StopHeartbeats();
+        var wrong = new Vitals(_service);
+        wrong.TrustAgent(_agent.Did, HeartbeatCore.MldsaMultikey(_service));
+        Refused(wrong, _agent.Heartbeat(wrong.Did));
+        _agent.StopHeartbeats();
+        var listed = new Vitals(_service, agentKeys: new[] { _agent.AgentLine() });
+        listed.Check(_agent.Heartbeat(listed.Did));
+        var kept = Assert.Throws<VouchException>(() => _agent.Heartbeat(listed.Did, postQuantum: false));
+        Assert.Contains("StopHeartbeats", kept.Message);
+    }
+
+    [Fact]
+    public void TheOptOutOnBothSidesGivesOneSignature()
+    {
+        var vitals = new Vitals(_service, postQuantum: false, requirePostQuantum: false);
+        JsonObject hb = _agent.Heartbeat(vitals.Did, postQuantum: false);
+        Assert.IsType<JsonObject>(hb["proof"]);
+        JsonObject pass = vitals.Check(hb);
+        Assert.IsType<JsonObject>(pass["proof"]);
+        Assert.True(LivePass.Verify(pass.ToJsonString(), vitals.Did, requirePostQuantum: false).Ok);
+    }
+
+    [Fact]
+    public void AnIdentityWithNoMlDsaKeyIsRefusedNamingTheFix()
+    {
+        AgentIdentity bare = AgentIdentity.Create(postQuantumSuite: "");
+        foreach (var make in new Action[] { () => bare.Heartbeat(_service.Did), () => new Vitals(bare) })
+            Assert.Contains("vouch init --add-post-quantum-key", Assert.Throws<VouchException>(make).Message);
     }
 }

@@ -23,6 +23,7 @@ import { attachSignature, prepareProof } from './data-integrity';
 import { mldsaSuiteOfPublic } from './data-integrity-hybrid';
 import { delegateeMembers } from './grant-chain';
 import { cardIdOf } from './operator-grant';
+import { requiresPostQuantum, signsPostQuantum } from './pq-defaults';
 import type { Signer } from './signer';
 import type { Intent } from './types';
 import type { VouchCredential } from './vc';
@@ -507,28 +508,60 @@ function seedHex(seed: Uint8Array): string {
   return Buffer.from(seed).toString('hex');
 }
 
+/** How a session proof is signed. */
+export interface SessionProofOptions {
+  /** The session's own ML-DSA key pair, which makes the second signature (`generateMLDSAKeyPair()`). */
+  mldsaKey?: { publicKey: Uint8Array; secretKey: Uint8Array };
+  /** `false` signs with the Ed25519 session key alone, for a guard on an older version. */
+  postQuantum?: boolean;
+}
+
 /**
- * The session proof of `call`, the signed call credential, by the session key
- * with this 32-byte Ed25519 seed, made at `created` (a protocol time). It
+ * The session proof of `call`, the signed call credential, by the session keys:
+ * the Ed25519 key with this 32-byte seed, and the ML-DSA key in `options`. It
+ * is made at `created` (a protocol time) and is a list of two proofs, or the
+ * Ed25519 proof alone with `postQuantum: false`. It
  * travels beside the call: as `_meta["com.vouch-protocol/session-proof"]` in
  * MCP and as the `Vouch-Session-Proof` header in HTTP.
+ *
+ * @throws Error two signatures are asked for, and `mldsaKey` was not given.
  *
  * @example
  * ```ts
  * import { randomBytes } from 'node:crypto';
- * import { AgentIdentity, sessionProof, SESSION_PROOF_META_KEY } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity, generateMLDSAKeyPair, sessionProof, SESSION_PROOF_META_KEY } from '@vouch-protocol-official/sdk';
  *
  * const agent = await AgentIdentity.create(undefined, { persist: false });
  * const signedCall = await agent.sign({ action: 'read_file', target: 'acme-dev', resource: 'notes.txt' });
  * const seed = new Uint8Array(randomBytes(32));
- * const meta = { [SESSION_PROOF_META_KEY]: sessionProof(signedCall, seed) };
+ * const mldsaKey = generateMLDSAKeyPair();
+ * const meta = { [SESSION_PROOF_META_KEY]: sessionProof(signedCall, seed, undefined, { mldsaKey }) };
  * ```
  */
-export function sessionProof(call: Record<string, unknown>, seed: Uint8Array, created: string = jobTime()): Record<string, unknown> {
+export function sessionProof(
+  call: Record<string, unknown>,
+  seed: Uint8Array,
+  created: string = jobTime(),
+  options: SessionProofOptions = {},
+): Record<string, unknown> {
+  const both = signsPostQuantum(options.postQuantum);
+  const key = options.mldsaKey;
+  if (both && key === undefined) {
+    throw new Error(
+      "a session proof has two signatures: give mldsaKey, the session's ML-DSA key pair " +
+        '(generateMLDSAKeyPair()), or postQuantum: false to sign with the Ed25519 key alone',
+    );
+  }
   return jobRule<{ sessionProof: Record<string, unknown> }>('job.sessionProofBuild', {
     call,
     sessionSeed: seedHex(seed),
     created,
+    ...(both && key !== undefined
+      ? {
+          mldsaSecretKey: Buffer.from(key.secretKey).toString('base64'),
+          mldsaPublicKey: Buffer.from(key.publicKey).toString('base64'),
+        }
+      : { postQuantum: false }),
   }).sessionProof;
 }
 
@@ -549,22 +582,28 @@ export function sessionKeyOf(seed: Uint8Array): string {
     call: {},
     sessionSeed: seedHex(seed),
     created: '1970-01-01T00:00:00Z',
+    postQuantum: false,
   }).sessionKey;
 }
 
 /**
- * Why `proof` is not the session key's proof of `call` at `now`, or null when it holds.
+ * Why `proof` is not the session keys' proof of `call` at `now`, or null when
+ * it holds. Both signatures are asked for: `sessionMldsaKey` is the ML-DSA key
+ * the verified job pass names. `requirePostQuantum: false` checks the Ed25519
+ * signature alone.
  *
  * @example
  * ```ts
  * import { randomBytes } from 'node:crypto';
- * import { AgentIdentity, sessionKeyOf, sessionProof, sessionProofProblem } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity, encodeMLDSAPublic, generateMLDSAKeyPair, sessionKeyOf, sessionProof, sessionProofProblem } from '@vouch-protocol-official/sdk';
  *
  * const agent = await AgentIdentity.create(undefined, { persist: false });
  * const signedCall = await agent.sign({ action: 'read_file', target: 'acme-dev', resource: 'notes.txt' });
  * const seed = new Uint8Array(randomBytes(32));
- * const proof = sessionProof(signedCall, seed);
- * console.log(sessionProofProblem(proof, signedCall, sessionKeyOf(seed))); // null
+ * const mldsaKey = generateMLDSAKeyPair();
+ * const proof = sessionProof(signedCall, seed, undefined, { mldsaKey });
+ * const sessionMldsaKey = encodeMLDSAPublic(mldsaKey.publicKey);
+ * console.log(sessionProofProblem(proof, signedCall, sessionKeyOf(seed), undefined, { sessionMldsaKey })); // null
  * ```
  */
 export function sessionProofProblem(
@@ -572,8 +611,16 @@ export function sessionProofProblem(
   call: Record<string, unknown>,
   sessionKey: string,
   now: string = jobTime(),
+  options: { sessionMldsaKey?: string; requirePostQuantum?: boolean } = {},
 ): string | null {
-  return jobRule<{ problem: string | null }>('job.sessionProofVerify', { sessionProof: proof, call, sessionKey, now }).problem;
+  return jobRule<{ problem: string | null }>('job.sessionProofVerify', {
+    sessionProof: proof,
+    call,
+    sessionKey,
+    now,
+    sessionMldsaKey: options.sessionMldsaKey ?? null,
+    requirePostQuantum: requiresPostQuantum(options.requirePostQuantum),
+  }).problem;
 }
 
 /** What an owner's approval approves: SHA-256 of the JCS of `{action, target, resource}`. */

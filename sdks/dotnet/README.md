@@ -225,8 +225,8 @@ var gate = new Guard(Policy.Load(), new GuardOptions { JobStore = store });   //
 - `store.Read()` shows the counts and the calls that wait for you. Sign your yes to one of them with `owner.SignJobApproval(card, request)` and keep it with `store.Approve(n, approval, card)`. `owner.SignJobStop(card)` signs a stop of that card for `store.Stop(stop, card)`, and `store.Stop()` stops everything counted there.
 - `Job.Rule(fn, requestJson)` runs any job rule of the core, such as `job.check`.
 - A call under a card is refused when the guard has no job store and the card's folder is not there.
-- A card counted at a vitals service needs two things with each call: that card's job pass (`Call.LivePass`) and a session proof (`Call.SessionProof`), made with `Job.SessionProof(signedCall, sessionSeed)` by the session key the pass names. In MCP they go in `_meta`, the proof under `Job.SessionProofMetaKey`. `Job.SessionKeyOf`, `Job.SessionProofProblem` and `Job.PassContext` help the service and the caller check them.
-- Guards on several servers count one card at the vitals service it names (`vouch vitals --counter`): `new GuardOptions { JobStore = new VitalsJobStore("http://127.0.0.1:8088", vitalsDid, storeId) }`, where `storeId` is the card's `countedAt.store`, or the vitals DID when the card names `countedAt.vitals`. The guard sends each signed call to the vitals service, which checks it again, counts it and signs its answer. The guard believes only that service's answer to that very call, and asks once more, right before it allows the call, whether the job was stopped. Plain http goes only to this machine; use https for any other. When the counter cannot be reached, every call under the card is refused. A call can use a slot and still be refused, when its answer comes too late or the job was stopped in between, so a limit is never passed.
+- A card counted at a vitals service needs two things with each call: that card's job pass (`Call.LivePass`) and a session proof (`Call.SessionProof`), made with `Job.SessionProof(signedCall, sessionSeed, null, mldsaSecretB64, mldsaPublicB64)` by the session keys the pass names. It has two signatures (new in 5.1.0). Make the ML-DSA pair with `Vouch.GenerateMldsa()` for each session, keep it in memory, and name its public key to the vitals service as `sessionMldsaKey`. A guard checks the second signature against that name. In MCP they go in `_meta`, the proof under `Job.SessionProofMetaKey`. `Job.SessionKeyOf`, `Job.SessionProofProblem` and `Job.PassContext` help the service and the caller check them.
+- Guards on several servers count one card at the vitals service it names (`vouch vitals --counter`): `new GuardOptions { JobStore = new VitalsJobStore("http://127.0.0.1:8088", vitalsDid, storeId) }`, where `storeId` is the card's `countedAt.store`, or the vitals DID when the card names `countedAt.vitals`. The guard sends each signed call to the vitals service, which checks it again, counts it and signs its answer. The guard believes only that service's answer to that very call, and asks once more, right before it allows the call, whether the job was stopped. Plain http goes only to this machine; use https for any other. The counter's answers carry two signatures (new in 5.1.0). The guard takes the service's ML-DSA key from the store (`mldsaKey`, what `vouch vitals` prints when it starts), from the policy's `trust.keys`, or from a card whose owner the policy pins. For an older service, pass `requirePostQuantum: false` to the store. A guard that reports tries signs its reports with both keys, so its identity needs an ML-DSA key, unless the policy sets `"signing": {"hybrid": false}`. When the counter cannot be reached, every call under the card is refused. A call can use a slot and still be refused, when its answer comes too late or the job was stopped in between, so a limit is never passed.
 - When the owner's key has an ML-DSA part, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44, and the guard checks both.
 
 ### A helper with wrapped tools (new in 5.1.0)
@@ -285,6 +285,7 @@ using VouchProtocol.Core;
 
 var me = AgentIdentity.Create();
 var service = new Vitals(AgentIdentity.Create());
+service.TrustAgent(me.AgentLine());                          // its line, from its owner
 
 JsonObject pass = service.Check(me.Heartbeat(service.Did));   // one heartbeat, one live pass
 
@@ -294,6 +295,11 @@ Console.WriteLine(me.LivePass?["validUntil"]);                // send me.LivePas
 me.StopHeartbeats();
 ```
 
+- Heartbeats and live passes carry two signatures, Ed25519 and ML-DSA (new in 5.1.0), and a check asks for both.
+- The vitals service needs each agent's ML-DSA key before its first heartbeat: `service.TrustAgent(agentLine)`, or the `agentKeys` argument of `new Vitals`. Take the line from the agent's owner, never from a heartbeat.
+- An agent or service with no ML-DSA key is refused. Add one with `vouch init --add-post-quantum-key`.
+- A guard or other checker needs the service's key too: `LivePass.Verify(pass, vitalsDid, vitalsMldsaKey: key)`, or a pin in the policy's `trust.keys`.
+- For an older peer, opt out on both sides: `postQuantum: false` to sign with one signature, `requirePostQuantum: false` to check one.
 - `Check` gives the signed live pass, or throws `HeartbeatRefused`. Its message says why in plain words, and `Reasons` holds the codes.
 - For a vitals service on another server, call `StartHeartbeats(did, send)`. `send` delivers the heartbeat and gives back the service's answer.
 - `me.Heartbeat(did)` makes one heartbeat for you to send yourself. `me.Heartbeat(did, retry: true)` makes the last one again after a lost answer.
@@ -663,12 +669,13 @@ bool cancelled = Vouch.VerifyStatus(entry, signedList);
 string answer = Vouch.CheckCredentialStatus(credentialJson, statusListsJson, null, null,
     "2026-01-15T00:00:00Z", 0);       // {"reason":"status_ok",...}
 
-// a live pass, checked with the key of the service that issued it
+// a live pass, checked with both keys of the service that issued it
 LivePass.Check live = LivePass.Verify(livePassJson, vitalsKey,
-    at: ProtocolTime.ParseProtocolTime(now));      // leave `at` out to use the clock
+    at: ProtocolTime.ParseProtocolTime(now),       // leave `at` out to use the clock
+    vitalsMldsaKey: vitalsMldsaKey);
 
 // proof that one key signed two different things for the same step
-string equivocation = Vouch.VerifyEquivocationProof(proofJson, agentKey);
+string equivocation = Vouch.VerifyEquivocationProof(proofJson, agentKey, agentMldsaKey);
 
 // an authority state: the signed record of what a DID may do now, from an authority you trust.
 // trustedAuthoritiesJson names both keys: {DID: {"ed25519": base64 or null, "mldsa": Multikey}}

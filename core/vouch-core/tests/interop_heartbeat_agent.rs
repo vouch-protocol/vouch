@@ -90,6 +90,7 @@ fn play(v: &Value, case: &Value) -> Result<(), String> {
         "did": spec["did"],
         "publicKey": v["keys"][spec["key"].as_str().unwrap()]["publicKey"],
         "sessionId": spec["sessionId"],
+        "postQuantum": spec["postQuantum"],
         "audience": spec["audience"],
         "earlierReveals": spec["earlierReveals"],
         "predecessor": spec["predecessor"],
@@ -234,6 +235,7 @@ fn the_host_canary_step_must_follow_the_chain() {
         "fn": "agentStart",
         "did": v["keys"]["agent-1"]["did"],
         "publicKey": v["keys"]["agent-1"]["publicKey"],
+        "postQuantum": false,
         "sessionId": "urn:uuid:00000000-0000-4000-8000-000000000001",
         "audience": v["keys"]["vitals-1"]["did"],
     }))

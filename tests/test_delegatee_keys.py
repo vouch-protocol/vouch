@@ -26,6 +26,7 @@ from tests._delegatee_keys import (
     policy_of,
 )
 from vouch import AgentIdentity, Guard
+from vouch.exceptions import PolicyError
 from vouch.guard._engine import Call
 
 pytestmark = pytest.mark.post_quantum_default
@@ -412,7 +413,7 @@ def test_a_workspace_check_that_cannot_say_whom_it_knows(people, caplog):
 def test_an_agent_card_under_a_borrowed_name_is_not_taken(people):
     """A card of a name this server trusts may give any address, so the name
     has to be the agent's own."""
-    from vouch.guard._cards import ask
+    from vouch.guard._cards import read_card
     from vouch.guard.a2a import check_agent_card
 
     owner, lead, friend, _ = people
@@ -423,8 +424,7 @@ def test_an_agent_card_under_a_borrowed_name_is_not_taken(people):
 
     def carded(who: Party) -> Dict[str, Any]:
         chain = grant(lead, who, grant(owner, lead, **scope), **scope)
-        digest = ask("signCard", card, issuer=who.did)["intent"]["cardDigest"]
-        said = call(who, chain, more={"cardDigest": digest}, **scope)
+        said = call(who, chain, more={"cardDigest": read_card(card)["digest"]}, **scope)
         return {**card, "vouchCredential": said}
 
     pinned = guard_of([owner], {p.did: p.pin() for p in (owner, friend)}, rules)
@@ -556,8 +556,12 @@ def test_a_vitals_service_of_the_policy_is_known_by_its_own_key(people):
     first = grant(owner, lead)
     rest = {"freshness": {"tiers": {"routine": {"requireSession": False}}}}
     rest["heartbeat"] = {"vitals": [vitals.did]}
-    guard = guard_of([owner], **rest)
+    # The guard does not start without it.
+    with pytest.raises(PolicyError, match="has no ML-DSA key"):
+        guard_of([owner], **rest)
+    guard = guard_of([owner], {owner.did: owner.pin(), vitals.did: vitals.pin()}, **rest)
     assert allowed(guard, call(lead, first))
+    assert allowed(guard, call(vitals, grant(lead, vitals, first)))
     assert not allowed(guard, call(fake, grant(lead, fake, first)))
     onward = grant(fake, worker, grant(lead, fake, first))
     assert not allowed(guard, call(worker, onward))
@@ -649,14 +653,10 @@ def test_a_field_added_or_taken_under_a_card_is_refused(people):
     decision = job.decide(helper, part)
     assert decision.allowed, decision
     assert decision.passport.key_named_by == lead.did
-    # With another key, or with Ed25519 alone, it is refused.
-    for names, both in ((other.keys, True), (True, False)):
+    # With another key, with none, or with Ed25519 alone it is refused.
+    for names, both in ((other.keys, True), (False, True), (True, False)):
         part = grant(lead, helper, job.card, names=names, both=both, resource=job.resource)
         assert not job.decide(helper, part).allowed
-    # With none, the helper's Ed25519 proof is checked, and the answer says so.
-    part = grant(lead, helper, job.card, names=False, resource=job.resource)
-    decision = job.decide(helper, part)
-    assert decision.allowed and decision.one_signature == (helper.did,), decision
     # A malformed one is refused all the same.
     part = grant(lead, helper, job.card, resource=job.resource)
     part[-1]["credentialSubject"]["intent"][FIELD] = {}

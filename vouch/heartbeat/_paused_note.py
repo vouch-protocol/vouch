@@ -28,7 +28,12 @@ def _text(moment: datetime) -> str:
 
 
 def sign_paused_note(
-    signer: Any, agent: str, session: str, now: Optional[datetime] = None
+    signer: Any,
+    agent: str,
+    session: str,
+    now: Optional[datetime] = None,
+    *,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """The vitals service's signed note that ``agent`` is paused, for the
     heartbeat of ``session`` it refuses.
@@ -36,12 +41,9 @@ def sign_paused_note(
     Raises:
       ValueError: the signer cannot sign.
     """
-    from vouch.crypto import data_integrity
+    from vouch.crypto.record_proofs import sign_record
 
     moment = now or datetime.now(timezone.utc)
-    key = getattr(signer, "_raw_priv", None) or getattr(signer, "_sign_func", None)
-    if key is None:
-        raise ValueError("signer cannot sign: no private key or sign callback available")
     note: Dict[str, Any] = {
         "type": NOTE_TYPE,
         "issuer": signer.did,
@@ -49,10 +51,7 @@ def sign_paused_note(
         "session": session,
         "at": _text(moment),
     }
-    note["proof"] = data_integrity.build_proof(
-        note, key, signer.verification_method_id(), created=moment
-    )
-    return note
+    return sign_record(signer, note, post_quantum=post_quantum, created=moment)
 
 
 def paused_note_holds(
@@ -62,14 +61,17 @@ def paused_note_holds(
     session: str,
     key_resolver: Optional[Callable[[str], Any]] = None,
     now: Optional[datetime] = None,
+    *,
+    require_post_quantum: bool = True,
 ) -> bool:
     """True when ``note`` is the signed word of vitals service ``vitals``
     that ``agent`` is paused, for ``session``, made within
     ``NOTE_SKEW_SECONDS`` of ``now``. A vitals service whose DID is not
     known (``vitals`` None) is never believed. Its key comes from
-    ``key_resolver``, or from its DID when it is a did:key."""
-    from vouch.crypto import data_integrity
-    from vouch.heartbeat.live_pass import vitals_key_map
+    ``key_resolver``, or from its DID when it is a did:key. Its ML-DSA key
+    comes from ``key_resolver`` alone."""
+    from vouch.crypto.record_proofs import record_problem
+    from vouch.heartbeat.live_pass import _vitals_keys
 
     if not isinstance(vitals, str) or not isinstance(note, dict) or set(note) != _MEMBERS:
         return False
@@ -89,10 +91,6 @@ def paused_note_holds(
     moment = now or datetime.now(timezone.utc)
     if abs((moment - made).total_seconds()) > NOTE_SKEW_SECONDS:
         return False
-    proof = note["proof"]
-    method = proof.get("verificationMethod") if isinstance(proof, dict) else None
-    if not isinstance(method, str) or method.split("#", 1)[0] != vitals:
-        return False
     given: Any = None
     if key_resolver is not None:
         try:
@@ -100,8 +98,15 @@ def paused_note_holds(
         except Exception:  # noqa: BLE001 - an unknown key: the note is not believed
             return False
     try:
-        key = vitals_key_map({vitals: given})[vitals]
-        return data_integrity.verify_proof(note, key)
+        key, mldsa = _vitals_keys({vitals: given})[vitals]
+        problem = record_problem(
+            note,
+            vitals,
+            key,
+            mldsa_public_key=mldsa,
+            require_post_quantum=require_post_quantum,
+        )
+        return problem is None
     except (ValueError, TypeError):
         return False
 

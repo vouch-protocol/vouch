@@ -245,6 +245,7 @@ async function runCase(op: string, input: Obj): Promise<Record<string, Outcome>>
           subjectKey: input.subjectKey ?? undefined,
           now: input.now,
           clockSkewSeconds: input.clockSkewSeconds,
+          requirePostQuantum: input.requirePostQuantum,
         }),
       );
       return out;
@@ -307,7 +308,10 @@ async function runCase(op: string, input: Obj): Promise<Record<string, Outcome>>
         }),
       };
     case 'equivocation_proof':
-      return { ts_core: call(() => c.verifyEquivocationProof(JSON.stringify(input.proof), input.publicKey)) };
+      // The shared cases hold heartbeats with one signature.
+      return {
+        ts_core: call(() => c.verifyEquivocationProof(JSON.stringify(input.proof), input.publicKey, undefined, false)),
+      };
     case 'sign':
       return { ts_api: await sign(input) };
     case 'replay_sequence':

@@ -605,7 +605,9 @@ def _problem(
             found = saved.get(suite)
             if key is None and found is not None:
                 key = found(did)
-            return key if key is not None else named.get(did, {}).get(suite)
+            if key is None:
+                key = named.get(did, {}).get(suite)
+            return key
 
         return find
 

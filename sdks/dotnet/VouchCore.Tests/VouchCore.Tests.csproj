@@ -75,6 +75,10 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>heartbeat-vitals-random.json</Link>
     </None>
+    <None Include="../../../test-vectors/heartbeat-vitals/both-signatures.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>heartbeat-vitals-both-signatures.json</Link>
+    </None>
     <None Include="../../../test-vectors/heartbeat-agent/vector.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>heartbeat-agent-vector.json</Link>

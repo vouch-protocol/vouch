@@ -32,6 +32,7 @@ for name, module in list(sys.modules.items()):
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 held = {"key": None}
 vitals = hv.HeartbeatVitals(
+    require_post_quantum=False,
     vitals_did="did:web:vitals.example.com", key_resolver=lambda did: held["key"]
 )
 
@@ -80,7 +81,7 @@ def request(case):
 
 def sign(case):
     req = hs.HeartbeatRequest.from_dict(case["body"])
-    req.sign(Signer(case["seed"], case["method"]))
+    req.sign(Signer(case["seed"], case["method"]), post_quantum=False)
     return {"body": req.unsigned_dict(), "proof": req.proof}
 
 def live_pass(case):
@@ -600,7 +601,12 @@ fn ours_request(text: &str, resolver: Option<usize>, require_leaves: bool) -> Va
         let key = resolver
             .map(|s| pair(s).public_key().to_vec())
             .or_else(|| did_key_public_key(subject));
-        out["signature"] = json!(signature_problem(&d, subject, key.as_deref()));
+        out["signature"] = json!(signature_problem(
+            &d,
+            subject,
+            key.as_deref(),
+            crate::record_proof::SecondProof::Skipped.with_key(None),
+        ));
         out["root"] = json!(action_root_problem(&d, require_leaves));
     }
     out

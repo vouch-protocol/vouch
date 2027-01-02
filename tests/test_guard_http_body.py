@@ -249,7 +249,8 @@ def test_an_upload_is_left_alone(shop):
         refused(client.post("/upload", **sent), 401, "no credential", UNREAD)
 
 
-def test_the_live_pass_and_the_session_proof_come_from_the_body_too(shop, monkeypatch):
+@pytest.mark.parametrize("proof", [{"b": 2}, [{"b": 2}, {"c": 3}]], ids=["one", "two"])
+def test_the_live_pass_and_the_session_proof_come_from_the_body_too(shop, monkeypatch, proof):
     build, _, sign = shop
     client, _ = build()
     seen = []
@@ -260,9 +261,9 @@ def test_the_live_pass_and_the_session_proof_come_from_the_body_too(shop, monkey
         return await real(self, credential, call)
 
     monkeypatch.setattr(Guard, "acheck", acheck)
-    held = {"credential": sign({}), "livePass": {"a": 1}, "sessionProof": {"b": 2}}
+    held = {"credential": sign({}), "livePass": {"a": 1}, "sessionProof": proof}
     assert client.post("/charge", json={"vouchProtocol": held}).status_code == 403
-    assert seen == [({"a": 1}, {"b": 2})]
+    assert seen == [({"a": 1}, proof)]
 
 
 def test_the_resource_of_a_dict_leaves_the_member_out():

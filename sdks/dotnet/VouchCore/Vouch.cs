@@ -1,4 +1,5 @@
 using System;
+using System.Text.Json.Nodes;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -89,7 +90,7 @@ public static class Vouch
     [DllImport(Lib)] private static extern IntPtr vouch_verify_authority_state_bound([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string credentialJson, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string requestJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_live_pass_authority([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string livePassJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_check_attached_authority_state([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string? stateJson, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string requestJson, out IntPtr err);
-    [DllImport(Lib)] private static extern IntPtr vouch_verify_equivocation_proof([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string proofJson, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string publicKey, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_verify_equivocation_proof([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string proofJson, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string publicKey, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string? mldsaPublicKey, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_parse_did_webvh([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string did, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_verify_did_webvh_log([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string requestJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_verify_with_did_webvh_log([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string requestJson, out IntPtr err);
@@ -205,9 +206,22 @@ public static class Vouch
     public static string CheckAttachedAuthorityState(string? stateJson, string requestJson)
         => Take(vouch_check_attached_authority_state(stateJson, requestJson, out var err), err);
 
-    /// <summary>Check a heartbeat equivocation proof against the agent's key (a did:key DID or the raw key in base64). Returns JSON {valid, reason}.</summary>
-    public static string VerifyEquivocationProof(string proofJson, string publicKey)
-        => Take(vouch_verify_equivocation_proof(proofJson, publicKey, out var err), err);
+    /// <summary>Check a heartbeat equivocation proof against the agent's keys: <paramref name="publicKey"/> (a did:key DID or the raw Ed25519 key in base64) and, new in 5.1.0, its ML-DSA key as a Multikey ("u..."). Both signatures of both heartbeats are needed; <paramref name="requirePostQuantum"/> false checks the Ed25519 ones alone. Returns JSON {valid, reason}.</summary>
+    public static string VerifyEquivocationProof(string proofJson, string publicKey, string? mldsaPublicKey = null, bool requirePostQuantum = true)
+    {
+        if (requirePostQuantum)
+            return Take(vouch_verify_equivocation_proof(proofJson, publicKey, mldsaPublicKey, out var err), err);
+        var request = new JsonObject
+        {
+            ["fn"] = "verifyEquivocationProof",
+            ["proof"] = JsonNode.Parse(proofJson, documentOptions: new JsonDocumentOptions { MaxDepth = 600 }),
+            ["publicKey"] = publicKey,
+            ["requirePostQuantum"] = requirePostQuantum,
+        };
+        if (mldsaPublicKey is not null) request["mldsaPublicKey"] = mldsaPublicKey;
+        string answer = LineageRules(request.ToJsonString(TrustNative.Writing));
+        return JsonNode.Parse(answer)!["ok"]!.ToJsonString(TrustNative.Writing);
+    }
 
     /// <summary>A did:webvh DID (DIF did:webvh v1.0) split into its parts: JSON {"scid", "host", "port", "path", "url"}, where url is the HTTPS URL of the DID's log (did.jsonl), or {"error": {"code", "text"}} for a refused DID. The core never fetches: fetch the log from url (https only, no redirects, a size cap).</summary>
     public static string ParseDidWebvh(string did)

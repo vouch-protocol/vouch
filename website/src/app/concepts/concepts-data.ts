@@ -1470,7 +1470,9 @@ Save this as \`heartbeat.py\` and run \`python heartbeat.py\`. It needs only \`p
 from vouch import AgentIdentity, Call, Guard, Vitals
 
 agent = AgentIdentity(persist=False)
-vitals = Vitals(AgentIdentity(persist=False))  # the vitals service has an identity of its own
+# The vitals service has an identity of its own, and knows the agent's two keys.
+vitals_identity = AgentIdentity(persist=False)
+vitals = Vitals(vitals_identity, agent_keys=[agent])
 
 # The agent sends one heartbeat. The vitals service answers with a live pass.
 live_pass = vitals.check(agent.heartbeat(to=vitals.did))
@@ -1480,10 +1482,13 @@ guard = Guard({
     "version": 1,
     "target": "bank",
     # A did:key name holds one of the two keys, so the policy lists both.
-    "trust": {"issuers": [agent.did], "keys": {agent.did: {
-        "ed25519": agent.signer.get_public_key_multikey(),
-        "mldsa": agent.signer.public_key_mldsa_multikey(),
-    }}},
+    "trust": {"issuers": [agent.did], "keys": {
+        who.did: {
+            "ed25519": who.signer.get_public_key_multikey(),
+            "mldsa": who.signer.public_key_mldsa_multikey(),
+        }
+        for who in (agent, vitals_identity)
+    }},
     "rules": [{"did": agent.did, "allow": [{"action": "pay", "resource": "accounts/7"}]}],
     "heartbeat": {"vitals": [vitals.did]},
     "freshness": {"tiers": {"routine": {"requireSession": True}}},

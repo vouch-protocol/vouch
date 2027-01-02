@@ -61,8 +61,9 @@ let package = Package(
             // delegatee-keys.json links test-vectors/delegatee-keys/vector.json,
             // did-webvh.json links test-vectors/did-webvh/vector.json,
             // guard-audit.json links test-vectors/guard-audit/vector.json,
-            // heartbeat-vitals.json and heartbeat-vitals-random.json link
-            // vector.json and random.json in test-vectors/heartbeat-vitals,
+            // heartbeat-vitals.json, heartbeat-vitals-random.json and
+            // heartbeat-vitals-both-signatures.json link vector.json,
+            // random.json and both-signatures.json in test-vectors/heartbeat-vitals,
             // heartbeat-agent.json links test-vectors/heartbeat-agent/vector.json,
             // budget.json links test-vectors/limits/budget.json,
             // reputation.json links test-vectors/reputation/vector.json,
@@ -102,6 +103,7 @@ let package = Package(
                 .process("Resources/mt-vec2.json"),
                 .process("Resources/heartbeat-vitals.json"),
                 .process("Resources/heartbeat-vitals-random.json"),
+                .process("Resources/heartbeat-vitals-both-signatures.json"),
                 .process("Resources/heartbeat-agent.json"),
                 .process("Resources/budget.json"),
                 .process("Resources/reputation.json"),

@@ -66,10 +66,11 @@ def _free_port() -> int:
 class Service:
     """`vouch vitals --counter` as a program of its own, on this machine only."""
 
-    def __init__(self, home: str, owner: str, mldsa: Optional[str] = None) -> None:
+    def __init__(self, home: str, owner: str, mldsa: Optional[str] = None, *agents: Any) -> None:
         self.home = home
         self.owner = owner
         self.mldsa = mldsa
+        self.agents = agents
         self.data = os.path.join(home, "vitals-data")
         self.port = _free_port()
         self.proc: Optional[subprocess.Popen] = None
@@ -108,6 +109,8 @@ class Service:
         argv += ["--no-passphrase", "--counter", "--trusted-authority", self.owner]
         if self.mldsa is not None:
             argv += ["--mldsa-key", f"{self.owner}={self.mldsa}"]
+        for agent in self.agents:
+            argv += ["--mldsa-key", f"{agent.did}={agent.signer.public_key_mldsa_multikey()}"]
         argv += ["--host", "127.0.0.1", "--port", str(self.port), "--data-dir", self.data]
         self.proc = subprocess.Popen(
             argv, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
@@ -162,10 +165,11 @@ def home(tmp_path, monkeypatch) -> Iterator[str]:
     yield str(tmp_path)
 
 
-def _guard(owner: Any, url: str, card: Dict[str, Any]) -> Guard:
-    # The default policy, with the owner pinned with both keys: the agent's
-    # calls under its card may carry Ed25519 alone.
+def _guard(owner: Any, service: Service, card: Dict[str, Any]) -> Guard:
+    # The default policy, with the owner pinned with both keys: its card names
+    # the ML-DSA key of the agent.
     rules = Rules(target=TARGET, roots=[owner.did]).trust_key(owner)
+    vitals_key = service.said["mldsaKey"]
     for action in ACTIONS:
         rules = rules.allow(action, resource="job:*/*")
     return Guard(
@@ -173,7 +177,7 @@ def _guard(owner: Any, url: str, card: Dict[str, Any]) -> Guard:
         # A program just started answers its first calls slowly on a busy
         # machine; a call whose answer comes too late is refused, with its
         # slot used. Wait long enough that each call gets its answer.
-        job_store=VitalsJobStore.of(url, card, timeout=15),
+        job_store=VitalsJobStore.of(service.url, card, timeout=15, mldsa_key=vitals_key),
         replay_store=MemoryReplayStore(),
         audit=False,
     )
@@ -211,8 +215,9 @@ def _send(guard: Guard, agent: Any, signed: Any) -> Any:
     )
 
 
-def _beat(agent: Any, url: str, card: Dict[str, Any]) -> None:
-    agent.start_heartbeats(url, every=20, card=card)
+def _beat(agent: Any, service: Service, card: Dict[str, Any]) -> None:
+    keys = {service.said["vitals"]: service.said["mldsaKey"]}
+    agent.start_heartbeats(service.url, every=20, card=card, vitals_keys=keys)
     for _ in range(400):
         if agent.job_pass is not None:
             return
@@ -224,7 +229,7 @@ def test_the_command_line_counter_counts_a_card_that_names_it_from_start_to_stop
     owner = AgentIdentity(persist=False)
     lead = AgentIdentity(persist=False)
     mldsa = owner.signer.public_key_mldsa_multikey()
-    service = Service(home, owner.did, mldsa)
+    service = Service(home, owner.did, mldsa, lead)
     agents: List[Any] = [lead]
     try:
         said = service.start()
@@ -233,8 +238,8 @@ def test_the_command_line_counter_counts_a_card_that_names_it_from_start_to_stop
         # It counts under its own DID: the id a card names in countedAt.vitals.
         assert said["counter"] == vitals
         card = issue_card(owner, lead, _body(vitals), store_id=new_ids()["storeId"], target=TARGET)
-        _beat(lead, service.url, card)
-        guards = [_guard(owner, service.url, card) for _ in range(2)]
+        _beat(lead, service, card)
+        guards = [_guard(owner, service, card) for _ in range(2)]
         # The calls that find a full line are all signed before the first is
         # told so, as calls in flight are. A call signed more than a few
         # seconds after the agent heard its line is full is a try, and three
@@ -252,7 +257,8 @@ def test_the_command_line_counter_counts_a_card_that_names_it_from_start_to_stop
         assert _call(guards[1], lead, card, "send_email", to="asha@acme.com").code == "job_full"
         asked = _call(guards[0], lead, card, "deploy", env="prod")
         assert asked.code == "job_ask", asked
-        store = VitalsJobStore.of(service.url, card)
+        key = said["mldsaKey"]
+        store = VitalsJobStore.of(service.url, card, mldsa_key=key)
         waiting = [r for r in store.requests_as(owner, card) if r["action"] == "deploy"]
         approve_request(owner, store, waiting[0]["n"], card)
         assert _call(guards[1], lead, card, "deploy", env="prod").allowed
@@ -262,7 +268,7 @@ def test_the_command_line_counter_counts_a_card_that_names_it_from_start_to_stop
         service.stop()
         again = service.start()
         assert again["vitals"] == vitals and again["counter"] == vitals
-        _beat(lead, service.url, card)
+        _beat(lead, service, card)
         assert _send(guards[0], lead, later[0]).code == "job_full"
         assert _send(guards[1], lead, later[1]).code == "job_full"
         assert _call(guards[0], lead, card, "run_tests").allowed
@@ -283,7 +289,7 @@ def test_the_command_line_counter_counts_a_card_that_names_it_from_start_to_stop
             ),
         ]
         for other in elsewhere:
-            at_other = VitalsJobStore(service.url, vitals=vitals, store_id=vitals)
+            at_other = VitalsJobStore(service.url, vitals=vitals, store_id=vitals, mldsa_key=key)
             with pytest.raises(ValueError, match="job_counted_elsewhere"):
                 at_other.stop(sign_stop(owner, other), other)
 
@@ -324,3 +330,104 @@ def test_a_counter_with_an_unpinned_owner_says_how_to_pin_it_and_counts_nothing(
     finally:
         service.stop()
     assert f"add --mldsa-key {owner.did}=KEY" in service.err, service.err
+
+
+@pytest.fixture()
+def saved_owner(home, monkeypatch) -> Any:
+    """The owner, saved on this computer with a passphrase, as `vouch init`
+    saves it: the one the owner's commands sign with."""
+    from vouch import cli
+    from vouch.cli import _job
+    from vouch.keys import KeyManager
+    from vouch.signer import Signer
+
+    keys = os.path.join(home, ".vouch", "keys")
+    real_init = KeyManager.__init__
+    monkeypatch.setattr(KeyManager, "__init__", lambda self, key_dir=keys: real_init(self, keys))
+    monkeypatch.delenv("VOUCH_POLICY", raising=False)
+    monkeypatch.setenv("VOUCH_VAULT", "none")
+    monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", "pass phrase one")
+    monkeypatch.chdir(home)
+    assert cli.main(["init", "--yes"]) == 0
+    # The passphrase stays set: a locked identity gives its ML-DSA public key
+    # only when it is opened, and the owner's commands read it to check the
+    # card. Signing still asks for the passphrase (below).
+    monkeypatch.setattr(_job, "_can_fence", lambda: False)
+    monkeypatch.setattr(_job.getpass, "getpass", lambda prompt="": "pass phrase one")
+    did = KeyManager().list_identities()[0]["did"]
+    return Signer.from_keypair(KeyManager().load_identity(did, "pass phrase one"))
+
+
+def test_owner_commands_check_both_signatures_by_default(home, saved_owner, capsys):
+    """The owner's commands read every answer of the vitals service with both
+    signatures, with no opt-out: they ask for its ML-DSA key, use the one
+    given (or the one the card names), keep it in every command they print,
+    and take no answer that another key signed as confirmed."""
+    import shlex
+
+    from vouch import cli
+
+    owner, lead = saved_owner, AgentIdentity(persist=False)
+    # The vitals service runs in a home of its own, away from the owner's key.
+    apart = os.path.join(home, "service")
+    os.makedirs(apart)
+    service = Service(apart, owner.did, owner.public_key_mldsa_multikey(), lead)
+
+    def card_file(name: str, vitals_line: str) -> str:
+        card = issue_card(
+            owner, lead, _body(vitals_line), store_id=new_ids()["storeId"], target=TARGET
+        )
+        path = os.path.join(home, name)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(card, f)
+        return path
+
+    try:
+        said = service.start()
+        vitals, key = said["vitals"], said["mldsaKey"]
+        pinned = f"{vitals}={key}"
+        card = card_file("card.json", vitals)
+        pause = ["job", "pause", lead.did, "--vitals", service.url, "--card", card]
+
+        # (a) The card names no key, and none is given: it says how to give it.
+        with pytest.raises(SystemExit) as refused:
+            cli.main(pause)
+        assert "ML-DSA key is not known" in str(refused.value)
+        assert f"--vitals-did {vitals}=KEY" in str(refused.value)
+
+        # (b) With the key: paused, and the go-on command keeps that key.
+        capsys.readouterr()
+        assert cli.main([*pause, "--vitals-did", pinned]) == 0
+        (go_on,) = [
+            line.split("To let it go on: ", 1)[1]
+            for line in capsys.readouterr().out.splitlines()
+            if line.startswith("To let it go on: ")
+        ]
+        assert go_on.endswith(f" --vitals-did {pinned}")
+        assert "--no-require-post-quantum" not in go_on
+
+        # (c) The printed command is the one to run.
+        words = shlex.split(go_on)
+        assert words[0] == "vouch" and cli.main(words[1:]) == 0
+
+        # (d) Another ML-DSA key: the answer does not check out, so the pause is
+        # not confirmed, and the check keeps the very DID=KEY given.
+        other = f"{vitals}={AgentIdentity(persist=False).signer.public_key_mldsa_multikey()}"
+        with pytest.raises(SystemExit) as unsure:
+            cli.main([*pause, "--vitals-did", other])
+        words = str(unsure.value)
+        assert "The pause is NOT confirmed" in words
+        (check,) = [line for line in words.splitlines() if line.startswith("Check again with: ")]
+        assert check.endswith(f" --vitals-did {other}")
+        assert "--no-require-post-quantum" not in words
+
+        # (e) A stop with the key is confirmed.
+        assert cli.main(["revoke", card, "--vitals", service.url, "--vitals-did", pinned]) == 0
+
+        # (f) A card that names the key needs no --vitals-did.
+        named = card_file("named.json", pinned)
+        capsys.readouterr()
+        assert cli.main(["job", "pause", lead.did, "--vitals", service.url, "--card", named]) == 0
+        assert "--no-require-post-quantum" not in capsys.readouterr().out
+    finally:
+        service.stop()

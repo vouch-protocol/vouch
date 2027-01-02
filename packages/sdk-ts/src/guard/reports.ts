@@ -15,6 +15,7 @@
 import type { AgentIdentity } from '../agent';
 import { attachSignature, prepareProof } from '../data-integrity';
 import { jobRule, jobTime } from '../job';
+import { signsPostQuantum } from '../pq-defaults';
 import type { Signer } from '../signer';
 
 /** The most tries one report carries (the core's limit). */
@@ -27,11 +28,19 @@ export interface TakesReports {
   report(report: Record<string, unknown>, card: Record<string, unknown>): Promise<unknown>;
 }
 
+/** A guard's reports: how they are signed, and which store takes one. */
+export interface ReporterOptions {
+  /** `false` signs each report with the Ed25519 key alone. */
+  postQuantum?: boolean;
+  /** The store for reports under `card`: the guard's, with the vitals service's key from the card. */
+  storeFor?: (card: Record<string, unknown>) => TakesReports;
+}
+
 interface Attempt {
   credential: Record<string, unknown>;
   arguments: Record<string, unknown>;
   livePass?: Record<string, unknown>;
-  sessionProof?: Record<string, unknown>;
+  sessionProof?: Record<string, unknown> | unknown[];
 }
 
 /** What the core's `job.reportNote` says of a try to report. */
@@ -53,7 +62,8 @@ function plainObject(value: unknown): Record<string, unknown> | undefined {
 export class TryReporter {
   readonly did: string;
   private readonly signer: Signer;
-  private readonly store: TakesReports;
+  private readonly postQuantum: boolean;
+  private readonly storeFor: (card: Record<string, unknown>) => TakesReports;
   private readonly unsent = new Map<string, Map<string, Attempt>>();
   private readonly sent = new Set<string>();
   private readonly inFlight = new Set<Promise<void>>();
@@ -61,15 +71,23 @@ export class TryReporter {
   private readonly clock: () => Date;
 
   /** `clock` dates each report; the guard passes its own clock. */
-  constructor(identity: AgentIdentity | Signer, store: TakesReports, clock: () => Date = () => new Date()) {
+  constructor(
+    identity: AgentIdentity | Signer,
+    store: TakesReports,
+    clock: () => Date = () => new Date(),
+    options: ReporterOptions = {},
+  ) {
     const signer: Signer = 'signer' in identity ? identity.signer : identity;
     const did = signer.getDid();
     if (typeof did !== 'string' || !did.startsWith('did:key:')) {
       throw new Error("a guard's identity is a did:key with an Ed25519 key");
     }
+    this.postQuantum = signsPostQuantum(options.postQuantum);
+    // Said now: a report that cannot be signed would never be sent.
+    if (this.postQuantum) signer.publicKeyMLDSAMultikey();
+    this.storeFor = options.storeFor ?? (() => store);
     this.did = did;
     this.signer = signer;
-    this.store = store;
     this.clock = clock;
   }
 
@@ -84,7 +102,7 @@ export class TryReporter {
         arguments: { ...(plainObject(call.arguments) ?? {}) },
       };
       const livePass = plainObject(call.livePass);
-      const sessionProof = plainObject(call.sessionProof);
+      const sessionProof = Array.isArray(call.sessionProof) ? call.sessionProof : plainObject(call.sessionProof);
       if (livePass !== undefined) asked.livePass = livePass;
       if (sessionProof !== undefined) asked.sessionProof = sessionProof;
       const said = jobRule<{ try: NotedTry | null }>('job.reportNote', asked).try;
@@ -112,20 +130,16 @@ export class TryReporter {
     const batch = tries === undefined ? [] : [...tries.entries()];
     if (batch.length === 0) return;
     try {
-      const { report } = jobRule<{ report: Record<string, unknown> }>('job.reportBuild', {
+      const asked = {
         kind: 'guard',
         by: this.did,
         job: cardDigest,
         member,
         tries: batch.map(([, t]) => t),
         now: jobTime(this.clock()),
-      });
-      const { proof, signingInput } = prepareProof(report, {
-        verificationMethod: this.signer.verificationMethodId(),
-        created: new Date(String(report.validFrom)),
-      });
-      const signed = { ...report, proof: attachSignature(proof, await this.signer.signBytes(signingInput)) };
-      await this.store.report(signed, card);
+      };
+      const report = this.postQuantum ? await this.bothSignatures(asked) : await this.oneSignature(asked);
+      await this.storeFor(card).report(report, card);
     } catch (error) {
       console.warn(
         `Vouch Protocol: a report of ${batch.length} tries by ${member} could not be sent ` +
@@ -139,6 +153,19 @@ export class TryReporter {
     }
     if (this.sent.size > MAX_KEPT * MAX_REPORT_TRIES) this.sent.delete(this.sent.values().next().value as string);
     if (tries !== undefined && tries.size === 0) this.unsent.delete(key);
+  }
+
+  private async bothSignatures(asked: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return jobRule<{ report: Record<string, unknown> }>('job.reportBuild', { ...asked, ...(await this.signer._bothKeys()) }).report;
+  }
+
+  private async oneSignature(asked: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const { report } = jobRule<{ report: Record<string, unknown> }>('job.reportBuild', { ...asked, postQuantum: false });
+    const { proof, signingInput } = prepareProof(report, {
+      verificationMethod: this.signer.verificationMethodId(),
+      created: new Date(String(report.validFrom)),
+    });
+    return { ...report, proof: attachSignature(proof, await this.signer.signBytes(signingInput)) };
   }
 
   /** Wait until the reports on their way now are sent or given up, for tests and a clean stop. */

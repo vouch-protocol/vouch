@@ -958,17 +958,23 @@ class AgentIdentity {
   // Heartbeats (include vouch_heartbeat.hpp). One signed heartbeat for the
   // vitals service `to` (its DID); vitals.check(heartbeat) gives the live
   // pass. With retry, the last heartbeat again with a fresh time.
-  std::string heartbeat(const std::string& to, bool retry = false) const;
+  // It has both signatures. post_quantum (new in 5.1.0) = false signs with
+  // the Ed25519 key alone, for a service on an older version.
+  std::string heartbeat(const std::string& to, bool retry = false,
+                        std::optional<bool> post_quantum = std::nullopt) const;
   // The same for several vitals services at once (a quorum).
-  std::string heartbeat_to(const std::vector<std::string>& to, bool retry = false) const;
+  std::string heartbeat_to(const std::vector<std::string>& to, bool retry = false,
+                           std::optional<bool> post_quantum = std::nullopt) const;
   // Send a heartbeat now and then every `every` seconds, on a thread of its
   // own, until stop_heartbeats(). on_problem hears each refusal or failed send.
   void start_heartbeats(const Vitals& vitals, double every = 60,
-                        std::function<void(const std::string&)> on_problem = {}) const;
+                        std::function<void(const std::string&)> on_problem = {},
+                        std::optional<bool> post_quantum = std::nullopt) const;
   // The same through your own sender: it takes the heartbeat and gives back
   // the service's answer.
   void start_heartbeats(const std::string& did, std::function<std::string(const std::string&)> send,
-                        double every = 60, std::function<void(const std::string&)> on_problem = {}) const;
+                        double every = 60, std::function<void(const std::string&)> on_problem = {},
+                        std::optional<bool> post_quantum = std::nullopt) const;
   // Stop the heartbeats. The next session follows the one that ended.
   void stop_heartbeats() const;
   // The latest live pass the timer got, while it is valid, or "".
@@ -2019,13 +2025,31 @@ inline std::string check_attached_authority_state(const std::string& state_json,
       err);
 }
 
-// Check a heartbeat equivocation proof against the agent's key (a did:key DID
-// or the raw key in base64). Returns JSON {valid, reason}.
+// Check a heartbeat equivocation proof against the agent's keys: `public_key`
+// (a did:key DID or the raw Ed25519 key in base64) and, new in 5.1.0, its
+// ML-DSA key as a Multikey ("u..."). Both signatures of both heartbeats are
+// needed; require_post_quantum = false checks the Ed25519 ones alone. Returns
+// JSON {valid, reason}.
 inline std::string verify_equivocation_proof(const std::string& proof_json,
-                                             const std::string& public_key) {
+                                             const std::string& public_key,
+                                             const std::string& mldsa_public_key = std::string(),
+                                             bool require_post_quantum = true) {
   char* err = nullptr;
-  return detail::take(
-      vouch_verify_equivocation_proof(detail::cstr(proof_json), detail::cstr(public_key), &err), err);
+  if (!require_post_quantum) {
+    detail::Json request = detail::Json::object();
+    request.set("fn", detail::Json::text("verifyEquivocationProof"));
+    request.set("proof", detail::Json::parse(proof_json, 600));
+    request.set("publicKey", detail::Json::text(public_key));
+    if (!mldsa_public_key.empty()) request.set("mldsaPublicKey", detail::Json::text(mldsa_public_key));
+    request.set("requirePostQuantum", detail::Json::boolean(require_post_quantum));
+    const std::string out = detail::take(vouch_lineage_rules(detail::cstr(request.dump()), &err), err);
+    return detail::Json::parse(out).at("ok").dump();
+  }
+  // With no ML-DSA key the core refuses, and its reason says the key is missing.
+  return detail::take(vouch_verify_equivocation_proof(
+                          detail::cstr(proof_json), detail::cstr(public_key),
+                          mldsa_public_key.empty() ? nullptr : detail::cstr(mldsa_public_key), &err),
+                      err);
 }
 
 // did:webvh (DIF did:webvh v1.0), offline: the core never fetches. Returns

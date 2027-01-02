@@ -469,7 +469,7 @@ def test_a_message_carries_one_call_once() -> None:
     store = MemoryJobStore()
     card = owner.job_card(
         "Look up customers",
-        to=lead.did,
+        to=lead.agent_line,
         tools=[{"name": "look_up", "arguments": ["customer_id"]}],
         limits="limited:\n  - look_up: { max: 5 }\n",
         target=URL,

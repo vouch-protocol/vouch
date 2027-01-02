@@ -136,6 +136,7 @@ class Watched:
             job=self.digest,
             member=member or self.helper.did,
             tries=tries,
+            postQuantum=False,
             now=now_text(),
         )["report"]
 

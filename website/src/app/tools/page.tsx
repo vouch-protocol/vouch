@@ -367,7 +367,7 @@ const GROUPS: Group[] = [
                 href: '/help/#microcontrollers',
                 hrefLabel: 'Microcontroller guide →',
             },
-            { name: 'Java and Kotlin', blurb: 'On the JVM. New in 5.0.0: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails and signed media.', start: 'io.github.vouch-protocol:vouch-core' },
+            { name: 'Java and Kotlin', blurb: 'On the JVM, from Maven Central (Java 21 or later). New in 5.0.0: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails and signed media.', start: 'implementation("io.github.vouch-protocol:vouch-core:5.1.1")' },
             { name: '.NET', blurb: 'For C#. New in 5.0.0: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails and signed media.', start: 'VouchProtocol.Core', tag: 'Preview' },
             { name: 'Swift', blurb: 'For iOS and macOS. New in 5.0.0: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails and signed media.', start: 'github.com/vouch-protocol/vouch-swift', tag: 'Preview' },
             { name: 'C, C++ and WebAssembly', blurb: 'For native, embedded, browser, and edge. In C++, vouch::AgentIdentity and vouch::Guard (new in 5.0.0).', tag: 'Preview' },

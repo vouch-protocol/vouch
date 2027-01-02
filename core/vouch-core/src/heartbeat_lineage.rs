@@ -16,10 +16,20 @@ use crate::error::{CoreError, Result};
 use crate::heartbeat_request::{self, MAX_LINEAGE_LINKS};
 use crate::lineage::{predecessor_key, strip_sidecars, EQUIVOCATION_TYPE, GENESIS};
 use crate::py_json_line::{dumps_with, Style};
+use crate::record_proof::{ProofRule, SecondProof};
 use crate::rule_request::object;
 
-/// The longest opening kept as text, in bytes of its JCS form.
-pub const MAX_OPENING_BYTES: usize = 4096;
+/// The longest opening kept as text, in bytes of its JCS form. An opening with
+/// both signatures is about 4.4 KB, and at most about 9 KB with the largest
+/// ML-DSA keys and 16 vitals services. A longer one is still taken: a listed
+/// agent's is kept whole with its succession, and of another agent's the size
+/// is kept, so that a second opening after the same session still freezes the
+/// DID.
+pub const MAX_OPENING_BYTES: usize = 12_288;
+/// How many freezes of agents that are not listed keep a heartbeat past
+/// [`MAX_OPENING_BYTES`] in their proof. Past it the freeze is kept, with the
+/// heartbeat's size alone.
+pub const MAX_LONG_PROOFS: usize = 32;
 /// The most chain heads of agents that are not listed.
 pub const DEFAULT_MAX_HEADS: usize = 20_000;
 /// The most opening text kept for agents that are not listed, all together.
@@ -63,16 +73,16 @@ pub fn session_key_of(session_id: &str) -> String {
     format!("session:{session_id}")
 }
 
-/// An opening as JCS text (its sidecars left out), when it is at most
-/// [`MAX_OPENING_BYTES`] long.
+/// An opening as JCS text (its sidecars left out), whatever its size.
 pub fn opening_text(heartbeat: &Value) -> Option<String> {
     let members = heartbeat.as_object()?;
     let stripped = Value::Object(strip_sidecars(members));
     let raw = crate::jcs::canonicalize(&stripped);
-    if raw.len() > MAX_OPENING_BYTES {
-        return None;
-    }
     String::from_utf8(raw).ok()
+}
+
+fn too_long(text: Option<&str>) -> bool {
+    text.is_some_and(|t| t.len() > MAX_OPENING_BYTES)
 }
 
 /// The proof that an agent's key signed two openings that follow the same
@@ -129,6 +139,17 @@ impl LineageDecision {
             ..Self::default()
         }
     }
+}
+
+/// The size of the longest opening `decision` records past
+/// [`MAX_OPENING_BYTES`], or None when each one fits.
+pub(crate) fn long_opening(decision: &LineageDecision) -> Option<usize> {
+    decision
+        .successions
+        .iter()
+        .filter_map(|(_, _, text)| text.as_deref().filter(|t| too_long(Some(t))))
+        .map(str::len)
+        .max()
 }
 
 fn head_view(head: &Map<String, Value>) -> Value {
@@ -447,7 +468,21 @@ impl LineageRegistry {
     /// The chain head kept for `did`: `{"session", "key", "opening"}` and
     /// perhaps `at` and `seen`.
     pub fn head(&self, did: &str) -> Option<Map<String, Value>> {
-        self.heads.get(did).and_then(Value::as_object).cloned()
+        let mut head = self.heads.get(did).and_then(Value::as_object).cloned()?;
+        if head.get("opening").is_none_or(Value::is_null) {
+            // Kept once: with the succession that made it the head.
+            let kept = self
+                .succ
+                .get(did)
+                .and_then(Value::as_object)
+                .into_iter()
+                .flat_map(Map::values)
+                .filter(|r| r.get("session") == head.get("session"))
+                .filter_map(|r| r.get("opening").and_then(Value::as_str))
+                .find(|text| !too_long(Some(text)));
+            head.insert("opening".into(), kept.map_or(Value::Null, Value::from));
+        }
+        Some(head)
     }
 
     /// The heads of agents that are not listed, as (did, head) pairs.
@@ -461,7 +496,7 @@ impl LineageRegistry {
 
     /// Record that `did`'s head session was still beating at `seen`.
     pub fn touch_head(&mut self, did: &str, session_id: &str, seen: &str) {
-        let Some(mut head) = self.head(did) else {
+        let Some(mut head) = self.heads.get(did).and_then(Value::as_object).cloned() else {
             return;
         };
         if head.get("session").and_then(Value::as_str) != Some(session_id) {
@@ -524,13 +559,40 @@ impl LineageRegistry {
         head_state: &mut dyn FnMut(&str) -> Option<&'static str>,
         lapse_requires_reset: bool,
     ) -> LineageDecision {
+        self.decide_with(
+            did,
+            key,
+            SecondProof::Required.with_key(None),
+            session_id,
+            opening,
+            predecessor,
+            links,
+            head_state,
+            lapse_requires_reset,
+        )
+    }
+
+    /// [`Self::decide`], with `rule` for the second signature of each link.
+    #[allow(clippy::too_many_arguments)]
+    pub fn decide_with(
+        &self,
+        did: &str,
+        key: Option<&str>,
+        rule: ProofRule<'_>,
+        session_id: &str,
+        opening: Option<&Value>,
+        predecessor: Option<&Value>,
+        links: Option<&Vec<Value>>,
+        head_state: &mut dyn FnMut(&str) -> Option<&'static str>,
+        lapse_requires_reset: bool,
+    ) -> LineageDecision {
         let mut text = opening.and_then(opening_text);
         let head = self.head(did);
         let mut pk = predecessor.map(predecessor_key);
         if pk.is_none() {
             if let (Some(links), Some(key)) = (links.filter(|l| !l.is_empty()), key) {
                 for link in links.iter().take(MAX_LINEAGE_LINKS + 1) {
-                    if let Some((p, s, t)) = checked_link(link, did, key) {
+                    if let Some((p, s, t)) = checked_link_with(link, did, key, rule) {
                         if s == session_id {
                             pk = Some(p);
                             text = t;
@@ -598,7 +660,7 @@ impl LineageRegistry {
                 ..LineageDecision::default()
             };
         }
-        let Some(path) = link_path(did, key, &head_key, &pk, links) else {
+        let Some(path) = link_path(did, key, rule, &head_key, &pk, links) else {
             return LineageDecision {
                 head: Some(head_view(&head)),
                 ..LineageDecision::refused(PREDECESSOR_MISMATCH)
@@ -646,21 +708,30 @@ impl LineageRegistry {
         let mut entries = Vec::new();
         let mut adding = 0usize;
         for (pred, session, text) in &decision.successions {
-            adding += text.as_deref().map_or(0, |t| t.chars().count());
-            entries.push(json!({
-                "op": "succ", "did": did, "pred": pred,
-                "entry": {"session": session, "key": key, "opening": text},
-            }));
+            let mut entry = json!({"session": session, "key": key, "opening": text});
+            if too_long(text.as_deref()) {
+                entry["bytes"] = json!(text.as_deref().map_or(0, str::len));
+                if !self.lists(did) {
+                    entry["opening"] = Value::Null;
+                }
+            }
+            adding += entry["opening"].as_str().map_or(0, |t| t.chars().count());
+            entries.push(json!({"op": "succ", "did": did, "pred": pred, "entry": entry}));
         }
         if let Some((session, text)) = &decision.new_head {
-            adding += text.as_deref().map_or(0, |t| t.chars().count());
+            // The succession keeps the opening, when there is one.
+            let in_succession = decision
+                .successions
+                .iter()
+                .any(|(_, s, t)| s == session && t.is_some());
+            let text = text
+                .as_deref()
+                .filter(|t| !in_succession && !too_long(Some(t)));
+            adding += text.map_or(0, |t| t.chars().count());
             let mut record = Map::new();
             record.insert("session".into(), Value::from(session.as_str()));
             record.insert("key".into(), key.map_or(Value::Null, Value::from));
-            record.insert(
-                "opening".into(),
-                text.as_deref().map_or(Value::Null, Value::from),
-            );
+            record.insert("opening".into(), text.map_or(Value::Null, Value::from));
             if let Some(at) = at {
                 record.insert("at".into(), Value::from(at));
             }
@@ -684,6 +755,7 @@ impl LineageRegistry {
         }
         let size = opening
             .and_then(opening_text)
+            .filter(|t| !too_long(Some(t)))
             .map_or(0, |t| t.chars().count());
         self.evict_plan(did, size, kept).1
     }
@@ -752,7 +824,7 @@ impl LineageRegistry {
         if keys.contains_key(key) {
             return;
         }
-        keys.insert(key.to_string(), proof.clone());
+        keys.insert(key.to_string(), self.proof_to_keep(did, proof));
         let mut entries = vec![json!({"op": "freeze", "did": did, "entry": {"keys": keys}})];
         if !self.lists(did) && existing.is_none() {
             let mut unlisted: Vec<String> = self
@@ -767,6 +839,52 @@ impl LineageRegistry {
             }
         }
         self.write(entries);
+    }
+
+    /// `proof`, without its heartbeats past [`MAX_OPENING_BYTES`] when `did`
+    /// is not listed and [`MAX_LONG_PROOFS`] such proofs are kept already.
+    fn proof_to_keep(&self, did: &str, proof: &Value) -> Value {
+        let beats = proof
+            .get("heartbeats")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let sizes: Vec<usize> = beats
+            .iter()
+            .map(|b| opening_text(b).map_or(0, |t| t.len()))
+            .collect();
+        if self.lists(did) || sizes.iter().all(|n| *n <= MAX_OPENING_BYTES) {
+            return proof.clone();
+        }
+        let held = self
+            .freezes
+            .iter()
+            .filter(|(other, _)| !self.lists(other))
+            .filter_map(|(_, entry)| entry.get("keys").and_then(Value::as_object))
+            .flat_map(Map::values)
+            .filter(|kept| kept.get("long") == Some(&Value::Bool(true)))
+            .count();
+        let mut out = proof.clone();
+        if held < MAX_LONG_PROOFS {
+            out["long"] = Value::Bool(true);
+            return out;
+        }
+        let mut gone = proof
+            .get("notKept")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let mut short = Vec::new();
+        for (beat, size) in beats.into_iter().zip(sizes) {
+            if size <= MAX_OPENING_BYTES {
+                short.push(beat);
+            } else {
+                gone.push(json!({"session": beat.get("session_id"), "bytes": size}));
+            }
+        }
+        out["heartbeats"] = Value::Array(short);
+        out["notKept"] = Value::Array(gone);
+        out
     }
 
     /// The operator's reset after a key rotation. Refused for a frozen key.
@@ -879,12 +997,23 @@ fn conflict(
     {
         return None;
     }
-    let prior_text = prior
+    let second = serde_json::from_str::<Value>(text).ok()?;
+    let kept = prior
         .get("opening")
         .and_then(Value::as_str)
-        .filter(|t| !t.is_empty())?;
+        .filter(|t| !t.is_empty());
+    let Some(prior_text) = kept else {
+        // The earlier opening's signature was checked when it came, and it was
+        // too long to keep.
+        let bytes = prior.get("bytes")?;
+        return Some(json!({
+            "type": EQUIVOCATION_TYPE,
+            "agent": did,
+            "heartbeats": [strip_sidecars(second.as_object()?)],
+            "notKept": [{"session": prior.get("session"), "bytes": bytes}],
+        }));
+    };
     let first = serde_json::from_str::<Value>(prior_text).ok()?;
-    let second = serde_json::from_str::<Value>(text).ok()?;
     Some(build_equivocation_proof(did, &first, &second))
 }
 
@@ -893,6 +1022,7 @@ type Link = (String, String, Option<String>);
 fn link_path(
     did: &str,
     key: Option<&str>,
+    rule: ProofRule<'_>,
     head_key: &str,
     target: &str,
     links: Option<&Vec<Value>>,
@@ -901,7 +1031,7 @@ fn link_path(
     let key = key?;
     let mut checked: Vec<(String, (String, Option<String>))> = Vec::new();
     for link in links.iter().take(MAX_LINEAGE_LINKS + 1) {
-        if let Some((pred, session, text)) = checked_link(link, did, key) {
+        if let Some((pred, session, text)) = checked_link_with(link, did, key, rule) {
             if let Some(slot) = checked.iter_mut().find(|(p, _)| *p == pred) {
                 slot.1 = (session, text);
             } else {
@@ -939,21 +1069,34 @@ pub(crate) fn opening_signed_by(link: &Value, did: &str, key: &str) -> bool {
     {
         return false;
     }
-    let names_the_agent = signed
+    let proofs = signed
         .get("proof")
-        .and_then(|p| p.get("verificationMethod"))
-        .and_then(Value::as_str)
-        .is_some_and(|m| m.split('#').next() == Some(did));
+        .map(crate::record_proof::proofs_in)
+        .unwrap_or_default();
+    let names_the_agent = !proofs.is_empty()
+        && proofs.iter().all(|p| {
+            p.get("verificationMethod")
+                .and_then(Value::as_str)
+                .is_some_and(|m| m.split('#').next() == Some(did))
+        });
     names_the_agent
         && crate::multikey::decode(key).is_ok_and(|k| {
             k.algorithm == "Ed25519" && heartbeat_request::signature_verifies(&signed, &k.raw_key)
         })
 }
 
+/// [`checked_link_with`] for both signatures and no ML-DSA key: no link holds.
+pub fn checked_link(link: &Value, did: &str, key: &str) -> Option<Link> {
+    crate::nesting::deep_guard!(None; link);
+    checked_link_with(link, did, key, SecondProof::Required.with_key(None))
+}
+
 /// (predecessor key, session id, text) of a lineage link that is a well
 /// formed opening of `did` signed with `key` (a multikey) under a name the
-/// key is published by, else None.
-pub fn checked_link(link: &Value, did: &str, key: &str) -> Option<Link> {
+/// key is published by, and with the agent's ML-DSA key as `rule` asks, else
+/// None.
+pub fn checked_link_with(link: &Value, did: &str, key: &str, rule: ProofRule<'_>) -> Option<Link> {
+    crate::nesting::deep_guard!(None; link);
     let members = link.as_object()?;
     let text = opening_text(link)?;
     let signed = strip_sidecars(members);
@@ -964,17 +1107,13 @@ pub fn checked_link(link: &Value, did: &str, key: &str) -> Option<Link> {
         return None;
     }
     let predecessor = signed.get("predecessor")?;
-    if !signed.get("proof").is_some_and(Value::is_object) {
-        return None;
-    }
-    if heartbeat_request::first_heartbeat_problem(&signed).is_some()
-        || heartbeat_request::signature_precheck(&signed, did).is_some()
-    {
+    if heartbeat_request::first_heartbeat_problem(&signed).is_some() {
         return None;
     }
     let decoded = crate::multikey::decode(key).ok()?;
     if decoded.algorithm != "Ed25519"
-        || !heartbeat_request::signature_verifies(&signed, &decoded.raw_key)
+        || heartbeat_request::signature_problem(&signed, did, Some(&decoded.raw_key), rule)
+            .is_some()
     {
         return None;
     }
@@ -1004,4 +1143,95 @@ pub(crate) fn journal_json(request: &Value) -> Result<Value> {
     let mut registry = LineageRegistry::new(&exempt);
     registry.load(text)?;
     Ok(json!({"records": registry.snapshot()}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DID: &str = "did:web:agent.example";
+    const KEY: &str = "zKey";
+
+    fn opening(session: &str, after: &str, long: bool) -> Value {
+        json!({
+            "subject_did": DID, "session_id": session, "predecessor": {"session": after},
+            "filler": "y".repeat(if long { MAX_OPENING_BYTES + 1 } else { 10 }),
+        })
+    }
+
+    fn follow(registry: &mut LineageRegistry, session: &str, long: bool) -> LineageDecision {
+        let opening = opening(session, "root", long);
+        let decision = registry.decide(
+            DID,
+            Some(KEY),
+            session,
+            Some(&opening),
+            opening.get("predecessor"),
+            None,
+            &mut |_| None,
+            false,
+        );
+        if decision.accept {
+            registry.apply(DID, Some(KEY), &decision, None, &mut |_, _| false);
+        }
+        decision
+    }
+
+    fn after_root(listed: bool) -> LineageRegistry {
+        let exempt: Vec<String> = listed.then(|| DID.to_string()).into_iter().collect();
+        let mut registry = LineageRegistry::new(&exempt);
+        let root = LineageDecision {
+            new_head: Some(("root".into(), None)),
+            ..LineageDecision::default()
+        };
+        registry.apply(DID, Some(KEY), &root, None, &mut |_, _| false);
+        registry
+    }
+
+    #[test]
+    fn two_openings_after_one_session_freeze_the_key_whatever_their_size() {
+        for listed in [true, false] {
+            for (first, second) in [(true, true), (true, false), (false, true), (false, false)] {
+                let mut registry = after_root(listed);
+                let one = follow(&mut registry, "one", first);
+                assert!(one.accept);
+                assert_eq!(long_opening(&one).is_some(), first);
+                let two = follow(&mut registry, "two", second);
+                assert_eq!(two.reason.as_deref(), Some(AGENT_FROZEN));
+                let proof = two.proof.unwrap();
+                registry.freeze(DID, Some(KEY), &proof);
+                assert!(registry.frozen(DID, Some(KEY)).is_some());
+                let whole = listed || !first;
+                let beats = proof["heartbeats"].as_array().unwrap();
+                assert_eq!(beats.len(), if whole { 2 } else { 1 });
+                assert_eq!(proof.get("notKept").is_none(), whole);
+                assert_eq!(beats.last().unwrap()["session_id"], "two");
+            }
+        }
+    }
+
+    #[test]
+    fn a_long_opening_sent_again_is_no_second_key() {
+        let mut registry = after_root(false);
+        assert!(follow(&mut registry, "one", true).accept);
+        assert!(follow(&mut registry, "one", true).accept);
+    }
+
+    #[test]
+    fn the_freeze_stays_when_there_is_no_room_for_a_long_proof() {
+        let mut registry = LineageRegistry::new(&[]);
+        for n in 0..=MAX_LONG_PROOFS {
+            let did = format!("did:web:a{n}.example");
+            let proof = build_equivocation_proof(
+                &did,
+                &opening("one", "root", false),
+                &opening("two", "root", true),
+            );
+            registry.freeze(&did, Some(KEY), &proof);
+            let kept = registry.frozen(&did, Some(KEY)).unwrap();
+            let beats = kept["heartbeats"].as_array().unwrap().len();
+            assert_eq!(beats, if n < MAX_LONG_PROOFS { 2 } else { 1 });
+            assert_eq!(kept.get("notKept").is_some(), n == MAX_LONG_PROOFS);
+        }
+    }
 }
