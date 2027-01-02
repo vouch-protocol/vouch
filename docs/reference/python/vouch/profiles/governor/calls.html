@@ -135,9 +135,10 @@ and the tool checks every call again.</li>
 </ul>
 
 <p>Calls are counted per task grant, and a task grant names one tool. Each
-call that passes every other check uses one; a call refused before the count
-uses none and is not marked used. A call refused at the count (used up, or
-a counter that could not answer) is noted, so presenting it again is refused
+call that passes every other check uses one, as the guard's last step, and a
+refused call uses none. One refused before the guard marks its credential
+used can be presented again. A call refused at the count (used up, or a
+counter that could not answer) is noted, so presenting it again is refused
 as already used. The count is kept by a use counter (<code><a href="uses.html">vouch.profiles.governor.uses</a></code>), in the
 guard's replay store unless another is given, so a tool served by several
 replicas needs a shared one, as its replay check already does.</p>
@@ -417,8 +418,9 @@ nothing live) checks grant epochs only when given <code>epochs</code>.</li>
     
             <div class="docstring"><p>Decide one call; never raises. <code>arguments</code> are the tool's
 arguments alone: the credential travels apart, and an argument named
-<code>credential</code> is refused. A call refused before the count is not
-marked used and uses none of it.</p>
+<code>credential</code> is refused. A call refused here uses none of the
+grant's calls, and one refused before the guard marks its credential
+used can be sent again.</p>
 </div>
 
 
