@@ -39,7 +39,7 @@ esac
 rustup target add "$TARGET" >/dev/null 2>&1 || true
 
 echo "==> building $NAME for $RID ($TARGET)"
-( cd "$CORE" && cargo build --release --target "$TARGET" )
+( cd "$CORE" && cargo build --release --locked --target "$TARGET" )
 
 mkdir -p "runtimes/$RID/native"
 cp "$CORE/target/$TARGET/release/$LIB" "runtimes/$RID/native/$LIB"

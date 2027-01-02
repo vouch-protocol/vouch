@@ -7,6 +7,8 @@
 # The native core is built once per runtime identifier (Linux, macOS arm64 and
 # x64, Windows) and collected into runtimes/<rid>/native, which dotnet pack
 # bundles so the P/Invoke in Vouch.cs resolves the right binary on each OS.
+# The Linux library is built in the manylinux2014 image, so it loads on
+# glibc 2.17 and newer; a check fails the build if it needs more.
 name: Publish NuGet
 
 on:
@@ -15,9 +17,12 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Pack only, do not push"
+        description: "Pack only, do not push (a manual run never publishes unless you set this to false)"
         type: boolean
-        default: false
+        default: true
+
+permissions:
+  contents: read
 
 jobs:
   build-native:
@@ -25,17 +30,68 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, rids: "linux-x64" }
+          # manylinux2014 image, pinned by digest (tag 2027.01.01-2).
+          - { os: ubuntu-latest, rids: "linux-x64", target: "x86_64-unknown-linux-gnu", image: "quay.io/pypa/manylinux2014_x86_64@sha256:ab9c652ac464f106a6cb0bbba8c5047666583ef58c10645a5a43806f8ee46c09" }
           - { os: macos-latest, rids: "osx-arm64 osx-x64" }
           - { os: windows-latest, rids: "win-x64" }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - name: Build native libraries
+        if: ${{ !matrix.image }}
         working-directory: sdks/dotnet/VouchCore
         shell: bash
         run: for rid in ${{ matrix.rids }}; do bash build-native.sh "$rid"; done
+      # The runner's own glibc is too new for older Linux, so the build runs in
+      # the manylinux image, with the runner's Rust toolchain mounted into it.
+      # Everything is downloaded first; the container has no network.
+      - name: Fetch the Rust target and crates for the Linux build
+        if: matrix.image
+        working-directory: core/uniffi
+        shell: bash
+        run: |
+          rustup target add "${{ matrix.target }}"
+          cargo fetch --locked
+      - name: Build the Linux library against old glibc
+        if: matrix.image
+        shell: bash
+        run: |
+          export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -e HOME -e CARGO_HOME -e RUSTUP_HOME -e CARGO_NET_OFFLINE=true \
+            -v "$CARGO_HOME:$CARGO_HOME" -v "$CARGO_HOME/bin:$CARGO_HOME/bin:ro" -v "$RUSTUP_HOME:$RUSTUP_HOME:ro" \
+            -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -w "$GITHUB_WORKSPACE/sdks/dotnet/VouchCore" \
+            "${{ matrix.image }}" bash build-native.sh "${{ matrix.rids }}"
+      - name: Check the Linux library loads on glibc 2.17
+        if: matrix.image
+        shell: bash
+        env:
+          FLOOR: "2.17"
+        run: |
+          set -euo pipefail
+          lib="sdks/dotnet/VouchCore/runtimes/${{ matrix.rids }}/native/libvouch_core_uniffi.so"
+          # The GLIBC_ versions the loader insists on: every needed version
+          # that is not marked weak.
+          need=$(readelf -W -V "$lib" | grep -v 'Flags:.*WEAK' \
+            | sed -n 's/.*Name: GLIBC_\([0-9.]*\) .*Flags:.*/\1/p' | sort -Vu | tail -1)
+          test -n "$need" || { echo "::error::found no GLIBC_ version in $lib"; exit 1; }
+          echo "$lib needs glibc $need (floor $FLOOR)"
+          if [ "$(printf '%s\n%s\n' "$need" "$FLOOR" | sort -V | tail -1)" != "$FLOOR" ]; then
+            echo "::error::$lib needs glibc $need, newer than the floor $FLOOR"
+            exit 1
+          fi
+          # Only libraries that every glibc system already has.
+          needed=$(readelf -W -d "$lib" | sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p')
+          test -n "$needed" || { echo "::error::found no NEEDED library in $lib"; exit 1; }
+          extra=$(grep -vxE 'libc\.so\.6|libm\.so\.6|libdl\.so\.2|libpthread\.so\.0|librt\.so\.1|libgcc_s\.so\.1|ld-linux.*' <<<"$needed" || true)
+          if [ -n "$extra" ]; then
+            echo "::error::$lib needs libraries that may be missing on the user's system:"
+            echo "$extra"
+            exit 1
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: native-${{ matrix.os }}
@@ -50,6 +106,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "8.0.x"
@@ -72,13 +130,13 @@ jobs:
           echo "native library count in package: $count"
           test "$count" -ge 4 || { echo "expected 4 native libraries, found $count"; exit 1; }
       - name: Authenticate to NuGet (Trusted Publishing)
-        if: ${{ inputs.dry_run != true }}
+        if: ${{ inputs.dry_run != true && startsWith(github.ref, 'refs/tags/dotnet-v') }}
         uses: NuGet/login@v1
         id: login
         with:
           user: Vouch_Protocol_Official
       - name: Push to NuGet
-        if: ${{ inputs.dry_run != true }}
+        if: ${{ inputs.dry_run != true && startsWith(github.ref, 'refs/tags/dotnet-v') }}
         run: |
           dotnet nuget push "dist-nuget/*.nupkg" \
             --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" \

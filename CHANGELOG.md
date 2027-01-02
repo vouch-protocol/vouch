@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A live pass's second signature is checked when you know the key, even if you take one signature.** With `require_post_quantum=False` and the vitals service's ML-DSA key given, a pass with a broken ML-DSA signature was taken on its Ed25519 signature. Now it is refused, the same rule as every other signed record. A pass with the Ed25519 signature alone is still taken. A pass whose signatures are not one of each per service, or whose ML-DSA signature names someone who did not issue it, is refused as malformed.
 - **A vitals service starts even if a freeze was never saved before it was lifted.** With a full disk an older version could save the lift of a freeze but not the freeze. That log stopped the service from starting. Now the service starts, the lift counts for nothing, anything still frozen stays frozen, and the log says how to lift it. A lift now saves its freeze first, so this no longer happens.
 - **A guard no longer changes the job store you give it.** It wrote the vitals service's ML-DSA key from its policy into your `VitalsJobStore`, so a second guard with another policy could use that key. Now it uses a copy, and your store stays as it was.
+- The .NET, C and sidecar Linux builds now load on older Linux releases (glibc 2.17 or newer), such as Ubuntu 18.04, Debian 10 and Amazon Linux 2.
 
 ## [5.1.1] - 2027-01-02
 

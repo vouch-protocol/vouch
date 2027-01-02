@@ -54,8 +54,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Linux binaries are built on Ubuntu 22.04 so they run on any
-        # distribution with glibc 2.35 or later.
+        # Linux binaries are built in the manylinux2014 images (pinned by
+        # digest, tag 2027.01.01-2), so they run on any distribution with
+        # glibc 2.17 or newer; a check fails the build if one needs more.
         #
         # cgo on Windows uses the MinGW toolchain, so the core is built for
         # the GNU target (a libvouch_core_uniffi.a the MinGW linker reads).
@@ -68,8 +69,8 @@ jobs:
         # run at once, so both macOS binaries share one.
         include: >-
           ${{ fromJSON(format('[{0},{1},{2}{3}]',
-          '{"platform":"linux-amd64","os":"ubuntu-22.04","goarch":"amd64","run":true}',
-          '{"platform":"linux-arm64","os":"ubuntu-22.04-arm","goarch":"arm64","run":true}',
+          '{"platform":"linux-amd64","os":"ubuntu-22.04","goarch":"amd64","run":true,"image":"quay.io/pypa/manylinux2014_x86_64@sha256:ab9c652ac464f106a6cb0bbba8c5047666583ef58c10645a5a43806f8ee46c09"}',
+          '{"platform":"linux-arm64","os":"ubuntu-22.04-arm","goarch":"arm64","run":true,"image":"quay.io/pypa/manylinux2014_aarch64@sha256:cf206ce19f57ee3d17c974818eb5a95e230374f8d67ecce1b06085cd237c4576"}',
           '{"platform":"windows-amd64","os":"windows-latest","target":"x86_64-pc-windows-gnu","goarch":"amd64","exe":".exe","run":true}',
           (startsWith(github.ref, 'refs/tags/sidecar-v') || github.event_name == 'workflow_dispatch') && ',{"platform":"darwin-arm64","os":"macos-latest","goarch":"arm64","run":true,"intel-target":"x86_64-apple-darwin"}' || '')) }}
     runs-on: ${{ matrix.os }}
@@ -78,6 +79,8 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-go@v7
         with:
@@ -90,7 +93,9 @@ jobs:
           targets: ${{ matrix.target || matrix.intel-target }}
       - uses: ./.github/actions/cargo-cache
         with:
-          name: bin-${{ matrix.platform }}
+          # What the manylinux image builds does not mix with what the runner
+          # builds, so the Linux rows have their own cache.
+          name: bin-${{ matrix.platform }}${{ matrix.image && '-glibc217' || '' }}
           path: |
             core/uniffi/target
 
@@ -105,6 +110,7 @@ jobs:
       # libraries the core needs from the system are printed by rustc and
       # handed to the Go linker as well.
       - name: Build the Rust core
+        if: ${{ !matrix.image }}
         working-directory: go-sidecar
         shell: bash
         env:
@@ -120,6 +126,7 @@ jobs:
           echo "CGO_LDFLAGS=${libs}" >> "$GITHUB_ENV"
 
       - name: Build vouch-sidecar
+        if: ${{ !matrix.image }}
         working-directory: go-sidecar
         shell: bash
         env:
@@ -129,6 +136,73 @@ jobs:
           mkdir -p ../dist
           go build -trimpath -tags netgo,osusergo -ldflags "-s -w" \
             -o "../dist/${ASSET}" ./cmd/vouch-sidecar
+
+      # The runner's own glibc is too new for older Linux, so the Linux build
+      # runs in the manylinux image, with the runner's Rust and Go toolchains
+      # mounted into it. Everything is downloaded first; the container has no
+      # network.
+      - name: Fetch the crates and Go modules for the Linux build
+        if: matrix.image
+        shell: bash
+        run: |
+          (cd core/uniffi && cargo fetch --locked)
+          (cd go-sidecar && go mod download)
+
+      - name: Build the Linux binary against old glibc
+        if: matrix.image
+        shell: bash
+        run: |
+          export GOROOT="$(go env GOROOT)" GOMODCACHE="$(go env GOMODCACHE)"
+          # An empty Go build cache: nothing compiled against the runner's
+          # glibc may be reused.
+          export GOCACHE="$RUNNER_TEMP/old-glibc/build" GOPATH="$RUNNER_TEMP/old-glibc/path"
+          mkdir -p "$GOCACHE" "$GOPATH" dist
+          export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -e HOME -e CARGO_HOME -e RUSTUP_HOME -e CARGO_NET_OFFLINE=true \
+            -e ASSET -e GOARCH="${{ matrix.goarch }}" -e GOROOT -e GOPATH -e GOCACHE -e GOMODCACHE \
+            -e GOTOOLCHAIN=local -e GOPROXY=off \
+            -v "$CARGO_HOME:$CARGO_HOME" -v "$CARGO_HOME/bin:$CARGO_HOME/bin:ro" -v "$RUSTUP_HOME:$RUSTUP_HOME:ro" \
+            -v "$GOROOT:$GOROOT:ro" -v "$GOMODCACHE:$GOMODCACHE:ro" -v "$RUNNER_TEMP/old-glibc:$RUNNER_TEMP/old-glibc" \
+            -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -w "$GITHUB_WORKSPACE/go-sidecar" \
+            "${{ matrix.image }}" bash -euo pipefail -c '
+              export RUSTFLAGS="--print native-static-libs" CARGO_TERM_COLOR=never
+              bash build-native.sh 2>&1 | tee core-build.log
+              libs="$(sed -n "s/.*native-static-libs: //p" core-build.log | tail -1)"
+              echo "native libraries: ${libs}"
+              # --as-needed leaves out the libraries nothing is taken from.
+              CGO_ENABLED=1 CGO_LDFLAGS="-Wl,--as-needed ${libs}" "$GOROOT/bin/go" build \
+                -trimpath -tags netgo,osusergo -ldflags "-s -w" \
+                -o "../dist/${ASSET}" ./cmd/vouch-sidecar
+            '
+
+      - name: Check the Linux binary loads on glibc 2.17
+        if: matrix.image
+        shell: bash
+        env:
+          FLOOR: "2.17"
+        run: |
+          set -euo pipefail
+          lib="dist/${ASSET}"
+          # The GLIBC_ versions the loader insists on: every needed version
+          # that is not marked weak.
+          need=$(readelf -W -V "$lib" | grep -v 'Flags:.*WEAK' \
+            | sed -n 's/.*Name: GLIBC_\([0-9.]*\) .*Flags:.*/\1/p' | sort -Vu | tail -1)
+          test -n "$need" || { echo "::error::found no GLIBC_ version in $lib"; exit 1; }
+          echo "$lib needs glibc $need (floor $FLOOR)"
+          if [ "$(printf '%s\n%s\n' "$need" "$FLOOR" | sort -V | tail -1)" != "$FLOOR" ]; then
+            echo "::error::$lib needs glibc $need, newer than the floor $FLOOR"
+            exit 1
+          fi
+          # Only libraries that every glibc system already has.
+          needed=$(readelf -W -d "$lib" | sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p')
+          test -n "$needed" || { echo "::error::found no NEEDED library in $lib"; exit 1; }
+          extra=$(grep -vxE 'libc\.so\.6|libm\.so\.6|libdl\.so\.2|libpthread\.so\.0|librt\.so\.1|libgcc_s\.so\.1|ld-linux.*' <<<"$needed" || true)
+          if [ -n "$extra" ]; then
+            echo "::error::$lib needs libraries that may be missing on the user's system:"
+            echo "$extra"
+            exit 1
+          fi
 
       - name: Run it
         if: matrix.run
