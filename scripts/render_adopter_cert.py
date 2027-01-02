@@ -14,7 +14,15 @@ import html
 import json
 import os
 from datetime import datetime
+import sys
 from urllib.parse import quote
+
+# `python3 -I` leaves the script's own folder off the import path.
+SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
+if SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, SCRIPTS_DIR)
+
+from cert_page_text import https_link, script_json  # noqa: E402
 
 ADOPTERS_URL = "https://vouch-protocol.org/adopters/"
 # The issuer is did:web:vouch-protocol.com:adopters, so its DID document is
@@ -118,7 +126,11 @@ def render(cred: dict, slug: str) -> str:
     focus = intent.get("integrates", "")
     by = intent.get("by", "")
     live_surface = intent.get("liveSurface", "")
+    if live_surface:
+        live_surface = https_link(live_surface, "liveSurface")
     discussion = intent.get("discussion", "")
+    if discussion:
+        discussion = https_link(discussion, "discussion")
     cert_url = f"https://vouch-protocol.org/i/{slug}/"
 
     by_html = ""
@@ -203,14 +215,14 @@ def render(cred: dict, slug: str) -> str:
     wa_intent = f"https://wa.me/?text={quote(wa_text)}"
     bsky_intent = f"https://bsky.app/intent/compose?text={quote(bsky_text)}"
     linkedin_share = f"https://www.linkedin.com/sharing/share-offsite/?url={quote(cert_url)}"
-    linkedin_js = json.dumps(linkedin_text)
-    linkedin_url_js = json.dumps(linkedin_share)
-    share_text_js = json.dumps(
+    linkedin_js = script_json(linkedin_text)
+    linkedin_url_js = script_json(linkedin_share)
+    share_text_js = script_json(
         f"{name} is now a Vouch Verified Integration. "
         "Vouch is the open standard for AI agent identity and accountability.\n\n"
         "Build on Vouch: " + ADOPTERS_URL + "\n\n" + cert_url
     )
-    cert_url_js = json.dumps(cert_url)
+    cert_url_js = script_json(cert_url)
 
     insta_btn = (
         f'<a class="srx" href="{esc(INSTAGRAM_URL)}" target="_blank" rel="noopener noreferrer" title="Vouch on Instagram">{ICON_INSTAGRAM}</a>'
@@ -389,9 +401,14 @@ def main() -> int:
 
     with open(args.credential, encoding="utf-8") as handle:
         cred = json.load(handle)
+    try:
+        page = render(cred, args.slug)
+    except ValueError as err:
+        print(f"Cannot render the certificate for {args.slug}: {err}", file=sys.stderr)
+        return 2
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as handle:
-        handle.write(render(cred, args.slug))
+        handle.write(page)
     print(f"Wrote certificate for {args.slug} to {args.out}")
     return 0
 

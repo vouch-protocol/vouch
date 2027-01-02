@@ -12,7 +12,15 @@ import html
 import json
 import os
 from datetime import datetime
+import sys
 from urllib.parse import quote
+
+# `python3 -I` leaves the script's own folder off the import path.
+SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
+if SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, SCRIPTS_DIR)
+
+from cert_page_text import script_json  # noqa: E402
 
 ISSUES_URL = "https://github.com/vouch-protocol/vouch/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22"
 
@@ -205,14 +213,14 @@ def render(cred: dict, login: str, pr: str, title: str = "") -> str:
     wa_intent = f"https://wa.me/?text={quote(wa_text)}"
     bsky_intent = f"https://bsky.app/intent/compose?text={quote(bsky_text)}"
     linkedin_share = f"https://www.linkedin.com/sharing/share-offsite/?url={quote(cert_url)}"
-    linkedin_js = json.dumps(linkedin_text)
-    linkedin_url_js = json.dumps(linkedin_share)
-    share_text_js = json.dumps(
+    linkedin_js = script_json(linkedin_text)
+    linkedin_url_js = script_json(linkedin_share)
+    share_text_js = script_json(
         f'I earned a Vouch Verified Contributor certificate for "{work}". '
         "Vouch is the open standard for AI agent identity and accountability.\n\n"
         "Build with us: " + ISSUES_URL + "\n\n" + cert_url
     )
-    cert_url_js = json.dumps(cert_url)
+    cert_url_js = script_json(cert_url)
 
     insta_btn = (
         f'<a class="srx" href="{esc(INSTAGRAM_URL)}" target="_blank" rel="noopener noreferrer" title="Vouch on Instagram">{ICON_INSTAGRAM}</a>'
