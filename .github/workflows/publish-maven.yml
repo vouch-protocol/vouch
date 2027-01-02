@@ -11,6 +11,8 @@
 # The native core is built once per platform (Linux x64 and arm64, macOS x64
 # and arm64, Windows x64) and collected into src/main/resources/<jna-platform>/,
 # so the one jar carries all five and JNA loads the right one on each OS.
+# The Linux libraries are built in the manylinux2014 images, so they load on
+# glibc 2.17 and newer; a check fails the build if one needs more.
 name: Publish Maven Central
 
 on:
@@ -29,8 +31,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, platforms: "linux-x86-64" }
-          - { os: ubuntu-24.04-arm, platforms: "linux-aarch64" }
+          # manylinux2014 images, pinned by digest (tag 2027.01.01-2).
+          - { os: ubuntu-latest, platforms: "linux-x86-64", image: "quay.io/pypa/manylinux2014_x86_64@sha256:ab9c652ac464f106a6cb0bbba8c5047666583ef58c10645a5a43806f8ee46c09" }
+          - { os: ubuntu-24.04-arm, platforms: "linux-aarch64", image: "quay.io/pypa/manylinux2014_aarch64@sha256:cf206ce19f57ee3d17c974818eb5a95e230374f8d67ecce1b06085cd237c4576" }
           - { os: macos-latest, platforms: "darwin-aarch64 darwin-x86-64" }
           - { os: windows-latest, platforms: "win32-x86-64" }
     runs-on: ${{ matrix.os }}
@@ -38,9 +41,40 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - name: Build native libraries
+        if: ${{ !matrix.image }}
         working-directory: sdks/jvm
         shell: bash
         run: for p in ${{ matrix.platforms }}; do bash build-native.sh "$p"; done
+      # The runner's own glibc is too new for older Linux, so the build runs in
+      # the manylinux image, with the runner's Rust toolchain mounted into it.
+      - name: Build the Linux library against old glibc
+        if: matrix.image
+        shell: bash
+        run: |
+          export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -e HOME -e CARGO_HOME -e RUSTUP_HOME \
+            -v "$CARGO_HOME:$CARGO_HOME" -v "$RUSTUP_HOME:$RUSTUP_HOME" \
+            -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -w "$GITHUB_WORKSPACE/sdks/jvm" \
+            "${{ matrix.image }}" bash build-native.sh "${{ matrix.platforms }}"
+      - name: Check the Linux library loads on glibc 2.17
+        if: matrix.image
+        shell: bash
+        env:
+          FLOOR: "2.17"
+        run: |
+          set -euo pipefail
+          lib="sdks/jvm/src/main/resources/${{ matrix.platforms }}/libvouch_core_uniffi.so"
+          # The GLIBC_ versions the loader insists on: every needed version
+          # that is not marked weak.
+          need=$(readelf -W -V "$lib" | grep -v 'Flags:.*WEAK' \
+            | sed -n 's/.*Name: GLIBC_\([0-9.]*\) .*Flags:.*/\1/p' | sort -Vu | tail -1)
+          test -n "$need" || { echo "::error::found no GLIBC_ version in $lib"; exit 1; }
+          echo "$lib needs glibc $need (floor $FLOOR)"
+          if [ "$(printf '%s\n%s\n' "$need" "$FLOOR" | sort -V | tail -1)" != "$FLOOR" ]; then
+            echo "::error::$lib needs glibc $need, newer than the floor $FLOOR"
+            exit 1
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: jvm-native-${{ matrix.os }}
