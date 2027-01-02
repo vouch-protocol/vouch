@@ -209,8 +209,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Use it when someone gives you permission or trusts what you sign. A did:key names one of your keys alone, and this line names them all. Send it as a file: vouch whoami --keys > agent.txt. Nothing in it is secret.",
-          "newIn": "5.1.0"
+          "useWhen": "Use it when someone gives you permission or trusts what you sign. A did:key names one of your keys alone, and this line names them all. Send it as a file: vouch whoami --keys > agent.txt. Nothing in it is secret."
         },
         {
           "name": "--mldsa-key",
@@ -529,8 +528,7 @@
           "required": true,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it to name who receives the grant. Give the agent.txt the agent made with vouch whoami --keys: the grant then names its post-quantum key, and a server that knows your keys needs nothing else. A DID works too. For a did:key that is not saved on this computer, each server must then pin the agent's key.",
-          "newIn": "5.1.0"
+          "useWhen": "Use it to name who receives the grant. Give the agent.txt the agent made with vouch whoami --keys: the grant then names its post-quantum key, and a server that knows your keys needs nothing else. A DID works too. For a did:key that is not saved on this computer, each server must then pin the agent's key."
         },
         {
           "name": "--action ACTION",
@@ -1032,8 +1030,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "A signed head needs both signatures by default. Use --no-require-post-quantum to read heads made with an older version, which have one.",
-          "newIn": "5.1.0"
+          "useWhen": "A signed head needs both signatures by default. Use --no-require-post-quantum to read heads made with an older version, which have one."
         },
         {
           "name": "--audit-head-signer DID",
@@ -1494,8 +1491,7 @@
           "required": false,
           "repeatable": true,
           "takesValue": true,
-          "useWhen": "Use it to say whose agents may call your server. It is all most servers need: an agent with a grant from that company may then do what its grant allows, and no more. With no domain, give the root.txt the owner made with vouch whoami --keys.",
-          "newIn": "5.1.0"
+          "useWhen": "Use it to say whose agents may call your server. It is all most servers need: an agent with a grant from that company may then do what its grant allows, and no more. With no domain, give the root.txt the owner made with vouch whoami --keys."
         },
         {
           "name": "--action ACTION",
@@ -1854,8 +1850,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "A record has two signatures by default. Use --no-post-quantum only when the key you sign with has no post-quantum key. The people who check it then need --no-require-post-quantum.",
-          "newIn": "5.1.0"
+          "useWhen": "A record has two signatures by default. Use --no-post-quantum only when the key you sign with has no post-quantum key. The people who check it then need --no-require-post-quantum."
         },
         {
           "name": "--c2pa",
@@ -2043,8 +2038,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "A record needs both signatures by default. Use --no-require-post-quantum for a record made with an older version, which has one.",
-          "newIn": "5.1.0"
+          "useWhen": "A record needs both signatures by default. Use --no-require-post-quantum for a record made with an older version, which has one."
         },
         {
           "name": "--min-version {3.0,3.1,3.2}",
@@ -2785,8 +2779,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "The edit is signed with both keys by default. Use --no-post-quantum only when whoever checks it still runs an older version.",
-          "newIn": "5.1.0"
+          "useWhen": "The edit is signed with both keys by default. Use --no-post-quantum only when whoever checks it still runs an older version."
         },
         {
           "name": "--session SESSION",
@@ -2840,8 +2833,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Each edit is signed with both keys by default. Use --no-post-quantum only when whoever checks it still runs an older version.",
-          "newIn": "5.1.0"
+          "useWhen": "Each edit is signed with both keys by default. Use --no-post-quantum only when whoever checks it still runs an older version."
         },
         {
           "name": "--pre",
@@ -2908,8 +2900,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "The manifest carries both signatures by default. Whoever checks it needs your key from vouch whoami --mldsa-key. Use --no-post-quantum only when your key signs with Ed25519 alone.",
-          "newIn": "5.1.0"
+          "useWhen": "The manifest carries both signatures by default. Whoever checks it needs your key from vouch whoami --mldsa-key. Use --no-post-quantum only when your key signs with Ed25519 alone."
         },
         {
           "name": "--session SESSION",
@@ -3036,8 +3027,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it when the manifest was signed on another machine. Give the person's post-quantum key, as vouch whoami --mldsa-key prints it, next to --human-key.",
-          "newIn": "5.1.0"
+          "useWhen": "Use it when the manifest was signed on another machine. Give the person's post-quantum key, as vouch whoami --mldsa-key prints it, next to --human-key."
         },
         {
           "name": "--ai-mldsa-key AI_MLDSA_KEY",
@@ -3049,8 +3039,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it when the AI session ran on another machine. Give the key that vouch attribute finalize printed there, next to --ai-key.",
-          "newIn": "5.1.0"
+          "useWhen": "Use it when the AI session ran on another machine. Give the key that vouch attribute finalize printed there, next to --ai-key."
         },
         {
           "name": "--require-post-quantum, --no-require-post-quantum",
@@ -3063,8 +3052,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "A manifest needs both signatures by default. Use --no-require-post-quantum for one made with an older version, which has one.",
-          "newIn": "5.1.0"
+          "useWhen": "A manifest needs both signatures by default. Use --no-require-post-quantum for one made with an older version, which has one."
         },
         {
           "name": "--check-files",
@@ -4315,8 +4303,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "A state needs both signatures by default. Use --no-require-post-quantum-states while an authority still runs an older version, which signs with one.",
-          "newIn": "5.1.0"
+          "useWhen": "A state needs both signatures by default. Use --no-require-post-quantum-states while an authority still runs an older version, which signs with one."
         },
         {
           "name": "--post-quantum-logs, --no-post-quantum-logs",
@@ -4329,8 +4316,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "The job logs carry both signatures by default. Use --no-post-quantum-logs when the service's key has no ML-DSA key beside it and you can't add one.",
-          "newIn": "5.1.0"
+          "useWhen": "The job logs carry both signatures by default. Use --no-post-quantum-logs when the service's key has no ML-DSA key beside it and you can't add one."
         },
         {
           "name": "--require-post-quantum-logs, --no-require-post-quantum-logs",
@@ -4343,8 +4329,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "A job log needs both signatures by default. Start once with --no-require-post-quantum-logs for logs made with an older version. They are signed again with both.",
-          "newIn": "5.1.0"
+          "useWhen": "A job log needs both signatures by default. Start once with --no-require-post-quantum-logs for logs made with an older version. They are signed again with both."
         },
         {
           "name": "--max-authority-state-seconds MAX_AUTHORITY_STATE_SECONDS",
@@ -4602,13 +4587,13 @@
     }
   ],
   "released": {
-    "version": "5.0.0",
-    "next": "5.1.0",
+    "version": "5.1.0",
+    "next": "5.1.1",
     "packages": {
-      "python": "5.0.0",
-      "typescript": "6.0.0",
-      "dotnet": "5.0.0",
-      "swift": "5.0.0"
+      "python": "5.1.0",
+      "typescript": "6.1.0",
+      "dotnet": "5.1.0",
+      "swift": "5.1.0"
     }
   }
 }
