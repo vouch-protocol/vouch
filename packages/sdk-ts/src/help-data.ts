@@ -492,7 +492,7 @@ export const REASONS: ReadonlyArray<readonly [string, string]> = [
   ["needs the owner's approval", "The job card says this action needs the owner's yes first. Wait for the owner to approve the request, then sign the call again."],
   ["no job card", "The call names a job, but no job card from the owner is in its chain. Sign the call under the job card you were given."],
   ["job counted elsewhere", "This server counts the job in another place than the job card names, so it cannot count this call. Ask the owner of this server to use the counter the job card names."],
-  ["job counter unavailable", "The job's counter could not be read or written, so the call was refused and nothing was counted. Try again later, or ask the owner to check the job with vouch job."],
+  ["job counter unavailable", "The job's counter gave no answer in time, or could not be read or written, so the call was refused. If the counter got it, it may have used one slot: the owner can check with vouch job watch."],
   ["job stopped", "The owner stopped this job, so nothing more runs under its job card. Ask the owner whether to start a new job."],
   ["job card in the wrong place", "A job card may only be the first grant of a chain, and this chain carries one further down. Use the job card the owner signed, exactly as it was given."],
   ["job_card_misplaced", "A job card may only be the first grant of a chain, and this chain carries one further down. Use the job card the owner signed, exactly as it was given."],

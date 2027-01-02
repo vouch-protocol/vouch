@@ -558,12 +558,18 @@ def _vitals_store(url: str, card: Dict[str, Any], vitals_did: Optional[str], com
     from ``VOUCH_VITALS_COUNT_TOKEN`` when it is set. The vitals service's
     DID comes from the card or ``--vitals-did``, never from the service:
     ``command`` is the command to run again with it."""
-    from vouch.job.vitals import MissingVitalsDid, VitalsJobStore
+    from vouch.job.vitals import MOST_TIMEOUT, MissingVitalsDid, VitalsJobStore
     from vouch.servers.vitals.flags import VITALS_COUNT_TOKEN_ENV
 
     try:
+        # A person waits for the answer, and the vitals service writes each
+        # change to disk before it answers: wait as long as a store may.
         return VitalsJobStore.of(
-            url, card, vitals_did=vitals_did, token=os.environ.get(VITALS_COUNT_TOKEN_ENV)
+            url,
+            card,
+            vitals_did=vitals_did,
+            token=os.environ.get(VITALS_COUNT_TOKEN_ENV),
+            timeout=MOST_TIMEOUT,
         )
     except MissingVitalsDid as e:
         raise SystemExit(
@@ -608,7 +614,7 @@ def cmd_job_approve_at_vitals(args: Any) -> int:
             )
         if not _ask_about(args.n, request):
             return 1
-        again = command + (f" --vitals-did {store.vitals}" if args.vitals_did else "")
+        again = _inbox_check(args)
         try:
             approve_request(owner, store, args.n, card)
         except NotConfirmed as e:
@@ -721,8 +727,18 @@ def cmd_job_unfreeze(args: Any) -> int:
     command = f"vouch job unfreeze {did} --vitals {args.vitals} --card {args.card}"
     store = _vitals_store(args.vitals, card, getattr(args, "vitals_did", None), command)
     owner, _ = _owner(args.unlocked_owner_key, _can_fence())
+    # Sending it again lifts the freeze if it is still there, and says so
+    # if it is not: the check is the same command.
+    again = command + (
+        f" --vitals-did {args.vitals_did}" if getattr(args, "vitals_did", None) else ""
+    )
     try:
         lifted = store.unfreeze(owner, card, did)
+    except NotConfirmed as e:
+        raise SystemExit(
+            f"The unfreeze is NOT confirmed, so the agent may still get no job pass.\n"
+            f"Why: {e}.\nCheck again with: {again}"
+        ) from None
     except ValueError as e:
         raise SystemExit(f"vouch job unfreeze: {e}") from None
     finally:
@@ -1100,33 +1116,52 @@ def take_words(args: Any, rest: List[str], command: Optional[List[str]]) -> List
     return [w for w in rest if w.startswith("-")]
 
 
+def _inbox_check(args: Any) -> str:
+    """The read that shows whether a pause, a go-on or a yes was kept: the
+    inbox lists each pause in effect, with its id, and each request that
+    still waits for a yes. (The watch shows neither pause ids nor
+    requests.)"""
+    did = getattr(args, "vitals_did", None)
+    return f"vouch job inbox --vitals {args.vitals} --card {args.card}" + (
+        f" --vitals-did {did}" if did else ""
+    )
+
+
 def cmd_job_pause(args: Any) -> int:
     """``vouch job pause <agent did> --vitals URL --card FILE``: pause one
     agent of your job, with every helper it made, at the vitals service that
     counts the card. The rest of the job keeps working. A pause only stops,
     so an unlocked owner key may sign it."""
     from vouch.job import sign_pause
+    from vouch.job._rules import rule
 
     card = _card_file(getattr(args, "card", None))
     did = args.did
     command = f"vouch job pause {did} --vitals {args.vitals} --card {args.card}"
     store = _vitals_store(args.vitals, card, getattr(args, "vitals_did", None), command)
+    # The pause id is said before it is sent: when no answer comes, the
+    # pause may be kept, and only this id lets the agent go on again.
+    pause = rule("job.pauseNew")["pause"]
+    pinned = getattr(args, "vitals_did", None)
+    resume = f"vouch job resume {did} {pause} --vitals {args.vitals} --card {args.card}" + (
+        f" --vitals-did {pinned}" if pinned else ""
+    )
+    print(f"Pausing {did} as pause {pause}.")
     owner, _ = _owner(True, False)
     try:
-        pause = store.pause(sign_pause(owner, card, did), card)
+        store.pause(sign_pause(owner, card, did, pause=pause), card)
     except NotConfirmed as e:
         raise SystemExit(
             f"The pause is NOT confirmed, so the agent may still be working.\nWhy: {e}.\n"
-            f"Check again with: {command}"
+            f"Check again with: {_inbox_check(args)}\n"
+            f"If it is paused, to let it go on: {resume}"
         ) from None
     except ValueError as e:
         raise SystemExit(f"vouch job pause: {e}") from None
     finally:
         _forget(owner)
     print(f"Paused {did}, with any helper it made. The rest of the job keeps working.")
-    print(
-        f"To let it go on: vouch job resume {did} {pause} --vitals {args.vitals} --card {args.card}"
-    )
+    print(f"To let it go on: {resume}")
     return 0
 
 
@@ -1146,7 +1181,7 @@ def cmd_job_resume(args: Any) -> int:
     except NotConfirmed as e:
         raise SystemExit(
             f"The go-on is NOT confirmed, so the agent may still be paused.\nWhy: {e}.\n"
-            f"Check again with: {command}"
+            f"Check again with: {_inbox_check(args)}"
         ) from None
     except ValueError as e:
         raise SystemExit(f"vouch job resume: {e}") from None

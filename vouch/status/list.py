@@ -30,6 +30,8 @@ from datetime import datetime, timedelta
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple, Union
 
 from vouch import timefmt
+from vouch._durable import fsync_dir as _fsync_dir
+from vouch._durable import make_folders as _make_folders
 from vouch._lifetime import check_valid_seconds
 from vouch.crypto import data_integrity
 
@@ -295,7 +297,8 @@ class FilesystemStatusListStore:
 
         Writes atomically: the state goes to a temp file in the same
         directory, which is flushed to disk before it is renamed over the
-        old file, and the directory is flushed after the rename. A crash at
+        old file, and the directory is flushed after the rename (made first,
+        each new folder flushed in the one above, when missing). A crash at
         any point leaves either the old state or the new one, never a
         truncated file (which would let an issuer hand out used indices).
         """
@@ -305,6 +308,9 @@ class FilesystemStatusListStore:
 
         state = status_list.to_state_dict()
         dir_path = os.path.dirname(self.path) or "."
+        # A folder made here is flushed in the one above, or a power cut
+        # could take the folder, and the list in it, away.
+        _make_folders(os.path.abspath(dir_path))
         with tempfile.NamedTemporaryFile(
             mode="w",
             encoding="utf-8",
@@ -1345,22 +1351,6 @@ def _iso(dt: datetime) -> str:
 
 def _parse_iso(s: str) -> datetime:
     return timefmt.parse_protocol_time(s)
-
-
-def _fsync_dir(path: str) -> None:
-    """Flush a directory entry to disk (POSIX); a no-op where unsupported."""
-    import os
-
-    try:
-        fd = os.open(path, os.O_RDONLY)
-    except OSError:
-        return
-    try:
-        os.fsync(fd)
-    except OSError:
-        pass
-    finally:
-        os.close(fd)
 
 
 def _fmt_delta(td: timedelta) -> str:

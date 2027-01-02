@@ -190,6 +190,18 @@
       ]
     },
     {
+      "id": "changelog-a-slow-writer-holds-a-line-while-it-writes",
+      "source": "CHANGELOG.md",
+      "text": "**A job's calls are no longer refused while the counter is slow to write.** On a busy disk, one call can hold a line of the job counter for more than 10 seconds while it still writes.",
+      "tests": [
+        "core/vouch-core/src/job_store_tests.rs::a_holder_that_still_writes_is_waited_out",
+        "core/vouch-core/src/job_store_tests.rs::a_moving_queue_is_waited_out_and_a_stuck_holder_is_reported"
+      ],
+      "languages": [
+        "rust"
+      ]
+    },
+    {
       "id": "cl-web-ambiguous-path-or-query-refused",
       "source": "CHANGELOG.md",
       "text": "**A path or query that could be read two ways is refused.** Both web guards refuse a request whose path has a `.`, `..` or empty piece (`/a/../b`, `/a//b`), or whose query has a `.` or `..` piece (`?dir=..`, `?next=/../x`, `?file=..%2Fb`), as `invalid resource`.",
@@ -4864,6 +4876,18 @@
       ]
     },
     {
+      "id": "changelog-waiters-gave-up-at-ten-seconds",
+      "source": "CHANGELOG.md",
+      "text": "Before, every other call gave up at 10 seconds and was refused as \"job counter unavailable\".",
+      "tests": [
+        "core/vouch-core/src/job_store_tests.rs::a_holder_that_still_writes_is_waited_out",
+        "core/vouch-core/src/job_store_tests.rs::a_moving_queue_is_waited_out_and_a_stuck_holder_is_reported"
+      ],
+      "languages": [
+        "rust"
+      ]
+    },
+    {
       "id": "cl-rust-guard-counts-job-cards",
       "source": "CHANGELOG.md",
       "text": "Before, it refused every call under a card.",
@@ -7951,6 +7975,17 @@
       ]
     },
     {
+      "id": "changelog-copy-waits-the-guards-whole-wait",
+      "source": "CHANGELOG.md",
+      "text": "So on a slow machine the call was refused as \"job counter unavailable\" while the counter was still counting it, and its slot was used.",
+      "tests": [
+        "tests/test_vitals_count.py::test_a_copy_of_a_request_still_counted_waits_as_long_as_a_guard_may"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-45-so-one-credential-never-covers-two-rounds",
       "source": "CHANGELOG.md",
       "text": "So one credential never covers two rounds.",
@@ -8744,6 +8779,18 @@
       "text": "The autosign warning for a missing identity says that calls under a grant and calls through a framework integration are refused, and that only a call wrapped with `@signed` and no grant runs unsigned.",
       "tests": [
         "tests/test_integration_claude_agent_sdk.py::test_no_identity_warning_does_not_promise_unsigned_runs"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "changelog-a-cut-connection-may-have-made-the-change",
+      "source": "CHANGELOG.md",
+      "text": "The change may have been made, and the command now says so. \"Could not be reached\" is only for a refused connection or an address that does not exist.",
+      "tests": [
+        "tests/test_owner_commands_slow_disk.py::test_a_cut_after_sending_may_have_made_the_change",
+        "tests/test_owner_commands_slow_disk.py::test_only_a_refused_connection_or_an_unknown_name_could_not_be_reached"
       ],
       "languages": [
         "python"

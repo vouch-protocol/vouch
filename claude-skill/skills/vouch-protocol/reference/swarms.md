@@ -203,7 +203,7 @@ The job refusal codes:
 | `job_card_misplaced` | job card in the wrong place | A job card sits somewhere other than the first grant of the chain. |
 | `job_arguments_mismatch` | arguments do not match the credential | The call's arguments are not the ones its credential signed. |
 | `job_wrong_store` | job counted elsewhere | The server counts the job in another place than the one the card names. |
-| `job_store_unavailable` | job counter unavailable | The job's counter could not be read or written, or this guard has none for the card. |
+| `job_store_unavailable` | job counter unavailable | The job's counter could not be read or written, gave no answer in time, or this guard has none for the card. A call that got no answer may still have used one slot: the owner can check with `vouch job watch`. |
 
 ## Devices that count on their own
 

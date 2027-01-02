@@ -834,6 +834,162 @@ fn a_moving_queue_is_waited_out_and_a_stuck_holder_is_reported() {
     assert!(lock_line(&line, wait).is_ok());
 }
 
+/// A holder on a slow disk keeps the lock longer than a waiter's whole wait,
+/// and marks it after each write. The waiter waits it out: it is working,
+/// not stuck. (A take wrote each part at 1.5 s a write on a busy disk, held
+/// the line for 13 s, and every other call of the job was refused at 10 s.)
+/// One that stops marking is reported after the wait, as before.
+#[test]
+fn a_holder_that_still_writes_is_waited_out() {
+    let line = folder("slow-holder").join("line");
+    fs::create_dir_all(&line).unwrap();
+    let wait = Duration::from_millis(600);
+    let held = lock_line(&line, wait).unwrap();
+    let writer = std::thread::spawn(move || {
+        // Three times the wait, a write every 200 ms, then let go.
+        for _ in 0..9 {
+            std::thread::sleep(Duration::from_millis(200));
+            working(std::slice::from_ref(&held));
+        }
+        drop(held);
+    });
+    let asked = Instant::now();
+    let got = lock_line(&line, wait);
+    writer.join().unwrap();
+    assert!(got.is_ok(), "{:?}", got.map(|_| ()));
+    assert!(asked.elapsed() >= Duration::from_millis(1700));
+    drop(got);
+
+    // Marked for a while, then nothing: reported a wait after the last mark.
+    let held = lock_line(&line, wait).unwrap();
+    let writer = std::thread::spawn(move || {
+        for _ in 0..3 {
+            std::thread::sleep(Duration::from_millis(200));
+            working(std::slice::from_ref(&held));
+        }
+        std::thread::sleep(Duration::from_millis(1500));
+        drop(held);
+    });
+    let asked = Instant::now();
+    let refused = lock_line(&line, wait).map(|_| ()).unwrap_err();
+    assert!(refused.contains("stayed locked by one holder"), "{refused}");
+    assert!(asked.elapsed() >= Duration::from_millis(1200));
+    writer.join().unwrap();
+}
+
+/// A holder that marks its lock for ever (a loop that keeps writing) still
+/// lets go of no one: a waiter is told after MOST_HOLD times its wait.
+#[test]
+fn a_holder_that_writes_for_ever_is_reported_in_the_end() {
+    let line = folder("busy-holder").join("line");
+    fs::create_dir_all(&line).unwrap();
+    let wait = Duration::from_millis(300);
+    let held = lock_line(&line, wait).unwrap();
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let writer = {
+        let stop = stop.clone();
+        std::thread::spawn(move || {
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(50));
+                working(std::slice::from_ref(&held));
+            }
+            drop(held);
+        })
+    };
+    let asked = Instant::now();
+    let refused = lock_line(&line, wait).map(|_| ()).unwrap_err();
+    let waited = asked.elapsed();
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    writer.join().unwrap();
+    assert!(refused.contains("stayed locked by one holder"), "{refused}");
+    assert!(waited >= wait * MOST_HOLD, "{waited:?}");
+    assert!(waited < wait * (MOST_HOLD + 3), "{waited:?}");
+}
+
+/// A queue that moves for longer than MOST_HOLD times a waiter's wait is
+/// still waited out: each holder is told from the last by its lock file's
+/// text, even when the system gives each new lock file the inode of the one
+/// before (ext4 does).
+#[test]
+fn a_queue_that_moves_past_the_most_hold_is_waited_out() {
+    let line = folder("long-queue").join("line");
+    fs::create_dir_all(&line).unwrap();
+    let wait = Duration::from_millis(200);
+    let started = Instant::now();
+    let barrier = Arc::new(Barrier::new(25));
+    let handles: Vec<_> = (0..25)
+        .map(|_| {
+            let (line, barrier) = (line.clone(), barrier.clone());
+            std::thread::spawn(move || {
+                barrier.wait();
+                let held = lock_line(&line, wait);
+                if held.is_ok() {
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                held.map(|_| ())
+            })
+        })
+        .collect();
+    let results: Vec<_> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+    assert!(results.iter().all(|r| r.is_ok()), "{results:?}");
+    // 25 holders of 100 ms: more than twice MOST_HOLD times the wait.
+    assert!(started.elapsed() >= wait * MOST_HOLD * 2);
+}
+
+/// When the system gives a new holder's lock file the inode of the last one,
+/// the holder is still new: a waiter goes on past MOST_HOLD times its wait
+/// while the holders keep changing. (The new texts are written into the
+/// one file here, which keeps its inode, as ext4 can give a new file.)
+#[test]
+fn a_new_holder_in_the_same_inode_is_a_new_holder() {
+    let line = folder("same-inode").join("line");
+    fs::create_dir_all(&line).unwrap();
+    let file = line.join(LOCK_NAME);
+    fs::write(&file, "holder 0\n").unwrap();
+    let wait = Duration::from_millis(150);
+    let mut waiting = LockWait {
+        file: &file,
+        wait,
+        until: Instant::now() + wait,
+        seen: holder_of(&file),
+        pause: Duration::from_micros(200),
+        holder: holder_text(&file),
+        held_since: Instant::now(),
+    };
+    let mut n = 0;
+    let started = Instant::now();
+    while started.elapsed() < wait * MOST_HOLD * 2 {
+        if started.elapsed() >= Duration::from_millis(100) * n {
+            n += 1;
+            let mut same = OpenOptions::new()
+                .write(true)
+                .truncate(true)
+                .open(&file)
+                .unwrap();
+            same.write_all(format!("holder {n}\n").as_bytes()).unwrap();
+        }
+        waiting.again(&line, true).unwrap();
+    }
+}
+
+/// Each holder writes its own text in the lock file, so a new holder is a
+/// new text whatever inode the system gives its file.
+#[test]
+fn each_holder_of_a_line_is_told_by_its_lock_text() {
+    let line = folder("lock-text").join("line");
+    fs::create_dir_all(&line).unwrap();
+    let file = line.join(LOCK_NAME);
+    let wait = Duration::from_millis(100);
+    let first = lock_line(&line, wait).unwrap();
+    let one = holder_text(&file).unwrap();
+    working(std::slice::from_ref(&first));
+    assert_eq!(holder_text(&file).as_deref(), Some(one.as_str()));
+    drop(first);
+    assert_eq!(holder_text(&file), None);
+    let _second = lock_line(&line, wait).unwrap();
+    assert_ne!(holder_text(&file).unwrap(), one);
+}
+
 /// A child forked while a line is counted has its folder open too, as a
 /// second handle on it does, and holds no later take up.
 #[cfg(unix)]

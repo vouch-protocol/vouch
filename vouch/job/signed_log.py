@@ -34,6 +34,8 @@ import os
 import threading
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from vouch._durable import fsync_dir as _fsync_dir
+from vouch._durable import make_folders as _make_folders
 from vouch.crypto.record_proofs import check_rule
 
 #: The members the log adds to each entry.
@@ -78,6 +80,8 @@ def _write_whole(path: str, text: str, durable: bool = True) -> None:
     finally:
         os.close(fd)
     os.replace(temp, path)
+    if durable:
+        _fsync_dir(os.path.dirname(path))
 
 
 class OneSignatureError(ValueError):
@@ -208,7 +212,7 @@ class SignedLog:
             signed["mldsaSig"] = _b64(_core.mldsa_sign_proof(self._mldsa[1], _canon(head)))
         text = json.dumps(signed)
         _write_whole(self._head_path, text, self._durable)
-        os.makedirs(os.path.dirname(self._anchor_path), mode=0o700, exist_ok=True)
+        _make_folders(os.path.dirname(self._anchor_path), self._durable)
         _write_whole(self._anchor_path, text, self._durable)
 
     # -- reading -----------------------------------------------------------
@@ -303,6 +307,7 @@ class SignedLog:
             body = dict(entry, n=self._n + 1, prev=self._last)
             line = dict(body, sig=self._sign(body))
             text = json.dumps(line, sort_keys=True, separators=(",", ":")) + "\n"
+            made = not os.path.exists(self._path)
             fd = os.open(self._path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
             try:
                 os.write(fd, text.encode("utf-8"))
@@ -310,6 +315,9 @@ class SignedLog:
                     os.fsync(fd)
             finally:
                 os.close(fd)
+            if made and self._durable:
+                # The log's own name, on disk before the head names its line.
+                _fsync_dir(os.path.dirname(self._path))
             self._n, self._last = body["n"], digest(line)
             self._write_head()
             if self._keep:

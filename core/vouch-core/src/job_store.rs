@@ -310,8 +310,18 @@ struct LineLock {
     place: PathBuf,
 }
 
-/// Which holder has the lock file now: its inode (Unix) and when it was
-/// made, or None when there is none. A new holder makes a new file.
+/// Mark each lock in `held` as worked under, after a write: a take that is
+/// slow because the disk is slow is not taken for a stuck one by those who
+/// wait ([`LockWait`]).
+fn working(held: &[LineLock]) {
+    for lock in held {
+        lock.file.touch();
+    }
+}
+
+/// Which holder has the lock file now, and whether it still works: its
+/// inode (Unix) and when it was last changed, or None when there is none. A
+/// new holder makes a new file, and a holder marks it after each write.
 fn holder_of(file: &Path) -> Option<(u64, Option<std::time::SystemTime>)> {
     let info = fs::symlink_metadata(file).ok()?;
     #[cfg(unix)]
@@ -324,16 +334,38 @@ fn holder_of(file: &Path) -> Option<(u64, Option<std::time::SystemTime>)> {
     Some((ino, info.modified().ok()))
 }
 
-/// Waits for a line's lock. It gives up only when the lock has not changed
-/// hands for `wait`: a queue that moves, however long, is waited out, and a
-/// holder that keeps it (a stuck program) is reported.
+/// Waits for a line's lock. It gives up only when the lock file has not
+/// changed for `wait`: a queue that moves, however long, is waited out, and so
+/// is a holder that still writes, however slow the disk, as it marks its lock
+/// file after each write ([`working`]). A holder that keeps it and does
+/// nothing (a stuck program) is reported.
 struct LockWait<'a> {
     file: &'a Path,
     wait: Duration,
     until: Instant,
     seen: Option<(u64, Option<std::time::SystemTime>)>,
     pause: Duration,
+    /// The holder seen now: its lock file's text, which names its program
+    /// and holds random bytes of its own, so a new holder is told from the
+    /// last one even when the system gives the new file the same inode.
+    holder: Option<String>,
+    /// When that holder was first seen.
+    held_since: Instant,
 }
+
+/// The text of the lock file, which is each holder's own; None when there is
+/// none or it cannot be read.
+fn holder_text(file: &Path) -> Option<String> {
+    match crate::revoked_file::read_lock(file) {
+        crate::revoked_file::LockText::Is(text) => Some(text),
+        _ => None,
+    }
+}
+
+/// How many times its wait a waiter lets one holder keep a line, however
+/// busy that holder still is: past it, the holder is taken as stuck in a
+/// loop that writes, and the waiter is told.
+const MOST_HOLD: u32 = 6;
 
 impl LockWait<'_> {
     /// `flock` when the system's lock on the folder is held already, and it is
@@ -341,15 +373,26 @@ impl LockWait<'_> {
     fn again(&mut self, folder: &Path, flock: bool) -> core::result::Result<(), String> {
         let now = holder_of(self.file);
         if now != self.seen {
-            // Another holder, or none: the line is moving.
+            // Another holder, or the same one marked it after a write.
             self.seen = now;
             self.until = Instant::now() + self.wait;
+            let holder = holder_text(self.file);
+            if holder != self.holder {
+                // Another holder, or none: the line is moving.
+                self.holder = holder;
+                self.held_since = Instant::now();
+            }
         }
-        if Instant::now() >= self.until {
+        let held_long = self.held_since.elapsed() >= self.wait * MOST_HOLD;
+        if Instant::now() >= self.until || held_long {
+            let kept = match held_long {
+                true => self.wait * MOST_HOLD,
+                false => self.wait,
+            };
             return Err(format!(
                 "the job counter at {} stayed locked by one holder for {} s{}",
                 folder.display(),
-                self.wait.as_secs(),
+                kept.as_secs(),
                 match flock || cfg!(not(unix)) {
                     true => crate::lock_owner::left_hint(self.file, flock),
                     false => String::new(), // its program runs
@@ -370,6 +413,8 @@ fn lock_line(folder: &Path, wait: Duration) -> core::result::Result<LineLock, St
         until: Instant::now() + wait,
         seen: holder_of(&file),
         pause: Duration::from_micros(200),
+        holder: holder_text(&file),
+        held_since: Instant::now(),
     };
     // The operating system's lock on the folder, where a folder opens as a
     // file (Unix). Elsewhere the lock file below is the whole lock.
@@ -524,7 +569,7 @@ impl Store {
 
     /// Keep each member of the check's family (the core lists the caller too)
     /// the first time it is seen.
-    fn record_members(&self, check: &Value) -> core::result::Result<(), String> {
+    fn record_members(&self, check: &Value, held: &[LineLock]) -> core::result::Result<(), String> {
         let members = check
             .get("family")
             .and_then(Value::as_array)
@@ -543,6 +588,7 @@ impl Store {
             }
             let text = serde_json::to_vec(&member).map_err(|e| e.to_string())?;
             make_new(&path, &text)?;
+            working(held);
         }
         Ok(())
     }
@@ -674,7 +720,7 @@ impl Store {
         }
         // Before anything is counted, so a member that cannot be kept refuses
         // the call with nothing used.
-        self.record_members(check)?;
+        self.record_members(check, &held)?;
         // Everything below is decided on what the store holds now.
         let mut stored = Map::new();
         for (take, key) in takes
@@ -742,6 +788,7 @@ impl Store {
                 // Cannot happen under the locks; nothing is counted, so refuse.
                 return Ok(json!({"answer": "already_used"}));
             }
+            working(&held);
             let counted = self.write_counts(turn, &step, &held);
             if counted.is_err() && turn.starts_again() {
                 // Another take has the lock and nothing was counted: the
@@ -773,8 +820,10 @@ impl Store {
             let count = count.to_string();
             let path = folder.join(COUNT);
             replace_under(turn, &path, &path, count.as_bytes(), held)?;
+            working(held);
             if let Some(value) = write.get("value").and_then(Value::as_str) {
                 make_new(&folder.join("v").join(value), b"")?;
+                working(held);
             }
         }
         Ok(())
@@ -852,7 +901,8 @@ fn free_json(request: &Value) -> Result<Value> {
         if s.stopped_for(check.get("cardDigest").and_then(Value::as_str))? {
             return Ok(json!({"answer": "stopped"}));
         }
-        s.record_members(check)?;
+        // No line is locked: nobody waits on these writes.
+        s.record_members(check, &[])?;
         Ok(json!({"answer": "allowed"}))
     });
     Ok(result.unwrap_or_else(unavailable))
