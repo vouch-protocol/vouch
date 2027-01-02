@@ -32,6 +32,9 @@
             <h2>API Documentation</h2>
                 <ul class="memberlist">
             <li>
+                    <a class="variable" href="#LABELS">LABELS</a>
+            </li>
+            <li>
                     <a class="variable" href="#KIND_CONNECT">KIND_CONNECT</a>
             </li>
             <li>
@@ -62,7 +65,16 @@
                     <a class="function" href="#kernel_scope_of">kernel_scope_of</a>
             </li>
             <li>
+                    <a class="function" href="#breaker_on">breaker_on</a>
+            </li>
+            <li>
+                    <a class="function" href="#chain_breaker_on">chain_breaker_on</a>
+            </li>
+            <li>
                     <a class="function" href="#rule_set_digest">rule_set_digest</a>
+            </li>
+            <li>
+                    <a class="function" href="#tree_file_labels">tree_file_labels</a>
             </li>
     </ul>
 
@@ -99,6 +111,12 @@ reach::</p>
 entry allows ICMP echo requests (ping) to one host; without one, the agent
 sends no ICMP at all.</p>
 
+<p>Any entry may also carry <code>labels</code> for the two-of-three breaker: <code>private_data</code>
+(data that must not leak), <code>untrusted_input</code> (content the operator does not
+control) and <code>exfiltration</code> (a way to send data out). The kernel counts which of
+the three an agent's tree has touched in one run and refuses the operation
+that would add the third. See <code><a href="#compile_scope">compile_scope()</a></code> for how labels compile.</p>
+
 <p><code><a href="#compile_scope">compile_scope()</a></code> applies a fixed procedure (profile <code><a href="#PROFILE_ID">PROFILE_ID</a></code>) and
 returns the rule set. <code><a href="#rule_set_digest">rule_set_digest()</a></code> writes it in the JSON
 Canonicalization Scheme (RFC 8785) and hashes it. Anyone who holds the grant
@@ -121,6 +139,22 @@ single use if any of them is. An <code>icmp</code> entry is never single use.</l
 <li>The result is written in canonical form, and its SHA-256 is the digest.</li>
 </ol>
 
+<p>Labels add four steps, and change nothing for a scope without them:</p>
+
+<ul>
+<li>The breaker is on when any entry has a non-empty <code>labels</code> list.</li>
+<li>When it is on, a <code>connect</code> or <code>icmp</code> entry without <code>labels</code> gets
+<code>["exfiltration", "untrusted_input"]</code>, and a file entry that allows <code>write</code> must
+say its labels (<code>[]</code> is allowed), so an unlabeled writable place is
+always a written choice.</li>
+<li>A <code>connect</code> or <code>icmp</code> entry for a host <em>name</em> that lists labels must
+include <code>exfiltration</code> and <code>untrusted_input</code>: other names can share its
+addresses. Only an IP address may have fewer.</li>
+<li>Merged entries take the union of their labels. When the breaker is on,
+every rule carries its sorted <code>labels</code> list; when it is off, no rule
+carries one, so the rule set and its digest are exactly as before.</li>
+</ul>
+
 <p>Everything is denied unless a rule allows it. A file rule covers its path and
 everything beneath it. A single-use rule allows one use, after which the
 kernel refuses it. The kernel checks network rules when a connection is made
@@ -131,6 +165,18 @@ or a datagram addressed, and again on every packet the agent's sockets send.</p>
                 
                 
             </section>
+                <section id="LABELS">
+                    <div class="attr variable">
+            <span class="name">LABELS</span>        =
+<span class="default_value">(&#39;exfiltration&#39;, &#39;private_data&#39;, &#39;untrusted_input&#39;)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#LABELS"></a>
+    
+    
+
+                </section>
                 <section id="KIND_CONNECT">
                     <div class="attr variable">
             <span class="name">KIND_CONNECT</span>        =
@@ -215,13 +261,14 @@ single use too.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">compile_grant</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">grant</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">compile_grant</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">grant</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">chain_breaker</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#compile_grant"></a>
     
-            <div class="docstring"><p>Compile a grant's kernel scope into a rule set.</p>
+            <div class="docstring"><p>Compile a grant's kernel scope into a rule set (see
+<code><a href="#compile_scope">compile_scope()</a></code> for <code>chain_breaker</code>).</p>
 </div>
 
 
@@ -230,13 +277,17 @@ single use too.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">compile_scope</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">scope</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">compile_scope</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">scope</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span>, </span><span class="param"><span class="n">chain_breaker</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#compile_scope"></a>
     
             <div class="docstring"><p>Compile a kernel scope list into a rule set (a JSON-ready dict).</p>
+
+<p><code>chain_breaker</code> says that another grant of the same chain turns the
+breaker on: every writable file entry here must then list its labels
+too. It changes what is refused, never the rule set or its digest.</p>
 
 <h6 id="raises">Raises:</h6>
 
@@ -262,6 +313,37 @@ single use too.</p>
 
 
                 </section>
+                <section id="breaker_on">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">breaker_on</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">rule_sets</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#breaker_on"></a>
+    
+            <div class="docstring"><p>True when any rule set of a tree carries labels.</p>
+</div>
+
+
+                </section>
+                <section id="chain_breaker_on">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">chain_breaker_on</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">grants</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#chain_breaker_on"></a>
+    
+            <div class="docstring"><p>True when any grant of a chain has an entry with a non-empty
+<code>labels</code> list (a grant whose scope cannot be read counts as none).</p>
+</div>
+
+
+                </section>
                 <section id="rule_set_digest">
                     <div class="attr function">
             
@@ -274,6 +356,22 @@ single use too.</p>
     
             <div class="docstring"><p>Return a rule set's digest: <code>"u"</code> and the base64url (no padding) of
 the bytes <code>0x12 0x20</code> followed by the SHA-256 of its canonical form.</p>
+</div>
+
+
+                </section>
+                <section id="tree_file_labels">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">tree_file_labels</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">rule_sets</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>, </span><span class="param"><span class="n">path</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#tree_file_labels"></a>
+    
+            <div class="docstring"><p>The breaker labels that the rule sets of one tree give a file path:
+the labels of every file rule, at any level, that covers it.</p>
 </div>
 
 
