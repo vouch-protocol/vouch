@@ -1,7 +1,11 @@
 package signer_test
 
 import (
+	"bytes"
+	"crypto/mlkem"
+	"encoding/base64"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
@@ -156,9 +160,108 @@ func TestDecryptVault_WrongKey(t *testing.T) {
 	}
 }
 
+// TestDecryptVault_RejectsMalformedNonceLength verifies that a vault whose
+// nonce is not the GCM nonce size returns an error rather than panicking
+// inside cipher.AEAD.Open. The KEM ciphertext stays valid so the call
+// reaches the nonce check with only the nonce changed.
+func TestDecryptVault_RejectsMalformedNonceLength(t *testing.T) {
+	cases := []struct {
+		name  string
+		nonce []byte
+	}{
+		{"empty", []byte{}},
+		{"one byte", bytes.Repeat([]byte{0x33}, 1)},
+		{"short", bytes.Repeat([]byte{0x11}, 11)},
+		{"oversized", bytes.Repeat([]byte{0x22}, 13)},
+		{"full block", bytes.Repeat([]byte{0x44}, 16)},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			vault, recipientDK := newSensitiveVault(t)
+			vault.Nonce = base64.RawURLEncoding.EncodeToString(tc.nonce)
+
+			_, err := signer.DecryptVault(vault, recipientDK)
+			if err == nil {
+				t.Fatalf("DecryptVault() with a %d-byte nonce succeeded, want an error", len(tc.nonce))
+			}
+			if !strings.Contains(err.Error(), "nonce") {
+				t.Errorf("error should name the nonce, got: %v", err)
+			}
+		})
+	}
+}
+
+// TestDecryptVault_StandardNonceStillDecrypts is the control for the test
+// above: a vault produced by SignToken has the standard 12-byte GCM nonce
+// and must keep decrypting to the composite JWS.
+func TestDecryptVault_StandardNonceStillDecrypts(t *testing.T) {
+	vault, recipientDK := newSensitiveVault(t)
+
+	nonce, err := base64.RawURLEncoding.DecodeString(vault.Nonce)
+	if err != nil {
+		t.Fatalf("vault nonce is not base64url: %v", err)
+	}
+	if len(nonce) != 12 {
+		t.Fatalf("vault nonce is %d bytes, want the standard 12-byte GCM nonce", len(nonce))
+	}
+
+	plaintext, err := signer.DecryptVault(vault, recipientDK)
+	if err != nil {
+		t.Fatalf("DecryptVault() failed for a valid vault: %v", err)
+	}
+	if !json.Valid(plaintext) {
+		t.Errorf("decrypted payload is not JSON: %q", plaintext)
+	}
+}
+
+// TestDecryptVault_TamperedNonceFailsCleanly checks that a correctly sized
+// but modified nonce still fails authentication with an error, not a panic.
+func TestDecryptVault_TamperedNonceFailsCleanly(t *testing.T) {
+	vault, recipientDK := newSensitiveVault(t)
+
+	nonce, err := base64.RawURLEncoding.DecodeString(vault.Nonce)
+	if err != nil {
+		t.Fatalf("vault nonce is not base64url: %v", err)
+	}
+	nonce[0] ^= 0xff
+	vault.Nonce = base64.RawURLEncoding.EncodeToString(nonce)
+
+	if _, err := signer.DecryptVault(vault, recipientDK); err == nil {
+		t.Fatal("DecryptVault() accepted a tampered nonce")
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Test helpers
 // ---------------------------------------------------------------------------
+
+// newSensitiveVault signs a payload in sensitive mode and returns the
+// resulting vault together with the recipient's decapsulation key.
+func newSensitiveVault(t *testing.T) (*signer.SensitiveVault, *mlkem.DecapsulationKey768) {
+	t.Helper()
+
+	s := newTestSigner(t)
+	recipientDK, recipientPubB64, err := signer.GenerateTestKEMKeyPair()
+	if err != nil {
+		t.Fatalf("GenerateKEMKeyPair() failed: %v", err)
+	}
+
+	out, err := s.SignToken(signer.SignRequest{
+		Payload:               map[string]any{"action": "read_email", "scope": "inbox"},
+		Sensitive:             true,
+		RecipientKEMPublicKey: recipientPubB64,
+	})
+	if err != nil {
+		t.Fatalf("SignToken() failed: %v", err)
+	}
+
+	var vault signer.SensitiveVault
+	if err := json.Unmarshal(out, &vault); err != nil {
+		t.Fatalf("output is not a SensitiveVault: %v", err)
+	}
+	return &vault, recipientDK
+}
 
 func newTestSigner(t *testing.T) *signer.TestSigner {
 	t.Helper()
