@@ -78,7 +78,7 @@ jobs:
       - name: Mint credential
         env:
           VOUCH_ADOPTER_PRIVATE_KEY: ${{ secrets.VOUCH_ADOPTER_PRIVATE_KEY }}
-          VOUCH_ADOPTER_DID: ${{ secrets.VOUCH_ADOPTER_DID }}
+          VOUCH_ADOPTER_MLDSA_SECRET: ${{ secrets.VOUCH_ADOPTER_MLDSA_SECRET }}
           SLUG: ${{ inputs.slug }}
           NAME: ${{ inputs.name }}
           BY: ${{ inputs.by }}
@@ -86,13 +86,13 @@ jobs:
           LIVE_SURFACE: ${{ inputs.live_surface }}
           DISCUSSION: ${{ inputs.discussion }}
         run: |
-          if [ -z "$VOUCH_ADOPTER_PRIVATE_KEY" ] || [ -z "$VOUCH_ADOPTER_DID" ]; then
-            echo "::error::Adopter issuer key not configured (VOUCH_ADOPTER_PRIVATE_KEY / VOUCH_ADOPTER_DID)."
+          if [ -z "$VOUCH_ADOPTER_PRIVATE_KEY" ]; then
+            echo "::error::Adopter issuer key not configured (VOUCH_ADOPTER_PRIVATE_KEY)."
             echo "::error::Run the 'Bootstrap adopter authority' workflow first."
             exit 1
           fi
-          # The certificate is signed under the root's grant, so it verifies
-          # back to did:web:vouch-protocol.com.
+          # The certificate is signed under the root's grant, as the issuer
+          # the grant names, so it verifies back to the root.
           python scripts/mint_adopter_credential.py \
             --slug "$SLUG" \
             --name "$NAME" \
@@ -106,9 +106,10 @@ jobs:
       - name: Verify the certificate back to the root
         run: |
           # Offline, against the DID documents in this commit, with
-          # did:web:vouch-protocol.com as the only trusted starting point.
+          # the root (did:web:vouch-protocol.org, or did:web:vouch-protocol.com
+          # for its earlier grants) as the only trusted starting point.
           if ! python scripts/verify_root_chain.py --badge credential.json; then
-            echo "::error::The minted certificate does not verify back to the root. Check that VOUCH_ADOPTER_PRIVATE_KEY and VOUCH_ADOPTER_DID hold the adopter issuer key and that adopters/delegation.json names it."
+            echo "::error::The minted certificate does not verify back to the root. Check that VOUCH_ADOPTER_PRIVATE_KEY holds the adopter issuer key that adopters/delegation.json names."
             exit 1
           fi
 

@@ -42,6 +42,7 @@ UNFREEZE_ACTION = "unfreeze_job_passes"
 #: The command an owner runs to lift a freeze.
 UNFREEZE_COMMAND = (
     "vouch job unfreeze {did} --vitals <this vitals URL> --card <the job's card file>"
+    " [--vitals-did DID=KEY]"
 )
 
 

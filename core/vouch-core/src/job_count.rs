@@ -14,8 +14,9 @@
 //! - `job.countAnswer`: the vitals service's signed answer to one request,
 //!   good for 30 seconds. It names its `kind` (`count`, `look` for the last
 //!   look before a tool runs, the owner's `stop`, `approve`, `requests`,
-//!   `pause`, `resume` and `family` (the view of a job's family), and a
-//!   guard's `report`), the store that answered, and `asked`: the digest of that
+//!   `pause`, `resume` and `family` (the view of a job's family), the
+//!   owner's `freeze` read (whether an agent's job passes are frozen) and
+//!   `unfreeze`, and a guard's `report`), the store that answered, and `asked`: the digest of that
 //!   kind and the very body that came. Then what it said: for a count, what
 //!   its store said (`{answer, full?, request?}`).
 //! - `job.countVerify`: the asker's check of the answer. It must be signed by
@@ -73,6 +74,7 @@ pub const MAX_NOTES: usize = 200;
 /// and is good only as an answer of that kind.
 pub const KINDS: &[&str] = &[
     "count", "look", "stop", "approve", "requests", "pause", "resume", "report", "family",
+    "freeze", "unfreeze",
 ];
 
 type CountRule = fn(&Value) -> Result<Value>;
@@ -299,8 +301,43 @@ fn said_of(kind: &str, said: &Value) -> Result<Value> {
             Ok(out)
         }
         "family" => family_said(said),
+        "freeze" => freeze_said(said),
+        "unfreeze" => {
+            let lifted = said
+                .get("lifted")
+                .filter(|l| l.is_boolean())
+                .ok_or_else(|| bad("an unfreeze answer says whether it lifted a freeze"))?;
+            match said.get("answer").and_then(Value::as_str) {
+                Some("unfrozen") => Ok(json!({"answer": "unfrozen", "lifted": lifted})),
+                _ => Err(bad("an unfreeze answer says only \"unfrozen\"")),
+            }
+        }
         _ => Err(bad(format!("\"kind\" must be one of {}", KINDS.join(", ")))),
     }
+}
+
+/// A freeze answer, to the owner's read of one agent: `{did, frozen}`, and
+/// what froze it when the vitals service holds that (`proofKind` and
+/// `proofDigest`, the digest the owner's unfreeze word names).
+fn freeze_said(said: &Value) -> Result<Value> {
+    let did = said
+        .get("did")
+        .and_then(Value::as_str)
+        .filter(|d| d.starts_with("did:"))
+        .ok_or_else(|| bad("a freeze answer names the agent's DID"))?;
+    let frozen = said
+        .get("frozen")
+        .and_then(Value::as_bool)
+        .ok_or_else(|| bad("a freeze answer says whether the agent is frozen"))?;
+    let mut out = json!({"did": did, "frozen": frozen});
+    for name in ["proofKind", "proofDigest"] {
+        match said.get(name) {
+            None | Some(Value::Null) => {}
+            Some(Value::String(v)) if !v.is_empty() => out[name] = json!(v),
+            Some(_) => return Err(bad(format!("\"said.{name}\" must be text"))),
+        }
+    }
+    Ok(out)
 }
 
 /// A family answer, to the owner's read of a job's family: exactly one of
@@ -351,6 +388,8 @@ fn said_names(kind: &str) -> &'static [&'static str] {
         "report" => &["answer", "counted", "pause"],
         "requests" => &["requests", "open", "notes"],
         "family" => &["family", "event", "code"],
+        "freeze" => &["did", "frozen", "proofKind", "proofDigest"],
+        "unfreeze" => &["answer", "lifted"],
         _ => &[],
     }
 }
@@ -386,8 +425,17 @@ pub fn asked_digest(kind: &str, request: &Value) -> Result<String> {
 }
 
 /// For a count or a look: the request's nonce, and the call digest when the
-/// request carries a signed call (a count always does).
+/// request carries a signed call (a count always does). A freeze read is
+/// `{did, nonce}`: the nonce makes its answer good for that one read, so an
+/// old "not frozen" cannot be sent again.
 fn call_parts(kind: &str, request: &Value) -> Result<(Option<String>, Option<String>)> {
+    if kind == "freeze" {
+        let m = request
+            .as_object()
+            .filter(|m| m.len() == 2 && m.get("did").and_then(Value::as_str).is_some())
+            .ok_or_else(|| bad("a freeze read is {did, nonce}"))?;
+        return Ok((Some(nonce_of(m)?.to_string()), None));
+    }
     if kind != "count" && kind != "look" {
         return Ok((None, None));
     }
@@ -594,7 +642,11 @@ pub fn verify(
         .filter(|(k, _)| names.contains(&k.as_str()))
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
-    said_of(kind, &Value::Object(said))
+    let said = said_of(kind, &Value::Object(said))?;
+    if kind == "freeze" && said.get("did") != request.get("did") {
+        return Err(bad("the answer is about another agent"));
+    }
+    Ok(said)
 }
 
 /// `job.countVerify`: `{answer, vitals, mldsaPublicKey, kind, request, store,

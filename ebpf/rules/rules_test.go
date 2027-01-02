@@ -14,12 +14,14 @@ type vectors struct {
 	Compile []struct {
 		Name      string          `json:"name"`
 		Scope     json.RawMessage `json:"scope"`
+		Chain     bool            `json:"chainBreaker"`
 		Canonical string          `json:"canonical"`
 		Digest    string          `json:"digest"`
 	} `json:"compile"`
 	Refuse []struct {
 		Name  string          `json:"name"`
 		Scope json.RawMessage `json:"scope"`
+		Chain bool            `json:"chainBreaker"`
 	} `json:"refuse"`
 	Narrower []struct {
 		Name   string          `json:"name"`
@@ -44,8 +46,13 @@ func loadVectors(t *testing.T) vectors {
 
 func compileRaw(t *testing.T, scope json.RawMessage) (RuleSet, error) {
 	t.Helper()
+	return compileRawIn(t, scope, false)
+}
+
+func compileRawIn(t *testing.T, scope json.RawMessage, chain bool) (RuleSet, error) {
+	t.Helper()
 	grant := `{"credentialSubject": {"intent": {"kernelScope": ` + string(scope) + `}}}`
-	return CompileGrant([]byte(grant))
+	return CompileGrantIn([]byte(grant), chain)
 }
 
 func TestVectorsCompile(t *testing.T) {
@@ -54,7 +61,7 @@ func TestVectorsCompile(t *testing.T) {
 		t.Fatalf("profile %q, want %q", v.Profile, ProfileID)
 	}
 	for _, c := range v.Compile {
-		set, err := compileRaw(t, c.Scope)
+		set, err := compileRawIn(t, c.Scope, c.Chain)
 		if err != nil {
 			t.Errorf("%s: %v", c.Name, err)
 			continue
@@ -70,7 +77,7 @@ func TestVectorsCompile(t *testing.T) {
 
 func TestVectorsRefuse(t *testing.T) {
 	for _, c := range loadVectors(t).Refuse {
-		if _, err := compileRaw(t, c.Scope); err == nil {
+		if _, err := compileRawIn(t, c.Scope, c.Chain); err == nil {
 			t.Errorf("%s: accepted", c.Name)
 		}
 	}

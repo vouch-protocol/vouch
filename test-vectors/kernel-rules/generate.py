@@ -76,6 +76,54 @@ COMPILE = [
     ),
     ("empty scope", []),
     (
+        "labels turn the breaker on",
+        [
+            {"kind": "file", "path": "/srv/secret", "ops": ["read"], "labels": ["private_data"]},
+            {"kind": "file", "path": "/srv/work", "ops": ["read", "write"], "labels": []},
+            {"kind": "file", "path": "/usr", "ops": ["read"]},
+            {"kind": "connect", "host": "API.Example.COM", "port": 443},
+            {"kind": "connect", "host": "10.0.0.5", "port": 5432, "labels": ["private_data"]},
+            {"kind": "connect", "host": "10.0.0.6", "port": 123, "labels": []},
+            {"kind": "icmp", "host": "gateway.example.com"},
+            {"kind": "file", "path": "/srv/inbox", "ops": ["read"], "labels": ["untrusted_input"]},
+        ],
+    ),
+    (
+        "labels merge by union",
+        [
+            {"kind": "file", "path": "/srv/shared", "ops": ["read"], "labels": ["private_data"]},
+            {
+                "kind": "file",
+                "path": "/srv/shared/",
+                "ops": ["write"],
+                "labels": ["exfiltration", "exfiltration"],
+            },
+            {"kind": "connect", "host": "10.0.0.5", "port": 443, "labels": []},
+            {"kind": "connect", "host": "10.0.0.5", "port": 443, "labels": ["private_data"]},
+            {
+                "kind": "connect",
+                "host": "hooks.example.com",
+                "port": 443,
+                "labels": ["untrusted_input", "private_data", "exfiltration"],
+            },
+            {"kind": "connect", "host": "hooks.example.com", "port": 443},
+        ],
+    ),
+    (
+        "empty labels on name lookups change nothing",
+        [
+            {"kind": "connect", "host": "10.0.0.53", "port": 53, "labels": []},
+            {"kind": "connect", "host": "api.example.com", "port": 443, "labels": []},
+        ],
+    ),
+    (
+        "empty labels change nothing",
+        [
+            {"kind": "file", "path": "/srv/project", "ops": ["write", "read"], "labels": []},
+            {"kind": "connect", "host": "10.0.0.5", "port": 8080, "labels": []},
+        ],
+    ),
+    (
         "names that only look like numbers",
         [
             {"kind": "connect", "host": "0xg1", "port": 80},
@@ -89,6 +137,51 @@ COMPILE = [
         ],
     ),
 ]
+
+# Cases compiled as one grant of a chain in which another grant turns the
+# breaker on ("chainBreaker": true in the vectors). The checks get stricter;
+# the rule set and its digest never change.
+CHAIN_COMPILE = [
+    (
+        "a chain with the breaker on leaves this rule set alone",
+        [
+            {"kind": "file", "path": "/srv/work", "ops": ["read", "write"], "labels": []},
+            {"kind": "connect", "host": "10.0.0.5", "port": 443},
+        ],
+    ),
+]
+CHAIN_REFUSE = [
+    (
+        "a writable place without labels in a chain with the breaker on",
+        [{"kind": "file", "path": "/srv/work", "ops": ["read", "write"]}],
+    ),
+    (
+        "name lookups with empty labels in a chain with the breaker on",
+        [{"kind": "connect", "host": "10.0.0.53", "port": 53, "labels": []}],
+    ),
+    (
+        "a host name with empty labels in a chain with the breaker on",
+        [{"kind": "connect", "host": "api.example.com", "port": 443, "labels": []}],
+    ),
+]
+
+# A scope whose labels are all empty lists must compile to exactly the rule set
+# of the same scope with no labels at all: the breaker stays off, and every
+# digest made before labels existed stays the same.
+SAME_AS = {
+    "empty labels change nothing": [
+        {"kind": "file", "path": "/srv/project", "ops": ["write", "read"]},
+        {"kind": "connect", "host": "10.0.0.5", "port": 8080},
+    ],
+    "empty labels on name lookups change nothing": [
+        {"kind": "connect", "host": "10.0.0.53", "port": 53},
+        {"kind": "connect", "host": "api.example.com", "port": 443},
+    ],
+    "a chain with the breaker on leaves this rule set alone": [
+        {"kind": "file", "path": "/srv/work", "ops": ["read", "write"]},
+        {"kind": "connect", "host": "10.0.0.5", "port": 443},
+    ],
+}
 
 REFUSE = [
     ("relative path", [{"kind": "file", "path": "srv", "ops": ["read"]}]),
@@ -121,6 +214,57 @@ REFUSE = [
     ("icmp bad host", [{"kind": "icmp", "host": "exa mple.com"}]),
     ("icmp mapped address", [{"kind": "icmp", "host": "::ffff:10.0.0.1"}]),
     ("not an object", ["/srv"]),
+    ("hex address as a name", [{"kind": "connect", "host": "0x7f000001", "port": 80}]),
+    ("hex address upper case", [{"kind": "connect", "host": "0X7F000001", "port": 80}]),
+    ("hex address mixed case", [{"kind": "connect", "host": "0x7F00a001", "port": 80}]),
+    ("hex address other", [{"kind": "connect", "host": "0xc0000201", "port": 80}]),
+    ("hex last part, short form", [{"kind": "connect", "host": "127.0x1", "port": 80}]),
+    ("hex last part, three parts", [{"kind": "connect", "host": "127.0.0x1", "port": 80}]),
+    ("hex parts, full form", [{"kind": "connect", "host": "0x7f.0x0.0x0.0x1", "port": 80}]),
+    ("hex first part, short form", [{"kind": "connect", "host": "0x7f.1", "port": 80}]),
+    ("octal address as a name", [{"kind": "connect", "host": "017700000001", "port": 80}]),
+    ("octal parts", [{"kind": "connect", "host": "0177.0.0.01", "port": 80}]),
+    ("octal and hex mixed", [{"kind": "connect", "host": "0177.0x0.0.1", "port": 80}]),
+    ("short form two parts", [{"kind": "connect", "host": "127.1", "port": 80}]),
+    ("short form three parts", [{"kind": "connect", "host": "10.0.1", "port": 80}]),
+    ("single number", [{"kind": "connect", "host": "2130706433", "port": 80}]),
+    ("hex zero", [{"kind": "connect", "host": "0x0", "port": 80}]),
+    ("hex address trailing dot", [{"kind": "connect", "host": "0x7f000001.", "port": 80}]),
+    ("short form trailing dot", [{"kind": "connect", "host": "127.0x1.", "port": 80}]),
+    ("icmp hex address as a name", [{"kind": "icmp", "host": "0x7F000001"}]),
+    ("icmp octal and short form", [{"kind": "icmp", "host": "0177.0x1"}]),
+    (
+        "labels not a list",
+        [{"kind": "file", "path": "/srv", "ops": ["read"], "labels": "private_data"}],
+    ),
+    ("unknown label", [{"kind": "file", "path": "/srv", "ops": ["read"], "labels": ["secret"]}]),
+    ("label not text", [{"kind": "file", "path": "/srv", "ops": ["read"], "labels": [1]}]),
+    (
+        "lowered labels on a host name",
+        [{"kind": "connect", "host": "api.example.com", "port": 443, "labels": ["private_data"]}],
+    ),
+    (
+        "no labels on a host name",
+        [
+            {"kind": "connect", "host": "api.example.com", "port": 443, "labels": []},
+            {"kind": "file", "path": "/srv", "ops": ["read"], "labels": ["private_data"]},
+        ],
+    ),
+    (
+        "ping a host name with one label",
+        [{"kind": "icmp", "host": "gateway.example.com", "labels": ["exfiltration"]}],
+    ),
+    (
+        "name lookups with lowered labels",
+        [{"kind": "connect", "host": "10.0.0.53", "port": 53, "labels": ["exfiltration"]}],
+    ),
+    (
+        "a writable place without labels while the breaker is on",
+        [
+            {"kind": "file", "path": "/srv/secret", "ops": ["read"], "labels": ["private_data"]},
+            {"kind": "file", "path": "/srv/work", "ops": ["read", "write"]},
+        ],
+    ),
     ("hex address as a name", [{"kind": "connect", "host": "0x7f000001", "port": 80}]),
     ("hex address upper case", [{"kind": "connect", "host": "0X7F000001", "port": 80}]),
     ("hex address mixed case", [{"kind": "connect", "host": "0x7F00a001", "port": 80}]),
@@ -218,25 +362,36 @@ NARROWER = [
 
 def main() -> None:
     compile_cases = []
-    for name, scope in COMPILE:
-        rule_set = compile_scope(scope)
-        compile_cases.append(
-            {
-                "name": name,
-                "scope": scope,
-                "ruleSet": rule_set,
-                "canonical": canonicalize(rule_set).decode("utf-8"),
-                "digest": rule_set_digest(rule_set),
-            }
-        )
+    for chain, cases in ((False, COMPILE), (True, CHAIN_COMPILE)):
+        for name, scope in cases:
+            rule_set = compile_scope(scope, chain_breaker=chain)
+            if name in SAME_AS:
+                assert rule_set == compile_scope(SAME_AS[name]), name
+            case = {"name": name, "scope": scope}
+            if chain:
+                case["chainBreaker"] = True
+            case.update(
+                {
+                    "ruleSet": rule_set,
+                    "canonical": canonicalize(rule_set).decode("utf-8"),
+                    "digest": rule_set_digest(rule_set),
+                }
+            )
+            compile_cases.append(case)
     refuse_cases = []
-    for name, scope in REFUSE:
-        try:
-            compile_scope(scope)
-        except KernelRuleError:
-            refuse_cases.append({"name": name, "scope": scope})
-            continue
-        raise SystemExit("expected a refusal: %s" % name)
+    for chain, cases in ((False, REFUSE), (True, CHAIN_REFUSE)):
+        for name, scope in cases:
+            try:
+                compile_scope(scope, chain_breaker=chain)
+            except KernelRuleError:
+                case = {"name": name, "scope": scope}
+                if chain:
+                    case["chainBreaker"] = True
+                    # The same scope alone compiles: only the chain refuses it.
+                    compile_scope(scope)
+                refuse_cases.append(case)
+                continue
+            raise SystemExit("expected a refusal: %s" % name)
     parent_set = compile_scope(PARENT)
     narrower_cases = []
     for name, child, ok in NARROWER:

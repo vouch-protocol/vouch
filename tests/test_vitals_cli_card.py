@@ -183,14 +183,26 @@ def _guard(owner: Any, service: Service, card: Dict[str, Any]) -> Guard:
     )
 
 
-def _call(guard: Guard, agent: Any, card: Dict[str, Any], action: str, **arguments: Any) -> Any:
+def _signed(agent: Any, card: Dict[str, Any], action: str, **arguments: Any) -> Any:
+    """A call signed now, to send later: ``(credential, action, arguments)``.
+    Valid for 15 minutes, so a busy machine does not make it run out."""
     card_id = card["credentialSubject"]["intent"]["resource"].split(":", 1)[1]
     credential = agent.sign(
         action=action,
         target=TARGET,
         resource=call_resource(card_id, arguments),
         parent_credential=card,
+        valid_seconds=900,
     )
+    return credential, action, arguments
+
+
+def _call(guard: Guard, agent: Any, card: Dict[str, Any], action: str, **arguments: Any) -> Any:
+    return _send(guard, agent, _signed(agent, card, action, **arguments))
+
+
+def _send(guard: Guard, agent: Any, signed: Any) -> Any:
+    credential, action, arguments = signed
     return guard.check(
         credential,
         Call(
@@ -228,9 +240,17 @@ def test_the_command_line_counter_counts_a_card_that_names_it_from_start_to_stop
         card = issue_card(owner, lead, _body(vitals), store_id=new_ids()["storeId"], target=TARGET)
         _beat(lead, service, card)
         guards = [_guard(owner, service, card) for _ in range(2)]
-        lookups = [
-            _call(guards[n % 2], lead, card, "crm_lookup", customer_id=f"C{n}") for n in range(5)
+        # The calls that find a full line are all signed before the first is
+        # told so, as calls in flight are. A call signed more than a few
+        # seconds after the agent heard its line is full is a try, and three
+        # tries pause the agent: how long this machine takes must not decide
+        # which these are.
+        early = [_signed(lead, card, "crm_lookup", customer_id=f"C{n}") for n in range(5)]
+        later = [
+            _signed(lead, card, "send_email", to="asha@acme.com"),
+            _signed(lead, card, "crm_lookup", customer_id="C9"),
         ]
+        lookups = [_send(guards[n % 2], lead, early[n]) for n in range(5)]
         assert [d.allowed for d in lookups] == [True, True, False, False, False]
         assert {d.code for d in lookups if not d.allowed} == {"job_full"}
         assert _call(guards[0], lead, card, "send_email", to="asha@acme.com").allowed
@@ -249,8 +269,8 @@ def test_the_command_line_counter_counts_a_card_that_names_it_from_start_to_stop
         again = service.start()
         assert again["vitals"] == vitals and again["counter"] == vitals
         _beat(lead, service, card)
-        assert _call(guards[0], lead, card, "send_email", to="asha@acme.com").code == "job_full"
-        assert _call(guards[1], lead, card, "crm_lookup", customer_id="C9").code == "job_full"
+        assert _send(guards[0], lead, later[0]).code == "job_full"
+        assert _send(guards[1], lead, later[1]).code == "job_full"
         assert _call(guards[0], lead, card, "run_tests").allowed
 
         # Cards counted somewhere else are refused here: at a store of their
@@ -310,3 +330,104 @@ def test_a_counter_with_an_unpinned_owner_says_how_to_pin_it_and_counts_nothing(
     finally:
         service.stop()
     assert f"add --mldsa-key {owner.did}=KEY" in service.err, service.err
+
+
+@pytest.fixture()
+def saved_owner(home, monkeypatch) -> Any:
+    """The owner, saved on this computer with a passphrase, as `vouch init`
+    saves it: the one the owner's commands sign with."""
+    from vouch import cli
+    from vouch.cli import _job
+    from vouch.keys import KeyManager
+    from vouch.signer import Signer
+
+    keys = os.path.join(home, ".vouch", "keys")
+    real_init = KeyManager.__init__
+    monkeypatch.setattr(KeyManager, "__init__", lambda self, key_dir=keys: real_init(self, keys))
+    monkeypatch.delenv("VOUCH_POLICY", raising=False)
+    monkeypatch.setenv("VOUCH_VAULT", "none")
+    monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", "pass phrase one")
+    monkeypatch.chdir(home)
+    assert cli.main(["init", "--yes"]) == 0
+    # The passphrase stays set: a locked identity gives its ML-DSA public key
+    # only when it is opened, and the owner's commands read it to check the
+    # card. Signing still asks for the passphrase (below).
+    monkeypatch.setattr(_job, "_can_fence", lambda: False)
+    monkeypatch.setattr(_job.getpass, "getpass", lambda prompt="": "pass phrase one")
+    did = KeyManager().list_identities()[0]["did"]
+    return Signer.from_keypair(KeyManager().load_identity(did, "pass phrase one"))
+
+
+def test_owner_commands_check_both_signatures_by_default(home, saved_owner, capsys):
+    """The owner's commands read every answer of the vitals service with both
+    signatures, with no opt-out: they ask for its ML-DSA key, use the one
+    given (or the one the card names), keep it in every command they print,
+    and take no answer that another key signed as confirmed."""
+    import shlex
+
+    from vouch import cli
+
+    owner, lead = saved_owner, AgentIdentity(persist=False)
+    # The vitals service runs in a home of its own, away from the owner's key.
+    apart = os.path.join(home, "service")
+    os.makedirs(apart)
+    service = Service(apart, owner.did, owner.public_key_mldsa_multikey(), lead)
+
+    def card_file(name: str, vitals_line: str) -> str:
+        card = issue_card(
+            owner, lead, _body(vitals_line), store_id=new_ids()["storeId"], target=TARGET
+        )
+        path = os.path.join(home, name)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(card, f)
+        return path
+
+    try:
+        said = service.start()
+        vitals, key = said["vitals"], said["mldsaKey"]
+        pinned = f"{vitals}={key}"
+        card = card_file("card.json", vitals)
+        pause = ["job", "pause", lead.did, "--vitals", service.url, "--card", card]
+
+        # (a) The card names no key, and none is given: it says how to give it.
+        with pytest.raises(SystemExit) as refused:
+            cli.main(pause)
+        assert "ML-DSA key is not known" in str(refused.value)
+        assert f"--vitals-did {vitals}=KEY" in str(refused.value)
+
+        # (b) With the key: paused, and the go-on command keeps that key.
+        capsys.readouterr()
+        assert cli.main([*pause, "--vitals-did", pinned]) == 0
+        (go_on,) = [
+            line.split("To let it go on: ", 1)[1]
+            for line in capsys.readouterr().out.splitlines()
+            if line.startswith("To let it go on: ")
+        ]
+        assert go_on.endswith(f" --vitals-did {pinned}")
+        assert "--no-require-post-quantum" not in go_on
+
+        # (c) The printed command is the one to run.
+        words = shlex.split(go_on)
+        assert words[0] == "vouch" and cli.main(words[1:]) == 0
+
+        # (d) Another ML-DSA key: the answer does not check out, so the pause is
+        # not confirmed, and the check keeps the very DID=KEY given.
+        other = f"{vitals}={AgentIdentity(persist=False).signer.public_key_mldsa_multikey()}"
+        with pytest.raises(SystemExit) as unsure:
+            cli.main([*pause, "--vitals-did", other])
+        words = str(unsure.value)
+        assert "The pause is NOT confirmed" in words
+        (check,) = [line for line in words.splitlines() if line.startswith("Check again with: ")]
+        assert check.endswith(f" --vitals-did {other}")
+        assert "--no-require-post-quantum" not in words
+
+        # (e) A stop with the key is confirmed.
+        assert cli.main(["revoke", card, "--vitals", service.url, "--vitals-did", pinned]) == 0
+
+        # (f) A card that names the key needs no --vitals-did.
+        named = card_file("named.json", pinned)
+        capsys.readouterr()
+        assert cli.main(["job", "pause", lead.did, "--vitals", service.url, "--card", named]) == 0
+        assert "--no-require-post-quantum" not in capsys.readouterr().out
+    finally:
+        service.stop()

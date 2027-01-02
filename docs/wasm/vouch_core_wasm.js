@@ -209,7 +209,7 @@ export function buildAuthorityState(issuer_did, credential_id, authority_epoch, 
         const len4 = WASM_VECTOR_LEN;
         var ptr5 = isLikeNone(subject_did) ? 0 : passStringToWasm0(subject_did, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len5 = WASM_VECTOR_LEN;
-        wasm.buildAuthorityState(retptr, ptr0, len0, ptr1, len1, authority_epoch, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5);
+        wasm.buildAuthorityState(retptr, ptr0, len0, ptr1, len1, addHeapObject(authority_epoch), ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -956,10 +956,10 @@ export function equivocationProofAppliesTo(proofs_json, did, public_key) {
  * an unknown epoch, an unknown status, or an unevaluated live co-sign. Returns
  * {allow, tier, reason}, where reason is the shared cross-language reason code.
  * @param {string} tier
- * @param {number | null} [live_pass_epoch]
- * @param {number | null} [last_seen_epoch]
- * @param {string | null} [current_status]
- * @param {boolean | null} [live_cosign_ok]
+ * @param {number | null | undefined} live_pass_epoch
+ * @param {number | null | undefined} last_seen_epoch
+ * @param {string | null | undefined} current_status
+ * @param {boolean | null | undefined} live_cosign_ok
  * @returns {string}
  */
 export function evaluateAuthorityFreshness(tier, live_pass_epoch, last_seen_epoch, current_status, live_cosign_ok) {
@@ -971,7 +971,7 @@ export function evaluateAuthorityFreshness(tier, live_pass_epoch, last_seen_epoc
         const len0 = WASM_VECTOR_LEN;
         var ptr1 = isLikeNone(current_status) ? 0 : passStringToWasm0(current_status, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len1 = WASM_VECTOR_LEN;
-        wasm.evaluateAuthorityFreshness(retptr, ptr0, len0, !isLikeNone(live_pass_epoch), isLikeNone(live_pass_epoch) ? 0 : live_pass_epoch, !isLikeNone(last_seen_epoch), isLikeNone(last_seen_epoch) ? 0 : last_seen_epoch, ptr1, len1, isLikeNone(live_cosign_ok) ? 0xFFFFFF : live_cosign_ok ? 1 : 0);
+        wasm.evaluateAuthorityFreshness(retptr, ptr0, len0, addHeapObject(live_pass_epoch), addHeapObject(last_seen_epoch), ptr1, len1, addHeapObject(live_cosign_ok));
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -1474,9 +1474,10 @@ export function helpFor(reason, detail) {
 
 /**
  * Help for an error a command or server prints, by its text and, when known,
- * its exit code. Always returns help.
+ * its exit code. Always returns help: an exit code that is not a whole
+ * number in 32 bits is left out, as Python and TypeScript do.
  * @param {string} text
- * @param {number | null} [exit_code]
+ * @param {number | null | undefined} exit_code
  * @returns {string}
  */
 export function helpForMessage(text, exit_code) {
@@ -1486,7 +1487,7 @@ export function helpForMessage(text, exit_code) {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(text, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.helpForMessage(retptr, ptr0, len0, isLikeNone(exit_code) ? Number.MAX_SAFE_INTEGER : (exit_code) >> 0);
+        wasm.helpForMessage(retptr, ptr0, len0, addHeapObject(exit_code));
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         deferred2_0 = r0;
@@ -2267,7 +2268,7 @@ export function reasoningArtifactDigest(artifact_json) {
  * commitment level. Returns the justification as a JSON string.
  * @param {string} intent_json
  * @param {string} anchors_json
- * @param {number | null} [commitment_level]
+ * @param {number | null | undefined} commitment_level
  * @returns {string}
  */
 export function reasoningBuildJustification(intent_json, anchors_json, commitment_level) {
@@ -2279,7 +2280,7 @@ export function reasoningBuildJustification(intent_json, anchors_json, commitmen
         const len0 = WASM_VECTOR_LEN;
         const ptr1 = passStringToWasm0(anchors_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len1 = WASM_VECTOR_LEN;
-        wasm.reasoningBuildJustification(retptr, ptr0, len0, ptr1, len1, isLikeNone(commitment_level) ? Number.MAX_SAFE_INTEGER : (commitment_level) >> 0);
+        wasm.reasoningBuildJustification(retptr, ptr0, len0, ptr1, len1, addHeapObject(commitment_level));
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -2348,7 +2349,7 @@ export function reasoningPulseWindow(last_pulse, interval_seconds, exec_time) {
         const len0 = WASM_VECTOR_LEN;
         const ptr1 = passStringToWasm0(exec_time, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len1 = WASM_VECTOR_LEN;
-        wasm.reasoningPulseWindow(retptr, ptr0, len0, interval_seconds, ptr1, len1);
+        wasm.reasoningPulseWindow(retptr, ptr0, len0, addHeapObject(interval_seconds), ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -2419,7 +2420,7 @@ export function reasoningVerifyIntentFreshness(credential_json, tier, last_pulse
         const len0 = WASM_VECTOR_LEN;
         const ptr1 = passStringToWasm0(last_pulse, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len1 = WASM_VECTOR_LEN;
-        wasm.reasoningVerifyIntentFreshness(retptr, ptr0, len0, tier, ptr1, len1);
+        wasm.reasoningVerifyIntentFreshness(retptr, ptr0, len0, addHeapObject(tier), ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -2552,7 +2553,7 @@ export function recoverySplitIdentity(seed_b64, threshold, shares) {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(seed_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.recoverySplitIdentity(retptr, ptr0, len0, threshold, shares);
+        wasm.recoverySplitIdentity(retptr, ptr0, len0, addHeapObject(threshold), addHeapObject(shares));
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -2586,7 +2587,7 @@ export function recoverySplitIdentityKeys(identity_json, threshold, shares) {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(identity_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.recoverySplitIdentityKeys(retptr, ptr0, len0, threshold, shares);
+        wasm.recoverySplitIdentityKeys(retptr, ptr0, len0, addHeapObject(threshold), addHeapObject(shares));
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -2620,7 +2621,7 @@ export function recoverySplitSecret(secret_b64, threshold, shares) {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(secret_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.recoverySplitSecret(retptr, ptr0, len0, threshold, shares);
+        wasm.recoverySplitSecret(retptr, ptr0, len0, addHeapObject(threshold), addHeapObject(shares));
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -2998,7 +2999,7 @@ export function roboticsBlackboxAppend(key_b64, seq, event, payload_json, timest
         const len3 = WASM_VECTOR_LEN;
         const ptr4 = passStringToWasm0(prev_hash, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len4 = WASM_VECTOR_LEN;
-        wasm.roboticsBlackboxAppend(retptr, ptr0, len0, seq, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4);
+        wasm.roboticsBlackboxAppend(retptr, ptr0, len0, addHeapObject(seq), ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -4822,7 +4823,7 @@ export function roboticsBuildStatusEntry(status_list_credential, status_list_ind
         const len1 = WASM_VECTOR_LEN;
         var ptr2 = isLikeNone(entry_id) ? 0 : passStringToWasm0(entry_id, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len2 = WASM_VECTOR_LEN;
-        wasm.roboticsBuildStatusEntry(retptr, ptr0, len0, status_list_index, ptr1, len1, ptr2, len2);
+        wasm.roboticsBuildStatusEntry(retptr, ptr0, len0, addHeapObject(status_list_index), ptr1, len1, ptr2, len2);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -5102,7 +5103,7 @@ export function roboticsCallLimited(name, request_json, max_input_bytes, max_ite
         const len0 = WASM_VECTOR_LEN;
         const ptr1 = passStringToWasm0(request_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len1 = WASM_VECTOR_LEN;
-        wasm.roboticsCallLimited(retptr, ptr0, len0, ptr1, len1, max_input_bytes, max_items);
+        wasm.roboticsCallLimited(retptr, ptr0, len0, ptr1, len1, addHeapObject(max_input_bytes), addHeapObject(max_items));
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -6153,7 +6154,7 @@ export function roboticsIsLive(credential_json, now_iso, interval_seconds, grace
         const len0 = WASM_VECTOR_LEN;
         const ptr1 = passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len1 = WASM_VECTOR_LEN;
-        wasm.roboticsIsLive(retptr, ptr0, len0, ptr1, len1, !isLikeNone(interval_seconds), isLikeNone(interval_seconds) ? BigInt(0) : interval_seconds, grace_intervals);
+        wasm.roboticsIsLive(retptr, ptr0, len0, ptr1, len1, addHeapObject(interval_seconds), addHeapObject(grace_intervals));
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -9293,10 +9294,10 @@ export function roboticsVerifyRangeObservation(params_json, post_quantum_json) {
  * `requirePostQuantum` is false and no ML-DSA key is given.
  * @param {string} credential_json
  * @param {string} ed25519_public_b64
- * @param {string | null} [mldsa_public_b64]
- * @param {string | null} [issuer_did]
- * @param {string | null} [now_iso]
- * @param {boolean | null} [require_post_quantum]
+ * @param {string | null | undefined} mldsa_public_b64
+ * @param {string | null | undefined} issuer_did
+ * @param {string | null | undefined} now_iso
+ * @param {boolean | null | undefined} require_post_quantum
  * @returns {boolean}
  */
 export function roboticsVerifyRobotCredential(credential_json, ed25519_public_b64, mldsa_public_b64, issuer_did, now_iso, require_post_quantum) {
@@ -9312,7 +9313,7 @@ export function roboticsVerifyRobotCredential(credential_json, ed25519_public_b6
         var len3 = WASM_VECTOR_LEN;
         var ptr4 = isLikeNone(now_iso) ? 0 : passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len4 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyRobotCredential(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, isLikeNone(require_post_quantum) ? 0xFFFFFF : require_post_quantum ? 1 : 0);
+        wasm.roboticsVerifyRobotCredential(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, addHeapObject(require_post_quantum));
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -9775,9 +9776,9 @@ export function rootOfTrustRules(request_json) {
  * @param {string} seed_b64
  * @param {string} verification_method
  * @param {string} created
- * @param {string | null} [mldsa_secret_b64]
- * @param {string | null} [mldsa_public_b64]
- * @param {boolean | null} [post_quantum]
+ * @param {string | null | undefined} mldsa_secret_b64
+ * @param {string | null | undefined} mldsa_public_b64
+ * @param {boolean | null | undefined} post_quantum
  * @returns {string}
  */
 export function signAuthorityState(issuer_did, credential_id, authority_epoch, status, valid_from, valid_until, subject_did, seed_b64, verification_method, created, mldsa_secret_b64, mldsa_public_b64, post_quantum) {
@@ -9807,7 +9808,7 @@ export function signAuthorityState(issuer_did, credential_id, authority_epoch, s
         var len9 = WASM_VECTOR_LEN;
         var ptr10 = isLikeNone(mldsa_public_b64) ? 0 : passStringToWasm0(mldsa_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len10 = WASM_VECTOR_LEN;
-        wasm.signAuthorityState(retptr, ptr0, len0, ptr1, len1, authority_epoch, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6, ptr7, len7, ptr8, len8, ptr9, len9, ptr10, len10, isLikeNone(post_quantum) ? 0xFFFFFF : post_quantum ? 1 : 0);
+        wasm.signAuthorityState(retptr, ptr0, len0, ptr1, len1, addHeapObject(authority_epoch), ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6, ptr7, len7, ptr8, len8, ptr9, len9, ptr10, len10, addHeapObject(post_quantum));
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -10105,7 +10106,7 @@ export function thresholdGenerateKey(min_signers, max_signers) {
     let deferred2_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        wasm.thresholdGenerateKey(retptr, min_signers, max_signers);
+        wasm.thresholdGenerateKey(retptr, addHeapObject(min_signers), addHeapObject(max_signers));
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -11029,6 +11030,12 @@ function __wbg_get_imports() {
             const ret = Error(getStringFromWasm0(arg0, arg1));
             return addHeapObject(ret);
         },
+        __wbg___wbindgen_bigint_get_as_i64_38130e98eecd467d: function(arg0, arg1) {
+            const v = getObject(arg1);
+            const ret = typeof(v) === 'bigint' ? v : undefined;
+            getDataViewMemory0().setBigInt64(arg0 + 8 * 1, isLikeNone(ret) ? BigInt(0) : ret, true);
+            getDataViewMemory0().setInt32(arg0 + 4 * 0, !isLikeNone(ret), true);
+        },
         __wbg___wbindgen_boolean_get_1a45e2c38d4d41b9: function(arg0) {
             const v = getObject(arg0);
             const ret = typeof(v) === 'boolean' ? v : undefined;
@@ -11039,6 +11046,10 @@ function __wbg_get_imports() {
         },
         __wbg___wbindgen_is_function_754e9f305ff6029e: function(arg0) {
             const ret = typeof(getObject(arg0)) === 'function';
+            return ret;
+        },
+        __wbg___wbindgen_is_null_87c3bfe968c6a5ad: function(arg0) {
+            const ret = getObject(arg0) === null;
             return ret;
         },
         __wbg___wbindgen_is_object_56732c2bc353f41d: function(arg0) {
@@ -11052,6 +11063,10 @@ function __wbg_get_imports() {
         },
         __wbg___wbindgen_is_undefined_67b456be8673d3d7: function(arg0) {
             const ret = getObject(arg0) === undefined;
+            return ret;
+        },
+        __wbg___wbindgen_jsval_eq_1068e624fa87f6ab: function(arg0, arg1) {
+            const ret = getObject(arg0) === getObject(arg1);
             return ret;
         },
         __wbg___wbindgen_number_get_9bb1761122181af2: function(arg0, arg1) {
@@ -11090,7 +11105,7 @@ function __wbg_get_imports() {
             const ret = getObject(arg0).node;
             return addHeapObject(ret);
         },
-        __wbg_now_8f16cc064c0bae75: function() {
+        __wbg_now_224ba0edce20023f: function() {
             const ret = Date.now();
             return ret;
         },
@@ -11132,14 +11147,24 @@ function __wbg_get_imports() {
             const ret = getObject(arg0).versions;
             return addHeapObject(ret);
         },
-        __wbindgen_cast_0000000000000001: function(arg0, arg1) {
+        __wbindgen_cast_0000000000000001: function(arg0) {
+            // Cast intrinsic for `I64 -> Externref`.
+            const ret = arg0;
+            return addHeapObject(ret);
+        },
+        __wbindgen_cast_0000000000000002: function(arg0, arg1) {
             // Cast intrinsic for `Ref(Slice(U8)) -> NamedExternref("Uint8Array")`.
             const ret = getArrayU8FromWasm0(arg0, arg1);
             return addHeapObject(ret);
         },
-        __wbindgen_cast_0000000000000002: function(arg0, arg1) {
+        __wbindgen_cast_0000000000000003: function(arg0, arg1) {
             // Cast intrinsic for `Ref(String) -> Externref`.
             const ret = getStringFromWasm0(arg0, arg1);
+            return addHeapObject(ret);
+        },
+        __wbindgen_cast_0000000000000004: function(arg0) {
+            // Cast intrinsic for `U64 -> Externref`.
+            const ret = BigInt.asUintN(64, arg0);
             return addHeapObject(ret);
         },
         __wbindgen_object_clone_ref: function(arg0) {

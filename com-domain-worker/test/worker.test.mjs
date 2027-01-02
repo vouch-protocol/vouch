@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { classify, handle, jsonldSource } from '../worker.js';
+import { classify, comDidSource, handle, jsonldSource } from '../worker.js';
 
 const SITE = 'https://vouch-protocol.org';
 
@@ -57,10 +57,21 @@ test('a redirect can never leave the site', async () => {
     }
 });
 
-test('did:web documents are served from the .com address', async () => {
-    const paths = ['/.well-known/did.json', '/contributors/did.json', '/conformance/did.json', '/adopters/did.json'];
-    for (const path of paths) {
-        const { impl, calls } = siteStub({ [SITE + path]: didResponse });
+test('did:web documents are served from the .com copies the site keeps', async () => {
+    const copies = {
+        '/.well-known/did.json': '/.well-known/com/did.json',
+        '/contributors/did.json': '/.well-known/com/contributors/did.json',
+        '/conformance/did.json': '/.well-known/com/conformance/did.json',
+        '/adopters/did.json': '/.well-known/com/adopters/did.json',
+    };
+    for (const [path, copy] of Object.entries(copies)) {
+        assert.equal(comDidSource(path), copy, path);
+        // The site's own file at the same path is the .org document, so it
+        // must never be read while the .com copy is there.
+        const { impl, calls } = siteStub({
+            [SITE + copy]: didResponse,
+            [SITE + path]: () => new Response(JSON.stringify({ id: 'did:web:vouch-protocol.org' })),
+        });
         const response = await handle(get(path), {}, impl);
         assert.equal(response.status, 200, path);
         assert.equal(await response.text(), DID_DOC, path);
@@ -69,9 +80,35 @@ test('did:web documents are served from the .com address', async () => {
         assert.equal(response.headers.get('location'), null);
         assert.deepEqual(
             calls.map((call) => call.url),
-            [SITE + path],
+            [SITE + copy],
         );
     }
+    for (const path of ['/contexts/v1', '/credentials/status/1.json', '/.well-known/com', '/did.json.html']) {
+        assert.equal(comDidSource(path), null, path);
+    }
+});
+
+test('before the site keeps the .com copies, a DID document is read from its old path', async () => {
+    for (const path of ['/.well-known/did.json', '/contributors/did.json']) {
+        const { impl, calls } = siteStub({ [SITE + path]: didResponse });
+        const response = await handle(get(path), {}, impl);
+        assert.equal(response.status, 200, path);
+        assert.equal(await response.text(), DID_DOC, path);
+        assert.deepEqual(
+            calls.map((call) => call.url),
+            [SITE + comDidSource(path), SITE + path],
+        );
+    }
+});
+
+test('a site error on the .com copy is not papered over by the old path', async () => {
+    const { impl, calls } = siteStub({
+        [`${SITE}/.well-known/com/did.json`]: () => new Response('boom', { status: 500 }),
+        [`${SITE}/.well-known/did.json`]: didResponse,
+    });
+    const response = await handle(get('/.well-known/did.json'), {}, impl);
+    assert.equal(response.status, 502);
+    assert.deepEqual(calls.map((call) => call.url), [`${SITE}/.well-known/com/did.json`]);
 });
 
 test('only the listed headers come back from the site', async () => {
@@ -252,13 +289,13 @@ test('a redirect from the site for a context is refused when it leaves the site'
 test('a redirect to another host is refused and that host is never contacted', async () => {
     for (const location of ['https://evil.example/did.json', '//evil.example/did.json', 'http://vouch-protocol.org/did.json']) {
         const { impl, calls } = siteStub({
-            [`${SITE}/.well-known/did.json`]: () => new Response(null, { status: 302, headers: { location } }),
+            [`${SITE}/.well-known/com/did.json`]: () => new Response(null, { status: 302, headers: { location } }),
         });
         const response = await handle(get('/.well-known/did.json'), {}, impl);
         assert.equal(response.status, 502, location);
         assert.deepEqual(
             calls.map((call) => call.url),
-            [`${SITE}/.well-known/did.json`],
+            [`${SITE}/.well-known/com/did.json`],
             location,
         );
     }
@@ -333,5 +370,25 @@ test('the site origin can be configured and must be a plain https origin', async
 
     for (const bad of ['http://vouch-protocol.org', 'https://vouch-protocol.org/path', 'https://user@vouch-protocol.org']) {
         await assert.rejects(() => handle(get('/faq/'), { SITE_ORIGIN: bad }, impl), /plain https origin/, bad);
+    }
+});
+
+test('every .com DID document the Worker maps to is in the site, with its .com id', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const site = new URL('../../website/public', import.meta.url).pathname;
+    const dids = {
+        '/.well-known/did.json': 'did:web:vouch-protocol.com',
+        '/contributors/did.json': 'did:web:vouch-protocol.com:contributors',
+        '/conformance/did.json': 'did:web:vouch-protocol.com:conformance',
+        '/adopters/did.json': 'did:web:vouch-protocol.com:adopters',
+    };
+    for (const [path, did] of Object.entries(dids)) {
+        const com = JSON.parse(await readFile(site + comDidSource(path), 'utf8'));
+        const org = JSON.parse(await readFile(site + path, 'utf8'));
+        const twin = did.replace('did:web:vouch-protocol.com', 'did:web:vouch-protocol.org');
+        assert.equal(com.id, did, path);
+        assert.deepEqual(com.alsoKnownAs, [twin], path);
+        assert.equal(org.id, twin, path);
+        assert.deepEqual(org.alsoKnownAs, [did], path);
     }
 });

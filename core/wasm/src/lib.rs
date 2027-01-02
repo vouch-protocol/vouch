@@ -3952,7 +3952,11 @@ pub fn transport_rules(request_json: &str) -> Result<String, JsError> {
 }
 
 /// The tool rules as one entry (see `vouch_core::tool_rules::rules_json`).
-/// An error means no.
+/// `{"fn": "kernelRules", "scope": [...]}` compiles a kernel scope whose
+/// entries may carry breaker labels (`private_data`, `untrusted_input`,
+/// `exfiltration`); `"chainBreaker": true` checks it as one grant of a
+/// chain that uses them, and `{"fn": "kernelChainBreaker", "grants": [...]}`
+/// gives that flag for a chain. An error means no.
 #[wasm_bindgen(js_name = toolRules)]
 pub fn tool_rules(request_json: &str) -> Result<String, JsError> {
     secret_rule(request_json, vouch_core::tool_rules::rules_json_text)

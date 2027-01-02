@@ -1210,7 +1210,8 @@ store (Redis, Postgres, S3, etc.) and use the same <code>to_state_dict</code> /
 
 <p>Writes atomically: the state goes to a temp file in the same
 directory, which is flushed to disk before it is renamed over the
-old file, and the directory is flushed after the rename. A crash at
+old file, and the directory is flushed after the rename (made first,
+each new folder flushed in the one above, when missing). A crash at
 any point leaves either the old state or the new one, never a
 truncated file (which would let an issuer hand out used indices).</p>
 </div>

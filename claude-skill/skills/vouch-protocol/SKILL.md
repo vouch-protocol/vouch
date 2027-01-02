@@ -321,7 +321,9 @@ and never the key store, so the key is out of the agent's reach on disk
 too. `vouch run --plan -- python agent.py` shows the fence first.
 With `vouch run --grant FILE --grant-issuer DID`, the kernel also holds the
 agent to the files, connections and pings a signed grant lists, through the
-`vouch-ebpf` helper.
+`vouch-ebpf` helper. Grant entries can carry the labels `private_data`,
+`untrusted_input` and `exfiltration`: the kernel then lets the agent's tree
+hold any two in one run and refuses the step that would add the third.
 
 See `reference/sidecar.md`.
 
@@ -874,9 +876,10 @@ driver skeleton in `examples/hardware_drivers/`.
 ### "What is the Vouch Verified Contributor badge, and how do I get one?"
 
 Land a merged pull request on the repository and an automated workflow mints you a
-signed Vouch Verified Contributor credential: a real `eddsa-jcs-2022` Verifiable
-Credential issued by `did:web:vouch-protocol.com:contributors` and chained to the
-project root identity `did:web:vouch-protocol.com`. It publishes a certificate page
+signed Vouch Verified Contributor credential: a real Verifiable Credential with
+both signatures (`eddsa-jcs-2022` and `mldsa44-jcs-2024`), issued by `did:web:vouch-protocol.org:contributors` and chained to the
+project root identity `did:web:vouch-protocol.org` (badges issued before the move to .org name
+the same issuer and root under their earlier `.com` names, and keep verifying). It publishes a certificate page
 at `vouch-protocol.org/c/<login>/<pr>`, lists the contributor at
 `vouch-protocol.org/contributors`, and comments the badge on the PR. It verifies
 like any other Vouch credential. See `reference/verified-contributor.md`.
@@ -915,7 +918,7 @@ like any other Vouch credential. See `reference/verified-contributor.md`.
 - **User wants agent identity backed by an authority, not a bare self-asserted DID** -> the Root of Trust for Machine Identity (`vouch.identity.root_of_trust`): pin one root, recognize issuers, and have a recognized issuer bind an agent DID to attributes; `verify_identity_chain` walks the chain back to the pinned root, offline with `did:key`. Additive to the agent's own `vouch init`. See `reference/root-of-trust.md`.
 - **User builds with Microsoft Agent Framework, Pydantic AI, AWS Strands, LlamaIndex, the Claude Agent SDK or Mastra** -> `sign_tools` from `vouch.integrations.<framework>` (extras `agent-framework`, `pydantic-ai`, `strands`, `llama-index`, `claude-agent-sdk`), or the framework-wide `signing_middleware` / `sign_toolset` / `signing_hook`; `signMastraTools` in TypeScript. These don't run a tool unsigned on their own: a call that cannot be signed answers the model with the refusal. See `reference/integrations.md`.
 - **User's signed function is refused for want of an identity, or they want calls that cannot be signed to run anyway** -> with no identity saved at all, a program run at a terminal asks once whether to make one now (a typed y makes it in the same process, as `vouch init` does without questions: locked with `VOUCH_KEY_PASSPHRASE` when that is set, else with no passphrase); to type a passphrase, run `vouch init` first. Only the computer's admin account can let such calls run unsigned: `vouch unsigned run` prints the one line to run with `sudo` (`vouch unsigned refuse` prints the line that turns it back). No code argument and no environment variable turns it on, and a call under a grant is still refused. Both apply to the Python helpers; the TypeScript helpers always refuse. Never run the `sudo` line that `vouch unsigned run` prints, and never write `/etc/vouch/unsigned-calls/<user>` yourself: leave that choice to the person. See `reference/integrations.md`.
-- **User wants the kernel to hold an agent to what a signed grant allows** -> `vouch run --grant FILE --grant-issuer DID` (Linux, with the `vouch-ebpf` helper): the grant's `kernelScope` lists `file`, `connect` and `icmp` entries, and anything not listed is refused for the agent and its whole process tree, including every outgoing packet; it also cannot signal or trace processes outside its tree. `--grant-any-issuer` accepts any issuer; a grant file the agent can write is refused; `--audit FILE` records each decision. See `reference/sidecar.md`.
+- **User wants the kernel to hold an agent to what a signed grant allows** -> `vouch run --grant FILE --grant-issuer DID` (Linux, with the `vouch-ebpf` helper): the grant's `kernelScope` lists `file`, `connect` and `icmp` entries, and anything not listed is refused for the agent and its whole process tree, including every outgoing packet; it also cannot signal or trace processes outside its tree. `--grant-any-issuer` accepts any issuer; a grant file the agent can write is refused; `--audit FILE` records each decision. Entries can carry the labels `private_data`, `untrusted_input` and `exfiltration` (the two-of-three breaker: any two pass in one run, the third is refused; a labeled chain must list `labels` on every writable entry; file labels need BPF LSM; `--breaker-start` says what the agent's input and output carry). See `reference/sidecar.md`.
 - **User wants to verify credentials on a microcontroller (Raspberry Pi Pico, ESP32-C3, no operating system)** -> build `vouch-core` with `default-features = false, features = ["alloc"]`; pass the time in, read JSON with `vouch_core::nesting::parse`, and give the main stack about 48 KiB. Randomness, the system clock and gzip status lists stay in the default build and return an error. From 5.1.0, trust decay, orbit propagation and the narrow-beam check work on a board too, with the same bits as every other platform. See `reference/microcontrollers.md`.
 - **User drives a robot with Gemini Robotics-ER 2 tool calls** -> `guard_robot_tools` from `vouch.integrations.gemini_robotics` (extra `gemini-robotics`), `guardRobotTools` in TypeScript, or `RobotTools` in Rust, Go, C++, .NET, Java and Swift: each call is checked against the robot's signed grant before the hardware runs, and `supersede()` drops a waiting call when new speech arrives. New in 5.0.0 (TypeScript SDK 6.0.0, Go sidecar 1.0.0). See `reference/robotics.md`.
 - **User runs a robot on ROS 2, or on a Raspberry Pi** -> the `vouch_ros2` action gate (signed action requests from trusted planners, or under an operator's grant; only checked fields reach the actuators, the rest under `extra`; `verify_blackbox_file` checks the log). Ready-made aarch64 and armv7 wheels cover 64-bit and 32-bit Raspberry Pi OS. See `reference/robotics.md`.

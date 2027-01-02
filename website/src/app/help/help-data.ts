@@ -716,12 +716,12 @@ Pick your platform. Each section installs a package, puts some JSON in canonical
 
 ### Install
 
-VouchCore comes through Swift Package Manager, from its own repository, \`vouch-protocol/vouch-swift\`. The native code comes ready-built (an XCFramework on the \`swift-v5.1.0\` release), so you don't build the Rust core yourself.
+VouchCore comes through Swift Package Manager, from its own repository, \`vouch-protocol/vouch-swift\`. The native code comes ready-built (an XCFramework on the \`swift-v5.1.1\` release), so you don't build the Rust core yourself.
 
 In Xcode, choose File, then Add Package Dependencies, and paste \`https://github.com/vouch-protocol/vouch-swift.git\`. Or add it to your \`Package.swift\`:
 
 \`\`\`swift
-.package(url: "https://github.com/vouch-protocol/vouch-swift", from: "5.1.0"),
+.package(url: "https://github.com/vouch-protocol/vouch-swift", from: "5.1.1"),
 // then depend on the product:
 .product(name: "VouchCore", package: "vouch-swift"),
 \`\`\`
@@ -3736,7 +3736,7 @@ For the same call, \`vouch verify --json\` gives the reason \`scope_exceeds_pare
 | \`job_no_card\` | The call names a job, and no job card is in its chain. |
 | \`job_card_misplaced\` | A job card sits somewhere other than the first grant of the chain. |
 | \`job_wrong_store\` | The server counts the job in another place than the one the card names. |
-| \`job_store_unavailable\` | The job's counter could not be read or written. |
+| \`job_store_unavailable\` | The job's counter could not be read or written, or gave no answer in time. |
 | \`job_stopped\` | The owner stopped the job. |
 | \`job_already_used\` | This signed call was counted once already. |
 | \`job_pass_missing\` | The call came with no job pass from the card's vitals service, or with a pass that is not for this card. |
@@ -6599,6 +6599,29 @@ Anything not listed is refused. That covers every file open, create, remove and 
 - A grant chain becomes nested control groups. Each grant can only narrow the one above it, and the kernel checks every level.
 - \`vouch run\` stops if the kernel can't enforce both the file and the connection rules, if the agent would run as root, or if a grant has been revoked. \`--kernel-optional\`, \`--allow-privileged-agent\` and \`--grant-offline\` turn those checks off, and the report says so.
 - If the helper stops, \`vouch run\` ends all of the agent's processes at once.
+
+## Two of three, never all three
+
+An agent that holds private data, reads content you do not control, and can send data out can be talked into leaking. So a grant entry can carry labels, and the kernel keeps count:
+
+\`\`\`json
+"kernelScope": [
+  {"kind": "file", "path": "/srv/customers", "ops": ["read"], "labels": ["private_data"]},
+  {"kind": "file", "path": "/srv/work", "ops": ["read", "write"], "labels": []},
+  {"kind": "connect", "host": "api.example.com", "port": 443}
+]
+\`\`\`
+
+- The labels are \`private_data\`, \`untrusted_input\` and \`exfiltration\`, the same names \`vouch trifecta\` uses.
+- Any two pass in one run. The step that would add the third is refused, and \`vouch run\` says which label it was and what to change: drop the label, or split the job into two runs.
+- A \`connect\` or \`icmp\` entry without labels counts as \`exfiltration\` and \`untrusted_input\`. A host name and port 53 must keep both.
+- Once any entry has labels, every entry that allows write must list its labels too (\`[]\` for none).
+- No link may be made in a labeled place. No link, folder or file with a second name (a hard link) may be moved into or within one, so copy it in instead. A labeled folder that already holds a file with a second name is refused before the agent starts, and the message gives the command that fixes it. So is one with a mount that shows it at a second path, when the grant reaches that path with fewer labels. A link that leads out only gets a warning, since what is read through it counts the labels of where it leads, so a Python `.venv` link is fine. A program that saves a labeled file by writing a copy and renaming it over the old one is refused, so it has to write in place.
+- The agent's input and output count first: a terminal counts as nothing, a pipe or socket counts. A file, folder or device handed in, as in \`vouch run ... < customers.csv\`, also counts the labels the grant gives its path, and one that can't be tied to one path (deleted, or with a second name), or that the grant doesn't reach, counts as private_data. A shell here-string (\`<<<\`) often comes in as a deleted file, so it counts as private_data too; \`vouch run\` says so, and \`--breaker-start\` says what it really carries. \`vouch run\` names each stream and what it counted. \`--breaker-start none\` says they carry nothing, and \`--breaker-start untrusted_input,exfiltration\` is right when a program drives the terminal. Environment variables are never counted, so keep secrets out of them.
+- File labels need BPF LSM. Without it \`vouch run\` refuses to start, or runs with the count off under \`--kernel-optional\`.
+- The report's \`kernel.breaker\` gives \`state\`, \`start\` and \`trips\`.
+
+Try it in your browser at [vouch-protocol.org/demos/trifecta/](/demos/trifecta/).
 
 The full guide is [docs/fenced-run.md](https://github.com/vouch-protocol/vouch/blob/main/docs/fenced-run.md).
 `,
@@ -9737,6 +9760,7 @@ Exit code 125 means the policy was refused, or the fence can't be enforced on th
 - \`--grant <FILE>\` have the kernel enforce a signed grant's \`kernelScope\` (needs \`--grant-issuer\`)
 - \`--grant-issuer <DID>\` the DID that must have issued the root grant; \`--grant-any-issuer\` accepts any issuer
 - \`--audit <FILE>\` write each kernel allow and deny decision as a JSON line
+- \`--breaker-start <LABELS>\` with a labeled grant, what the agent's input and output already carry: a comma list of \`private_data\`, \`untrusted_input\` and \`exfiltration\`, or \`none\`
 - \`--kernel-optional\`, \`--allow-privileged-agent\`, \`--grant-offline\` run with a grant even where the kernel cannot enforce all of it, as root, or without a revocation check; the report says so
 
 ## Attribution
@@ -9822,7 +9846,7 @@ Four AI assistants already know Vouch Protocol. They share one knowledge base, s
 
 - **Claude skill**: for Claude Code. It reads your repo, edits files and runs commands, so it suits hands-on integration work.
 - **OpenAI custom GPT**: a configuration you paste into ChatGPT's GPT builder.
-- **Gemini Gem**: a configuration for Google Gemini, handy next to Docs, Sheets and Gmail.
+- **Gemini Gem**: a ready-made Gem for Google Gemini, handy next to Docs, Sheets and Gmail. You can also build your own.
 - **The Vouch Protocol AI Assistant**: the chat helper on this website. It signs real credentials as it works, and you can run your own copy.
 
 ## Installing the Claude skill {#claude-skill-install}
@@ -9944,20 +9968,24 @@ Build your own custom GPT from the configuration in \`openai-gpt/\` in the repo.
 
 A custom GPT belongs to one OpenAI account, and it can't be forked. With the source in the repo, your team builds a copy it owns, can check, and can update.
 
+Want a ready-made GPT? [Ask for one](https://github.com/vouch-protocol/vouch/discussions/new?category=ideas&title=Shared%20Vouch%20Protocol%20GPT&body=I%20would%20like%20a%20ready-made%20Vouch%20Protocol%20GPT%20that%20I%20can%20open%20in%20ChatGPT.%0A%0AWhat%20I%20want%20to%20use%20it%20for%3A%20).
+
 ### Updating
 
 When Vouch Protocol changes an SDK or ships a new cryptosuite, pull the latest \`openai-gpt/\` from the repo. In the GPT editor, replace the knowledge files (the builder matches them by filename), and bump the version note in the Instructions.
 
 ## Creating the Gemini Gem {#gemini-gem-create}
 
-### Build steps
+### Open the shared Gem
 
-You need Gemini Advanced or Google AI Pro for all ten knowledge files. The free tier takes fewer files.
+Open the [Vouch Protocol Helper in Gemini](https://gemini.google.com/gem/1uzc1aCAhxcRN9TCjPnQbw8WYPGPO4XSI?usp=sharing) and ask your question. There's nothing to build.
+
+### Build your own
 
 1. Open https://gemini.google.com/gems/create.
 2. Click New Gem.
 3. Paste \`gemini-gem/name.txt\`, \`description.txt\`, and \`instructions.md\`.
-4. Upload all files in \`gemini-gem/knowledge/\`.
+4. Upload \`gemini-gem/knowledge/vouch-knowledge.md\`. It is one file with a section for every topic.
 5. Add the prompts from \`examples.md\` as the Gem's Examples.
 6. Click Preview and run a test prompt.
 7. Save & share (Private / Anyone with the link / Workspace org).
@@ -9971,7 +9999,7 @@ Gems live inside Gemini, so they can use Google Workspace tools. The Vouch Proto
 
 ### Free tier vs Advanced
 
-On the free tier, upload four files: \`overview.md\`, \`quickstart.md\`, \`credential-format.md\` and \`troubleshooting.md\`. Gemini Advanced and Workspace plans take all ten files and longer conversations.
+On the free tier, Gems take less knowledge. If the file is too large, keep the overview, quickstart, credential format and troubleshooting sections. Gemini Advanced and Workspace plans take the full file.
 
 ### Sharing inside your Workspace org
 
@@ -10211,8 +10239,9 @@ When a pull request of yours is merged on the [repository](https://github.com/vo
 
 ## The credential
 
-- It's signed with the \`eddsa-jcs-2022\` cryptosuite, the same default format every Vouch Protocol SDK produces.
-- It's issued by \`did:web:vouch-protocol.com:contributors\`, which links back to the project's root identity \`did:web:vouch-protocol.com\`.
+- It carries two signatures, \`eddsa-jcs-2022\` (Ed25519) and \`mldsa44-jcs-2024\` (ML-DSA-44), the same default format every Vouch Protocol SDK produces.
+- It's issued by \`did:web:vouch-protocol.org:contributors\`, which links back to the project's root identity \`did:web:vouch-protocol.org\`.
+- Badges issued before the move to .org name the project's earlier identity, \`did:web:vouch-protocol.com:contributors\` under the root \`did:web:vouch-protocol.com\`. It's the same issuer with the same keys, and those badges keep verifying. A verifier checks each badge against the DID it names, so a signature made as one name never passes as the other.
 - It names the author of the merged commits. So credit stays with the right person, even when a maintainer passes on a contribution for someone else.
 
 ## Verify it
@@ -10222,18 +10251,25 @@ It's a normal Vouch Protocol credential, so anyone can check it with the SDK or 
 \`\`\`python
 import vouch
 
-# The issuer's key comes from the contributor DID document.
-is_valid, passport = vouch.verify(credential)
+# Trust the project root under both of its names.
+is_valid, passport = vouch.verify(
+    credential,
+    trusted_root=["vouch-protocol.org", "vouch-protocol.com"],
+)
 print(is_valid, passport.sub if is_valid else None)
 \`\`\`
 
-Badges issued after the project root's grants are re-minted carry a chain back to the root. They verify with \`vouch.verify(credential, trusted_root=["vouch-protocol.com"])\`. Until then, badges are issued without the chain, and verify against the contributor issuer's DID, as above.
+The badge carries a chain back to the root, so it checks out against either name of the root and nowhere else. It carries two signatures, Ed25519 and ML-DSA-44, and so does the root's grant inside it, and both are checked. An older badge that names vouch-protocol.com carries the Ed25519 signature alone, so check that one with \`require_post_quantum=False\` added.
 
 Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can't be used twice. Long-lived ones, such as badges, are meant to be shown many times. The contributor credential is long-lived, so it verifies every time it's shown.
 
 ## Getting started
 
 New to the project? Pick up a [good first issue](https://github.com/vouch-protocol/vouch/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22). The badge is offered, never required.
+
+## Bugs, ideas and feedback
+
+The badge is for merged pull requests. You can also help without writing code. [Report a bug](https://github.com/vouch-protocol/vouch/issues/new?template=bug_report.yml), [request a feature](https://github.com/vouch-protocol/vouch/issues/new?template=feature_request.yml), [share feedback](https://github.com/vouch-protocol/vouch/discussions/new?category=general) or [ask a question](https://github.com/vouch-protocol/vouch/discussions/new?category=q-a). Report a security problem [privately](https://github.com/vouch-protocol/vouch/security/advisories/new), never in a public issue.
 `,
       },
     ],

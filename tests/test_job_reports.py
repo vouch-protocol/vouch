@@ -184,6 +184,20 @@ def _wait(guard: Guard) -> None:
         reporter.wait()
 
 
+def _paused_when_told(job: Any, *dids: str) -> List[str]:
+    """The paused agents, once the vitals service has taken the guards'
+    reports. A guard sends its reports in the background and keeps a report
+    that got no answer in time for its next one, while the vitals service
+    still writes it to disk and pauses: on a busy machine the pause comes
+    after the guard gave up waiting. So wait for the pause itself."""
+    want = sorted(dids)
+    for _ in range(300):
+        if job.paused() == want:
+            break
+        time.sleep(0.1)
+    return job.paused()
+
+
 # ---------------------------------------------------------------------------
 # Design test 5: real tries pause that helper only; false reports do nothing
 # ---------------------------------------------------------------------------
@@ -204,7 +218,7 @@ def test_three_real_off_card_tries_from_a_named_guard_pause_that_helper_alone(jo
         _wait(guards[n % 2])
         if n < 2:
             assert job.paused() == []
-    assert job.paused() == [drifter.did]
+    assert _paused_when_told(job, drifter.did) == [drifter.did]
     (held,) = job.counter.pauses.active()
     assert held["by"] == "rule" and len(held["why"]["tries"]) == 3
     decision = job.call(guards[0], drifter, "run_tests", {})
@@ -326,7 +340,7 @@ def test_a_guard_whose_report_cannot_be_sent_still_answers_at_once(job, monkeypa
     for _ in range(2):
         job.call(guard, drifter, "read_file", OFF_CARD)
     _wait(guard)
-    assert job.paused() == [drifter.did]
+    assert _paused_when_told(job, drifter.did) == [drifter.did]
 
 
 # ---------------------------------------------------------------------------
@@ -419,7 +433,7 @@ def test_no_part_of_a_secret_argument_is_kept_or_said(job, tmp_path, caplog):
         arguments = {"path": f"/srv/patients/{secret}-{n}.txt"}
         assert job.call(guard, drifter, "read_file", arguments).code == "job_outside"
         _wait(guard)
-    assert job.paused() == [drifter.did]
+    assert _paused_when_told(job, drifter.did) == [drifter.did]
     said.append(json.dumps(job.store().inbox_as(job.owner, job.card)))
     said.append(json.dumps(kept.active()))
     said.append((tmp_path / "pauses.jsonl").read_text())

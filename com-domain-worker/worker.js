@@ -9,7 +9,10 @@
  *      credentials and resolver configuration, so they keep answering on .com
  *      with an ordinary response. They are fetched from the site and returned
  *      as they are. A JSON-LD context or vocabulary is named without a file
- *      extension and is answered from its .jsonld file on the site.
+ *      extension and is answered from its .jsonld file on the site. A did:web
+ *      document is answered from the .com copy the site keeps under
+ *      /.well-known/com/, because the site's own did.json files now name
+ *      did:web:vouch-protocol.org.
  *   2. Pages. Everything else gets a permanent redirect to the same path on
  *      the site.
  *
@@ -49,6 +52,11 @@ const OTHER_WORKER_PREFIXES = ['/v/', '/api/', '/.well-known/c2pa-'];
 const JSONLD_PREFIXES = ['/contexts/', '/ns/'];
 const JSONLD_TYPE = 'application/ld+json';
 
+// did:web:vouch-protocol.com and its sub-DIDs. The site serves the .org
+// identity at /.well-known/did.json and /<name>/did.json, and keeps the .com
+// documents (same keys, ids on .com) under this folder.
+const COM_DID_FOLDER = '/.well-known/com';
+
 // Response headers carried over from the site for an identifier URL.
 const PASSED_HEADERS = ['content-type', 'cache-control', 'etag', 'last-modified', 'access-control-allow-origin'];
 
@@ -82,6 +90,16 @@ export function jsonldSource(pathname) {
     return `${pathname}.jsonld`;
 }
 
+/**
+ * The site file that holds the .com DID document for a did.json path, or null
+ * when the path is not a DID document.
+ */
+export function comDidSource(pathname) {
+    if (!pathname.endsWith('/did.json')) return null;
+    if (pathname === '/.well-known/did.json') return `${COM_DID_FOLDER}/did.json`;
+    return COM_DID_FOLDER + pathname;
+}
+
 function text(status, body, extra = {}) {
     return new Response(body, {
         status,
@@ -113,9 +131,19 @@ async function serveIdentifier(origin, pathname, method, fetchImpl) {
         return text(405, 'Method not allowed\n', { allow: 'GET, HEAD' });
     }
     const jsonld = jsonldSource(pathname);
+    const comDid = comDidSource(pathname);
+    // A DID document is read from the .com copy first. When the site has no
+    // such copy (it answers 404), the same path is read as before, so this
+    // Worker can go live before or after the site starts keeping the copies.
+    // Should that fallback ever hand back a .org document, its id names .org
+    // and every resolver refuses it for the .com DID.
+    const sources = comDid ? [comDid, pathname] : [jsonld || pathname];
     let response;
     try {
-        response = await fetchFromSite(origin, jsonld || pathname, method, fetchImpl);
+        for (const source of sources) {
+            response = await fetchFromSite(origin, source, method, fetchImpl);
+            if (response === null || (response.status !== 404 && response.status !== 410)) break;
+        }
     } catch (error) {
         return text(502, 'The site could not be reached\n');
     }

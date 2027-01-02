@@ -1067,6 +1067,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Use it with --grant and --allow-unfenced on a kernel without Landlock. Without the "
             "BPF security programs, nothing then keeps the agent out of your other processes."
         ),
+        "--breaker-start LABELS": (
+            "Use it with a grant whose entries carry breaker labels, when vouch run counts the "
+            "agent's input and output wrongly. Pass none when a pipe carries nothing that "
+            "matters, or untrusted_input,exfiltration when a program drives the terminal."
+        ),
         "--ebpf-helper CMD": (
             "Use it when the vouch-ebpf helper is not on your PATH, or you want to try a build of"
             " it from another folder. It can also come from VOUCH_EBPF_HELPER."

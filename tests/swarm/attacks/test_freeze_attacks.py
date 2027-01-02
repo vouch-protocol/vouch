@@ -30,6 +30,20 @@ from test_session_key_attacks import (  # noqa: E402
 )
 
 
+@pytest.fixture(autouse=True)
+def _no_wait_on_the_disk(monkeypatch: Any) -> None:
+    """The vitals service flushes each freeze line, head and anchor to disk
+    (fsync) before it answers. These tests check what the log holds and what
+    a restart in the same process makes of it, which reads the same bytes
+    with or without the flush. On a test machine busy with other work, one
+    flush can take seconds, and a few of them outlast the test's 5 second
+    wait for the answer. So during these tests every Python disk flush
+    (os.fsync) in this process, the test's and the served vitals service's
+    alike, does nothing; the Rust core's own flushes still run.
+    test_signed_log checks that each part is flushed, in order."""
+    monkeypatch.setattr(os, "fsync", lambda fd: None)
+
+
 def _anchor(path: str) -> str:
     """The job counter's folder for a freeze log at ``path``: the vitals
     service keeps a signed copy of the log's head there."""
@@ -208,7 +222,9 @@ def test_only_the_owners_own_word_for_this_agent_and_this_vitals_lifts_it():
             status, reply = _unfreeze(w.url, w, word)
             assert status in (400, 403) and reply["ok"] is False, (name, status, reply)
             assert w.coordinator.job_frozen(w.lead.did), name
-        assert _unfreeze(w.url, w, good) == (200, {"ok": True, "unfrozen": True})
+        status, reply = _unfreeze(w.url, w, good)
+        said = reply["answer"]["credentialSubject"]
+        assert status == 200 and (said["answer"], said["lifted"]) == ("unfrozen", True)
         assert not w.coordinator.job_frozen(w.lead.did)
         assert _lead_pass(w) is not None
 

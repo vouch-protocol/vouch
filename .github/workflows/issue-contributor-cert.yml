@@ -66,17 +66,17 @@ jobs:
       - name: Mint credential
         env:
           VOUCH_KEY: ${{ secrets.VOUCH_PRIVATE_KEY }}
-          VOUCH_DID: ${{ secrets.VOUCH_DID }}
+          VOUCH_CONTRIBUTOR_MLDSA_SECRET: ${{ secrets.VOUCH_CONTRIBUTOR_MLDSA_SECRET }}
           LOGIN: ${{ inputs.login }}
           PR: ${{ inputs.pr }}
           REPO: ${{ github.repository }}
         run: |
-          if [ -z "$VOUCH_KEY" ] || [ -z "$VOUCH_DID" ]; then
-            echo "::error::Issuer key not configured (VOUCH_KEY from the VOUCH_PRIVATE_KEY secret, and VOUCH_DID)."
+          if [ -z "$VOUCH_KEY" ]; then
+            echo "::error::Issuer key not configured (VOUCH_KEY from the VOUCH_PRIVATE_KEY secret)."
             exit 1
           fi
-          # The badge is signed under the root's grant, so it verifies back
-          # to did:web:vouch-protocol.com.
+          # The badge is signed under the root's grant, as the issuer the
+          # grant names, so it verifies back to the root.
           python scripts/mint_contributor_credential.py \
             --subject "$LOGIN" \
             --pr-url "https://github.com/${REPO}/pull/${PR}" \
@@ -88,9 +88,10 @@ jobs:
       - name: Verify the badge back to the root
         run: |
           # Offline, against the DID documents in this commit, with
-          # did:web:vouch-protocol.com as the only trusted starting point.
+          # the root (did:web:vouch-protocol.org, or did:web:vouch-protocol.com
+          # for its earlier grants) as the only trusted starting point.
           if ! python scripts/verify_root_chain.py --badge credential.json; then
-            echo "::error::The minted badge does not verify back to the root. Check that the VOUCH_PRIVATE_KEY secret (passed as VOUCH_KEY) and VOUCH_DID hold the contributor issuer key and that contributors/delegation.json names it."
+            echo "::error::The minted badge does not verify back to the root. Check that the VOUCH_PRIVATE_KEY secret (passed as VOUCH_KEY) holds the contributor issuer key that contributors/delegation.json names."
             exit 1
           fi
 

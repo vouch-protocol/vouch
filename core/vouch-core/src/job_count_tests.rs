@@ -616,3 +616,101 @@ fn a_count_request_carries_a_session_proof_of_two() {
         assert!(make(proof).is_err());
     }
 }
+
+fn freeze_body() -> Value {
+    json!({"did": "did:key:z6Mkagent", "nonce": NONCE})
+}
+
+fn unfreeze_body() -> Value {
+    json!({"did": "did:key:z6Mkagent", "card": {"id": "urn:uuid:card"},
+           "word": {"id": "urn:uuid:word", "proof": {"proofValue": "z4"}}})
+}
+
+#[test]
+fn a_freeze_answer_is_good_for_one_read_of_one_agent() {
+    let v = who(7);
+    let said = json!({"did": "did:key:z6Mkagent", "frozen": true,
+                      "proofKind": "two_sessions_follow_one", "proofDigest": "sha256:ab"});
+    let a = signed(&v, "freeze", &freeze_body(), said.clone(), NOW).unwrap();
+    assert_eq!(
+        check_as(&a, &v.did, "freeze", &freeze_body(), STORE, NOW).unwrap(),
+        said
+    );
+    assert_eq!(a["credentialSubject"]["nonce"], NONCE);
+    // Another read (another nonce) cannot take it: an old "not frozen" is no answer now.
+    let mut again = freeze_body();
+    again["nonce"] = json!("9Ld6nMnFzTpTqYz8uY1yLJ");
+    assert!(check_as(&a, &v.did, "freeze", &again, STORE, NOW).is_err());
+    // Nor a read of another agent, nor an answer of another kind.
+    let mut other = freeze_body();
+    other["did"] = json!("did:key:z6Mkother");
+    assert!(check_as(&a, &v.did, "freeze", &other, STORE, NOW).is_err());
+    assert!(check_as(&a, &v.did, "unfreeze", &freeze_body(), STORE, NOW).is_err());
+    // An answer about another agent than the one read is never signed.
+    let wrong = json!({"did": "did:key:z6Mkother", "frozen": false});
+    assert!(signed(&v, "freeze", &freeze_body(), wrong, NOW).is_err());
+    // A read with no nonce, or more than {did, nonce}, is no freeze read.
+    let bare = json!({"did": "did:key:z6Mkagent"});
+    assert!(signed(
+        &v,
+        "freeze",
+        &bare,
+        json!({"did": "did:key:z6Mkagent", "frozen": false}),
+        NOW
+    )
+    .is_err());
+    let mut more = freeze_body();
+    more["extra"] = json!(1);
+    assert!(signed(
+        &v,
+        "freeze",
+        &more,
+        json!({"did": "did:key:z6Mkagent", "frozen": false}),
+        NOW
+    )
+    .is_err());
+    // A changed "frozen" does not verify.
+    let mut changed = a.clone();
+    changed["credentialSubject"]["frozen"] = json!(false);
+    assert!(check_as(&changed, &v.did, "freeze", &freeze_body(), STORE, NOW).is_err());
+}
+
+#[test]
+fn an_unfreeze_answer_is_good_for_that_word_alone() {
+    let v = who(7);
+    let a = signed(
+        &v,
+        "unfreeze",
+        &unfreeze_body(),
+        json!({"answer": "unfrozen", "lifted": true}),
+        NOW,
+    )
+    .unwrap();
+    assert_eq!(
+        check_as(&a, &v.did, "unfreeze", &unfreeze_body(), STORE, NOW).unwrap(),
+        json!({"answer": "unfrozen", "lifted": true})
+    );
+    let mut other_word = unfreeze_body();
+    other_word["word"]["id"] = json!("urn:uuid:other");
+    assert!(check_as(&a, &v.did, "unfreeze", &other_word, STORE, NOW).is_err());
+    assert!(check_as(&a, &v.did, "stop", &unfreeze_body(), STORE, NOW).is_err());
+    assert!(signed(
+        &v,
+        "unfreeze",
+        &unfreeze_body(),
+        json!({"answer": "stopped", "lifted": true}),
+        NOW
+    )
+    .is_err());
+    assert!(signed(
+        &v,
+        "unfreeze",
+        &unfreeze_body(),
+        json!({"answer": "unfrozen"}),
+        NOW
+    )
+    .is_err());
+    let mut changed = a.clone();
+    changed["credentialSubject"]["lifted"] = json!(false);
+    assert!(check_as(&changed, &v.did, "unfreeze", &unfreeze_body(), STORE, NOW).is_err());
+}

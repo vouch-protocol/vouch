@@ -61,6 +61,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from vouch import _forksafe
+from vouch._durable import fsync_dir, make_folders
 
 logger = logging.getLogger(__name__)
 
@@ -630,17 +631,23 @@ class LineageRegistry:
         if self._path is None or not entries:
             return None
         text = "".join(json.dumps(e, separators=(",", ":"), sort_keys=True) + "\n" for e in entries)
+        made = not os.path.exists(self._path)
         fd = os.open(self._path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         handed = False
         try:
             os.write(fd, text.encode("utf-8"))
-            if sync:
+            if sync or made:
                 os.fsync(fd)
-            else:
+            if not sync:
                 handed = True
         finally:
             if not handed:
                 os.close(fd)
+        if made:
+            # A new journal's name is on disk only once its folder is flushed:
+            # a power cut could otherwise take the whole file, and every
+            # freeze in it, away.
+            fsync_dir(os.path.dirname(self._path))
         if self._compacting is not None:
             self._compacting.append(text)
         self._journal_lines += len(entries)
@@ -704,7 +711,7 @@ class LineageRegistry:
                     os.close(fd)
                     fd = -1
                     os.replace(temp, self._path)
-                    _fsync_dir(self._path)
+                    fsync_dir(os.path.dirname(self._path))
                     self._journal_lines = count + sum(t.count("\n") for t in appended)
                     self._compacting = None
             finally:
@@ -1094,19 +1101,6 @@ class LineageRegistry:
             return len(keys)
 
 
-def _fsync_dir(path: str) -> None:
-    try:
-        dir_fd = os.open(os.path.dirname(path) or ".", os.O_RDONLY)
-    except OSError:
-        return
-    try:
-        os.fsync(dir_fd)
-    except OSError:
-        pass
-    finally:
-        os.close(dir_fd)
-
-
 def _checked_link(
     link: Any,
     did: str,
@@ -1209,7 +1203,7 @@ class AgentLineageStore:
         self.did = did
         self._process = _forksafe.process_mark()
         self.directory = directory or default_lineage_dir()
-        os.makedirs(self.directory, mode=0o700, exist_ok=True)
+        make_folders(os.path.abspath(self.directory))
         name = hashlib.sha256(did.encode("utf-8")).hexdigest()[:32]
         self.path = os.path.join(self.directory, name + ".json")
         self._lock_fd = os.open(self.path + ".lock", os.O_RDWR | os.O_CREAT, 0o600)
@@ -1281,6 +1275,7 @@ class AgentLineageStore:
         finally:
             os.close(fd)
         os.replace(temp, self.path)
+        fsync_dir(os.path.dirname(self.path))
         self.data["exists"] = True
 
     @property

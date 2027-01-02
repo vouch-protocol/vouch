@@ -113,6 +113,8 @@ from typing import (
 )
 
 from vouch import _steady_math
+from vouch._durable import fsync_dir as _fsync_dir
+from vouch._durable import make_folders
 from vouch._extras import require as _require
 
 _require("vitals", "the vitals service server", "fastapi", "starlette")
@@ -1149,7 +1151,9 @@ def create_vitals_app(
     async def job_freeze(did: str, request: Request) -> JSONResponse:
         # Whether an agent's job passes are frozen, and the digest of what
         # froze it: the owner's unfreeze word names that digest. A counter
-        # route: it needs the count token.
+        # route: it needs the count token. The answer is signed for this one
+        # read (``?nonce=``), as every other answer to the owner is, so an
+        # old "not frozen" cannot be sent again.
         from vouch.heartbeat.job_freezes import proof_digest
 
         if counter is None:
@@ -1157,18 +1161,30 @@ def create_vitals_app(
         refused = _no_count_token(request)
         if refused is not None:
             return refused
+        nonce = request.query_params.get("nonce")
+        if (
+            not isinstance(did, str)
+            or not did.startswith("did:")
+            or len(did) > 512
+            or not isinstance(nonce, str)
+            or not 16 <= len(nonce) <= 64
+            or not nonce.isascii()
+            or not nonce.isalnum()
+        ):
+            return _refused("not_a_freeze_read")
 
-        def _said() -> Dict[str, Any]:
+        def _said() -> Tuple[int, Dict[str, Any]]:
             # In a worker thread: the freeze list waits while a freeze is
             # being written to disk, and the event loop must not.
             frozen = any(one.job_frozen(did) for one in _frozen_at())
             proof = _freeze_proof(did)
             said: Dict[str, Any] = {"did": did, "frozen": frozen}
             if proof is not None:
-                said.update(kind=proof.get("kind"), proofDigest=proof_digest(proof))
-            return said
+                said.update(proofKind=proof.get("kind"), proofDigest=proof_digest(proof))
+            return counter._signed("freeze", {"did": did, "nonce": nonce}, said, None)
 
-        return JSONResponse(await run_in_threadpool(_said))
+        status, reply = await run_in_threadpool(_said)
+        return JSONResponse(reply, status_code=status)
 
     @app.post("/job-unfreeze")
     async def job_unfreeze(request: Request) -> JSONResponse:
@@ -1247,7 +1263,10 @@ def create_vitals_app(
             return _refused("freeze_changed", 409)
         except OSError:
             return _refused("unfreeze_not_saved", 503)
-        return JSONResponse({"ok": True, "unfrozen": lifted})
+        status, reply = await run_in_threadpool(
+            counter._signed, "unfreeze", body, {"answer": "unfrozen", "lifted": lifted}, None
+        )
+        return JSONResponse(reply, status_code=status)
 
     async def _revoke_allowed(
         request: Request, disabled: str = "revocation_not_enabled"
@@ -1563,19 +1582,6 @@ REVOCATION_FILE_NAME = "revocations.json"
 # Chain heads, freezes with their proofs, and authority records: a journal,
 # fsynced before the vitals service answers.
 LINEAGE_FILE_NAME = "lineage.jsonl"
-
-
-def _fsync_dir(path: str) -> None:
-    try:
-        fd = os.open(path, os.O_RDONLY)
-    except OSError:
-        return
-    try:
-        os.fsync(fd)
-    except OSError:
-        pass
-    finally:
-        os.close(fd)
 
 
 class RevocationNotSaved(Exception):
@@ -1974,7 +1980,9 @@ def _revocation_registry(data_dir: str) -> Tuple[RevocationRegistry, str]:
     The folder is checked and held for this process first: a second vitals
     service on the same folder is refused before it writes anything there."""
     try:
-        os.makedirs(data_dir, mode=0o700, exist_ok=True)
+        # Each new folder flushed in the one above, so a power cut cannot
+        # take the folder, and the revocations in it, away.
+        make_folders(os.path.abspath(data_dir))
     except OSError as e:
         raise VitalsSetupError(f"cannot use the data directory {data_dir}: {_short(e)}") from None
     if not os.path.isdir(data_dir):

@@ -87,7 +87,7 @@ that code too, when it stops such a call before it is sent.
 | `job_no_card` | The call names a job, and no job card is in its chain. |
 | `job_card_misplaced` | A job card sits somewhere other than the first grant of the chain. |
 | `job_wrong_store` | The server counts the job in another place than the one the card names. |
-| `job_store_unavailable` | The job's counter could not be read or written. |
+| `job_store_unavailable` | The job's counter could not be read or written, or gave no answer in time. |
 | `job_stopped` | The owner stopped the job. |
 | `job_already_used` | This signed call was counted once already. |
 | `job_pass_missing` | The call came with no job pass from the card's vitals service, or with a pass that is not for this card. |
@@ -694,6 +694,20 @@ Check that:
 - Network policy blocking: check connectivity with `curl http://localhost:8877/health`
 - TLS handshake at the network boundary: if the sidecar is over the network,
   make sure its TLS certificate is valid
+
+### `vouch run` says the two-of-three breaker refused a step
+
+The agent saw "operation not permitted". Its grant labels what it may reach,
+and that step would have given it all three of `private_data`,
+`untrusted_input` and `exfiltration` in one run.
+
+- The message names the label the step would have added and what the agent
+  already held. The audit file (`--audit`) lists every refusal.
+- Drop that label from the grant entry the agent needed, if it is wrong, or
+  split the job into two runs that each need only two of the three.
+- If the count started too high, check the start line: a pipe or socket on
+  the agent's input or output counts. Pass `--breaker-start none` when they
+  carry nothing that matters.
 
 ### `vouch run` stops with exit code 125
 

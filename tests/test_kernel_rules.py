@@ -38,7 +38,7 @@ def _vectors():
 
 @pytest.mark.parametrize("case", _vectors()["compile"], ids=lambda c: c["name"])
 def test_vectors_compile(case):
-    rule_set = compile_scope(case["scope"])
+    rule_set = compile_scope(case["scope"], chain_breaker=case.get("chainBreaker", False))
     assert rule_set == case["ruleSet"]
     assert canonicalize(rule_set).decode("utf-8") == case["canonical"]
     assert rule_set_digest(rule_set) == case["digest"]
@@ -47,7 +47,7 @@ def test_vectors_compile(case):
 @pytest.mark.parametrize("case", _vectors()["refuse"], ids=lambda c: c["name"])
 def test_vectors_refuse(case):
     with pytest.raises(KernelRuleError):
-        compile_scope(case["scope"])
+        compile_scope(case["scope"], chain_breaker=case.get("chainBreaker", False))
 
 
 @pytest.mark.parametrize("case", _vectors()["narrower"], ids=lambda c: c["name"])
@@ -152,6 +152,64 @@ def test_child_cannot_add_a_ping():
     child = compile_scope([{"kind": "icmp", "host": "10.0.0.5"}])
     assert "ping" in check_narrower(child, parent)
     assert check_narrower(child, compile_scope([{"kind": "icmp", "host": "10.0.0.5"}])) is None
+
+
+# ---------------------------------------------------------------------------
+# Breaker labels
+# ---------------------------------------------------------------------------
+
+
+def test_labels_off_leave_every_old_digest_alone():
+    """A scope without labels, or with only empty lists, compiles exactly as
+    before labels existed."""
+    plain = [{"kind": "file", "path": "/srv", "ops": ["read"]}]
+    empty = [{"kind": "file", "path": "/srv", "ops": ["read"], "labels": []}]
+    assert compile_scope(plain) == compile_scope(empty)
+    assert "labels" not in compile_scope(plain)["rules"][0]
+
+
+def test_network_entries_default_to_exfiltration_and_untrusted_input():
+    rule_set = compile_scope(
+        [
+            {"kind": "file", "path": "/srv/secret", "ops": ["read"], "labels": ["private_data"]},
+            {"kind": "connect", "host": "api.example.com", "port": 443},
+            {"kind": "icmp", "host": "10.0.0.1"},
+        ]
+    )
+    by_kind = {r["kind"]: r for r in rule_set["rules"]}
+    assert by_kind["connect"]["labels"] == ["exfiltration", "untrusted_input"]
+    assert by_kind["icmp"]["labels"] == ["exfiltration", "untrusted_input"]
+    assert by_kind["file"]["labels"] == ["private_data"]
+
+
+def test_only_an_address_may_lower_network_labels():
+    compile_scope(
+        [{"kind": "connect", "host": "10.0.0.5", "port": 5432, "labels": ["private_data"]}]
+    )
+    with pytest.raises(KernelRuleError, match="must include"):
+        compile_scope(
+            [
+                {
+                    "kind": "connect",
+                    "host": "db.example.com",
+                    "port": 5432,
+                    "labels": ["private_data"],
+                }
+            ]
+        )
+
+
+def test_tree_file_labels():
+    from vouch.tools.kernel_rules import tree_file_labels
+
+    sets = [
+        compile_scope([{"kind": "file", "path": "/srv", "ops": ["read"], "labels": []}]),
+        compile_scope(
+            [{"kind": "file", "path": "/srv/secret", "ops": ["read"], "labels": ["private_data"]}]
+        ),
+    ]
+    assert tree_file_labels(sets, "/srv/secret/key") == ["private_data"]
+    assert tree_file_labels(sets, "/srv/other") == []
 
 
 # A host name that the network stack would read as an IPv4 address.
@@ -277,3 +335,20 @@ def test_address_rule_edges_match_the_rust_core(host, want):
     from vouch.tools.kernel_rules import _is_inet_aton_address
 
     assert _is_inet_aton_address(host) is want
+
+
+def test_chain_breaker_on_matches_the_core():
+    """The Rust core's kernelChainBreaker gives the same chain flag as
+    chain_breaker_on, over every vector scope and chains of them."""
+    from vouch import _corecall
+    from vouch.tools.kernel_rules import chain_breaker_on
+
+    scopes = [c["scope"] for c in _vectors()["compile"] + _vectors()["refuse"]]
+    grants = [{"credentialSubject": {"intent": {"kernelScope": s}}} for s in scopes]
+    chains = [[g] for g in grants] + [grants[:3], grants[-3:], grants, [], [{"not": "a grant"}]]
+    rnd = random.Random(7)
+    chains += [rnd.sample(grants, 3) for _ in range(50)]
+    for chain in chains:
+        texts = [json.dumps(g) for g in chain]
+        core = _corecall.call_secret("tool_rules", {"fn": "kernelChainBreaker", "grants": texts})
+        assert core["chainBreaker"] is chain_breaker_on(chain), chain

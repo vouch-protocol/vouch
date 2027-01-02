@@ -13,23 +13,31 @@ import (
 	"github.com/cilium/ebpf"
 )
 
+type enforcerBreakerSlot struct {
+	_     structs.HostLayout
+	Bits  uint64
+	Trips uint64
+}
+
 type enforcerEvent struct {
-	_      structs.HostLayout
-	BootNs uint64
-	Cgroup uint64
-	Pid    uint32
-	Tid    uint32
-	Hook   uint32
-	Denied uint32
-	Reason uint32
-	Ops    uint32
-	Rule   uint32
-	Port   uint16
-	Family uint16
-	Extra  [2]uint32
-	Addr   [16]uint8
-	Comm   [16]int8
-	Path   [248]int8
+	_       structs.HostLayout
+	BootNs  uint64
+	Cgroup  uint64
+	Pid     uint32
+	Tid     uint32
+	Hook    uint32
+	Denied  uint32
+	Reason  uint32
+	Ops     uint32
+	Rule    uint32
+	Port    uint16
+	Family  uint16
+	Extra   [2]uint32
+	Breaker uint32
+	Spare   uint32
+	Addr    [16]uint8
+	Comm    [16]int8
+	Path    [248]int8
 }
 
 type enforcerGrantKey struct {
@@ -143,6 +151,7 @@ type enforcerProgramSpecs struct {
 	VouchFileIoctl         *ebpf.ProgramSpec `ebpf:"vouch_file_ioctl"`
 	VouchFileIoctlCompat   *ebpf.ProgramSpec `ebpf:"vouch_file_ioctl_compat"`
 	VouchFileOpen          *ebpf.ProgramSpec `ebpf:"vouch_file_open"`
+	VouchIngress           *ebpf.ProgramSpec `ebpf:"vouch_ingress"`
 	VouchInodeCreate       *ebpf.ProgramSpec `ebpf:"vouch_inode_create"`
 	VouchInodeFileSetattr  *ebpf.ProgramSpec `ebpf:"vouch_inode_file_setattr"`
 	VouchInodeRemoveAcl    *ebpf.ProgramSpec `ebpf:"vouch_inode_remove_acl"`
@@ -192,6 +201,7 @@ type enforcerProgramSpecs struct {
 	VouchTaskPrlimit       *ebpf.ProgramSpec `ebpf:"vouch_task_prlimit"`
 	VouchTaskSetioprio     *ebpf.ProgramSpec `ebpf:"vouch_task_setioprio"`
 	VouchTaskSetnice       *ebpf.ProgramSpec `ebpf:"vouch_task_setnice"`
+	VouchTaskSetrlimit     *ebpf.ProgramSpec `ebpf:"vouch_task_setrlimit"`
 	VouchTaskSetscheduler  *ebpf.ProgramSpec `ebpf:"vouch_task_setscheduler"`
 	VouchUsernsCreate      *ebpf.ProgramSpec `ebpf:"vouch_userns_create"`
 	VouchUtimesEnter       *ebpf.ProgramSpec `ebpf:"vouch_utimes_enter"`
@@ -202,6 +212,7 @@ type enforcerProgramSpecs struct {
 //
 // It can be passed ebpf.CollectionSpec.Assign.
 type enforcerMapSpecs struct {
+	Breakers     *ebpf.MapSpec `ebpf:"breakers"`
 	Denials      *ebpf.MapSpec `ebpf:"denials"`
 	Events       *ebpf.MapSpec `ebpf:"events"`
 	FileRules    *ebpf.MapSpec `ebpf:"file_rules"`
@@ -240,6 +251,7 @@ func (o *enforcerObjects) Close() error {
 //
 // It can be passed to loadEnforcerObjects or ebpf.CollectionSpec.LoadAndAssign.
 type enforcerMaps struct {
+	Breakers     *ebpf.Map `ebpf:"breakers"`
 	Denials      *ebpf.Map `ebpf:"denials"`
 	Events       *ebpf.Map `ebpf:"events"`
 	FileRules    *ebpf.Map `ebpf:"file_rules"`
@@ -253,6 +265,7 @@ type enforcerMaps struct {
 
 func (m *enforcerMaps) Close() error {
 	return _EnforcerClose(
+		m.Breakers,
 		m.Denials,
 		m.Events,
 		m.FileRules,
@@ -283,6 +296,7 @@ type enforcerPrograms struct {
 	VouchFileIoctl         *ebpf.Program `ebpf:"vouch_file_ioctl"`
 	VouchFileIoctlCompat   *ebpf.Program `ebpf:"vouch_file_ioctl_compat"`
 	VouchFileOpen          *ebpf.Program `ebpf:"vouch_file_open"`
+	VouchIngress           *ebpf.Program `ebpf:"vouch_ingress"`
 	VouchInodeCreate       *ebpf.Program `ebpf:"vouch_inode_create"`
 	VouchInodeFileSetattr  *ebpf.Program `ebpf:"vouch_inode_file_setattr"`
 	VouchInodeRemoveAcl    *ebpf.Program `ebpf:"vouch_inode_remove_acl"`
@@ -332,6 +346,7 @@ type enforcerPrograms struct {
 	VouchTaskPrlimit       *ebpf.Program `ebpf:"vouch_task_prlimit"`
 	VouchTaskSetioprio     *ebpf.Program `ebpf:"vouch_task_setioprio"`
 	VouchTaskSetnice       *ebpf.Program `ebpf:"vouch_task_setnice"`
+	VouchTaskSetrlimit     *ebpf.Program `ebpf:"vouch_task_setrlimit"`
 	VouchTaskSetscheduler  *ebpf.Program `ebpf:"vouch_task_setscheduler"`
 	VouchUsernsCreate      *ebpf.Program `ebpf:"vouch_userns_create"`
 	VouchUtimesEnter       *ebpf.Program `ebpf:"vouch_utimes_enter"`
@@ -347,6 +362,7 @@ func (p *enforcerPrograms) Close() error {
 		p.VouchFileIoctl,
 		p.VouchFileIoctlCompat,
 		p.VouchFileOpen,
+		p.VouchIngress,
 		p.VouchInodeCreate,
 		p.VouchInodeFileSetattr,
 		p.VouchInodeRemoveAcl,
@@ -396,6 +412,7 @@ func (p *enforcerPrograms) Close() error {
 		p.VouchTaskPrlimit,
 		p.VouchTaskSetioprio,
 		p.VouchTaskSetnice,
+		p.VouchTaskSetrlimit,
 		p.VouchTaskSetscheduler,
 		p.VouchUsernsCreate,
 		p.VouchUtimesEnter,

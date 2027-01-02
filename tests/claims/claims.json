@@ -75,6 +75,18 @@
       ]
     },
     {
+      "id": "changelog-a-cut-connection-may-have-made-the-change",
+      "source": "CHANGELOG.md",
+      "text": "**A dropped connection now says the change may have happened.** \"Could not be reached\" now appears only when nothing was sent: the connection was refused or the address does not exist.",
+      "tests": [
+        "tests/test_owner_commands_slow_disk.py::test_a_cut_after_sending_may_have_made_the_change",
+        "tests/test_owner_commands_slow_disk.py::test_only_a_refused_connection_or_an_unknown_name_could_not_be_reached"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-174-the-first-lesson-shows-unsigned-and-wrong-calls-refused",
       "source": "CHANGELOG.md",
       "text": "**A first lesson you can run.** `examples/notebooks/01-first-guarded-server.ipynb` walks you through it step by step: start a guarded MCP server with a policy, call a tool in one line and see it allowed, see an unsigned or wrong call refused, then give a helper agent a smaller permission and see it stay inside it.",
@@ -469,7 +481,7 @@
     {
       "id": "cl-task-grant-late-refusal-takes-no-call",
       "source": "CHANGELOG.md",
-      "text": "**A task grant's call is used up only when the call is allowed, in every language.** Before, a call refused at the last step still used up one of the grant's calls, so the owner got fewer calls than they gave.",
+      "text": "**A task grant loses a call only when the call is allowed.** Before, a call that was refused at the last step still used up one call.",
       "tests": [
         "go-sidecar/signer::TestACallRefusedAfterTheGrantRuleTakesNoCall",
         "go-sidecar/signer::TestManyCallsAtOnceNeverRunPastTheGrant",
@@ -728,6 +740,17 @@
       ]
     },
     {
+      "id": "cl-go-identity-json-leaves-out-seed",
+      "source": "CHANGELOG.md",
+      "text": "**Go never writes the seed as JSON.** This is true for `Identity` and `RecoveredIdentity`.",
+      "tests": [
+        "go-sidecar/signer::TestPrintingAnIdentityShowsNoSecretKey"
+      ],
+      "languages": [
+        "go"
+      ]
+    },
+    {
       "id": "cl-go-seed-only-identity-refuses-post-quantum",
       "source": "CHANGELOG.md",
       "text": "**Go: an identity opened from a seed with no post-quantum key says so.** `LoadAgentIdentity` with a seed and no saved post-quantum key now refuses a post-quantum signature with a clear message and the command that adds a key, `vouch init --add-post-quantum-key`.",
@@ -762,17 +785,6 @@
       ]
     },
     {
-      "id": "cl-go-identity-json-leaves-out-seed",
-      "source": "CHANGELOG.md",
-      "text": "**In Go, `json.Marshal` of an `Identity` or a `RecoveredIdentity` leaves out its `Seed`.** The seed is never written as JSON: save it in a key file.",
-      "tests": [
-        "go-sidecar/signer::TestPrintingAnIdentityShowsNoSecretKey"
-      ],
-      "languages": [
-        "go"
-      ]
-    },
-    {
       "id": "cl-robot-7-in-typescript-a-limit-set-to-undefined-i",
       "source": "CHANGELOG.md",
       "text": "**In TypeScript, a limit set to `undefined` is refused the same way as Python's `None`.** A member set to `undefined` inside a scope, a domain, an envelope or any other limit goes to the shared core as `null`, for a plain object or a class instance alike.",
@@ -799,19 +811,15 @@
       ]
     },
     {
-      "id": "cl-kernel-host-ip-written-another-way-refused",
+      "id": "changelog-a-slow-writer-holds-a-line-while-it-writes",
       "source": "CHANGELOG.md",
-      "text": "**Kernel grants refuse a host name that is really an IP address written another way.** The network stack reads a name such as `0x7f000001`, `0177.0x1` or `127.0x1` as an address (here 127.0.0.1), so a grant that names it is refused with a message that asks for the plain address instead.",
+      "text": "**Job calls are no longer refused just because the disk is slow.** A call now waits while the call ahead of it is still writing.",
       "tests": [
-        "tests/test_kernel_rules.py::test_host_written_as_another_ip_form_is_refused",
-        "tests/test_kernel_rules.py::test_address_rule_matches_glibc_inet_aton",
-        "tests/test_kernel_rules.py::test_vectors_refuse",
-        "ebpf/rules::TestHostWrittenAsAnotherIPFormIsRefused",
-        "ebpf/rules::TestVectorsRefuse"
+        "core/vouch-core/src/job_store_tests.rs::a_holder_that_still_writes_is_waited_out",
+        "core/vouch-core/src/job_store_tests.rs::a_moving_queue_is_waited_out_and_a_stuck_holder_is_reported"
       ],
       "languages": [
-        "python",
-        "go"
+        "rust"
       ]
     },
     {
@@ -1046,7 +1054,7 @@
     {
       "id": "cl-sidecar-fix-command-whole",
       "source": "CHANGELOG.md",
-      "text": "**The fix command in a sidecar refusal now comes through whole.** When the sidecar refused a call, it sent the command that fixes it, such as `vouch policy init ... --signer --did ... --action ...`.",
+      "text": "**The fix command in a sidecar refusal now arrives whole.** This is for the Python and TypeScript sidecar clients.",
       "tests": [
         "tests/test_sidecar_client.py::test_the_fix_command_at_the_end_of_a_refusal_is_kept_whole",
         "tests/test_sidecar_client.py::test_a_command_too_long_to_be_a_command_is_cut_like_other_words",
@@ -1277,18 +1285,6 @@
       "text": "**`vouch onboard` runs the heartbeat image of this release.** The Kubernetes file it writes named the 4.4.0 image, which refuses heartbeats with two signatures.",
       "tests": [
         "tests/test_onboard.py::test_the_manifest_runs_the_heartbeat_image_of_this_release"
-      ],
-      "languages": [
-        "python"
-      ]
-    },
-    {
-      "id": "cl-revoke-job-id",
-      "source": "CHANGELOG.md",
-      "text": "**`vouch revoke st_...` stops a job by its id.** It was refused as \"not a DID\", so you had to find the card file.",
-      "tests": [
-        "tests/test_job_cli.py::test_revoking_a_job_by_its_id_stops_it_like_its_card_file",
-        "tests/test_job_cli.py::test_a_job_whose_card_was_swapped_is_still_stopped_by_its_id"
       ],
       "languages": [
         "python"
@@ -2681,6 +2677,22 @@
       ]
     },
     {
+      "id": "cl-kernel-breaker-second-name-refused-at-start",
+      "source": "CHANGELOG.md",
+      "text": "A labeled folder that already holds a file with a second name is refused before the agent starts.",
+      "tests": [
+        "ebpf/enforcer::TestBreakerSecondNameRefusedAtStart",
+        "ebpf/enforcer::TestBreakerBindMountRefusedAtStart",
+        "ebpf/enforcer::TestCheckLabeledFolderLinksOut",
+        "ebpf/enforcer::TestCheckLabeledFolderOtherMounts",
+        "ebpf/enforcer::TestCheckNoSecondNames",
+        "ebpf/enforcer::TestBreakerNoSecondNameInsideLabels"
+      ],
+      "languages": [
+        "go"
+      ]
+    },
+    {
       "id": "cl-44-a-link-in-the-keys-folder-is-not-followed",
       "source": "CHANGELOG.md",
       "text": "A link in `~/.vouch/keys` that may lead to a key is not followed, and the message says so.",
@@ -2698,6 +2710,19 @@
         "go",
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-kernel-breaker-link-out-of-labels-only-warns",
+      "source": "CHANGELOG.md",
+      "text": "A link in the folder that leads outside it is never refused: what is read through it counts the labels of the place it leads to.",
+      "tests": [
+        "ebpf/enforcer::TestCheckLabeledFolderLinksOut",
+        "ebpf/enforcer::TestResolveOut",
+        "ebpf/enforcer::TestBreakerLinksOutOfLabels"
+      ],
+      "languages": [
+        "go"
       ]
     },
     {
@@ -2801,6 +2826,19 @@
         "go",
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-kernel-breaker-second-path-refused-when-reached-with-fewer-labels",
+      "source": "CHANGELOG.md",
+      "text": "A mount that shows the folder at a second path is refused only when the grant reaches that other place with fewer labels.",
+      "tests": [
+        "ebpf/enforcer::TestCheckLabeledFolderOtherMounts",
+        "ebpf/enforcer::TestBreakerBindMountRefusedAtStart",
+        "ebpf/enforcer::TestBreakerLabelsOnBtrfs"
+      ],
+      "languages": [
+        "go"
       ]
     },
     {
@@ -3687,7 +3725,7 @@
     {
       "id": "cl-init-no-vault-script-never-asked",
       "source": "CHANGELOG.md",
-      "text": "A script with no terminal is never asked: it saves nothing and prints the command to run, as before.",
+      "text": "A script is never asked: it saves nothing and shows the command to run.",
       "tests": [
         "tests/test_cli_init_no_vault.py::test_a_script_is_never_asked_and_saves_nothing",
         "tests/test_cli_init_no_vault.py::test_yes_with_output_going_to_a_file_is_not_asked"
@@ -3736,6 +3774,17 @@
         "rust",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "cl-kernel-breaker-here-document-named-and-counted-private",
+      "source": "CHANGELOG.md",
+      "text": "A shell here-string or here-document (`<<<` or `<<`) often comes in as a deleted file, so it counts as `private_data` too, and `vouch run` says so and names the `--breaker-start` override.",
+      "tests": [
+        "tests/test_fence_kernel.py::test_a_deleted_here_document_is_named"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -4018,6 +4067,18 @@
         "tests/test_fence_kernel.py::test_no_new_privileges_always_set_with_a_grant",
         "tests/test_fence_kernel.py::test_grant_filter_refuses_owner_changes",
         "tests/test_fence_kernel.py::test_grant_needs_the_filter_unless_kernel_optional"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-job-guarded-third-lookup-refused",
+      "source": "CHANGELOG.md",
+      "text": "A third look-up is then refused when the card allows \"2 different customers\".",
+      "tests": [
+        "tests/test_job_cli.py::test_a_job_runs_under_its_card_and_an_approval_lets_one_call_go",
+        "tests/test_job_cli.py::test_a_job_whose_tools_skip_the_guard_is_told_nothing_was_checked"
       ],
       "languages": [
         "python"
@@ -4605,6 +4666,16 @@
       ]
     },
     {
+      "id": "cl-freeze-answers-signed-with-both-keys",
+      "source": "CHANGELOG.md",
+      "text": "An answer with one signature, or one that was changed, is refused.",
+      "tests": [
+        "tests/test_freeze_answers_signed.py::test_a_freeze_read_that_does_not_check_out_is_no_answer",
+        "tests/test_freeze_answers_signed.py::test_an_unfreeze_answer_that_does_not_check_out_is_not_confirmed",
+        "tests/test_freeze_answers_signed.py::test_an_older_service_is_told_to_update"
+      ]
+    },
+    {
       "id": "cl-44-an-empty-list-of-trusted-roots-trusted-roots-trustedroots",
       "source": "CHANGELOG.md",
       "text": "An empty list of trusted roots (`trusted_roots=[]`, `trustedRoots: []`, `WithTrustedRoots()` in Go) trusts nobody, so a credential without a chain is refused.",
@@ -4847,7 +4918,7 @@
     {
       "id": "cl-wasm-arg-types-refused",
       "source": "CHANGELOG.md",
-      "text": "Anything else is refused with the same words the other languages use.",
+      "text": "Anything else is refused, with the same message as in other languages.",
       "tests": [
         "packages/sdk-ts/tests/wasm-arg-types.test.ts::evaluateAuthorityFreshness refuses a co-sign that is not true, false or null",
         "packages/sdk-ts/tests/wasm-arg-types.test.ts::evaluateAuthorityFreshness refuses an epoch that is not a whole number",
@@ -4937,6 +5008,18 @@
       ]
     },
     {
+      "id": "changelog-waiters-gave-up-at-ten-seconds",
+      "source": "CHANGELOG.md",
+      "text": "Before, a call was refused at 10 seconds even when the call ahead was still writing.",
+      "tests": [
+        "core/vouch-core/src/job_store_tests.rs::a_holder_that_still_writes_is_waited_out",
+        "core/vouch-core/src/job_store_tests.rs::a_moving_queue_is_waited_out_and_a_stuck_holder_is_reported"
+      ],
+      "languages": [
+        "rust"
+      ]
+    },
+    {
       "id": "cl-44-before-every-one-was-refused-so-a-program-that",
       "source": "CHANGELOG.md",
       "text": "Before, every one was refused, so a program that uses them to stop or watch a program it started could not.",
@@ -4998,6 +5081,29 @@
       "languages": [
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-revoke-job-id",
+      "source": "CHANGELOG.md",
+      "text": "Before, that id was refused, so you had to find the card file.",
+      "tests": [
+        "tests/test_job_cli.py::test_revoking_a_job_by_its_id_stops_it_like_its_card_file",
+        "tests/test_job_cli.py::test_a_job_whose_card_was_swapped_is_still_stopped_by_its_id"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "changelog-copy-waits-the-guards-whole-wait",
+      "source": "CHANGELOG.md",
+      "text": "Before, that second try waited at most 10 seconds, so a slow machine could refuse the call and still use up its slot.",
+      "tests": [
+        "tests/test_vitals_count.py::test_a_copy_of_a_request_still_counted_waits_as_long_as_a_guard_may"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -5505,7 +5611,7 @@
     {
       "id": "cl-wasm-arg-types-examples",
       "source": "CHANGELOG.md",
-      "text": "For example, `reasoningVerifyIntentFreshness` refuses `\"critical\"` as the tier with `tier must be a whole number`, and `thresholdGenerateKey(70000, 3)` says which counts it takes.",
+      "text": "For example, `reasoningVerifyIntentFreshness` refuses `\"critical\"` as the level.",
       "tests": [
         "packages/sdk-ts/tests/wasm-arg-types.test.ts::reasoningVerifyIntentFreshness refuses a tier that is not a whole number",
         "packages/sdk-ts/tests/wasm-arg-types.test.ts::thresholdGenerateKey and the recovery splits refuse counts that wrap or are not numbers"
@@ -5563,7 +5669,7 @@
     {
       "id": "cl-identity-chain-pinned-only-grant-refused-root-grant-passes",
       "source": "CHANGELOG.md",
-      "text": "For example, a grant from `did:web:partner.example` is refused when you only pinned its key, and the same grant from your root passes.",
+      "text": "For example, a grant from `did:web:partner.example` is refused when you only pinned its key.",
       "tests": [
         "tests/test_identity_chain_pins_vector.py::test_a_grant_from_a_pinned_only_did_is_refused_and_from_the_root_passes",
         "tests/test_identity_chain_pins_vector.py::test_vector_case",
@@ -5636,18 +5742,6 @@
         "tests/test_deliberation_checks.py::test_a_relabelled_risky_action_is_refused_by_the_callers_rule",
         "tests/test_deliberation_checks.py::test_the_callers_class_rule",
         "tests/test_deliberation_checks.py::test_a_changed_member_is_another_action"
-      ],
-      "languages": [
-        "python"
-      ]
-    },
-    {
-      "id": "cl-job-guarded-third-lookup-refused",
-      "source": "CHANGELOG.md",
-      "text": "For example: wrap the tools with `sign_tools(tools, guard=guard)`, and a third look-up past \"2 different customers\" is refused.",
-      "tests": [
-        "tests/test_job_cli.py::test_a_job_runs_under_its_card_and_an_approval_lets_one_call_go",
-        "tests/test_job_cli.py::test_a_job_whose_tools_skip_the_guard_is_told_nothing_was_checked"
       ],
       "languages": [
         "python"
@@ -6462,6 +6556,18 @@
       ]
     },
     {
+      "id": "cl-job-venv-python-read-run-only",
+      "source": "CHANGELOG.md",
+      "text": "It can never write to them.",
+      "tests": [
+        "tests/test_job_cli.py::test_under_the_fence_a_venv_python_starts_with_no_rx_flag",
+        "tests/test_fence_python_paths.py::test_the_home_folder_and_the_key_store_are_never_opened"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-44-it-checks-a-request-for-a-grant-before-it",
       "source": "CHANGELOG.md",
       "text": "It checks a request for a grant before it asks you, and remembers your approval only after the grant was signed.",
@@ -7028,18 +7134,6 @@
       ]
     },
     {
-      "id": "cl-job-venv-python-read-run-only",
-      "source": "CHANGELOG.md",
-      "text": "Now the parts of its Python install and its virtual environment that Python needs (their `bin`, `lib` and `include` folders) are opened for reading and running on their own, and never for writing.",
-      "tests": [
-        "tests/test_job_cli.py::test_under_the_fence_a_venv_python_starts_with_no_rx_flag",
-        "tests/test_fence_python_paths.py::test_the_home_folder_and_the_key_store_are_never_opened"
-      ],
-      "languages": [
-        "python"
-      ]
-    },
-    {
       "id": "cl-unrel-signer-and-guard-refuse-a-whole-number-past-64-bits",
       "source": "CHANGELOG.md",
       "text": "Now the signer refuses to sign a call with one in its arguments, and the guard refuses such a call, whether the tool signs a template or all its arguments.",
@@ -7246,6 +7340,23 @@
         "python",
         "swift",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-kernel-breaker-handed-in-file-counts-its-path",
+      "source": "CHANGELOG.md",
+      "text": "One that can't be tied to one path, such as a deleted file or one with a second name, or that lies on a path the grant doesn't reach, counts as `private_data`.",
+      "tests": [
+        "tests/test_fence_kernel.py::test_a_handed_in_file_counts_the_labels_of_its_path",
+        "tests/test_fence_kernel.py::test_a_handed_in_file_that_cant_be_judged_counts_private_data",
+        "tests/test_fence_kernel.py::test_handed_in_pipes_sockets_and_terminals_keep_their_rule",
+        "ebpf/enforcer::TestBreakerHandedInFileCountsFromTheStart",
+        "tests/test_fence_kernel.py::test_a_handed_in_folder_is_judged_by_its_path",
+        "tests/test_fence_kernel.py::test_a_handed_in_device_is_judged_by_its_path"
+      ],
+      "languages": [
+        "python",
+        "go"
       ]
     },
     {
@@ -7658,7 +7769,7 @@
     {
       "id": "cl-crewai-signed-tool-not-restored",
       "source": "CHANGELOG.md",
-      "text": "Restoring it is now refused, with an error that says so.",
+      "text": "Restoring it is now refused, with a clear error.",
       "tests": [
         "tests/test_integration_tool_signing_keeps_framework.py::test_crewai_signed_tool_is_not_restored_from_a_checkpoint",
         "tests/test_integration_tool_signing_keeps_framework.py::test_crewai_signed_tool_class_never_takes_the_name_of_its_class",
@@ -7881,21 +7992,6 @@
       ],
       "languages": [
         "typescript"
-      ]
-    },
-    {
-      "id": "cl-autogen-signed-tool-not-saved",
-      "source": "CHANGELOG.md",
-      "text": "So `dump_component()` now refuses and says why.",
-      "tests": [
-        "tests/test_integration_tool_signing_keeps_framework.py::test_autogen_signed_function_tool_is_not_saved",
-        "tests/test_integration_tool_signing_keeps_framework.py::test_autogen_tool_made_from_a_signed_function_is_not_saved",
-        "tests/test_integration_tool_signing_keeps_framework.py::test_autogen_shaped_signed_tool_is_not_saved",
-        "tests/test_integration_tool_signing_keeps_framework.py::test_autogen_subclasses_refuse_to_save_a_signed_tool",
-        "tests/test_integration_tool_signing_keeps_framework.py::test_autogen_refuses_without_the_integration_imported"
-      ],
-      "languages": [
-        "python"
       ]
     },
     {
@@ -8196,7 +8292,7 @@
     {
       "id": "cl-identity-chain-untrusted-root-own-reason",
       "source": "CHANGELOG.md",
-      "text": "Such a chain is refused with its own reason, `action_chain_untrusted_root`.",
+      "text": "Such a chain is refused with the reason `action_chain_untrusted_root`.",
       "tests": [
         "tests/test_identity_chain_pins_vector.py::test_each_refusal_has_its_own_reason",
         "tests/test_identity_chain_pins_vector.py::test_vector_case",
@@ -8215,6 +8311,22 @@
         "dotnet",
         "java",
         "swift"
+      ]
+    },
+    {
+      "id": "cl-kernel-host-ip-written-another-way-refused",
+      "source": "CHANGELOG.md",
+      "text": "Such a grant is refused, and you are asked for the plain address.",
+      "tests": [
+        "tests/test_kernel_rules.py::test_host_written_as_another_ip_form_is_refused",
+        "tests/test_kernel_rules.py::test_address_rule_matches_glibc_inet_aton",
+        "tests/test_kernel_rules.py::test_vectors_refuse",
+        "ebpf/rules::TestHostWrittenAsAnotherIPFormIsRefused",
+        "ebpf/rules::TestVectorsRefuse"
+      ],
+      "languages": [
+        "python",
+        "go"
       ]
     },
     {
@@ -8994,18 +9106,6 @@
       ]
     },
     {
-      "id": "cl-verify-trust-keys-file",
-      "source": "CHANGELOG.md",
-      "text": "The file names the agent and both of its keys, and the refusal message prints this command.",
-      "tests": [
-        "tests/test_cli_first_run_journey.py::test_new_user_signs_and_anyone_verifies",
-        "tests/test_cli_first_run_journey.py::test_a_keys_file_for_someone_else_or_a_changed_key_never_verifies"
-      ],
-      "languages": [
-        "python"
-      ]
-    },
-    {
       "id": "cl-fleet-refusal-names-trusted-root",
       "source": "CHANGELOG.md",
       "text": "The fleet check's refusal now reads `root issuer <DID> is not in trusted_root`.",
@@ -9470,6 +9570,18 @@
       ]
     },
     {
+      "id": "cl-verify-trust-keys-file",
+      "source": "CHANGELOG.md",
+      "text": "The refusal message now shows you this command.",
+      "tests": [
+        "tests/test_cli_first_run_journey.py::test_new_user_signs_and_anyone_verifies",
+        "tests/test_cli_first_run_journey.py::test_a_keys_file_for_someone_else_or_a_changed_key_never_verifies"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-grantlife-2-the-refusal-says-the-grant-lasts-too-long",
       "source": "CHANGELOG.md",
       "text": "The refusal says `a grant in the chain lasts longer than this server accepts`.",
@@ -9701,6 +9813,22 @@
         "tests/test_verify_applies_rules.py::test_a_credential_the_rules_refuse_is_not_used_up"
       ],
       "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-kernel-breaker-third-label-refused-and-explained",
+      "source": "CHANGELOG.md",
+      "text": "The step that would add the third is refused, and `vouch run` says which label it was and what to change.",
+      "tests": [
+        "ebpf/enforcer::TestBreakerRefusesTheThird",
+        "ebpf/enforcer::TestBreakerStateIsTheTrees",
+        "ebpf/enforcer::TestBreakerChildLabelCountsAtTheRoot",
+        "ebpf/enforcer::TestBreakerNetworkLabels",
+        "tests/test_fence_kernel.py::test_breaker_trip_is_explained"
+      ],
+      "languages": [
+        "go",
         "python"
       ]
     },
@@ -10678,6 +10806,19 @@
       ]
     },
     {
+      "id": "cl-kernel-breaker-file-labels-need-bpf-lsm",
+      "source": "CHANGELOG.md",
+      "text": "Without it, `vouch run` refuses to start.",
+      "tests": [
+        "tests/test_fence_kernel.py::test_breaker_without_bpf_lsm_refuses_to_start",
+        "ebpf/enforcer::TestBreakerPlanRefusals"
+      ],
+      "languages": [
+        "python",
+        "go"
+      ]
+    },
+    {
       "id": "cl-50-robot-two-proofs-without-key-refused",
       "source": "CHANGELOG.md",
       "text": "Without it, a robot credential with two signatures is refused.",
@@ -10971,6 +11112,21 @@
       "text": "`docs/fenced-run.md` now says what the fence leaves open: the network, and the mode and times of files the agent can name.",
       "tests": [
         "tests/test_fence.py::test_the_report_records_the_filter"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-autogen-signed-tool-not-saved",
+      "source": "CHANGELOG.md",
+      "text": "`dump_component()` now refuses and tells you why.",
+      "tests": [
+        "tests/test_integration_tool_signing_keeps_framework.py::test_autogen_signed_function_tool_is_not_saved",
+        "tests/test_integration_tool_signing_keeps_framework.py::test_autogen_tool_made_from_a_signed_function_is_not_saved",
+        "tests/test_integration_tool_signing_keeps_framework.py::test_autogen_shaped_signed_tool_is_not_saved",
+        "tests/test_integration_tool_signing_keeps_framework.py::test_autogen_subclasses_refuse_to_save_a_signed_tool",
+        "tests/test_integration_tool_signing_keeps_framework.py::test_autogen_refuses_without_the_integration_imported"
       ],
       "languages": [
         "python"

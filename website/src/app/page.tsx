@@ -4,6 +4,7 @@ import LangCodeBlock from '@/components/LangCodeBlock';
 import PathChooser from '@/components/PathChooser';
 import SignFirstAction from '@/components/SignFirstAction';
 import ShareBlock from '@/components/ShareBlock';
+import { SHARED_GEM_URL } from '@/lib/shared-gem';
 
 type Benefit = {
   problem: string;
@@ -146,6 +147,8 @@ const AI_ASSISTANTS = [
   {
     name: 'Gemini Gem',
     note: 'The same knowledge as a Gemini Gem.',
+    href: SHARED_GEM_URL,
+    hrefLabel: 'Open the shared Gem →',
   },
 ];
 
@@ -391,6 +394,16 @@ export default function HomePage() {
               <div key={a.name} className="border border-rule p-6 min-w-0">
                 <h3 className="font-serif font-semibold text-[1.2rem] mb-3">{a.name}</h3>
                 <p className="text-ink-soft text-[0.9rem] leading-relaxed">{a.note}</p>
+                {a.href && (
+                  <a
+                    href={a.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-block mt-3 text-[0.9rem] text-burgundy no-underline border-b border-burgundy"
+                  >
+                    {a.hrefLabel}
+                  </a>
+                )}
               </div>
             ))}
           </div>

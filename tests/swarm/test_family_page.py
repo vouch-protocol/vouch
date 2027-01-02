@@ -144,7 +144,6 @@ def test_the_page_shows_nothing_from_a_service_that_is_not_the_vitals_service(tm
     """A service at the address sends the real page, takes the code, and
     streams a family signed by another key. The page draws none of it and
     says NOT confirmed."""
-    import socket
     import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from urllib.parse import urlencode
@@ -208,10 +207,10 @@ def test_the_page_shows_nothing_from_a_service_that_is_not_the_vitals_service(tm
             raw = json.dumps({"ok": True, "token": "fake-token-abcdef", "title": "Job"}).encode()
             self._send(200, "application/json", raw)
 
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-    server = ThreadingHTTPServer(("127.0.0.1", port), Fake)
+    # Port 0: the system picks a free port and keeps it. A port found free
+    # and let go first can be taken by another test before the server binds.
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
+    port = server.server_address[1]
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         pinned = urlencode(

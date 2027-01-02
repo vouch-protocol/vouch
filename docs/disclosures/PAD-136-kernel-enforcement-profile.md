@@ -19,6 +19,8 @@ An AI agent's credential is usually checked at a checkpoint in front of each too
 
 *Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
 
+*Added on January 2, 2027: method 4, the two-of-three breaker, is now built in the open Vouch Protocol code. Grant entries carry the labels `private_data`, `untrusted_input` and `exfiltration`, and `vouch run --grant` has the kernel refuse the step that would give one run all three. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 An AI agent is a program. Its credentials say what it may do, and a checkpoint in front of

@@ -7,7 +7,7 @@ import json
 import os
 import shutil
 from types import SimpleNamespace
-from typing import Any, List
+from typing import Any, Dict, List
 
 import pytest
 
@@ -106,6 +106,97 @@ def test_a_log_without_the_counters_folder_is_refused(where: Any) -> None:
         SignedLog(where["log"], where["signer"], "", name="x")
     with pytest.raises(ValueError):
         JobFreezes(where["log"], signer=where["signer"])
+
+
+def test_each_part_is_on_disk_before_the_next_is_written(where: Any, monkeypatch: Any) -> None:
+    """A write the power cut half way leaves a log the next start reads or
+    refuses, never one that quietly lost a line: the line is flushed before
+    the head names it, and the head before its copy in the counter's
+    folder. Each new name is flushed in its folder too, or a power cut can
+    take a whole new file away, and the first freeze with it."""
+    log = _log(where)
+    folder = os.path.dirname(where["log"])
+    anchors = os.path.join(where["store"], "anchors")
+    names = {
+        where["log"]: "line",
+        where["log"] + ".head": "head",
+        os.path.join(anchors, "x.json"): "anchor",
+        folder: "log folder",
+        where["store"]: "store folder",
+        anchors: "anchors folder",
+    }
+    opened: Dict[int, str] = {}
+    steps: List[str] = []
+    real = SimpleNamespace(
+        open=os.open, write=os.write, fsync=os.fsync, replace=os.replace, mkdir=os.mkdir
+    )
+
+    def name(path: str) -> str:
+        path = os.path.abspath(path)
+        if path.endswith(".new"):
+            path = path[: -len(".new")]
+        return names.get(path, path)
+
+    def open_(path: Any, *a: Any, **k: Any) -> int:
+        fd = real.open(path, *a, **k)
+        opened[fd] = str(path)
+        return fd
+
+    def write(fd: int, data: bytes) -> int:
+        if fd in opened:
+            steps.append("write " + name(opened[fd]))
+        return real.write(fd, data)
+
+    def fsync(fd: int) -> None:
+        real.fsync(fd)
+        steps.append("flush " + name(opened.get(fd, "?")))
+
+    def replace(src: Any, dst: Any) -> None:
+        real.replace(src, dst)
+        steps.append("put " + name(str(dst)))
+
+    def mkdir(path: Any, *a: Any, **k: Any) -> None:
+        real.mkdir(path, *a, **k)
+        steps.append("make " + name(str(path)))
+
+    for what, fake in (
+        ("open", open_),
+        ("write", write),
+        ("fsync", fsync),
+        ("replace", replace),
+        ("mkdir", mkdir),
+    ):
+        monkeypatch.setattr(os, what, fake)
+    log.append({"a": 1})
+    assert steps == [
+        "write line",
+        "flush line",
+        "flush log folder",
+        "write head",
+        "flush head",
+        "put head",
+        "flush log folder",
+        "make anchors folder",
+        "flush store folder",
+        "write anchor",
+        "flush anchor",
+        "put anchor",
+        "flush anchors folder",
+    ]
+    steps.clear()
+    log.append({"a": 2})
+    assert steps == [
+        "write line",
+        "flush line",
+        "write head",
+        "flush head",
+        "put head",
+        "flush log folder",
+        "write anchor",
+        "flush anchor",
+        "put anchor",
+        "flush anchors folder",
+    ]
 
 
 def _heads(where: Any) -> List[str]:

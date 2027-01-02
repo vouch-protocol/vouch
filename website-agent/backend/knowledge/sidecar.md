@@ -464,6 +464,47 @@ tree.
   those checks off, and the report says so.
 - If the helper stops, `vouch run` ends the agent's whole tree at once.
 
+**Two of three, never all three.** Each grant entry can carry labels:
+`private_data` (data that must not leak), `untrusted_input` (content you do
+not control) and `exfiltration` (a way to send data out), the same names
+`vouch trifecta` uses. The kernel counts which of the three the agent and its
+sub-agents have touched in one run. Any two pass. The step that would add the
+third is refused, and `vouch run` says which label it was and what to change.
+
+```json
+[
+  {"kind": "file", "path": "/srv/customers", "ops": ["read"], "labels": ["private_data"]},
+  {"kind": "file", "path": "/srv/work", "ops": ["read", "write"], "labels": []},
+  {"kind": "connect", "host": "api.example.com", "port": 443}
+]
+```
+
+- A `connect` or `icmp` entry without labels counts as `exfiltration` and
+  `untrusted_input`. A host name and port 53 must keep both.
+- Once any entry has labels, every entry that allows write lists its labels
+  too (`[]` for none).
+- No link may be made in a labeled place. No link, folder or file with a
+  second name (a hard link) may be moved into or within one: copy it in
+  instead. A labeled folder that already holds a file with a second name is
+  refused before the agent starts, and the message gives the fix command.
+  So is one with a mount that shows it at a second path, when the grant
+  reaches that path with fewer labels. A link that leads out only gets a
+  warning, since what is read through it counts where it leads, so a Python
+  `.venv` link is fine.
+  Saving a labeled file by renaming a copy over it is refused.
+- The agent's input and output count first: a terminal counts as nothing, a
+  pipe or socket counts. A file, folder or device handed in (`vouch run ... <
+  customers.csv`) also counts the labels the grant gives its path, and one
+  that can't be tied to one path (deleted, or with a second name), or that the
+  grant doesn't reach, counts as private_data. A shell here-string (`<<<`)
+  often comes in as a deleted file, so it counts as private_data too; `vouch
+  run` says so, and `--breaker-start` says what it really carries.
+  `vouch run` names each stream and what it counted. `--breaker-start`
+  overrides that. Environment variables are never counted.
+- File labels need BPF LSM. Without it `vouch run` refuses to start, or runs
+  with the count off under `--kernel-optional`.
+- A grant without labels works exactly as before, with the same digest.
+
 ## Deployment patterns
 
 ### Local development

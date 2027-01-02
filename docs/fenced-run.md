@@ -307,6 +307,7 @@ Without `--grant` (section 8), these stay open, and the agent can use them:
 | `--plan` | Print the fence and exit |
 | `--allow-unfenced` | Run the command on a machine that cannot enforce the fence |
 | `--allow-local-services` | Let the agent reach local services over Unix sockets (section 3) |
+| `--breaker-start LABELS` | With a grant that uses breaker labels: what the agent's input and output already carry, as a comma list of `private_data`, `untrusted_input` and `exfiltration`, or `none` (section 8) |
 
 `--ro`, `--rx`, `--rw`, `--protect` and `--drop-env` can be repeated.
 
@@ -694,6 +695,137 @@ like the chain, and the agent runs in the deepest one. On every file open and
 every connection the kernel checks the agent's own group and then each group
 above it, so the agent gets only what every level allows.
 
+### Two of three, never all three
+
+An agent that holds private data, reads content you do not control, and has a
+way to send data out can be talked into leaking. So a grant can label what it
+lets the agent reach, and the kernel keeps count:
+
+- `private_data`: data that must not leak, such as a customer file;
+- `untrusted_input`: content you do not control, such as a web page or a mail folder;
+- `exfiltration`: a way to send data out, such as a web API.
+
+These are the same three names `vouch trifecta` uses. Any entry takes a
+`labels` list:
+
+```json
+[
+  {"kind": "file", "path": "/srv/customers", "ops": ["read"], "labels": ["private_data"]},
+  {"kind": "file", "path": "/srv/work", "ops": ["read", "write"], "labels": []},
+  {"kind": "connect", "host": "api.example.com", "port": 443}
+]
+```
+
+The kernel counts which of the three the agent and its sub-agents have touched
+in one run. Any two pass. The step that would add the third is refused with
+"operation not permitted", in any order and from any process of the agent, and
+the count cannot be reset during the run. Here the agent can read the customer
+file and work in `/srv/work`. Once it has read the file, a connection to
+`api.example.com` is refused, because that entry counts as `exfiltration` and
+`untrusted_input`. `vouch run` then says which label was refused, what the
+agent already held, and what to change: drop that label from the entry, or
+split the job into two runs that each need only two of the three.
+
+How labels work:
+
+- A grant without labels, or with only empty lists, works exactly as before and
+  keeps its rule set digest.
+- Once any entry in the chain has labels, a `connect` or `icmp` entry without
+  labels counts as `exfiltration` and `untrusted_input`. An entry for a host
+  name must keep both, since other names can share its addresses, and so must
+  an entry for port 53, since name lookups carry data both ways. Only an IP
+  address on another port may have fewer.
+- Once any entry in the chain has labels, every file entry that allows `write`,
+  in every grant of the chain, must list `labels` too. Write `[]` for none, so
+  an unlabeled place to write is always a choice you wrote down.
+- A file label covers its path and everything under it. The folders above a
+  labeled path cannot be removed, renamed or replaced by a link, and nothing can
+  be renamed onto the labeled path itself. So a program that saves a labeled
+  file by writing a copy and renaming it over the old one is refused: it has to
+  write the file in place.
+- No link may be made at a labeled path, inside a labeled folder, or in a
+  folder above one, and no link may be moved into or out of such a place. A
+  link there would send a later writer's data somewhere unlabeled. A folder
+  can't be moved into or within a labeled place either, since it could hold
+  such a link, and neither can a file with a second name (a hard link). Copy
+  it in instead.
+- A labeled folder that holds a file with a second name is refused before
+  the agent starts, since the other name would carry none of the labels. The
+  message names the first such file, says how many there are, and gives the
+  command that fixes it: a copy of its own (`cp -p FILE FILE.copy && mv
+  FILE.copy FILE`), or in a git clone that shares files with another,
+  `git -C REPO repack -a -d && git -C REPO prune-packed`. If a file gets a
+  second name during the run, it can no longer be opened under its labeled
+  name.
+- A link inside the folder that leads outside it is never refused. The
+  kernel judges what is opened through a link by the place it leads to, with
+  that place's own labels, so the link gives no way around them. Such links
+  get a one-line warning that names up to three of them, and the run starts.
+  This covers a Python `.venv` link or a dotfile link. A link whose target
+  holds `..` is counted as leading out, even if it points to nothing yet.
+- The same check looks for a second path to the folder's contents through a
+  mount, and refuses only when the grant reaches that path with fewer labels
+  than the folder has: a mount that shows the folder, a part of it, or a
+  folder above it at a second path (a bind mount), and a mount inside the
+  folder whose contents are shown at a second path too. A refusal names the
+  place and its labels. The simplest fix is to label a folder that has no
+  second path, or to narrow the grant so it doesn't reach the other path;
+  unmounting is the last resort. On btrfs, a nested subvolume
+  is part of the folder and is checked like any other folder in it. The
+  check doesn't follow links while it walks. A folder with more than 200,000
+  entries, or one it can't read whole, is refused, never checked in part.
+- A labeled path must be written as the real path: one that goes through a
+  link, a labeled file with a second name (a hard link), and a labeled path on
+  a file system that can ignore letter case are refused before the agent starts.
+
+The agent's standard input and output are open before it starts, so `vouch run`
+counts them first: a terminal or `/dev/null` counts as nothing, a socket as
+`untrusted_input` and `exfiltration`, a pipe or file you can read from as
+`untrusted_input`, and one the agent writes to as `exfiltration` (for example
+`vouch run ... | tee log`). A file handed in, as in `vouch run ... <
+/data/customers.csv`, also counts the labels the grant gives its path, the same
+as if the agent had opened it there. `vouch run` finds that path from the open
+file and checks that it still leads to the same file. A file it can't tie to one
+path counts as `private_data` too: one that was deleted, one with a second name
+(a hard link), or one whose path now leads elsewhere or nowhere. So does a file
+on a path the grant doesn't reach, since the agent could not have opened it
+itself. A folder or a device handed in is judged the same way, by its path, so a
+folder's names never reach the agent without the folder's labels. A shell
+here-string or here-document (`<<<` or `<<`) often comes in as a small deleted
+file in `/tmp` or `$TMPDIR`. It counts as `private_data` like any deleted file,
+and `vouch run` says it looks like one: if it carries nothing private, say what
+it carries with `--breaker-start`, for example `--breaker-start untrusted_input`.
+`vouch run` names each stream and what it counted, for example `standard input is the file
+'/data/customers.csv' (private_data, untrusted_input)`. If they carry
+nothing that matters, pass `--breaker-start none`, or name what they carry, for
+example `--breaker-start exfiltration`. A start with all three is refused.
+
+Two things the count takes on trust. A terminal counts as nothing because a
+person is at it. When a program drives the terminal instead (pexpect, `script`,
+`docker run -t`, a CI runner or an agent harness), it carries input in and
+output out, so pass `--breaker-start untrusted_input,exfiltration`. And the
+agent's environment variables are not counted: a secret in one is already held
+when the agent starts, so keep secrets out of the environment of a breaker run,
+or give them through a labeled file instead.
+
+In a run with labels, the agent cannot turn on a socket's error queue
+(`IP_RECVERR`, `IPV6_RECVERR`), since network errors could bring in bytes from
+anyone without being counted. It also cannot change its core dump limit, which is set
+to "no dumps", so a crash cannot carry its memory out. Reports leave out the
+agent's process name and number, and show file names below a rule's path and
+addresses no rule names as a keyed hash, so the agent cannot use them to send
+data out either.
+
+File labels need BPF LSM. Without it, `vouch run` refuses to start, or with
+`--kernel-optional` runs with the breaker off and says so. Labels on `connect`
+and `icmp` entries alone work without BPF LSM.
+
+The report's `kernel.breaker` holds `state` (the labels the tree held at the
+end), `start` (what it started with) and `trips` (how many steps were refused).
+The audit file's first line has `breaker` and `breakerStart`, and a decision
+that changed the count or was refused has a `breaker` object with `before`,
+`after` and, when refused, `refused`.
+
 ### The audit file
 
 `--audit FILE` writes one JSON line for each allow or deny decision the kernel
@@ -846,3 +978,8 @@ With `--grant` as well, it also needs `--grant-without-landlock` (section 8).
 | 125 | The launcher refused the policy or the grant, or cannot enforce the fence |
 | 126 | The command was found but could not be started |
 | 127 | The command was not found |
+
+A step the two-of-three breaker refuses (section 8) does not end the run: the
+agent gets "operation not permitted", and the run ends with the command's own
+code. A grant whose labels cannot be enforced, or a start with all three
+labels, is refused before the command starts, with 125.

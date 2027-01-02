@@ -657,6 +657,15 @@ def _unfreeze(job: Any, word: Any, card: Any = None) -> Any:
     return httpx.post(f"{job.url}/job-unfreeze", json=body, timeout=WAIT)
 
 
+def _lifted_said(reply: Dict[str, Any]) -> bool:
+    """Whether a reply is the vitals service's signed word that it lifted the
+    freeze (it is checked by the owner's store; here only what it says)."""
+    said = (reply.get("answer") or {}).get("credentialSubject") or {}
+    return (
+        reply.get("ok") is True and said.get("answer") == "unfrozen" and said.get("lifted") is True
+    )
+
+
 def _freezes_file(job: Any, tmp_path: Any) -> str:
     from vouch.heartbeat.job_freezes import JobFreezes
 
@@ -685,7 +694,7 @@ def test_a_freeze_outlives_a_restart_and_only_the_owners_word_lifts_it(
     for signer, code in ((AgentIdentity(persist=False), 403), (job.lead, 403), (job.owner, 200)):
         answer = _unfreeze(job, _word(job, signer))
         assert answer.status_code == code, answer.json()
-    assert answer.json() == {"ok": True, "unfrozen": True}
+    assert _lifted_said(answer.json())
     word = _word(job, job.owner) if job.coordinator.job_freezes.proof(job.lead.did) else None
     assert word is None
     restarted = JobFreezes(path, signer=job.vitals._signer, anchor_folder=path + ".store")
@@ -765,7 +774,7 @@ def test_a_word_for_one_freeze_never_lifts_a_freeze_that_came_after_its_check(
     assert job.coordinator.job_frozen(did)
     assert job.coordinator.job_freezes.proof(did) == later
     assert _unfreeze(job, first).status_code == 403
-    assert _unfreeze(job, _word(job, job.owner)).json() == {"ok": True, "unfrozen": True}
+    assert _lifted_said(_unfreeze(job, _word(job, job.owner)).json())
 
 
 def test_the_owner_lifts_a_freeze_with_one_call(job: Any, tmp_path: Any) -> None:
@@ -799,7 +808,9 @@ def test_a_freeze_being_written_holds_up_no_other_request(job: Any, tmp_path: An
                 target=ask,
                 args=(
                     "freezes",
-                    lambda: httpx.get(f"{job.url}/job-freezes/{job.lead.did}", timeout=WAIT),
+                    lambda: httpx.get(
+                        f"{job.url}/job-freezes/{job.lead.did}?nonce={'n' * 32}", timeout=WAIT
+                    ),
                 ),
             ),
         ]

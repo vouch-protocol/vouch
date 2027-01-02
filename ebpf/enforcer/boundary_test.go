@@ -136,7 +136,14 @@ func TestSignalDrivenIOStaysInside(t *testing.T) {
 	_ = os.Chmod(dir, 0o777)
 	mark := filepath.Join(dir, "mark")
 	holder := exec.Command(os.Args[0])
-	holder.Env = append(os.Environ(), "VOUCH_EBPF_TTYHOLDER="+tty, "VOUCH_EBPF_MARK="+mark)
+	// The Go runtime sends itself SIGURG to pause goroutines. Turn that off
+	// in the holder, so a SIGURG it sees can only come through the terminal.
+	godebug := "asyncpreemptoff=1"
+	if old := os.Getenv("GODEBUG"); old != "" {
+		godebug = old + "," + godebug
+	}
+	holder.Env = append(os.Environ(), "VOUCH_EBPF_TTYHOLDER="+tty, "VOUCH_EBPF_MARK="+mark,
+		"GODEBUG="+godebug)
 	holder.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: nobody, Gid: nobody}}
 	if err := holder.Start(); err != nil {
 		t.Fatal(err)

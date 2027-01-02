@@ -20,7 +20,10 @@
  *      first, then spend that level's one-use grant with a compare-and-swap
  *      and remove it from the `grants` table. A grant that is already gone
  *      means "no".
- *   4. Report the decision: allows on the `events` ring buffer, refusals on
+ *   4. If any level labels the object (private_data, untrusted_input, exfiltration), run the
+ *      two-of-three breaker: add the labels to the tree's state in
+ *      `breakers`, and refuse if that would make all three. Bits only grow.
+ *   5. Report the decision: allows on the `events` ring buffer, refusals on
  *      the `denials` ring buffer, so a flood of one kind cannot push out the
  *      other. A report that finds no room is counted in `stats`.
  *
@@ -50,6 +53,28 @@ char LICENSE[] SEC("license") = "Dual BSD/GPL";
 /* A folder above a single-use path: moving or removing it would move the
  * single-use path to a name without the limit. */
 #define RULE_GUARDED (1U << 1)
+
+/* A labeled path itself: moving it away would give its contents a name
+ * without the labels. */
+#define RULE_PINNED (1U << 5)
+
+/* The breaker's labels sit in rule flags bits 2 to 4. In the state they are
+ * bits 0 to 2. */
+#define LABEL_SHIFT 2
+#define LABEL_PRIVATE_DATA (1U << 0)
+#define LABEL_UNTRUSTED_INPUT (1U << 1)
+#define LABEL_EXFILTRATION (1U << 2)
+#define LABEL_ALL (LABEL_PRIVATE_DATA | LABEL_UNTRUSTED_INPUT | LABEL_EXFILTRATION)
+/* How many times the breaker retries a compare-and-swap that lost a race.
+ * Bits only grow and there are three, so three wins are the most a tree
+ * ever has. */
+#define BREAKER_TRIES 4
+/* In an event's breaker word: labels in bits 0-2, the state before in bits
+ * 8-10, after in bits 16-18, and this bit for a trip. */
+#define BREAKER_TRIPPED (1U << 24)
+
+/* include/uapi/asm-generic/resource.h */
+#define RLIMIT_CORE 4
 
 #define NO_RULE 0xffffffffU
 
@@ -110,6 +135,9 @@ enum hook {
 	HOOK_MQUEUE = 46,
 	HOOK_EGRESS4 = 47,
 	HOOK_EGRESS6 = 48,
+	HOOK_INGRESS4 = 49,
+	HOOK_INGRESS6 = 50,
+	HOOK_SETRLIMIT = 51,
 };
 
 enum reason {
@@ -127,7 +155,17 @@ enum reason {
 	REASON_SOCKET = 11,	   /* refused: socket family, type or protocol not allowed */
 	REASON_OUTSIDE = 12,	   /* refused: the target process is outside the agent's tree */
 	REASON_PACKET = 13,	   /* refused: a packet form agents do not send */
+	REASON_BREAKER = 14,	   /* refused: it would give the tree all three labels */
+	REASON_BREAKER_BUSY = 15,  /* refused: the breaker state kept changing */
+	REASON_SECOND_NAME = 16,   /* refused: a file with a second name, under labels */
+	REASON_LINK_OR_FOLDER = 17, /* refused: a link made, or a link or folder moved, under labels */
 };
+
+/* A refuse mask has two parts. Its low byte lists rule flags refused as
+ * REASON_GUARDED. Its second byte lists flags refused with the reason in
+ * its top byte, so a labeled row can say why it refused. */
+#define LABEL_BITS (LABEL_ALL << LABEL_SHIFT)
+#define REFUSE_LABELED(reason) ((LABEL_BITS << 8) | ((__u32)(reason) << 24))
 
 enum stat {
 	STAT_DROPPED_ALLOW = 0, /* allows not reported: the events ring buffer was full */
@@ -135,7 +173,9 @@ enum stat {
 	STAT_ALLOWED = 2,
 	STAT_SPENT = 3,
 	STAT_DROPPED_DENY = 4, /* refusals not reported: the denials ring buffer was full */
-	STAT_COUNT = 5,
+	STAT_TRIPPED = 5,      /* operations the breaker refused */
+	STAT_INGRESS = 6,      /* packets kept from a breaker tree, counted only */
+	STAT_COUNT = 7,
 };
 
 struct member {
@@ -190,6 +230,8 @@ struct event {
 	__u16 port;
 	__u16 family;
 	__u32 extra[2]; /* socket type and protocol, target process and signal, or packet protocol */
+	__u32 breaker;	/* labels, state before and after, trip (BREAKER_*) */
+	__u32 spare;
 	__u8 addr[16];
 	char comm[16];
 	char path[PATH_BYTES];
@@ -214,6 +256,22 @@ struct {
 	__type(key, __u64);
 	__type(value, struct member);
 } members SEC(".maps");
+
+/* The two-of-three breaker state of one agent tree, keyed by the tree's
+ * root cgroup id. The loader writes it, with the starting bits, before any
+ * labeled rule can be reached; after that only these programs change
+ * `bits`, and only by adding to them. */
+struct breaker_slot {
+	__u64 bits;  /* LABEL_* */
+	__u64 trips; /* operations refused by the breaker */
+};
+
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(max_entries, 256);
+	__type(key, __u64);
+	__type(value, struct breaker_slot);
+} breakers SEC(".maps");
 
 struct {
 	__uint(type, BPF_MAP_TYPE_LPM_TRIE);
@@ -330,6 +388,8 @@ static __always_inline void fill_event(struct event *e, int is_file, struct path
 	e->family = 0;
 	e->extra[0] = 0;
 	e->extra[1] = 0;
+	e->breaker = 0;
+	e->spare = 0;
 	__builtin_memset(e->addr, 0, sizeof(e->addr));
 	bpf_get_current_comm(e->comm, sizeof(e->comm));
 	if (is_file) {
@@ -354,7 +414,7 @@ static __always_inline void finish(struct event *e, __u32 denied, __u32 reason, 
 /* Write one decision to a ring buffer, or count it as unreported. */
 static __always_inline void report(void *ring, __u32 dropped, int is_file, struct path_key *pk,
 				   struct net_key *nk, __u64 cgroup, __u32 hook, __u32 want,
-				   __u32 denied, __u32 reason, __u32 rule)
+				   __u32 denied, __u32 reason, __u32 rule, __u32 breaker)
 {
 	struct event *e = bpf_ringbuf_reserve(ring, sizeof(struct event), 0);
 
@@ -363,7 +423,60 @@ static __always_inline void report(void *ring, __u32 dropped, int is_file, struc
 		return;
 	}
 	fill_event(e, is_file, pk, nk, cgroup, hook, want);
+	e->breaker = breaker;
 	finish(e, denied, reason, rule);
+}
+
+/*
+ * The two-of-three breaker, for an operation whose object carries `labels`
+ * in the tree rooted at `root`. Returns 0 to go on, or the refusal reason.
+ *
+ * It adds the labels to the tree's state with a compare-and-swap. If that
+ * would make all three, it refuses and leaves the state as it was. A change
+ * is always reported, so room for the report is reserved (in *ep) before
+ * the swap; the caller turns it into the operation's report, or discards it
+ * on a refusal that left the state unchanged. *word gets the event's
+ * breaker word. A refusal adds to the tree's trip count only when it is
+ * the tree's own operation (own): a packet arriving from outside is not.
+ */
+static __always_inline __u32 breaker_step(__u64 root, __u32 labels, struct event **ep, __u32 *word,
+					  int own)
+{
+	struct breaker_slot *b = bpf_map_lookup_elem(&breakers, &root);
+	int k;
+
+	if (!b)
+		return REASON_TREE;
+	for (k = 0; k < BREAKER_TRIES; k++) {
+		__u64 old = *(volatile __u64 *)&b->bits;
+		__u64 next = old | labels;
+
+		*word = labels | ((__u32)old << 8) | ((__u32)next << 16);
+		if ((next & LABEL_ALL) == LABEL_ALL) {
+			*word = labels | ((__u32)old << 8) | ((__u32)old << 16) | BREAKER_TRIPPED;
+			if (own) {
+				__sync_fetch_and_add(&b->trips, 1);
+				count(STAT_TRIPPED);
+			}
+			return REASON_BREAKER;
+		}
+		if (next == old)
+			return 0;
+		if (!*ep) {
+			*ep = bpf_ringbuf_reserve(&events, sizeof(struct event), 0);
+			if (!*ep)
+				return REASON_NO_REPORT;
+		}
+		if (__sync_val_compare_and_swap(&b->bits, old, next) == old)
+			return 0;
+	}
+	return REASON_BREAKER_BUSY;
+}
+
+/* True when the state word records a change of the tree's bits. */
+static __always_inline bool breaker_changed(__u32 word)
+{
+	return ((word >> 8) & LABEL_ALL) != ((word >> 16) & LABEL_ALL);
 }
 
 /*
@@ -374,9 +487,11 @@ static __always_inline void report(void *ring, __u32 dropped, int is_file, struc
 static __always_inline int decide(int is_file, struct path_key *pk, struct net_key *nk,
 				  __u64 cgroup, __u32 want, __u32 hook, __u32 refuse)
 {
-	struct event *e;
+	struct event *e = 0;
 	__u32 reason = REASON_RULE;
 	__u32 rule = NO_RULE;
+	__u32 labels = 0;
+	__u32 word = 0;
 	bool single = false;
 	bool reached_root = false;
 	__u64 level = cgroup;
@@ -391,8 +506,13 @@ static __always_inline int decide(int is_file, struct path_key *pk, struct net_k
 			reason = REASON_NO_RULE;
 			goto deny;
 		}
-		if (v->flags & refuse) {
+		if (v->flags & refuse & 0xff) {
 			reason = REASON_GUARDED;
+			rule = v->rule;
+			goto deny;
+		}
+		if (v->flags & (refuse >> 8) & 0xff) {
+			reason = refuse >> 24;
 			rule = v->rule;
 			goto deny;
 		}
@@ -409,6 +529,7 @@ static __always_inline int decide(int is_file, struct path_key *pk, struct net_k
 			rule = v->rule;
 		if (v->flags & RULE_SINGLE_USE)
 			single = true;
+		labels |= (v->flags >> LABEL_SHIFT) & LABEL_ALL;
 		m = member_of(level);
 		if (!m) {
 			reason = REASON_TREE;
@@ -425,9 +546,21 @@ static __always_inline int decide(int is_file, struct path_key *pk, struct net_k
 		goto deny;
 	}
 
+	/* The breaker comes before a one-use grant is spent, so a refusal here
+	 * leaves the grant unspent. `level` is the tree's root. */
+	if (labels) {
+		reason = breaker_step(level, labels, &e, &word, 1);
+		if (reason) {
+			if (e)
+				bpf_ringbuf_discard(e, 0);
+			goto deny;
+		}
+	}
+
 	if (single) {
 		/* A spend is always reported, so the report's room comes first. */
-		e = bpf_ringbuf_reserve(&events, sizeof(struct event), 0);
+		if (!e)
+			e = bpf_ringbuf_reserve(&events, sizeof(struct event), 0);
 		if (!e) {
 			reason = REASON_NO_REPORT;
 			goto deny;
@@ -439,27 +572,27 @@ static __always_inline int decide(int is_file, struct path_key *pk, struct net_k
 
 			if (!v) {
 				reason = REASON_NO_RULE;
-				goto discard;
+				goto late;
 			}
 			if (v->flags & RULE_SINGLE_USE) {
 				struct grant_key gk = { .cgroup = level, .rule = v->grant };
 				struct grant_value *g = bpf_map_lookup_elem(&grants, &gk);
-				__u64 word;
+				__u64 gw;
 
 				if (!g || g->cgroup != level || g->rule != v->grant) {
 					reason = REASON_GRANT_GONE;
-					goto discard;
+					goto late;
 				}
-				word = g->word;
-				if ((word & 0xff) == 0) {
+				gw = g->word;
+				if ((gw & 0xff) == 0) {
 					reason = REASON_GRANT_GONE;
-					goto discard;
+					goto late;
 				}
-				if (__sync_val_compare_and_swap(&g->word, word, word - 1) != word) {
+				if (__sync_val_compare_and_swap(&g->word, gw, gw - 1) != gw) {
 					reason = REASON_GRANT_GONE;
-					goto discard;
+					goto late;
 				}
-				if (((word - 1) & 0xff) == 0)
+				if (((gw - 1) & 0xff) == 0)
 					bpf_map_delete_elem(&grants, &gk);
 				if (level == cgroup)
 					rule = v->grant;
@@ -470,21 +603,41 @@ static __always_inline int decide(int is_file, struct path_key *pk, struct net_k
 			level = m->parent;
 		}
 		fill_event(e, is_file, pk, nk, cgroup, hook, want);
+		e->breaker = word;
 		finish(e, 0, REASON_GRANT_SPENT, rule);
 		count(STAT_SPENT);
 		count(STAT_ALLOWED);
 		return 0;
-discard:
+late:
+		/* Refused after the breaker ran. If it changed the state, the
+		 * change is reported here, as this refusal. */
+		if (breaker_changed(word)) {
+			fill_event(e, is_file, pk, nk, cgroup, hook, want);
+			e->breaker = word;
+			finish(e, 1, reason, rule);
+			count(STAT_DENIED);
+			return -EPERM;
+		}
 		bpf_ringbuf_discard(e, 0);
 		goto deny;
 	}
 
-	report(&events, STAT_DROPPED_ALLOW, is_file, pk, nk, cgroup, hook, want, 0, REASON_RULE, rule);
+	if (e) {
+		/* The breaker changed the state and reserved this report. */
+		fill_event(e, is_file, pk, nk, cgroup, hook, want);
+		e->breaker = word;
+		finish(e, 0, REASON_RULE, rule);
+		count(STAT_ALLOWED);
+		return 0;
+	}
+	report(&events, STAT_DROPPED_ALLOW, is_file, pk, nk, cgroup, hook, want, 0, REASON_RULE, rule,
+	       word);
 	count(STAT_ALLOWED);
 	return 0;
 
 deny:
-	report(&denials, STAT_DROPPED_DENY, is_file, pk, nk, cgroup, hook, want, 1, reason, rule);
+	report(&denials, STAT_DROPPED_DENY, is_file, pk, nk, cgroup, hook, want, 1, reason, rule,
+	       word);
 	count(STAT_DENIED);
 	return -EPERM;
 }
@@ -706,7 +859,30 @@ static __always_inline int deny_path(__u64 cgroup, __u32 hook, __u32 want)
 	return refuse_event(cgroup, hook, want, REASON_PATH, 0, 0, 0);
 }
 
-static __always_inline int check_path(struct path *p, __u32 want, __u32 hook)
+/* The rows where a link may not be made: guarded folders, pinned patterns,
+ * and every row that carries breaker labels. */
+#define NO_LINK_HERE (RULE_GUARDED | RULE_PINNED | REFUSE_LABELED(REASON_LINK_OR_FOLDER))
+
+static __always_inline __u32 file_type(struct dentry *dentry)
+{
+	struct inode *inode = BPF_CORE_READ(dentry, d_inode);
+
+	return inode ? (BPF_CORE_READ(inode, i_mode) & S_IFMT) : 0;
+}
+
+/* A file with more than one name (a hard link). Its other names may sit
+ * where no labels are, so it must not be reached under labels. A folder
+ * always has several, so it never counts. */
+static __always_inline bool has_other_names(struct dentry *dentry)
+{
+	struct inode *inode = BPF_CORE_READ(dentry, d_inode);
+
+	if (!inode || (BPF_CORE_READ(inode, i_mode) & S_IFMT) == S_IFDIR)
+		return false;
+	return BPF_CORE_READ(inode, i_nlink) > 1;
+}
+
+static __always_inline int check_path(struct path *p, __u32 want, __u32 hook, __u32 refuse)
 {
 	__u64 cgroup = bpf_get_current_cgroup_id();
 	struct scratch *s;
@@ -716,7 +892,7 @@ static __always_inline int check_path(struct path *p, __u32 want, __u32 hook)
 	s = scratch();
 	if (!s || path_into(&s->key[0], p) < 0)
 		return deny_path(cgroup, hook, want);
-	return decide(1, &s->key[0], 0, cgroup, want, hook, 0);
+	return decide(1, &s->key[0], 0, cgroup, want, hook, refuse);
 }
 
 static __always_inline int check_child(struct path *dir, struct dentry *d, __u32 want, __u32 hook,
@@ -782,7 +958,11 @@ int BPF_PROG(vouch_file_open, struct file *file, int ret)
 	 * whose paths would read as "/<name>". Agents open none. */
 	if (magic == MQUEUE_MAGIC)
 		return refuse_mqueue();
-	return check_path(&file->f_path, want, HOOK_FILE_OPEN);
+	/* A file with a second name is never opened under labels: the agent
+	 * could reach the same data under the other, unlabeled name. */
+	return check_path(&file->f_path, want, HOOK_FILE_OPEN,
+			  has_other_names(BPF_CORE_READ(file, f_path.dentry)) ?
+				  REFUSE_LABELED(REASON_SECOND_NAME) : 0);
 }
 
 /*
@@ -857,13 +1037,24 @@ int BPF_PROG(vouch_path_unlink, const struct path *dir, struct dentry *dentry, i
 	return check_child((struct path *)dir, dentry, OP_WRITE, HOOK_UNLINK, 0);
 }
 
+
+static __always_inline bool is_link(struct dentry *dentry)
+{
+	return file_type(dentry) == S_IFLNK;
+}
+
 SEC("lsm/path_symlink")
 int BPF_PROG(vouch_path_symlink, const struct path *dir, struct dentry *dentry,
 	     const char *old_name, int ret)
 {
 	if (ret)
 		return ret;
-	return check_child((struct path *)dir, dentry, OP_WRITE, HOOK_SYMLINK, 0);
+	/* A link made where a guarded folder or a pinned pattern belongs
+	 * would send later writers there somewhere else, without the path's
+	 * labels, and so would a link made inside a labeled folder: a later
+	 * writer's data would land outside it. A real folder (mkdir) keeps the
+	 * path, so it stays allowed. */
+	return check_child((struct path *)dir, dentry, OP_WRITE, HOOK_SYMLINK, NO_LINK_HERE);
 }
 
 SEC("lsm/path_link")
@@ -902,7 +1093,9 @@ int BPF_PROG(vouch_path_link, struct dentry *old_dentry, const struct path *new_
  * old name needs read and write. Swapping two names (RENAME_EXCHANGE) moves
  * each file out of its place, so both names need read and write. A
  * single-use path, and every folder above one, stays where it is: moving it
- * would give the path a name without the limit. Leaving a whiteout behind
+ * would give the path a name without the limit. The same holds for a path
+ * the breaker labels, and every folder above one (RULE_PINNED, guarded):
+ * moved, its contents would have a name without the labels. Leaving a whiteout behind
  * (RENAME_WHITEOUT) is for overlay file systems, not agents.
  */
 SEC("lsm/path_rename")
@@ -910,19 +1103,43 @@ int BPF_PROG(vouch_path_rename, const struct path *old_dir, struct dentry *old_d
 	     const struct path *new_dir, struct dentry *new_dentry, unsigned int flags, int ret)
 {
 	__u32 to_want = OP_WRITE;
-	__u32 to_refuse = RULE_GUARDED;
+	/* Nothing may be renamed onto a labeled pattern: a link moved there
+	 * would send later writers elsewhere, without the pattern's labels. */
+	__u32 to_refuse = RULE_GUARDED | RULE_PINNED;
 	int err;
 
 	if (ret)
 		return ret;
 	if (flags & RENAME_WHITEOUT)
 		return deny_always(HOOK_RENAME_WHITEOUT);
+	__u32 from_refuse = RULE_GUARDED | RULE_SINGLE_USE | RULE_PINNED;
+
 	if (flags & RENAME_EXCHANGE) {
 		to_want = OP_READ | OP_WRITE;
-		to_refuse = RULE_GUARDED | RULE_SINGLE_USE;
+		to_refuse = RULE_GUARDED | RULE_SINGLE_USE | RULE_PINNED;
 	}
+	/* A link may not be moved into, out of or within a labeled place, as
+	 * it may not be made there (vouch_path_symlink). With an exchange the
+	 * other name moves too. */
+	if (is_link(old_dentry) || ((flags & RENAME_EXCHANGE) && is_link(new_dentry))) {
+		from_refuse |= NO_LINK_HERE;
+		to_refuse |= NO_LINK_HERE;
+	}
+	/* Nor may a folder be moved into or within a labeled place: it could
+	 * hold a link made where no labels are. Only breaker trees have label
+	 * bits. */
+	if (file_type(old_dentry) == S_IFDIR)
+		to_refuse |= NO_LINK_HERE;
+	if ((flags & RENAME_EXCHANGE) && file_type(new_dentry) == S_IFDIR)
+		from_refuse |= NO_LINK_HERE;
+	/* Nor a file with a second name, whose other name has no labels. A
+	 * mask carries one labeled reason, so a link or folder keeps its own. */
+	if (has_other_names(old_dentry) && !(to_refuse >> 8))
+		to_refuse |= REFUSE_LABELED(REASON_SECOND_NAME);
+	if ((flags & RENAME_EXCHANGE) && has_other_names(new_dentry) && !(from_refuse >> 8))
+		from_refuse |= REFUSE_LABELED(REASON_SECOND_NAME);
 	err = check_child((struct path *)old_dir, old_dentry, OP_READ | OP_WRITE, HOOK_RENAME_FROM,
-			  RULE_GUARDED | RULE_SINGLE_USE);
+			  from_refuse);
 	if (err)
 		return err;
 	return check_child((struct path *)new_dir, new_dentry, to_want, HOOK_RENAME_TO, to_refuse);
@@ -933,7 +1150,7 @@ int BPF_PROG(vouch_path_truncate, const struct path *path, int ret)
 {
 	if (ret)
 		return ret;
-	return check_path((struct path *)path, OP_WRITE, HOOK_TRUNCATE);
+	return check_path((struct path *)path, OP_WRITE, HOOK_TRUNCATE, 0);
 }
 
 /*
@@ -977,7 +1194,7 @@ int BPF_PROG(vouch_path_chmod, const struct path *path, umode_t mode, int ret)
 {
 	if (ret)
 		return ret;
-	return check_path((struct path *)path, OP_WRITE, HOOK_CHMOD);
+	return check_path((struct path *)path, OP_WRITE, HOOK_CHMOD, 0);
 }
 
 SEC("lsm/path_chown")
@@ -985,7 +1202,7 @@ int BPF_PROG(vouch_path_chown, const struct path *path, unsigned int uid, unsign
 {
 	if (ret)
 		return ret;
-	return check_path((struct path *)path, OP_WRITE, HOOK_CHOWN);
+	return check_path((struct path *)path, OP_WRITE, HOOK_CHOWN, 0);
 }
 
 /*
@@ -1273,6 +1490,32 @@ int BPF_PROG(vouch_task_prlimit, const struct cred *cred, const struct cred *tcr
 }
 
 /*
+ * The core dump size limit, in a tree with the breaker on. A core dump
+ * carries the process's memory to a program outside the tree (a pipe in
+ * core_pattern) with no check on the way. The launcher sets the limit to 1,
+ * the value at which the kernel skips every dump, and no process in the
+ * tree may change it.
+ */
+SEC("lsm/task_setrlimit")
+int BPF_PROG(vouch_task_setrlimit, struct task_struct *p, unsigned int resource, void *new_rlim,
+	     int ret)
+{
+	__u64 cgroup, root;
+
+	if (ret)
+		return ret;
+	if (resource != RLIMIT_CORE)
+		return 0;
+	cgroup = bpf_get_current_cgroup_id();
+	if (!member_of(cgroup))
+		return 0;
+	root = tree_root(cgroup);
+	if (!root || !bpf_map_lookup_elem(&breakers, &root))
+		return 0;
+	return refuse_event(cgroup, HOOK_SETRLIMIT, 0, REASON_NOT_ALLOWED, 0, 0, resource);
+}
+
+/*
  * Reaching into another process: tracing it (ptrace), reading or writing
  * its memory (/proc/PID/mem, process_vm_readv and process_vm_writev),
  * taking its open files (pidfd_getfd), and reading its open files, folders
@@ -1550,6 +1793,22 @@ int BPF_PROG(vouch_socket_setsockopt, struct socket *sock, int level, int optnam
 
 	if (ret)
 		return ret;
+	if ((level == SOL_IP && (optname == IP_RECVERR || optname == IP_RECVERR_RFC4884)) ||
+	    (level == SOL_IPV6 && (optname == IPV6_RECVERR || optname == IPV6_RECVERR_RFC4884))) {
+		__u64 root;
+
+		/* In a breaker tree: the error queue takes ICMP errors, with bytes
+		 * from any sender, past the ingress program, so no
+		 * untrusted_input would be counted. */
+		cgroup = bpf_get_current_cgroup_id();
+		if (!member_of(cgroup))
+			return 0;
+		root = tree_root(cgroup);
+		if (!root || !bpf_map_lookup_elem(&breakers, &root))
+			return 0;
+		return refuse_event(cgroup, HOOK_SETSOCKOPT, 0, REASON_NOT_ALLOWED,
+				    BPF_CORE_READ(sock, sk, __sk_common.skc_family), level, optname);
+	}
 	if (level != SOL_SOCKET || (optname != SO_PASSCRED && optname != SO_PASSPIDFD))
 		return 0;
 	cgroup = bpf_get_current_cgroup_id();
@@ -1917,27 +2176,37 @@ struct ip6_head {
 
 #define IP_FRAG_OFFSET 0x1fff
 
-/* Report a dropped packet. The packet path may run for a timer or another
+/* Fill a packet's report. The packet path may run for a timer or another
  * processor, not the agent's own thread, so there is no process to name. */
-static __always_inline int drop_packet(__u64 cgroup, __u32 hook, __u32 want, __u32 reason,
-				       struct net_key *nk, __u32 proto, __u32 rule)
+static __always_inline void fill_packet(struct event *e, __u64 cgroup, __u32 hook, __u32 want,
+					struct net_key *nk, __u32 proto, __u32 breaker)
+{
+	e->boot_ns = bpf_ktime_get_boot_ns();
+	e->cgroup = cgroup;
+	e->pid = 0;
+	e->tid = 0;
+	e->hook = hook;
+	e->ops = want;
+	e->port = nk->port;
+	e->family = (hook == HOOK_EGRESS4 || hook == HOOK_INGRESS4) ? AF_INET : AF_INET6;
+	e->extra[0] = proto;
+	e->extra[1] = nk->kind;
+	e->breaker = breaker;
+	e->spare = 0;
+	__builtin_memcpy(e->addr, nk->addr, sizeof(e->addr));
+	__builtin_memset(e->comm, 0, sizeof(e->comm));
+	__builtin_memset(e->path, 0, sizeof(e->path));
+}
+
+/* Report a dropped packet. */
+static __always_inline int drop_packet_word(__u64 cgroup, __u32 hook, __u32 want, __u32 reason,
+					    struct net_key *nk, __u32 proto, __u32 rule,
+					    __u32 breaker)
 {
 	struct event *e = bpf_ringbuf_reserve(&denials, sizeof(struct event), 0);
 
 	if (e) {
-		e->boot_ns = bpf_ktime_get_boot_ns();
-		e->cgroup = cgroup;
-		e->pid = 0;
-		e->tid = 0;
-		e->hook = hook;
-		e->ops = want;
-		e->port = nk->port;
-		e->family = hook == HOOK_EGRESS4 ? AF_INET : AF_INET6;
-		e->extra[0] = proto;
-		e->extra[1] = nk->kind;
-		__builtin_memcpy(e->addr, nk->addr, sizeof(e->addr));
-		__builtin_memset(e->comm, 0, sizeof(e->comm));
-		__builtin_memset(e->path, 0, sizeof(e->path));
+		fill_packet(e, cgroup, hook, want, nk, proto, breaker);
 		finish(e, 1, reason, rule);
 	} else {
 		count(STAT_DROPPED_DENY);
@@ -1946,12 +2215,54 @@ static __always_inline int drop_packet(__u64 cgroup, __u32 hook, __u32 want, __u
 	return 0;
 }
 
+static __always_inline int drop_packet(__u64 cgroup, __u32 hook, __u32 want, __u32 reason,
+				       struct net_key *nk, __u32 proto, __u32 rule)
+{
+	return drop_packet_word(cgroup, hook, want, reason, nk, proto, rule, 0);
+}
+
+/*
+ * The last step for a packet whose address every level allows: the
+ * breaker, with the labels found on the way up to `root`. A packet that
+ * changes the tree's state is reported; one that would complete the three
+ * labels is dropped. Returns 1 to pass, 0 to drop.
+ */
+static __always_inline int packet_breaker(__u64 cgroup, __u64 root, __u32 labels, __u32 hook,
+					  __u32 want, struct net_key *nk, __u32 proto, __u32 rule)
+{
+	struct event *e = 0;
+	__u32 word = 0;
+	__u32 reason;
+
+	if (!labels)
+		return 1;
+	reason = breaker_step(root, labels, &e, &word,
+			      hook != HOOK_INGRESS4 && hook != HOOK_INGRESS6);
+	if (reason) {
+		if (e)
+			bpf_ringbuf_discard(e, 0);
+		/* Anyone can send a packet, with any source address, so an
+		 * arriving one the breaker keeps out is counted, not reported. */
+		if (hook == HOOK_INGRESS4 || hook == HOOK_INGRESS6) {
+			count(STAT_INGRESS);
+			return 0;
+		}
+		nk->cgroup = cgroup;
+		return drop_packet_word(cgroup, hook, want, reason, nk, proto, rule, word);
+	}
+	if (e) {
+		fill_packet(e, cgroup, hook, want, nk, proto, word);
+		finish(e, 0, REASON_RULE, rule);
+	}
+	return 1;
+}
+
 SEC("cgroup_skb/egress")
 int vouch_egress(struct __sk_buff *skb)
 {
 	__u64 cgroup = bpf_skb_cgroup_id(skb);
 	struct net_key nk = {};
-	__u32 hook, want = OP_CONNECT, rule = NO_RULE, reason;
+	__u32 hook, want = OP_CONNECT, rule = NO_RULE, reason, labels = 0;
 	__u32 l4, proto;
 	__u64 level;
 	int i;
@@ -2037,17 +2348,136 @@ int vouch_egress(struct __sk_buff *skb)
 		}
 		if (i == 0)
 			rule = v->rule;
+		labels |= (v->flags >> LABEL_SHIFT) & LABEL_ALL;
 		m = member_of(level);
 		if (!m) {
 			reason = REASON_TREE;
 			goto drop;
 		}
 		if (m->parent == 0)
-			return 1;
+			return packet_breaker(cgroup, level, labels, hook, want, &nk, proto, rule);
 		level = m->parent;
 	}
 	reason = REASON_TREE;
 drop:
 	nk.cgroup = cgroup;
 	return drop_packet(cgroup, hook, want, reason, &nk, proto, rule);
+}
+
+/*
+ * What an agent's sockets take in, for a tree with the breaker on. The
+ * connection checks only see where an agent sends; an unconnected UDP
+ * socket would take datagrams from any host, content no label counts. So
+ * here every arriving packet must come from an address and port (or, for an
+ * ICMP echo reply, an address) that a rule at every level allows, and its
+ * labels go through the breaker. The only other packets let in are the two
+ * ICMP errors path MTU discovery needs. Trees without the breaker are left
+ * as they are. Return 1 to take the packet in, 0 to drop it.
+ *
+ * Anyone can send packets, so a dropped one is counted, never reported:
+ * a flood from outside cannot crowd the agent's own refusals out of the
+ * denials ring buffer.
+ */
+static __always_inline int ingress_drop(void)
+{
+	count(STAT_INGRESS);
+	return 0;
+}
+
+SEC("cgroup_skb/ingress")
+int vouch_ingress(struct __sk_buff *skb)
+{
+	__u64 cgroup = bpf_skb_cgroup_id(skb);
+	struct net_key nk = {};
+	__u32 hook, want = OP_CONNECT, rule = NO_RULE, labels = 0;
+	__u32 l4, proto;
+	__u64 level, root;
+	int i;
+
+	if (!member_of(cgroup))
+		return 1;
+	root = tree_root(cgroup);
+	if (!root || !bpf_map_lookup_elem(&breakers, &root))
+		return 1;
+	if (skb->protocol == bpf_htons(ETH_P_IP)) {
+		struct ip4_head ip;
+
+		hook = HOOK_INGRESS4;
+		if (bpf_skb_load_bytes(skb, 0, &ip, sizeof(ip)))
+			return ingress_drop();
+		nk.addr[10] = 0xff;
+		nk.addr[11] = 0xff;
+		__builtin_memcpy(&nk.addr[12], &ip.saddr, 4);
+		proto = ip.protocol;
+		if ((ip.version_ihl >> 4) != 4 || (bpf_ntohs(ip.frag_off) & IP_FRAG_OFFSET))
+			return ingress_drop();
+		l4 = (ip.version_ihl & 0xf) * 4;
+	} else if (skb->protocol == bpf_htons(ETH_P_IPV6)) {
+		struct ip6_head ip6;
+
+		hook = HOOK_INGRESS6;
+		if (bpf_skb_load_bytes(skb, 0, &ip6, sizeof(ip6)))
+			return ingress_drop();
+		__builtin_memcpy(nk.addr, ip6.saddr, 16);
+		proto = ip6.nexthdr;
+		l4 = sizeof(ip6);
+		if ((ip6.version_flow & 0xf0) != 0x60)
+			return ingress_drop();
+	} else {
+		hook = HOOK_INGRESS4;
+		return ingress_drop();
+	}
+
+	if (proto == IPPROTO_TCP || proto == IPPROTO_UDP) {
+		__u16 ports[2];
+
+		if (bpf_skb_load_bytes(skb, l4, ports, sizeof(ports)))
+			return ingress_drop();
+		nk.port = bpf_ntohs(ports[0]);
+	} else if ((hook == HOOK_INGRESS4 && proto == IPPROTO_ICMP) ||
+		   (hook == HOOK_INGRESS6 && proto == IPPROTO_ICMPV6)) {
+		__u8 tc[2];
+
+		if (bpf_skb_load_bytes(skb, l4, tc, sizeof(tc)))
+			return ingress_drop();
+		/* Fragmentation needed (3/4) and packet too big (ICMPv6 2). */
+		if ((hook == HOOK_INGRESS4 && tc[0] == 3 && tc[1] == 4) ||
+		    (hook == HOOK_INGRESS6 && tc[0] == 2))
+			return 1;
+		want = OP_PING;
+		nk.kind = NET_ICMP;
+		/* An echo reply (0, or 129 for ICMPv6). */
+		if (tc[0] != (hook == HOOK_INGRESS4 ? 0 : 129))
+			return ingress_drop();
+	} else {
+		return ingress_drop();
+	}
+
+	level = cgroup;
+	for (i = 0; i < MAX_DEPTH; i++) {
+		struct rule_value *v;
+		struct member *m;
+
+		nk.cgroup = level;
+		v = bpf_map_lookup_elem(&net_rules, &nk);
+		if (!v || v->ops == 0) {
+			goto drop;
+		}
+		if ((v->ops & want) != want) {
+			rule = v->rule;
+			goto drop;
+		}
+		if (i == 0)
+			rule = v->rule;
+		labels |= (v->flags >> LABEL_SHIFT) & LABEL_ALL;
+		m = member_of(level);
+		if (!m) {
+			goto drop;
+		}
+		if (m->parent == 0)
+			return packet_breaker(cgroup, level, labels, hook, want, &nk, proto, rule);
+		level = m->parent;
+	}
+drop:
+	return ingress_drop();
 }

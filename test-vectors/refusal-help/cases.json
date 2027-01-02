@@ -4146,7 +4146,7 @@
     },
     {
       "reason": "job counter unavailable",
-      "help": "The job's counter could not be read or written, so the call was refused and nothing was counted. Try again later, or ask the owner to check the job with vouch job.",
+      "help": "The job's counter gave no answer in time, or could not be read or written, so the call was refused. If the counter got it, it may have used one slot: the owner can check with vouch job watch.",
       "code": "job_store_unavailable"
     },
     {

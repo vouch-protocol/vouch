@@ -548,6 +548,8 @@ _FILE_IOCTLS = (
     0xC0406619,  # FS_IOC_REMOVE_ENCRYPTION_KEY_ALL_USERS
 )
 
+_RLIMIT_CORE = 4
+
 # (audit architecture, system call numbers) for the machines the filter is
 # written for.
 _FILTER_ARCH: Dict[str, Tuple[int, Dict[str, Any]]] = {
@@ -561,6 +563,7 @@ _FILTER_ARCH: Dict[str, Tuple[int, Dict[str, Any]]] = {
             "ioctl": 16,
             "io_uring_setup": 425,
             "prlimit64": 302,
+            "setrlimit": 160,
             "setpriority": 141,
             "ioprio_set": 251,
             "sched_setparam": 142,
@@ -601,6 +604,7 @@ _FILTER_ARCH: Dict[str, Tuple[int, Dict[str, Any]]] = {
             "ioctl": 29,
             "io_uring_setup": 425,
             "prlimit64": 261,
+            "setrlimit": 164,
             "setpriority": 140,
             "ioprio_set": 30,
             "sched_setparam": 118,
@@ -688,6 +692,7 @@ def _syscall_filter(
     local_services: bool = False,
     launcher: Optional[Tuple[int, int]] = None,
     supervisor: Optional[int] = None,
+    core_limit: bool = False,
 ) -> Optional[bytes]:
     """The seccomp program for a fenced agent, or None when this machine is
     not one the filter is written for.
@@ -756,6 +761,11 @@ def _syscall_filter(
     passes. A limit of 0 open files on the supervisor would blind its sweep;
     a CPU limit on the launcher would end it before its checks.
 
+    With ``core_limit`` (a grant with two-of-three breaker labels), the
+    core dump size limit the launcher set cannot be changed: ``setrlimit``
+    and ``prlimit64`` that set ``RLIMIT_CORE`` are refused, and reading it
+    passes. A core dump would carry the agent's memory out of its tree.
+
     With ``fallback`` as well (the kernel does not run BPF security
     programs, so the kernel's own socket and process checks are not loaded):
     only TCP, UDP and routing netlink sockets may be made; Unix sockets only
@@ -807,6 +817,8 @@ def _syscall_filter(
         f.jeq(nr["socket"], "plain_socket")
         f.jeq(nr["socketpair"], "socketpair")
     f.jeq(nr["fcntl"], "fcntl")
+    if core_limit:
+        f.jeq(nr["setrlimit"], "setrlimit")
     # Another process's limits, priority and scheduling: in every mode.
     f.jeq(nr["prlimit64"], "prlimit")
     f.jeq(nr["setpriority"], "setpriority")
@@ -916,6 +928,9 @@ def _syscall_filter(
     # prlimit64(pid, resource, new_limit, old_limit): another process's
     # limits may be read (new_limit NULL, all 64 bits), not set.
     f.label("prlimit")
+    if core_limit:
+        f.load_arg(1)
+        f.jeq(_RLIMIT_CORE, "prlimit_core")
     f.load_arg(0)
     f.jeq(0, "allow")
     f.load_arg(2)
@@ -923,6 +938,17 @@ def _syscall_filter(
     f.label("prlimit_high")
     f.load_arg_high(2)
     f.jeq(0, "allow", "deny")
+    if core_limit:
+        # RLIMIT_CORE may be read (new_limit NULL), never set.
+        f.label("prlimit_core")
+        f.load_arg(2)
+        f.jeq(0, "prlimit_core_high", "deny")
+        f.label("prlimit_core_high")
+        f.load_arg_high(2)
+        f.jeq(0, "allow", "deny")
+        f.label("setrlimit")
+        f.load_arg(0)
+        f.jeq(_RLIMIT_CORE, "deny", "allow")
     # setpriority(which, who, ...) and ioprio_set(which, who, ...): one
     # process, and that process is the caller (who 0).
     f.label("setpriority")
@@ -1886,8 +1912,14 @@ def _spawn_and_wait(
     on_exit: Optional[Callable[[], None]] = None,
     no_new_privs: bool = False,
     outcome: Optional[Dict[str, Any]] = None,
+    no_core_dumps: bool = False,
 ) -> int:
     """Start the agent and return its exit code.
+
+    With ``no_core_dumps`` the agent's tree starts with a core dump size
+    limit of 1 byte, soft and hard: the value at which the kernel skips every
+    core dump, to a file or to a program. A crash then never carries the
+    agent's memory out of the tree.
 
     The launcher starts a supervisor for the run, and the supervisor starts
     the agent, in a PID namespace of its own where the machine allows one
@@ -1963,6 +1995,10 @@ def _spawn_and_wait(
             if gate_write is not None:
                 os.close(gate_write)
             os.close(status_read)
+            if no_core_dumps:
+                import resource
+
+                resource.setrlimit(resource.RLIMIT_CORE, (1, 1))
             _supervisor(
                 error_read,
                 error_write,
@@ -3183,10 +3219,15 @@ def run_fenced(
 
         if audit_file is not None:
             audit = _open_audit(audit_file)
+        breaker = kernel is not None and kernel.breaker
         if kernel is not None:
             session = _start_kernel(kernel, kernel_helper, audit, require_kernel, notice)
             files_on = session.enforced and session.ready.get("files") == "on"
-            _filter_settings = dict(fallback=not files_on, launcher=launcher)
+            _filter_settings = dict(
+                fallback=not files_on,
+                launcher=launcher,
+                core_limit=breaker,
+            )
             syscall_filter = _syscall_filter(**_filter_settings)
             if syscall_filter is None:
                 # The filter keeps the agent away from the launcher and the
@@ -3267,6 +3308,7 @@ def run_fenced(
                 on_exit,
                 no_new_privs=kernel is not None and sys.platform.startswith("linux"),
                 outcome=outcome,
+                no_core_dumps=breaker,
             )
         except OSError as exc:
             raise FenceStartError(str(exc))
@@ -3316,6 +3358,9 @@ def run_fenced(
                     "%d kernel refusals were made but not written out (the queue was full); "
                     "the report counts them" % unreported
                 )
+            trip = session.first_trip
+            if trip is not None:
+                (notice or logger.warning)(_breaker_trip_notice(trip, report["kernel"]))
         try:
             _report_git(git_before, plan.workspace, report, notice)
         finally:
@@ -3841,6 +3886,29 @@ def _open_audit(path: str) -> Any:
     return os.fdopen(fd, "w", encoding="utf-8")
 
 
+def _label_list(labels: Any) -> str:
+    return ", ".join(labels) if labels else "nothing"
+
+
+def _breaker_trip_notice(trip: Dict[str, Any], kernel_report: Dict[str, Any]) -> str:
+    """What to tell the operator when the two-of-three breaker refused an
+    operation: the agent only saw "operation not permitted"."""
+    trips = (kernel_report.get("breaker") or {}).get("trips")
+    return (
+        "the two-of-three breaker refused %s of the agent's operations (the agent saw "
+        '"operation not permitted"). The first would have added %s to what the agent\'s '
+        "tree already held (%s), making all three of private_data, untrusted_input and "
+        "exfiltration. To let it run, drop that label from the grant entry the agent "
+        "needed, or split the job into two runs that each need only two of the three; "
+        "the audit file lists every refusal"
+        % (
+            trips if isinstance(trips, int) else "some",
+            _label_list(trip.get("refused")),
+            _label_list(trip.get("before")),
+        )
+    )
+
+
 def _start_kernel(
     kernel: Any,
     helper: Optional[Sequence[str]],
@@ -3859,6 +3927,11 @@ def _start_kernel(
         "kernelEnforcement": "on" if session.enforced else "off",
         "ruleSetDigests": list(kernel.digests),
     }
+    breaker = kernel.breaker
+    if breaker:
+        status["breaker"] = session.ready.get("breaker", "off") if session.enforced else "off"
+        if session.enforced:
+            status["breakerStart"] = session.ready.get("breakerStart")
     if session.enforced:
         status["files"] = session.ready.get("files")
         status["network"] = session.ready.get("network")
@@ -3880,6 +3953,20 @@ def _start_kernel(
             "kernel. The Landlock fence governs files, and a system call filter refuses "
             "local (Unix) sockets, listening and socket kinds other than TCP and UDP."
             % session.reason
+            + (
+                " The grant's two-of-three breaker is off too: nothing counts private "
+                "data, untrusted content and ways out."
+                if breaker
+                else ""
+            )
+        )
+    elif breaker and session.ready.get("breaker") != "on":
+        # The helper refuses a labeled chain it cannot count, so this is a
+        # helper that does not know the breaker.
+        session.finish()
+        raise FenceUnavailableError(
+            "kernel enforcement is partly off: the vouch-ebpf helper does not run the "
+            "grant's two-of-three breaker; install a newer vouch-ebpf"
         )
     elif session.ready.get("files") != "on":
         if require:
@@ -3894,4 +3981,26 @@ def _start_kernel(
             "call filter refuses local (Unix) sockets, listening and socket kinds other "
             "than TCP and UDP." % session.ready.get("filesReason")
         )
+    if session.enforced and breaker and session.ready.get("breaker") == "on":
+        start = session.ready.get("breakerStart") or []
+        if kernel.breaker_start is None:
+            from vouch.tools.kernel_enforce import describe_streams
+
+            streams = describe_streams(session.streams)
+            if start:
+                said = (
+                    "the two-of-three breaker counts %s from the start: the agent's standard "
+                    "streams already give it that (%s). If they carry nothing private, "
+                    "untrusted or outgoing, pass --breaker-start none"
+                    % (_label_list(start), streams)
+                )
+            else:
+                said = (
+                    "the two-of-three breaker counts nothing from the start (%s). If a "
+                    "program drives this terminal, use --breaker-start "
+                    "untrusted_input,exfiltration" % (streams or "no open streams")
+                )
+            (notice or logger.warning)(said)
+        for warning in session.ready.get("breakerWarnings") or []:
+            (notice or logger.warning)(str(warning))
     return session

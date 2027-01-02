@@ -2586,8 +2586,8 @@ pub fn answer(check: &Value, taken: &Value) -> Result<Value> {
         _ => {
             let mut out = refuse(
                 CODE_UNAVAILABLE,
-                "The job counter could not be reached, so the call was refused and nothing was \
-                 counted."
+                "The job counter gave no answer, so the call was refused. If the counter got \
+                 the call, it may have used one slot of the job."
                     .into(),
             );
             if let Some(why) = taken.get("why").and_then(Value::as_str) {

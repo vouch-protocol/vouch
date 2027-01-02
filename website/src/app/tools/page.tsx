@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import CodeBlock from '@/components/CodeBlock';
+import { SHARED_GEM_URL } from '@/lib/shared-gem';
 
 export const metadata: Metadata = {
     title: 'Tools',
@@ -14,6 +15,8 @@ type Tool = {
     start?: string;
     href?: string;
     hrefLabel?: string;
+    external?: boolean;
+    secondary?: { label: string; href: string };
     tag?: string;
 };
 
@@ -23,6 +26,11 @@ type Group = {
     intro: string;
     tools: Tool[];
 };
+
+// Opens a new GitHub discussion with the title and a first line filled in.
+const ASK_FOR_GPT_URL =
+    'https://github.com/vouch-protocol/vouch/discussions/new?category=ideas&title=Shared%20Vouch%20Protocol%20GPT&body=' +
+    encodeURIComponent('I would like a ready-made Vouch Protocol GPT that I can open in ChatGPT.\n\nWhat I want to use it for: ');
 
 const GROUPS: Group[] = [
     {
@@ -88,7 +96,7 @@ const GROUPS: Group[] = [
             },
             {
                 name: 'vouch run --grant',
-                blurb: 'Kernel enforcement from a signed grant. A small helper, vouch-ebpf, loads eBPF checks that hold every file open, create, remove and rename, every outbound connection and every packet the agent sends to what the grant lists. Anything else is refused, and --audit writes each decision as one line of JSON.',
+                blurb: 'Kernel enforcement from a signed grant. A small helper, vouch-ebpf, loads eBPF checks that hold every file open, create, remove and rename, every outbound connection and every packet the agent sends to what the grant lists. Anything else is refused, and --audit writes each decision as one line of JSON. Label the entries private_data, untrusted_input and exfiltration, and the agent may hold any two in one run: the step that would add the third is refused.',
                 start: 'vouch run --grant grant.json --grant-issuer did:key:z6Mk... -- python agent.py',
                 href: '/help/#fenced-run',
                 hrefLabel: 'The guide →',
@@ -379,15 +387,17 @@ const GROUPS: Group[] = [
             },
             {
                 name: 'OpenAI Custom GPT',
-                blurb: 'The same knowledge inside ChatGPT. Open the shared GPT and ask it to wire Vouch Protocol into your code.',
+                blurb: 'The same knowledge inside ChatGPT. Build your own GPT from openai-gpt/ in the GPT builder, then ask it to wire Vouch Protocol into your code.',
                 href: '/help/#openai-gpt-build',
-                hrefLabel: 'How to use →',
+                hrefLabel: 'Build guide →',
+                secondary: { label: 'Want a ready-made GPT? Ask for one', href: ASK_FOR_GPT_URL },
             },
             {
                 name: 'Gemini Gem',
                 blurb: 'The same knowledge inside Gemini. Open the shared Gem and ask it to wire Vouch Protocol into your code.',
-                href: '/help/#gemini-gem-create',
-                hrefLabel: 'How to use →',
+                href: SHARED_GEM_URL,
+                hrefLabel: 'Open the Gem →',
+                external: true,
             },
             {
                 name: 'VS Code extension',
@@ -495,13 +505,33 @@ export default function ToolsPage() {
                                             so every card's code block aligns on the same baseline. */}
                                         <div className="mt-auto">
                                             {tool.start && <Start cmd={tool.start} />}
-                                            {tool.href && (
+                                            {tool.href && tool.external && (
+                                                <a
+                                                    href={tool.href}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="font-mono uppercase text-[0.65rem] tracking-[0.14em] text-ink border-b border-ink no-underline hover:text-burgundy hover:border-burgundy w-fit mt-3 transition-colors block"
+                                                >
+                                                    {tool.hrefLabel || 'Learn more →'}
+                                                </a>
+                                            )}
+                                            {tool.href && !tool.external && (
                                                 <Link
                                                     href={tool.href}
                                                     className="font-mono uppercase text-[0.65rem] tracking-[0.14em] text-ink border-b border-ink no-underline hover:text-burgundy hover:border-burgundy w-fit mt-3 transition-colors block"
                                                 >
                                                     {tool.hrefLabel || 'Learn more →'}
                                                 </Link>
+                                            )}
+                                            {tool.secondary && (
+                                                <a
+                                                    href={tool.secondary.href}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="block mt-3 text-[0.85rem] text-ink-soft underline decoration-1 underline-offset-2 hover:text-burgundy"
+                                                >
+                                                    {tool.secondary.label}
+                                                </a>
                                             )}
                                         </div>
                                     </article>
