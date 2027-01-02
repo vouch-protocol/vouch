@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Kotlin code that uses the generated binding now finds the native library by itself. You no longer need to set `uniffi.component.vouch_core.libraryOverride`.
 - **`vouch onboard` runs the heartbeat image of this release.** The Kubernetes file it writes named the 4.4.0 image, which refuses heartbeats with two signatures. It now names `ghcr.io/vouch-protocol/heartbeat:5.1.0`.
 - **An agent's heartbeats use the vitals key its job card names.** A card made with `vitals_did="DID=KEY"` names the service's second key beside its DID. `start_heartbeats(card=...)` in Python now takes that key, so the service's signed note that a job is paused counts with both signatures. `StartHeartbeatsAt` in Go, C++, .NET, Java and Swift gives it to the store it makes. A key you also pass that differs is refused.
 - **A server started with `--dev` signs with both keys.** The throwaway key of `vouch vitals --dev --did did:web:localhost` had no ML-DSA key, so the service could not start now that live passes carry two signatures. It now makes both keys for the run.

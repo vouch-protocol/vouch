@@ -62,33 +62,39 @@ publishing {
                     developer {
                         id.set("ramprasad-gaddam")
                         name.set("Ramprasad Anandam Gaddam")
+                        url.set("https://github.com/vouch-protocol")
                     }
                 }
                 scm {
                     url.set("https://github.com/vouch-protocol/vouch")
                     connection.set("scm:git:https://github.com/vouch-protocol/vouch.git")
+                    developerConnection.set("scm:git:ssh://git@github.com/vouch-protocol/vouch.git")
                 }
             }
         }
     }
     repositories {
+        // The release writes a Maven-layout folder here; the workflow zips it
+        // as a Central Portal bundle and uploads it (publish-maven.yml).
         maven {
-            name = "central"
-            // Set centralUrl / centralUsername / centralPassword (Maven Central
-            // Portal credentials) in ~/.gradle/gradle.properties to publish.
-            url = uri(providers.gradleProperty("centralUrl").getOrElse("https://central.sonatype.com/api/v1/publisher"))
-            credentials {
-                username = providers.gradleProperty("centralUsername").orNull
-                password = providers.gradleProperty("centralPassword").orNull
-            }
+            name = "staging"
+            url = uri(layout.buildDirectory.dir("staging-deploy"))
         }
     }
 }
 
 signing {
-    // Only sign when a signing key is configured, so local builds and tests do
-    // not require GPG keys. Configure signing.keyId / signing.password /
-    // signing.secretKeyRingFile (or use-gpg-cmd) to sign for release.
-    isRequired = providers.gradleProperty("signing.keyId").isPresent
+    // Only sign when a key is given, so local builds and tests need no GPG key.
+    // The release passes the ASCII-armored key in memory through the
+    // ORG_GRADLE_PROJECT_signingKey / signingKeyId / signingPassword variables.
+    val signingKey = providers.gradleProperty("signingKey").orNull
+    isRequired = signingKey != null
+    if (signingKey != null) {
+        useInMemoryPgpKeys(
+            providers.gradleProperty("signingKeyId").orNull,
+            signingKey,
+            providers.gradleProperty("signingPassword").orNull,
+        )
+    }
     sign(publishing.publications["maven"])
 }

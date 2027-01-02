@@ -2,7 +2,7 @@
 name = "vouch-api-client"
 version = "0.1.0"
 description = "Vouch Protocol: verifiable identity and signed permissions for AI agents, MCP tools and robots."
-authors = ["Ramprasad Anandam Gaddam <hello@vouch-protocol.com>"]
+authors = ["Ramprasad Anandam Gaddam <hello@vouch-protocol.org>"]
 license = "Apache-2.0"
 readme = "README.md"
 homepage = "https://vouch-protocol.org"

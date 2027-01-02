@@ -160,4 +160,4 @@ zip -r vouch-extension.zip browser-extension/ -x "*.git*"
 |-------|---------|
 | `extensions@vouch-protocol.com` | Chrome Web Store + OAuth (alias to hello@) |
 | `support@vouch-protocol.com` | User support shown in OAuth consent |
-| `hello@vouch-protocol.com` | General contact |
+| `hello@vouch-protocol.org` | General contact |

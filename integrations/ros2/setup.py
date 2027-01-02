@@ -37,8 +37,8 @@ setup(
     ],
     install_requires=['setuptools', 'vouch-protocol>=4.0.0'],
     zip_safe=True,
-    maintainer='Vouch Protocol Contributors',
-    maintainer_email='hello@vouch-protocol.com',
+    maintainer='Ramprasad Gaddam',
+    maintainer_email='ram@vouch-protocol.org',
     description=(
         'Vouch Protocol action gate for ROS 2: model provenance on startup, signed '
         'action requests from trusted planners, a pre-actuation physical capability '

@@ -64,7 +64,7 @@ The report is scoped to AI agents as a deliberate threat-model choice (Section 1
 
 ---
 
-**Editor**: Ramprasad Gaddam, ram@vouch-protocol.com
+**Editor**: Ramprasad Gaddam, ram@vouch-protocol.org
 **Authors**: Ramprasad Gaddam (Vouch Protocol), Manu Sporny (Digital Bazaar)
 **Co-sponsor**: Manu Sporny (Digital Bazaar), msporny@digitalbazaar.com
 **Repository**: https://github.com/vouch-protocol/vouch

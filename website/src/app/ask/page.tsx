@@ -61,7 +61,7 @@ export default function AskPage() {
             <footer className="px-6 py-4 border-t border-rule-light text-center text-[0.78rem] text-ink-faint space-y-1">
                 <div>
                     Replies are themselves Vouch-signed. Email{' '}
-                    <a className="text-burgundy" href="mailto:ask@vouch-protocol.com">ask@vouch-protocol.com</a>
+                    <a className="text-burgundy" href="mailto:ask@vouch-protocol.org">ask@vouch-protocol.org</a>
                     {' '}for the same answers by mail.
                 </div>
                 <div className="text-[0.7rem]">
@@ -88,8 +88,8 @@ function ComingSoon() {
                 </p>
                 <ul className="font-mono uppercase text-[0.72rem] tracking-[0.14em] space-y-3 text-ink-soft">
                     <li>
-                        <a className="border-b border-burgundy text-burgundy no-underline" href="mailto:ask@vouch-protocol.com">
-                            ask@vouch-protocol.com
+                        <a className="border-b border-burgundy text-burgundy no-underline" href="mailto:ask@vouch-protocol.org">
+                            ask@vouch-protocol.org
                         </a>
                         <span className="block normal-case tracking-normal text-[0.85rem] text-ink-faint mt-1 font-serif italic">
                             replies within a minute, Vouch-signed

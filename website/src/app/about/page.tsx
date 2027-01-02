@@ -11,7 +11,7 @@ const FOUNDER_LINKS = [
     { label: 'LinkedIn', href: 'https://www.linkedin.com/in/rampy' },
     { label: 'X', href: 'https://x.com/rampyg' },
     { label: 'GitHub', href: 'https://github.com/rampyg' },
-    { label: 'Email', href: 'mailto:ram@vouch-protocol.com' },
+    { label: 'Email', href: 'mailto:ram@vouch-protocol.org' },
 ];
 
 export default function AboutPage() {

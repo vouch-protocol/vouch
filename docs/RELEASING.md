@@ -92,8 +92,12 @@ C/C++ and Swift use the built-in `GITHUB_TOKEN`, so they need no extra secret.
 
 ## One-time setup
 
-- **Maven Central**: verify the `com.vouchprotocol` namespace once in the Central
-  Portal before the first `jvm-v*` release.
+- **Maven Central**: the `io.github.vouch-protocol` namespace is verified in the Central
+  Portal. Only a `jvm-v*` tag uploads. A manual run of the Publish Maven Central workflow
+  only builds the jar for all five platforms, checks the bundle and keeps it as an artifact.
+- **Maven Central signing key**: Central checks each signature against a public keyserver,
+  so put the public half of the release key on keyserver.ubuntu.com once:
+  `gpg --keyserver keyserver.ubuntu.com --send-keys KEYID`
 - **Swift Package Index**: submit `https://github.com/vouch-protocol/vouch` once at
   swiftpackageindex.com/add-a-package so the package is discoverable.
 
