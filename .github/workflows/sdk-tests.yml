@@ -581,6 +581,9 @@ jobs:
       - name: Build the native core and refresh the binding
         working-directory: sdks/jvm
         run: bash build-native.sh
+      # The Maven release compiles the committed file, not a freshly generated one.
+      - name: The committed Kotlin binding matches the generated one
+        run: git diff --exit-code -- sdks/jvm/src/main/kotlin/vouch_core.kt
       # The job counter tests run guards against a Python vitals counter.
       - uses: actions/setup-python@v7
         with:
