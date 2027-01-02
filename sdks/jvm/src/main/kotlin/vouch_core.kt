@@ -374,7 +374,7 @@ private fun findLibraryName(componentName: String): String {
     if (libOverride != null) {
         return libOverride
     }
-    return "uniffi_vouch_core"
+    return "vouch_core_uniffi"
 }
 
 private inline fun <reified Lib : Library> loadIndirect(
