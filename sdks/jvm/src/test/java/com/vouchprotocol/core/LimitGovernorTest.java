@@ -203,6 +203,100 @@ class LimitGovernorTest {
                 proven.replace("req-1", "req-2"), governor.did(), null, both(governor)).ok());
     }
 
+    /**
+     * The vector's transfer grant of two calls, checked by a tool whose guard
+     * keeps its marks in {@code store}, and a way to sign a fresh call.
+     */
+    private final class TransferTool {
+        final String arguments = "{\"to_account\":\"LANDLORD-7\",\"amount\":1200}";
+        final TaskGrantGuard check;
+        final java.util.function.Supplier<String> sign;
+
+        TransferTool(ReplayStore store) throws Exception {
+            Map<String, Object> v = vector();
+            Map<String, Object> compile = (Map<String, Object>) v.get("compile");
+            Map<String, Object> c = (Map<String, Object>) compile.get("request");
+            AgentIdentity owner = person(v, "owner");
+            AgentIdentity governor = person(v, "governor");
+            AgentIdentity worker = person(v, "worker");
+            now = Instant.parse((String) c.get("now"));
+            TaskPlan plan = Governor.compileTask(governor,
+                    new Governor.TaskRequest(GuardNative.write(c.get("tools")), GuardNative.write(c.get("assignment")),
+                            (String) c.get("standing"), worker.did(), "bank-tool").validSeconds(600).now(now));
+            String anchors = GuardNative.write(
+                    ((Map<String, Object>) ((Map<String, Object>) v.get("signing")).get("call")).get("anchors"));
+            sign = () -> Governor.signGovernedCall(worker, plan.grants().get("transfer"), "transfer", arguments,
+                    "bank-tool", anchors, new Governor.CallOptions().now(now)).credential();
+            Policy policy = Governor.toolPolicy(owner.did(), "bank-tool",
+                    Map.of("send_email", "routine", "transfer", "routine"), pins(v));
+            check = new TaskGrantGuard(new Guard(policy, new Guard.Options().clock(clock).audit(Audit.off())
+                    .log((line, d) -> { }).replayStore(store)), governor.did());
+        }
+
+        Decision call(String credential) {
+            return check.check(credential, "transfer", arguments);
+        }
+    }
+
+    /** The replay key the guard marks for {@code credential}. */
+    private static String replayKeyOf(String credential) {
+        Map<String, Object> read = JsonReader.objectStrict(credential);
+        Object named = read.get("issuer");
+        String issuer = (String) (named instanceof Map ? ((Map<?, ?>) named).get("id") : named);
+        Object proof = read.get("proof");
+        List<Object> proofs = proof instanceof List ? (List<Object>) proof : List.of(proof);
+        Map<String, Object> classical = (Map<String, Object>) proofs.stream()
+                .filter(p -> "eddsa-jcs-2022".equals(((Map<?, ?>) p).get("cryptosuite")))
+                .findFirst().orElseThrow();
+        return Vouch.replayKey(issuer, (String) classical.get("proofValue"));
+    }
+
+    @Test
+    void aCallRefusedAfterTheGrantRuleTakesNoCall() throws Exception {
+        MemoryReplayStore store = new MemoryReplayStore();
+        TransferTool tool = new TransferTool(store);
+        // This credential was used already, elsewhere on the same store: the
+        // guard's mark refuses it, after the grant's rule said yes.
+        String used = tool.sign.get();
+        assertTrue(store.checkAndMark(replayKeyOf(used), now.plusSeconds(3600), now));
+        Decision refused = tool.call(used);
+        assertFalse(refused.allowed());
+        assertEquals(GuardReason.ALREADY_USED, refused.reason());
+        // A credential that does not verify is refused too.
+        String signed = tool.sign.get();
+        String wrong = signed.replace("\"bank-tool\"", "\"other-tool\"");
+        assertFalse(signed.equals(wrong));
+        assertFalse(tool.call(wrong).allowed());
+        // The grant still has both of its calls.
+        int left = 0;
+        while (left < 100 && tool.call(tool.sign.get()).allowed()) left++;
+        assertEquals(2, left);
+    }
+
+    @Test
+    void manyCallsAtOnceNeverRunPastTheGrant() throws Exception {
+        TransferTool tool = new TransferTool(new MemoryReplayStore());
+        List<String> credentials = new ArrayList<>();
+        for (int i = 0; i < 24; i++) credentials.add(tool.sign.get());
+        java.util.concurrent.atomic.AtomicInteger allowed = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.CyclicBarrier start = new java.util.concurrent.CyclicBarrier(credentials.size());
+        List<Thread> threads = new ArrayList<>();
+        for (String credential : credentials) {
+            Thread thread = new Thread(() -> {
+                try {
+                    start.await();
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+                if (tool.call(credential).allowed()) allowed.incrementAndGet();
+            });
+            threads.add(thread);
+            thread.start();
+        }
+        for (Thread thread : threads) thread.join();
+        assertEquals(2, allowed.get());
+    }
+
     @Test
     void aCancelSurvivesARestartAndNeedsTheTools(@TempDir Path dir) throws Exception {
         Map<String, Object> v = vector();

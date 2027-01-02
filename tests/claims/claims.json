@@ -469,13 +469,33 @@
     {
       "id": "cl-task-grant-late-refusal-takes-no-call",
       "source": "CHANGELOG.md",
-      "text": "**A task grant's call is counted only when the call is allowed.** In the Go sidecar, a call refused at the last step, such as one sent twice, no longer uses one of the grant's calls.",
+      "text": "**A task grant's call is used up only when the call is allowed, in every language.** Before, a call refused at the last step still used up one of the grant's calls, so the owner got fewer calls than they gave.",
       "tests": [
         "go-sidecar/signer::TestACallRefusedAfterTheGrantRuleTakesNoCall",
-        "go-sidecar/signer::TestManyCallsAtOnceNeverRunPastTheGrant"
+        "go-sidecar/signer::TestManyCallsAtOnceNeverRunPastTheGrant",
+        "tests/test_governor.py::test_f5_a_call_refused_after_the_grant_rule_takes_no_call",
+        "tests/test_governor.py::test_f5_a_call_the_trail_cannot_take_takes_no_call",
+        "tests/test_governor.py::test_f5_many_calls_at_once_never_run_past_the_grant",
+        "packages/sdk-ts/tests/limits-governor.test.ts::takes no call of the grant for a call refused at the last step",
+        "packages/sdk-ts/tests/limits-governor.test.ts::never runs more calls at once than the grant allows",
+        "core/vouch-core/src/sdk/governor.rs::a_call_refused_after_the_grant_rule_takes_no_call",
+        "core/vouch-core/src/sdk/governor.rs::a_call_the_replay_store_cannot_mark_takes_no_call",
+        "core/vouch-core/src/sdk/governor.rs::many_calls_at_once_never_run_past_the_grant",
+        "sdks/dotnet/VouchCore.Tests/LimitGovernorTests.cs::ACallRefusedAfterTheGrantRuleTakesNoCall",
+        "sdks/dotnet/VouchCore.Tests/LimitGovernorTests.cs::ManyCallsAtOnceNeverRunPastTheGrant",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/LimitGovernorTest.java::aCallRefusedAfterTheGrantRuleTakesNoCall",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/LimitGovernorTest.java::manyCallsAtOnceNeverRunPastTheGrant",
+        "sdks/swift/Tests/VouchCoreTests/LimitGovernorTests.swift::testACallRefusedAfterTheGrantRuleTakesNoCall",
+        "sdks/swift/Tests/VouchCoreTests/LimitGovernorTests.swift::testManyCallsAtOnceNeverRunPastTheGrant"
       ],
       "languages": [
-        "go"
+        "python",
+        "typescript",
+        "go",
+        "rust",
+        "dotnet",
+        "java",
+        "swift"
       ]
     },
     {

@@ -35,9 +35,10 @@ What each side enforces:
   and the tool checks every call again.
 
 Calls are counted per task grant, and a task grant names one tool. Each
-call that passes every other check uses one; a call refused before the count
-uses none and is not marked used. A call refused at the count (used up, or
-a counter that could not answer) is noted, so presenting it again is refused
+call that passes every other check uses one, as the guard's last step, and a
+refused call uses none. One refused before the guard marks its credential
+used can be presented again. A call refused at the count (used up, or a
+counter that could not answer) is noted, so presenting it again is refused
 as already used. The count is kept by a use counter (:mod:`.uses`), in the
 guard's replay store unless another is given, so a tool served by several
 replicas needs a shared one, as its replay check already does.
@@ -362,8 +363,9 @@ class TaskGrantGuard:
     ) -> Decision:
         """Decide one call; never raises. ``arguments`` are the tool's
         arguments alone: the credential travels apart, and an argument named
-        ``credential`` is refused. A call refused before the count is not
-        marked used and uses none of it."""
+        ``credential`` is refused. A call refused here uses none of the
+        grant's calls, and one refused before the guard marks its credential
+        used can be sent again."""
         if not isinstance(arguments, Mapping) or not isinstance(tool, str):
             name = tool if isinstance(tool, str) else "-"
             return self._guard.check(credential, Call(name, "", resource_error="arguments"))
@@ -384,11 +386,34 @@ class TaskGrantGuard:
             # governor with a key it knows, wherever in the chain it stands.
             callers_by_name=(self._governor,),
         )
-        return self._guard._checked(
-            credential,
-            call,
-            then=lambda decision, listed: self._refusal(decision, tool, payload, listed),
-        )
+        # The grant's rule is asked in the guard's last check, and one of its
+        # calls is taken in the guard's take, after the credential is marked
+        # used and checked again: a call refused at any step takes no call.
+        counting: Dict[str, Any] = {}
+
+        def then(decision: Decision, listed: Optional[str]) -> Optional[Decision]:
+            refusal = self._refusal(decision, tool, payload, listed)
+            if refusal is None and self._ended(decision):
+                # Ended while it was checked: refused before the guard marks
+                # it used, as the count would refuse it.
+                refusal = self._ended_refusal(decision)
+            if refusal is None:
+                counting["decision"] = decision
+            return refusal
+
+        def take() -> Optional[Decision]:
+            decision = counting.get("decision")
+            if decision is None:
+                return Decision(False, REASON_DID_NOT_VERIFY, DETAIL_FAILED)
+            refusal = self._count(decision, decision.passport.delegation_chain[-1])
+            counting["taken"] = refusal is None
+            return refusal
+
+        decision = self._guard._checked(credential, call, then=then, take=take)
+        if decision.allowed and counting.get("taken") is not True:
+            # Never a yes that did not take one of the grant's calls.
+            return Decision(False, REASON_DID_NOT_VERIFY, DETAIL_FAILED, issuer=decision.issuer)
+        return decision
 
     def _refusal(
         self,
@@ -424,7 +449,7 @@ class TaskGrantGuard:
             return Decision(
                 False, REASON_MISMATCH, DETAIL_AMOUNT, issuer=decision.issuer, note=problem
             )
-        return self._count(decision, task)
+        return None
 
     def _amount_problem(
         self,
@@ -446,10 +471,19 @@ class TaskGrantGuard:
             return "amount_differs"
         return None
 
+    def _ended(self, decision: Decision) -> bool:
+        raw = decision.passport.raw_credential
+        return _has_ended(raw, self._guard._now(), self._guard.policy.credential.clock_skew)
+
+    @staticmethod
+    def _ended_refusal(decision: Decision) -> Decision:
+        return Decision(
+            False, REASON_DID_NOT_VERIFY, DETAIL_FAILED, issuer=decision.issuer, note=NOTE_ENDED
+        )
+
     def _count(self, decision: Decision, task: Any) -> Optional[Decision]:
-        """Use one of the task grant's calls. The credential is noted first,
-        so presenting it again (a replay, refused anyway when the guard
-        marks it) uses no call."""
+        """Use one of the task grant's calls, as the guard's last step. The
+        credential is noted first, so the same credential never uses two."""
         limit = self._limit(task)
         if limit is None:
             return Decision(

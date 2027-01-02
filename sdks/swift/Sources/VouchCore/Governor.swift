@@ -384,8 +384,9 @@ public struct TaskGrantGuard {
     }
 
     /// Decide one call. `arguments` is the JSON of the tool's arguments alone.
-    /// Run the tool with the arguments of the decision. A call refused here is
-    /// not marked used and uses none of the grant's calls.
+    /// Run the tool with the arguments of the decision. A call refused here uses
+    /// none of the grant's calls, and one refused before the guard marks its
+    /// credential used can be sent again.
     public func check(_ credential: String?, tool: String, arguments: String, livePass: String? = nil) -> Decision {
         let call: [(String, Json?)] = [("tool", .string(tool)), ("arguments", .string(arguments))]
         let first: Json
@@ -397,18 +398,60 @@ public struct TaskGrantGuard {
         guard first["next"]?.string == "call", let resource = first["resource"]?.string else {
             return gate.refuse(Call(tool, "")) { try Decision.refused(try Limits.need(first["answer"]), issuer: nil) }
         }
-        // A task grant counts for who signed it, so the guard checks the governor with a key it
-        // knows, wherever in the chain it stands.
-        let checked = Call(tool, resource, livePass: livePass, callersByName: [governorDid])
-        let decision = gate.check(credential, checked) { pending in
-            try refusal(credential, call).map { try Decision.refused($0, issuer: pending.issuer) }
+        // The grant's rule is asked in the guard's last check, and one of its
+        // calls is taken in the guard's take, after the credential is marked
+        // used and checked again: a call refused at any step takes no call.
+        var counting: Json?
+        var taken = false
+        let decision = gate.check(
+            // A task grant counts for who signed it, so the guard checks the governor with a
+            // key it knows, wherever in the chain it stands.
+            credential, Call(tool, resource, livePass: livePass, callersByName: [governorDid]),
+            last: { pending in
+                switch try self.refusal(credential, call) {
+                case .refused(let answer): return try Decision.refused(answer, issuer: pending.issuer)
+                case .count(let step):
+                    counting = step
+                    return nil
+                }
+            },
+            take: { allowed in
+                guard let step = counting else { return try unavailable(issuer: allowed.issuer) }
+                let refused = try count(step)
+                taken = refused == nil
+                return try refused.map {
+                    try Decision.refused($0, issuer: allowed.issuer, passport: allowed.passport)
+                }
+            })
+        if decision.allowed && !taken {
+            // Never a yes that did not take one of the grant's calls.
+            do {
+                return try unavailable(issuer: decision.issuer)
+            } catch {
+                return gate.refuse(Call(tool, resource)) { throw error }
+            }
         }
         return decision.with(arguments: arguments)
     }
 
+    private func unavailable(issuer: String?) throws -> Decision {
+        try Decision.refused(
+            .object([
+                Json.Member("allowed", .bool(false)), Json.Member("reason", .string(GuardReason.didNotVerify)),
+                Json.Member("detail", .string("replay store unavailable")),
+                Json.Member("note", .string("the core gave no answer")),
+            ]), issuer: issuer)
+    }
+
+    private enum Said {
+        case refused(Json)
+        case count(Json)
+    }
+
     /// What the task grant says of a call the guard would allow: the core's
-    /// refusal, or nil when it may run, and then it is counted.
-    private func refusal(_ credential: String?, _ call: [(String, Json?)]) throws -> Json? {
+    /// refusal, or its counting step when it may run. The step is counted later,
+    /// in the guard's take.
+    private func refusal(_ credential: String?, _ call: [(String, Json?)]) throws -> Said {
         var request =
             call + [
                 ("credential", Limits.string(credential)), ("governor", .string(governorDid)),
@@ -427,8 +470,8 @@ public struct TaskGrantGuard {
             step = try Limits.rule("governor.task", request)
         }
         switch step["next"]?.string {
-        case "done": return try Limits.need(step["answer"])
-        case "mark": return try count(step)
+        case "done": return .refused(try Limits.need(step["answer"]))
+        case "mark": return .count(step)
         default: throw Limits.noStep
         }
     }
