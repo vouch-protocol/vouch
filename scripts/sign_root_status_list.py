@@ -1,20 +1,17 @@
 #!/usr/bin/env python3
-"""Re-sign the Vouch Protocol root status list with the offline root key.
+"""Re-sign the Vouch Protocol root status list with the offline root keys.
 
-The root status list (website/public/credentials/status/1.json) is how the root
-revokes what it signed. Each signed copy is valid for 90 days, so it is
-re-signed before it runs out. Run from the repository root:
+The root status list (website/public/credentials/status/org-1.json) is how the
+root, did:web:vouch-protocol.org, revokes what it signed. Each signed copy is
+valid for 90 days, so it is re-signed before it runs out. Run from the
+repository root:
 
-  python scripts/sign_root_status_list.py --key-file /path/to/root-key.json
+  python scripts/sign_root_status_list.py --key-file /path/to/root-key.json --mldsa-secret /path/to/root-mldsa.key
 
 It checks the published list against the root DID document first, keeps every
-revoked bit, sets any --revoke INDEX you add, signs the list with a fresh
-window and checks the result before it writes it.
-
-The list is signed the way the root DID document says the root signs: with a
-proof set (Ed25519 and ML-DSA-44) when the document lists #key-2 under
-assertionMethod, and with Ed25519 alone when it does not. The key options are
-the same as for scripts/remint_root_grants.py.
+revoked bit, sets any --revoke INDEX you add, signs the list with both proofs
+(Ed25519 and ML-DSA-44) and a fresh window, and checks the result before it
+writes it. The key options are the same as for scripts/remint_root_grants.py.
 """
 
 from __future__ import annotations
@@ -23,7 +20,7 @@ import argparse
 import os
 import sys
 from datetime import datetime, timezone
-from typing import Optional, Sequence
+from typing import Optional, Sequence, Tuple
 
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPTS_DIR not in sys.path:
@@ -36,44 +33,59 @@ import verify_root_chain as checks  # noqa: E402
 def sign_root_status_list(
     repo: str,
     key: "remint.RootKey",
-    mldsa: Optional[tuple],
+    mldsa: Tuple[bytes, bytes],
     now: datetime,
     days: int = remint.STATUS_LIST_DAYS,
     revoke: Sequence[int] = (),
 ) -> dict:
-    """The re-signed list, checked and not yet written.
+    """The published root status list, re-signed and checked; nothing is
+    written.
 
     Raises:
-      remint.RemintError: the key is not the root's, the published list does
-        not verify, the post-quantum key is missing when the DID document asks
-        for it, or the new list does not check out.
+      remint.RemintError: the key is not the root's, the ML-DSA-44 key is not
+        the one the root DID document lists at #key-2, the published list
+        does not verify, or the result does not check out.
     """
     try:
         document = checks.LocalDocuments(repo).raw(checks.ROOT_DID)
-        published = checks.load_json(os.path.join(repo, checks.STATUS_LIST))
+        status_path = os.path.join(repo, checks.STATUS_LIST)
+        if not os.path.exists(status_path):
+            raise checks.CheckError(
+                f"{checks.STATUS_LIST} is missing. The root's first run starts it: "
+                "python scripts/remint_root_grants.py"
+            )
+        published = checks.load_json(status_path)
     except checks.CheckError as e:
         raise remint.RemintError(str(e)) from None
     remint.check_root_key(key, document)
-    post_quantum = checks.lists_post_quantum_key(document)
-    if post_quantum and mldsa is None:
-        raise remint.RemintError(
-            f"the root DID document lists {checks.ROOT_KEY_2} under assertionMethod, so the list "
-            "needs a post-quantum proof: give the root's ML-DSA-44 secret. Nothing was signed."
-        )
-    if post_quantum:
-        remint.updated_did_document(document, True, mldsa[0])  # refuses a key that is not #key-2
+    _check_mldsa_key(document, mldsa[0])
     remint.verify_existing_status_list(published, document)
-    signer = remint.root_signer(key, mldsa if post_quantum else None)
-    signed = remint.resign_status_list(published, signer, post_quantum, now, days, revoke)
+    signer = remint.root_signer(key, mldsa)
+    signed = remint.resign_status_list(published, signer, now, days, revoke)
     problems = checks.status_list_problems(signed, document, now)
-    problems += checks.did_document_problems(
-        document,
-        [checks.load_json(os.path.join(repo, spec.path)) for spec in checks.GRANTS],
-        signed,
-    )
     if problems:
-        raise remint.RemintError("the new status list does not check out: " + "; ".join(problems))
+        raise remint.RemintError("the re-signed list does not check out: " + "; ".join(problems))
     return signed
+
+
+def _check_mldsa_key(document: dict, public: bytes) -> None:
+    """Refuse an ML-DSA-44 key that is not the one the root DID document
+    lists at #key-2."""
+    from vouch.did import web as did_web
+
+    try:
+        listed = did_web.DIDDocument.from_json(document).assertion_key(
+            checks.ROOT_DID, checks.ROOT_KEY_2, "ML-DSA"
+        )
+    except ValueError as e:
+        raise remint.RemintError(
+            f"the root DID document has no usable {checks.ROOT_KEY_2} ({e})"
+        ) from None
+    if listed != public:
+        raise remint.RemintError(
+            f"this ML-DSA-44 secret is not the key the root DID document lists at "
+            f"{checks.ROOT_KEY_2}. Nothing was signed."
+        )
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -85,12 +97,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     source.add_argument(
         "--identity",
         nargs="?",
-        const=checks.ROOT_DID,
+        const="",
         metavar="DID",
-        help=f"the root key from the local keystore (default {checks.ROOT_DID})",
+        help="the root key from the local keystore (default: the root, under either name)",
     )
     parser.add_argument(
-        "--mldsa-secret", metavar="FILE", help="the root's ML-DSA-44 secret (base64)"
+        "--mldsa-secret",
+        metavar="FILE",
+        help=f"the root's ML-DSA-44 secret, base64 (default: {remint.MLDSA_SECRET_ENV})",
     )
     parser.add_argument(
         "--revoke",
@@ -113,12 +127,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     repo = os.path.abspath(args.repo)
     try:
         key = remint.load_root_key(args.key_file, args.identity)
-        document = checks.LocalDocuments(repo).raw(checks.ROOT_DID)
-        remint.check_root_key(key, document)
-        mldsa = None
-        if checks.lists_post_quantum_key(document):
-            mldsa, where = remint.load_mldsa(key, args.mldsa_secret, None)
-            print(f"ML-DSA-44 key: {where}")
+        mldsa, where = remint.load_mldsa(args.mldsa_secret)
+        print(f"ML-DSA-44 key: {where}")
         now = datetime.now(timezone.utc).replace(microsecond=0)
         signed = sign_root_status_list(repo, key, mldsa, now, args.days, args.revoke)
     except (remint.RemintError, checks.CheckError) as e:

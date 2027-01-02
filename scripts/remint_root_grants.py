@@ -1,46 +1,44 @@
 #!/usr/bin/env python3
 """Re-mint everything the Vouch Protocol root signs, with the offline root key.
 
-The root identity (did:web:vouch-protocol.com) signs three grants, one for each
+The root identity (did:web:vouch-protocol.org) signs three grants, one for each
 badge issuer, and the root status list. This script re-signs all four in one
 run, from the repository root:
 
-  python scripts/remint_root_grants.py --key-file /path/to/root-key.json
+  python scripts/remint_root_grants.py --key-file /path/to/root-key.json --mldsa-secret /path/to/root-mldsa.key
 
 It does five things:
 
 1. Re-mints the contributor, adopter and conformance grants in today's format:
    each one names its badge issuer as the delegatee and gives it "attest" under
-   its resource. With --post-quantum each grant carries a proof set (Ed25519
-   and ML-DSA-44) instead of the Ed25519 proof alone.
-2. Re-signs the root status list (website/public/credentials/status/1.json)
-   with a fresh validity window, keeping every revoked bit.
-3. Updates the root DID document: #key-2 (the root's ML-DSA-44 key) goes under
-   assertionMethod only when --post-quantum signed everything the root signs.
-   Otherwise it stays out, because listing it makes every verifier require a
-   post-quantum proof on everything the root signs.
-4. Checks every new file against the new root DID document, and checks that a
+   its resource. Each grant carries both proofs (Ed25519 and ML-DSA-44).
+2. Re-signs the root status list (website/public/credentials/status/org-1.json)
+   with a fresh validity window, keeping every revoked bit. The first run
+   starts the list, with nothing revoked.
+3. Keeps #key-2, the root's ML-DSA-44 key, listed under assertionMethod of the
+   root DID document, so every verifier requires the post-quantum proof on
+   everything the root signs. It is never taken out.
+4. Checks every new file and every project DID document, and checks that a
    badge minted under each new grant verifies back to the root, before it
    writes anything. Then it prints the next steps.
-5. With --dry-run it does all of this in a temporary folder with a throwaway
-   key, so the whole run can be seen end to end without the root key.
+5. With --dry-run it does all of this in a temporary folder with throwaway
+   keys, so the whole run can be seen end to end without the root key.
 
 The root key comes from the first of these that is given:
   --key-file FILE    an identity file (as `vouch init` saves) or an Ed25519
                      private JWK file
-  --identity [DID]   a saved identity in the local keystore (default DID:
-                     did:web:vouch-protocol.com)
-  VOUCH_KEY  the private JWK, in the environment
+  --identity [DID]   a saved identity in the local keystore (default: the
+                     root, saved as did:web:vouch-protocol.org or under its
+                     earlier name did:web:vouch-protocol.com)
+  VOUCH_KEY          the private JWK, in the environment
 
 A locked identity is opened with VOUCH_KEY_PASSPHRASE, or a prompt. The
-ML-DSA-44 secret for --post-quantum comes from --mldsa-secret FILE (base64,
-as scripts/mint_delegation.py saves it), VOUCH_MLDSA_SECRET_KEY, or the
-identity's own post-quantum key, in that order. --mldsa-secret-out FILE makes
-a new one when there is none.
+root's ML-DSA-44 secret comes from --mldsa-secret FILE (base64), or from
+VOUCH_MLDSA_SECRET_KEY when no file is named.
 
-The key must be the one the root DID document lists at #key-1; any other key is
-refused before anything is signed. Private keys are never printed or written,
-except a new ML-DSA-44 secret to the file you name.
+The key must be the one the root DID document lists at #key-1, and the
+ML-DSA-44 secret the one it lists at #key-2; any other is refused before
+anything is signed. Private keys are never printed or written.
 """
 
 from __future__ import annotations
@@ -74,6 +72,8 @@ from verify_root_chain import (  # noqa: E402
     ROOT_KEY_1,
     ROOT_KEY_2,
     STATUS_LIST,
+    STATUS_LIST_URL,
+    TRUSTED_ROOTS,
     GrantSpec,
     LocalDocuments,
 )
@@ -86,11 +86,10 @@ MLDSA_SECRET_ENV = "VOUCH_MLDSA_SECRET_KEY"
 PASSPHRASE_ENV = "VOUCH_KEY_PASSPHRASE"
 MULTIKEY_CONTEXT = "https://w3id.org/security/multikey/v1"
 
-DOWNGRADE_WHY = (
-    f"{ROOT_KEY_2} stays out of assertionMethod: listing it makes every verifier "
-    "require a post-quantum proof on everything the root signs, and this run signed "
-    "with Ed25519 only. Run with --post-quantum to sign everything with a proof set "
-    "and list it."
+# The one line a run needs, printed when something it needs is missing.
+COMMAND = (
+    "python scripts/remint_root_grants.py --key-file /path/to/root-key.json "
+    "--mldsa-secret /path/to/root-mldsa.key"
 )
 
 
@@ -110,7 +109,6 @@ class RootKey:
     private_jwk: str = field(repr=False)
     source: str
     did: Optional[str] = None
-    mldsa: Optional[Tuple[bytes, bytes]] = field(default=None, repr=False)
 
     def public_raw(self) -> bytes:
         """The public key, derived from the private half (never read from
@@ -150,17 +148,23 @@ def _from_keypair(keypair: Any, source: str) -> RootKey:
     from jwcrypto import jwk
 
     private = jwk.JWK.from_json(keypair.private_key_jwk)
-    pair = keypair.mldsa_keypair() if hasattr(keypair, "mldsa_keypair") else None
     return RootKey(
-        private_jwk=private.export_private(),
-        source=source,
-        did=getattr(keypair, "did", None),
-        mldsa=pair,
+        private_jwk=private.export_private(), source=source, did=getattr(keypair, "did", None)
     )
 
 
+def _saved_root_name(manager: Any) -> str:
+    """The name the root is saved under in the keystore: its .org name, or
+    its earlier .com name (the key is the same)."""
+    for did in TRUSTED_ROOTS:
+        if manager.get_public_key(did):
+            return did
+    return ROOT_DID
+
+
 def load_root_key(key_file: Optional[str], identity: Optional[str]) -> RootKey:
-    """The root key from --key-file, --identity or VOUCH_KEY.
+    """The root key from --key-file, --identity or VOUCH_KEY. ``identity``
+    "" means the root's saved identity, under either of its names.
 
     Raises:
       RemintError: no key was given, or it cannot be read.
@@ -175,10 +179,11 @@ def load_root_key(key_file: Optional[str], identity: Optional[str]) -> RootKey:
             raise RemintError(f"there is no key file at {path}")
         keypair = _open_identity(lambda pw: load_identity_file(path, pw), path)
         return _from_keypair(keypair, f"key file {path}")
-    if identity:
+    if identity is not None:
         from vouch.keys import KeyManager
 
         manager = KeyManager()
+        identity = identity or _saved_root_name(manager)
         try:
             keypair = _open_identity(
                 lambda pw: manager.load_identity(identity, pw), f"saved identity {identity}"
@@ -189,7 +194,8 @@ def load_root_key(key_file: Optional[str], identity: Optional[str]) -> RootKey:
     env_key = os.environ.get("VOUCH_KEY")
     if env_key:
         env_did = os.environ.get("VOUCH_DID")
-        if env_did and env_did != ROOT_DID:
+        # The root's two names hold the same key, so either may be set.
+        if env_did and env_did not in TRUSTED_ROOTS:
             raise RemintError(
                 f"VOUCH_DID is {env_did}, but this script signs only as {ROOT_DID}. "
                 "Unset VOUCH_DID or point it at the root."
@@ -201,10 +207,7 @@ def load_root_key(key_file: Optional[str], identity: Optional[str]) -> RootKey:
         if private.get("kty") != "OKP" or private.get("crv") != "Ed25519" or not private.get("d"):
             raise RemintError("VOUCH_KEY is not an Ed25519 private key")
         return RootKey(private_jwk=private.export_private(), source="VOUCH_KEY", did=env_did)
-    raise RemintError(
-        "No root key given. Pass --key-file FILE, or --identity for the saved root "
-        "identity, or set VOUCH_KEY."
-    )
+    raise RemintError(f"No root key given. Run it as: {COMMAND}")
 
 
 def check_root_key(key: RootKey, root_document: Dict[str, Any]) -> None:
@@ -234,7 +237,7 @@ def check_root_key(key: RootKey, root_document: Dict[str, Any]) -> None:
         )
 
 
-def root_signer(key: RootKey, mldsa: Optional[Tuple[bytes, bytes]]) -> Any:
+def root_signer(key: RootKey, mldsa: Tuple[bytes, bytes]) -> Any:
     from vouch import Signer
 
     return Signer(private_key=key.private_jwk, did=ROOT_DID, mldsa_keypair=mldsa)
@@ -266,15 +269,12 @@ def _decode_secret(text: str, label: str) -> Tuple[bytes, bytes]:
     return public, secret
 
 
-def load_mldsa(
-    key: RootKey, secret_file: Optional[str], secret_out: Optional[str]
-) -> Tuple[Tuple[bytes, bytes], str]:
-    """((public, secret), where it came from) for a post-quantum run.
+def load_mldsa(secret_file: Optional[str]) -> Tuple[Tuple[bytes, bytes], str]:
+    """((public, secret), where it came from): the root's ML-DSA-44 key, from
+    ``secret_file`` or, when no file is named, VOUCH_MLDSA_SECRET_KEY.
 
     Raises:
-      RemintError: there is no ML-DSA-44 secret and no file was named for a
-        new one, the one given is not an ML-DSA-44 secret key, or the file
-        for a new one already exists.
+      RemintError: neither is given, or it is not an ML-DSA-44 secret key.
     """
     if secret_file:
         path = os.path.abspath(os.path.expanduser(secret_file))
@@ -287,21 +287,9 @@ def load_mldsa(
     encoded = os.environ.get(MLDSA_SECRET_ENV)
     if encoded:
         return _decode_secret(encoded, MLDSA_SECRET_ENV), MLDSA_SECRET_ENV
-    if key.mldsa is not None:
-        return key.mldsa, f"the post-quantum key saved with the {key.source}"
-    if secret_out:
-        from vouch.crypto.data_integrity_hybrid import generate_mldsa_keypair
-
-        path = os.path.abspath(os.path.expanduser(secret_out))
-        if os.path.exists(path):
-            raise RemintError(f"{path} already exists; it is never overwritten")
-        public, secret = generate_mldsa_keypair()
-        _save_secret(path, secret)
-        return (public, secret), f"a new ML-DSA-44 key, its secret saved to {path} (0600)"
     raise RemintError(
-        "--post-quantum needs the root's ML-DSA-44 secret: pass --mldsa-secret FILE, set "
-        f"{MLDSA_SECRET_ENV}, use an identity that holds a post-quantum key, or name a file "
-        "for a new one with --mldsa-secret-out FILE. Nothing was signed."
+        "Everything the root signs carries both proofs, so the root's ML-DSA-44 secret "
+        f"is needed. Nothing was signed. Run it as: {COMMAND}"
     )
 
 
@@ -353,14 +341,13 @@ def _mldsa_methods(document: Dict[str, Any]) -> List[Tuple[str, bytes]]:
 
 
 def updated_did_document(
-    document: Dict[str, Any], post_quantum: bool, mldsa_public: Optional[bytes]
+    document: Dict[str, Any], mldsa_public: bytes
 ) -> Tuple[Dict[str, Any], List[str]]:
     """The root DID document after this run, and what changed and why.
 
-    With ``post_quantum`` the document lists #key-2 (the ML-DSA-44 key the
-    run signed with) under verificationMethod and assertionMethod. Without it
-    every ML-DSA-44 key comes out of assertionMethod, and stays listed under
-    verificationMethod. Everything else is kept as it is.
+    The document lists #key-2 (the ML-DSA-44 key the run signs with) under
+    verificationMethod and assertionMethod. A key already listed there must
+    be this one. Nothing is ever taken out.
 
     Raises:
       RemintError: the document already lists another key at #key-2.
@@ -385,58 +372,45 @@ def updated_did_document(
         ref_id = ref.get("id") if isinstance(ref, dict) else ref
         return ROOT_DID + ref_id if isinstance(ref_id, str) and ref_id.startswith("#") else ref_id
 
-    if post_quantum:
-        if mldsa_public is None:
-            raise RemintError("a post-quantum run needs the ML-DSA-44 public key")
-        existing = [raw for vm_id, raw in methods if vm_id == ROOT_KEY_2]
-        if existing and existing[0] != mldsa_public:
-            raise RemintError(
-                f"the root DID document already lists another ML-DSA-44 key at {ROOT_KEY_2}. "
-                "This secret is not that key. Nothing was signed."
-            )
-        if not existing:
-            vms = doc.get("verificationMethod")
-            vms = list(vms) if isinstance(vms, list) else []
-            vms.append(
-                {
-                    "id": ROOT_KEY_2,
-                    "type": "Multikey",
-                    "controller": ROOT_DID,
-                    "publicKeyMultibase": multikey.encode_mldsa_public(mldsa_public),
-                }
-            )
-            doc["verificationMethod"] = vms
-            notes.append(f"added {ROOT_KEY_2} (the root's ML-DSA-44 key) to verificationMethod")
-        context = doc.get("@context")
-        if isinstance(context, list) and MULTIKEY_CONTEXT not in context:
-            doc["@context"] = context + [MULTIKEY_CONTEXT]
-        if ROOT_KEY_2 not in [absolute(ref) for ref in assertion]:
-            assertion.append(ROOT_KEY_2)
-            notes.append(
-                f"listed {ROOT_KEY_2} under assertionMethod: everything the root signs now "
-                "carries a post-quantum proof, so verifiers can require it"
-            )
-        else:
-            notes.append(
-                f"{ROOT_KEY_2} is already under assertionMethod, and everything the root "
-                "signs carries a post-quantum proof"
-            )
-        for vm_id, raw in methods:
-            if vm_id != ROOT_KEY_2:
-                same = "the same key as" if raw == mldsa_public else "a different key from"
-                notes.append(
-                    f"{vm_id} stays listed under verificationMethod only; it is {same} {ROOT_KEY_2}"
-                )
+    existing = [raw for vm_id, raw in methods if vm_id == ROOT_KEY_2]
+    if existing and existing[0] != mldsa_public:
+        raise RemintError(
+            f"the root DID document already lists another ML-DSA-44 key at {ROOT_KEY_2}. "
+            "This secret is not that key. Nothing was signed."
+        )
+    if not existing:
+        vms = doc.get("verificationMethod")
+        vms = list(vms) if isinstance(vms, list) else []
+        vms.append(
+            {
+                "id": ROOT_KEY_2,
+                "type": "Multikey",
+                "controller": ROOT_DID,
+                "publicKeyMultibase": multikey.encode_mldsa_public(mldsa_public),
+            }
+        )
+        doc["verificationMethod"] = vms
+        notes.append(f"added {ROOT_KEY_2} (the root's ML-DSA-44 key) to verificationMethod")
+    context = doc.get("@context")
+    if isinstance(context, list) and MULTIKEY_CONTEXT not in context:
+        doc["@context"] = context + [MULTIKEY_CONTEXT]
+    if ROOT_KEY_2 not in [absolute(ref) for ref in assertion]:
+        assertion.append(ROOT_KEY_2)
+        notes.append(
+            f"listed {ROOT_KEY_2} under assertionMethod: everything the root signs carries "
+            "a post-quantum proof, so verifiers require it"
+        )
     else:
-        pq_ids = {vm_id for vm_id, _ in methods}
-        kept = [ref for ref in assertion if absolute(ref) not in pq_ids]
-        if len(kept) != len(assertion):
+        notes.append(
+            f"{ROOT_KEY_2} stays under assertionMethod, and everything the root signs "
+            "carries a post-quantum proof"
+        )
+    for vm_id, raw in methods:
+        if vm_id != ROOT_KEY_2:
+            same = "the same key as" if raw == mldsa_public else "a different key from"
             notes.append(
-                "took the ML-DSA-44 key out of assertionMethod, because this run signed with "
-                "Ed25519 only"
+                f"{vm_id} stays listed under verificationMethod only; it is {same} {ROOT_KEY_2}"
             )
-        assertion = kept
-        notes.append(DOWNGRADE_WHY)
     doc["assertionMethod"] = assertion
     return doc, notes
 
@@ -446,8 +420,8 @@ def updated_did_document(
 # ---------------------------------------------------------------------------
 
 
-def mint_grant(signer: Any, spec: GrantSpec, post_quantum: bool, now: datetime) -> Dict[str, Any]:
-    """One root grant for ``spec``.
+def mint_grant(signer: Any, spec: GrantSpec, now: datetime) -> Dict[str, Any]:
+    """One root grant for ``spec``, with both proofs.
 
     Raises:
       RemintError: the spec names no delegatee (nobody could sign under it).
@@ -455,8 +429,9 @@ def mint_grant(signer: Any, spec: GrantSpec, post_quantum: bool, now: datetime) 
     intent = spec.intent()
     if not isinstance(intent.get("delegatee"), str) or not intent["delegatee"]:
         raise RemintError(f"the {spec.name} grant names no delegatee; refusing to sign it")
-    sign = signer.sign_post_quantum if post_quantum else signer.sign
-    return sign(intent=intent, valid_seconds=GRANT_VALID_SECONDS, valid_from=now)
+    return signer.sign_post_quantum(
+        intent=intent, valid_seconds=GRANT_VALID_SECONDS, valid_from=now
+    )
 
 
 def verify_existing_status_list(status_list: Any, root_document: Dict[str, Any]) -> List[int]:
@@ -471,7 +446,7 @@ def verify_existing_status_list(status_list: Any, root_document: Dict[str, Any])
 
     if not isinstance(status_list, dict):
         raise RemintError("the published status list is not a JSON object")
-    if status_list.get("issuer") != ROOT_DID or status_list.get("id") != checks.STATUS_LIST_URL:
+    if status_list.get("issuer") != ROOT_DID or status_list.get("id") != STATUS_LIST_URL:
         raise RemintError("the published status list is not the root's list")
     subject = status_list.get("credentialSubject")
     if not isinstance(subject, dict) or subject.get("statusPurpose") != "revocation":
@@ -492,7 +467,6 @@ def verify_existing_status_list(status_list: Any, root_document: Dict[str, Any])
 def resign_status_list(
     status_list: Dict[str, Any],
     signer: Any,
-    post_quantum: bool,
     now: datetime,
     days: int = STATUS_LIST_DAYS,
     revoke: Sequence[int] = (),
@@ -527,11 +501,30 @@ def resign_status_list(
         valid_seconds=days * 86400,
         valid_from=now,
         credential_id=status_list["id"],
-        post_quantum=post_quantum,
+        post_quantum=True,
     )
     if set(checks.revoked_indexes(signed)) != old_bits | set(revoke):
         raise RemintError("the re-signed status list lost or gained a bit. Nothing was written.")
     return signed
+
+
+def first_status_list(signer: Any, now: datetime, days: int = STATUS_LIST_DAYS) -> Dict[str, Any]:
+    """A new root status list with nothing revoked, for the root's first run.
+
+    Raises:
+      RemintError: ``days`` is below one.
+    """
+    from vouch.status.list import StatusList
+
+    if days < 1:
+        raise RemintError("the status list must last at least one day")
+    return signer.sign_status_list(
+        StatusList(status_list_id=STATUS_LIST_URL),
+        valid_seconds=days * 86400,
+        valid_from=now,
+        credential_id=STATUS_LIST_URL,
+        post_quantum=True,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -607,6 +600,7 @@ def mint_test_badge(
         "private_key": issuer.private_key_jwk,
         "did": spec.delegatee,
         "parent_credential": grant,
+        "mldsa_keypair": pair,
     }
     if spec.name == "contributor":
         badge = _load_script("mint_contributor_credential").mint_credential(
@@ -633,8 +627,6 @@ def mint_test_badge(
             level="L1",
             commit="0" * 40,
             transcript_hash="",
-            mldsa_secret=pair[1] if pair else None,
-            mldsa_public=pair[0] if pair else None,
             **common,
         )
     else:  # pragma: no cover - the table above names three issuers
@@ -699,8 +691,7 @@ def _current_text(path: str) -> Optional[str]:
 def plan_remint(
     repo: str,
     key: RootKey,
-    post_quantum: bool,
-    mldsa: Optional[Tuple[bytes, bytes]],
+    mldsa: Tuple[bytes, bytes],
     now: datetime,
     status_days: int = STATUS_LIST_DAYS,
     published_root_document: Optional[Dict[str, Any]] = None,
@@ -715,23 +706,24 @@ def plan_remint(
         not survive.
     """
     documents = LocalDocuments(repo)
+    status_path = os.path.join(repo, STATUS_LIST)
     try:
         root_document = documents.raw(ROOT_DID)
-        old_list = checks.load_json(os.path.join(repo, STATUS_LIST))
+        # The root's first run starts its status list.
+        old_list = checks.load_json(status_path) if os.path.exists(status_path) else None
     except checks.CheckError as e:
         raise RemintError(str(e)) from None
     check_root_key(key, root_document)
-    if post_quantum and mldsa is None:
-        raise RemintError("--post-quantum needs the root's ML-DSA-44 key. Nothing was signed.")
-
-    new_document, notes = updated_did_document(
-        root_document, post_quantum, mldsa[0] if mldsa else None
-    )
-    revoked = verify_existing_status_list(old_list, published_root_document or root_document)
-
-    signer = root_signer(key, mldsa if post_quantum else None)
-    grants = {spec.path: mint_grant(signer, spec, post_quantum, now) for spec in GRANTS}
-    new_list = resign_status_list(old_list, signer, post_quantum, now, status_days)
+    new_document, notes = updated_did_document(root_document, mldsa[0])
+    signer = root_signer(key, mldsa)
+    if old_list is None:
+        revoked: List[int] = []
+        new_list = first_status_list(signer, now, status_days)
+        notes.append(f"started the root status list {STATUS_LIST}, with nothing revoked")
+    else:
+        revoked = verify_existing_status_list(old_list, published_root_document or root_document)
+        new_list = resign_status_list(old_list, signer, now, status_days)
+    grants = {spec.path: mint_grant(signer, spec, now) for spec in GRANTS}
 
     staged = documents.with_overrides({ROOT_DID: new_document})
     report = checks.check_root_files(
@@ -801,16 +793,13 @@ def next_steps(plan: Plan, key_hint: str) -> str:
     add = "git add " + " ".join(plan.changed)
     return "\n".join(
         [
-            "Next steps:",
-            "1. Check the new files offline against the root DID document:",
-            "   python scripts/verify_root_chain.py",
-            "2. Commit them (they are public: signatures and DIDs only):",
+            "Next steps (the files above were already checked once more from disk):",
+            "1. Commit them (they are public: signatures and DIDs only):",
             f"   {add}",
-            "3. Merge them to main. The site deploy publishes the DID document and the status list.",
-            "4. Re-issue the badges that carry the old grants, one workflow run at a time:",
-            "   python scripts/reissue_badges.py --run",
-            "   (python scripts/reissue_badges.py on its own lists the runs first.)",
-            f"5. The status list lasts until {until}. Re-sign it before then:",
+            "2. Merge them to main. The site deploy publishes the DID document and the status list.",
+            "   New badges are signed under the new grants from then on. A badge signed",
+            "   before carries the grant it was signed under and keeps verifying.",
+            f"3. The status list lasts until {until}. Re-sign it before then:",
             f"   python scripts/sign_root_status_list.py {key_hint}".rstrip(),
         ]
     )
@@ -821,8 +810,8 @@ def key_hint(args: argparse.Namespace) -> str:
     parts = []
     if getattr(args, "key_file", None):
         parts.append(f"--key-file {args.key_file}")
-    elif getattr(args, "identity", None):
-        parts.append("--identity" if args.identity == ROOT_DID else f"--identity {args.identity}")
+    elif getattr(args, "identity", None) is not None:
+        parts.append(f"--identity {args.identity}" if args.identity else "--identity")
     if getattr(args, "mldsa_secret", None):
         parts.append(f"--mldsa-secret {args.mldsa_secret}")
     return " ".join(parts)
@@ -851,12 +840,10 @@ def run(args: argparse.Namespace) -> int:
     print(f"Root key: {key.source} (it matches {ROOT_KEY_1})")
     if key.did and key.did != ROOT_DID:
         print(f"  (it is saved as {key.did}; it signs as {ROOT_DID})")
-    mldsa = None
-    if args.post_quantum:
-        mldsa, where = load_mldsa(key, args.mldsa_secret, args.mldsa_secret_out)
-        print(f"ML-DSA-44 key: {where}")
+    mldsa, where = load_mldsa(args.mldsa_secret)
+    print(f"ML-DSA-44 key: {where}")
     now = datetime.now(timezone.utc).replace(microsecond=0)
-    plan = plan_remint(repo, key, args.post_quantum, mldsa, now, args.status_days)
+    plan = plan_remint(repo, key, mldsa, now, args.status_days)
     report_plan(plan, repo)
     write_plan(repo, plan)
     print("Wrote:")
@@ -880,50 +867,85 @@ def run(args: argparse.Namespace) -> int:
 
 
 def _dry_run_tree(repo: str, folder: str) -> None:
-    """Copy the files a run reads and writes into ``folder``."""
-    paths = (
-        [ROOT_DID_DOCUMENT, STATUS_LIST]
-        + [s.path for s in GRANTS]
-        + [s.did_document for s in GRANTS]
-    )
+    """Copy the files a run reads and writes into ``folder``: the grants and
+    every project DID document under both names.
+
+    The published status list stays behind. It is signed by the real root,
+    and the copy stands for a throwaway root, which can't vouch for it. So a
+    dry run starts its own list, the way the root's first run does. A real
+    run still checks the published list and keeps its revoked bits."""
+    paths = [s.path for s in GRANTS]
+    for suffix in ("",) + tuple(":" + kind for kind in checks.ISSUER_KINDS):
+        for root in TRUSTED_ROOTS:
+            paths.append(os.path.relpath(checks.did_document_path(repo, root + suffix), repo))
     for path in paths:
+        if not os.path.exists(os.path.join(repo, path)):
+            continue  # the root's first run starts its status list
         target = os.path.join(folder, path)
         os.makedirs(os.path.dirname(target), exist_ok=True)
         shutil.copyfile(os.path.join(repo, path), target)
 
 
 def _swap_root_key(folder: str, public_jwk: str) -> None:
-    """Make the copied root DID document list the throwaway key at #key-1.
+    """Make the copied root DID documents, under both names, list the
+    throwaway key at #key-1.
 
     The copy stands for a throwaway root, so the real root's ML-DSA-44 key
-    is taken out of it too: the run then adds the throwaway ML-DSA-44 key,
-    as a first post-quantum run would.
+    is taken out of the .org copy too: the run then adds the throwaway
+    ML-DSA-44 key back.
     """
-    path = os.path.join(folder, ROOT_DID_DOCUMENT)
-    document = checks.load_json(path)
     x = json.loads(public_jwk)["x"]
-    for vm in document["verificationMethod"]:
-        if vm.get("id") in (ROOT_KEY_1, "#key-1"):
-            vm.pop("publicKeyMultibase", None)
-            vm["type"] = "JsonWebKey2020"
-            vm["publicKeyJwk"] = {"kty": "OKP", "crv": "Ed25519", "x": x}
-    real_pq = {vm_id for vm_id, _ in _mldsa_methods(document)}
-    real_pq |= {"#" + vm_id.split("#", 1)[1] for vm_id in real_pq if "#" in vm_id}
-    document["verificationMethod"] = [
-        vm
-        for vm in document["verificationMethod"]
-        if not (isinstance(vm, dict) and vm.get("id") in real_pq)
-    ]
-    for relationship in (
-        "assertionMethod",
-        "authentication",
-        "capabilityInvocation",
-        "capabilityDelegation",
-    ):
-        if isinstance(document.get(relationship), list):
-            document[relationship] = [ref for ref in document[relationship] if ref not in real_pq]
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(_serialize(document))
+    for did in TRUSTED_ROOTS:
+        path = checks.did_document_path(folder, did)
+        document = checks.load_json(path)
+        for vm in document["verificationMethod"]:
+            if vm.get("id") in (did + "#key-1", "#key-1"):
+                vm.pop("publicKeyMultibase", None)
+                vm["type"] = "JsonWebKey2020"
+                vm["publicKeyJwk"] = {"kty": "OKP", "crv": "Ed25519", "x": x}
+        if did == ROOT_DID:
+            real_pq = {vm_id for vm_id, _ in _mldsa_methods(document)}
+            real_pq |= {"#" + vm_id.split("#", 1)[1] for vm_id in real_pq if "#" in vm_id}
+            document["verificationMethod"] = [
+                vm
+                for vm in document["verificationMethod"]
+                if not (isinstance(vm, dict) and vm.get("id") in real_pq)
+            ]
+            for relationship in (
+                "assertionMethod",
+                "authentication",
+                "capabilityInvocation",
+                "capabilityDelegation",
+            ):
+                if isinstance(document.get(relationship), list):
+                    document[relationship] = [
+                        ref for ref in document[relationship] if ref not in real_pq
+                    ]
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(_serialize(document))
+
+
+def _add_missing_issuer_keys(folder: str) -> List[str]:
+    """Give the copied .org contributor and adopter documents a throwaway
+    #key-2 when they list none yet, as scripts/add_issuer_mldsa_key.py does
+    for the real ones. One line per document it changed."""
+    from vouch.crypto.data_integrity_hybrid import generate_mldsa_keypair
+
+    add_key = _load_script("add_issuer_mldsa_key").add_key
+    lines = []
+    for kind in ("contributors", "adopters"):
+        did = f"{ROOT_DID}:{kind}"
+        path = checks.did_document_path(folder, did)
+        document = checks.load_json(path)
+        if checks.lists_post_quantum_key(document, did):
+            continue
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(_serialize(add_key(document, did, generate_mldsa_keypair()[0])))
+        lines.append(
+            f"note {did} lists no ML-DSA-44 key yet, so the dry run gave its copy a "
+            f"throwaway one (the real run needs scripts/add_issuer_mldsa_key.py first)"
+        )
+    return lines
 
 
 def _expect_refusal(label: str, action: Callable[[], Any]) -> str:
@@ -936,7 +958,7 @@ def _expect_refusal(label: str, action: Callable[[], Any]) -> str:
     raise RemintError(f"the dry run expected a refusal and got none: {label}")
 
 
-def dry_run(repo: str, post_quantum: bool, keep: bool = False) -> int:
+def dry_run(repo: str, keep: bool = False) -> int:
     """Everything a real run does, into a temporary folder, with throwaway
     keys. The repository is never written."""
     from vouch import generate_identity
@@ -949,26 +971,23 @@ def dry_run(repo: str, post_quantum: bool, keep: bool = False) -> int:
     lines: List[str] = []
     try:
         _dry_run_tree(repo, folder)
+        # The published status list is checked against the published root
+        # DID document, before the copy gets the throwaway keys.
         published_root = checks.load_json(os.path.join(repo, ROOT_DID_DOCUMENT))
-        mode = "post-quantum" if post_quantum else "classical"
-        print(
-            f"Dry run ({mode}) in {folder}, with a throwaway root key. The repository is not touched."
-        )
+        print(f"Dry run in {folder}, with throwaway root keys. The repository is not touched.")
 
-        # The throwaway root, saved and loaded the way the real key is.
+        # The throwaway root, saved and loaded the way the real keys are.
         root = generate_identity(ROOT_HOST)
         key_path = os.path.join(folder, "throwaway-root-key.json")
         fd = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(root.private_key_jwk)
         _swap_root_key(folder, root.public_key_jwk)
+        lines += _add_missing_issuer_keys(folder)
         key = load_root_key(key_path, None)
-        mldsa = None
-        if post_quantum:
-            secret_path = os.path.join(folder, "throwaway-root-mldsa.key")
-            pair = generate_mldsa_keypair()
-            _save_secret(secret_path, pair[1])
-            mldsa, _ = load_mldsa(key, secret_path, None)
+        secret_path = os.path.join(folder, "throwaway-root-mldsa.key")
+        _save_secret(secret_path, generate_mldsa_keypair()[1])
+        mldsa, _ = load_mldsa(secret_path)
 
         lines.append(
             _expect_refusal(
@@ -976,34 +995,30 @@ def dry_run(repo: str, post_quantum: bool, keep: bool = False) -> int:
                 lambda: plan_remint(
                     folder,
                     load_root_key_from_jwk(generate_identity().private_key_jwk),
-                    False,
-                    None,
+                    mldsa,
                     now,
                 ),
             )
         )
-        if post_quantum:
+        saved_env = os.environ.pop(MLDSA_SECRET_ENV, None)
+        try:
             lines.append(
-                _expect_refusal(
-                    "--post-quantum without the ML-DSA-44 secret",
-                    lambda: load_mldsa(key, None, None),
-                )
+                _expect_refusal("a run without the ML-DSA-44 secret", lambda: load_mldsa(None))
             )
-        published_grant = checks.load_json(os.path.join(repo, GRANTS[0].path))
-        if not checks.intent_of(published_grant).get("delegatee"):
-            lines.append(
-                _expect_refusal(
-                    "a badge under the grant published today, which names no delegatee",
-                    lambda: mint_test_badge(GRANTS[0], published_grant, LocalDocuments(folder)),
-                )
-            )
+        finally:
+            if saved_env is not None:
+                os.environ[MLDSA_SECRET_ENV] = saved_env
 
         # The run itself, written into the temporary folder.
-        plan = plan_remint(
-            folder, key, post_quantum, mldsa, now, published_root_document=published_root
-        )
+        plan = plan_remint(folder, key, mldsa, now, published_root_document=published_root)
         report_plan(plan, repo)
         write_plan(folder, plan)
+        lines.append(
+            _expect_refusal(
+                "a second run with another ML-DSA-44 key at #key-2",
+                lambda: plan_remint(folder, key, generate_mldsa_keypair(), now),
+            )
+        )
 
         # The verification command, over the written files.
         final = checks.check_root_files(folder, now)
@@ -1033,36 +1048,36 @@ def dry_run(repo: str, post_quantum: bool, keep: bool = False) -> int:
             "ok  refused as it should be: a grant whose resource was widened after signing"
         )
 
-        if post_quantum:
-            classical = root_signer(key, None).sign(
-                intent=GRANTS[2].intent(), valid_seconds=GRANT_VALID_SECONDS, valid_from=now
-            )
-            if not checks.grant_problems(classical, GRANTS[2], documents, now):
-                raise RemintError(
-                    "a classical grant checked out under the post-quantum DID document"
-                )
-            lines.append(
-                "ok  refused as it should be: an Ed25519-only grant, now that the DID document "
-                "lists #key-2 (the downgrade rule)"
-            )
+        classical = root_signer(key, mldsa).sign(
+            intent=GRANTS[2].intent(),
+            valid_seconds=GRANT_VALID_SECONDS,
+            valid_from=now,
+            post_quantum=False,
+        )
+        if not checks.grant_problems(classical, GRANTS[2], documents, now):
+            raise RemintError("a classical grant checked out under the post-quantum DID document")
+        lines.append(
+            "ok  refused as it should be: an Ed25519-only grant, since the DID document "
+            "lists #key-2 (the downgrade rule)"
+        )
 
         # Revoked bits survive a re-sign: a sample list with bits set near
         # both ends of the bitstring shows it, whatever the published list holds.
         sample_indexes = [0, 7, 8, 4242, 131071]
-        sample = StatusList(status_list_id=checks.STATUS_LIST_URL)
+        sample = StatusList(status_list_id=STATUS_LIST_URL)
         for index in sample_indexes:
             sample.revoke(index)
-        signer = root_signer(key, mldsa if post_quantum else None)
+        signer = root_signer(key, mldsa)
         sample_signed = signer.sign_status_list(
             sample,
             valid_seconds=86400,
             valid_from=now - timedelta(days=80),
-            credential_id=checks.STATUS_LIST_URL,
-            post_quantum=post_quantum,
+            credential_id=STATUS_LIST_URL,
+            post_quantum=True,
         )
         new_root = documents.raw(ROOT_DID)
         kept = verify_existing_status_list(sample_signed, new_root)
-        resigned = resign_status_list(sample_signed, signer, post_quantum, now)
+        resigned = resign_status_list(sample_signed, signer, now)
         if (
             kept != sample_indexes
             or checks.status_list_problems(resigned, new_root, now)
@@ -1077,8 +1092,7 @@ def dry_run(repo: str, post_quantum: bool, keep: bool = False) -> int:
         for line in lines:
             print(f"  {line}")
         print("The real run then prints:")
-        hint = "--key-file <root key>" + (" --mldsa-secret <file>" if post_quantum else "")
-        print(next_steps(plan, hint))
+        print(next_steps(plan, "--key-file <root key> --mldsa-secret <file>"))
         print("Dry run passed.")
         return 0
     finally:
@@ -1104,22 +1118,14 @@ def build_parser() -> argparse.ArgumentParser:
     source.add_argument(
         "--identity",
         nargs="?",
-        const=ROOT_DID,
+        const="",
         metavar="DID",
-        help=f"the root key from the local keystore (default {ROOT_DID})",
+        help="the root key from the local keystore (default: the root, under either name)",
     )
     parser.add_argument(
-        "--post-quantum",
-        action="store_true",
-        help="sign everything with a proof set (Ed25519 and ML-DSA-44) and list #key-2",
-    )
-    parser.add_argument(
-        "--mldsa-secret", metavar="FILE", help="the root's ML-DSA-44 secret (base64)"
-    )
-    parser.add_argument(
-        "--mldsa-secret-out",
+        "--mldsa-secret",
         metavar="FILE",
-        help="make a new ML-DSA-44 key when none is given, and save its secret here (0600)",
+        help=f"the root's ML-DSA-44 secret, base64 (default: {MLDSA_SECRET_ENV})",
     )
     parser.add_argument(
         "--status-days",
@@ -1131,7 +1137,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="do the whole run in a temporary folder with a throwaway key; reads no key",
+        help="do the whole run in a temporary folder with throwaway keys; reads no key",
     )
     parser.add_argument("--keep", action="store_true", help="keep the dry run's folder")
     return parser
@@ -1141,9 +1147,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         if args.dry_run:
-            if args.key_file or args.identity or args.mldsa_secret or args.mldsa_secret_out:
-                raise RemintError("--dry-run uses a throwaway key; leave out the key options")
-            return dry_run(args.repo, args.post_quantum, args.keep)
+            if args.key_file or args.identity is not None or args.mldsa_secret:
+                raise RemintError("--dry-run uses throwaway keys; leave out the key options")
+            return dry_run(args.repo, args.keep)
         return run(args)
     except RemintError as e:
         print(f"Refused: {e}", file=sys.stderr)

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Sign the root -> contributor delegation credential. Run ONCE, locally.
 
-This is signed with the ROOT identity (did:web:vouch-protocol.com), whose
+This is signed with the ROOT identity (did:web:vouch-protocol.org), whose
 private key is held offline and never goes into CI. The output, delegation.json,
 is a PUBLIC artifact (signatures and DIDs only, no private key), so it is safe
 to commit. The contributor issuer then attaches it to every badge, so each
 badge traces back to the root authority without the root key ever touching CI.
 
 Set the ROOT identity in the environment before running:
-  $env:VOUCH_DID = "did:web:vouch-protocol.com"
+  $env:VOUCH_DID = "did:web:vouch-protocol.org"
   $env:VOUCH_KEY = '<root private-key JWK JSON>'
   python scripts/mint_delegation.py
 
@@ -42,7 +42,7 @@ from typing import Any, Dict, Optional, Sequence, Tuple
 from vouch import Signer
 
 # The issuer being authorized, and the resource the authority is scoped to.
-CONTRIBUTOR_DID = "did:web:vouch-protocol.com:contributors"
+CONTRIBUTOR_DID = "did:web:vouch-protocol.org:contributors"
 REPO_RESOURCE = "https://github.com/vouch-protocol/vouch"
 # Delegations are an operational authority, so they rotate. Ten years is a
 # generous window; re-run this script to refresh before it lapses.

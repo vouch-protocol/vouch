@@ -336,8 +336,8 @@ hosted agent rate-limits anonymous traffic and only signs intents in
 its allow-list. For higher quota, contact us about a managed instance.
 
 **Q: What signing key does the hosted agent use?**
-A: A did:web DID rooted at vouch-protocol.com. The DID Document is
-public at https://vouch-protocol.com/.well-known/did.json. Verification
+A: The DID did:web:agent.vouch-protocol.com. Its DID Document is
+public at https://agent.vouch-protocol.com/.well-known/did.json. Verification
 methods rotate quarterly; the prior keys remain in the document for
 the lifetime of credentials they signed.
 

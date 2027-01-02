@@ -44,9 +44,9 @@ def _doc(did, jwk_text):
 def test_a_real_adopter_badge_under_the_root_grant_verifies_to_the_root(monkeypatch):
     bootstrap = _load("bootstrap_adopter_authority")
     badges = _load("mint_adopter_credential")
-    root_did = "did:web:vouch-protocol.com"
-    root = generate_identity("vouch-protocol.com")
-    issuer = generate_identity("vouch-protocol.com:adopters")
+    root_did = "did:web:vouch-protocol.org"
+    root = generate_identity("vouch-protocol.org")
+    issuer = generate_identity("vouch-protocol.org:adopters")
     docs = {
         root_did: _doc(root_did, root.public_key_jwk),
         bootstrap.ADOPTER_DID: _doc(bootstrap.ADOPTER_DID, issuer.public_key_jwk),
@@ -75,6 +75,6 @@ def test_a_real_adopter_badge_under_the_root_grant_verifies_to_the_root(monkeypa
         did=bootstrap.ADOPTER_DID,
         parent_credential=grant,
     )
-    outcome = vouch.verify(badge, trusted_root=["vouch-protocol.com"])
+    outcome = vouch.verify(badge, trusted_root=["vouch-protocol.org"])
     assert outcome[0] is True, outcome.reason
     assert outcome[1].delegation_chain[0].issuer == root_did

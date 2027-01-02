@@ -1,0 +1,42 @@
+{
+  "@context": [
+    "https://www.w3.org/ns/did/v1",
+    "https://w3id.org/security/suites/jws-2020/v1",
+    "https://w3id.org/security/multikey/v1"
+  ],
+  "id": "did:web:vouch-protocol.com",
+  "alsoKnownAs": [
+    "did:web:vouch-protocol.org"
+  ],
+  "verificationMethod": [
+    {
+      "id": "did:web:vouch-protocol.com#key-1",
+      "type": "JsonWebKey2020",
+      "controller": "did:web:vouch-protocol.com",
+      "publicKeyJwk": {
+        "kty": "OKP",
+        "crv": "Ed25519",
+        "x": "97HvSg41cwFmv5Kan-jpMojwoLHwh8BcygaoN3rptYU"
+      }
+    },
+    {
+      "id": "did:web:vouch-protocol.com#mldsa44-1",
+      "type": "Multikey",
+      "controller": "did:web:vouch-protocol.com",
+      "publicKeyMultibase": "ukCQcya0wADIUnhlH2gRH4tKjSQu0SfOBRBtW_UGP2fWrDhtt1aLs3qf_6T5MQzACTckSSysJ8LOdRF-J0Fl73gp6iAdrRW7DOa4N1CtDHuEYe95pPU21XS0Ptm5kF3ZmIXEBHbiFJcRL_xfnpZMY255PrzYFKhuY1I9HAt-eX8Pa_24atYSNrm5gHobMDJQgspWa7eFAhcsBBD_fCq35IerJ5Tm4RXgfG2szm_xGjDH_xV1HG7NHv2DHon6qwz8kI8hCR4AU6p4liCUitM6OOnKbfkG8sI-m0fhSfkXCMYUwiMLyjoWncFoBL-f7TIuWkleIZ_MRTPetJb5nWcn2IWPizX1lBmTWqY7BSOu4O3gsVp3-W-ugLbRpRAgsCt5hw8Zbvm3mSB6SoUdNkrLBG_Py6be51073igFFSGKrw_JjjxShF6AOH9jUPFQogcH91NX8aaw10AuVR13GhVp1ObEh54DRVHDcxdPlQ-KLRZQtJ7gm1R3PxowTUs-UjfmDjW5a1uMG0GExsCcenf3LbXmScBwAZ8NWni-5dPRR4F0kgf8ruqavw-Gf7RTh4QMPDbFCtRLicUmtnDgyUfUA1Sf48zbL7FX2zei-cr519z7MANiprb_mSLUadxXrsNwlcuMmeBpodoQG9C90TuCUANVs8ViTMZOefMLOCXyHho0hzGjplLb3rmuUrpy1XEf3OY6QJFVMqicwsRp_aMtRjjRK5vyi1Fkc24hmJ2oZekgiSX0thZQeNxi0wM6TzRVrG2r5txUFrbp0HVk7u-jyWMeegRBgIdQsWCXfV1r5qBRhSEgbNbT7ULj4Z3UvSU6y1Kuq95reI9F6SOTuoSsS4ax99AMWUSQYQRFgB-RyYRnpYDUsyInM1Mo1d8PZy5ZctK-Pxy8eH-kjn02X9nMu8NAlIYWhYN8ZY8xVxMG-61sZN1yK-x5nIwdSucUyvkbllTlH-_KWPWDvhmYunV2Uyp4oI8KiQtVbGdfDgixXm3_igR4mDBjLDSyeValC0URCCs72SyYzjGBALDQg9BZSxopeq8jnfgiQbA_JchCtgO184efg3lAtCwhKNXEpmTuXPk3d5suTj4J_kedsR3qbhdSoGn_DLMpx85O2OZD4DXIKd2bHNdu2lVw4RC-xfp9Ln3He4zDb4pAd7y33tfBZOwmIcDq754Rqepf6LrcUhJBRqCdu1MmohOTAIU46jPxjtVWnI7r6thwK6tVuZvhypjVqdfnUy76eiHvFCiiqRwOskwvHq69wCFMMsp-pw6ylwB7UrVSQLoMKYD67MzbfPKtX9V3hlz_HLwaWqFNWjdt7z_VrJ4QLm-A0L3mPr-3kG3_nAW73uvxJUswqa5bdxO5RNk7bEo2rzvxjKL3t4aAwFV3P7aKkrV-LMwx1vb9KNCPiYEQXI6cp4DGUABtEj9TRxzDAfDKw9JIpuja-t8z4rARrGuN3_fUGQNEwM9BsqO44YPByNhFBzRMqDB-vxCC97cKOrF2Tx6slMO7n8WDcM0EQnT3zsKZZO52xvhq8bj9TGqaTJXLEl-QYcVhnIEVf_dg-FJGsRVNznlP9NWvHEUtW_sBJHl1oswZbr-aWexkvXhSIR3tiirLX92W1yuGx8DjXqXMXMKqnRaOGB2DG8_7937jupJjZVQ-Tf4UU-bzAM0Mx0NNpt3Jxvs8vG8coI29qH2gG6m_iAD59ECIZ9Ca2--trvHIivwhusS3lJmqi1w6K2tX5pcGoEBj9Ff2o"
+    },
+    {
+      "id": "did:web:vouch-protocol.com#key-2",
+      "type": "Multikey",
+      "controller": "did:web:vouch-protocol.com",
+      "publicKeyMultibase": "ukCSQVF4OiR7ZFnCiJYNhTK1vMiWwQ1BOZp0akk01I2DaAh3l0GAEnwo79tdhEUtd8KcOd5g9HOtixepib2Zu6cOgp9nW616goDZUu35UCD0djb-6Ih_9ql3TfS-PMaT0nVEoFhY6yA47bXkCgKGjJa7F1fFPdddSEdPHEKD67kJpbRI_0CtmexGeeIvf7LELxrF_qnSYsFUNme9gYxqJX-eAGXoWD-0gKcE0bWB1w4_A0N-kSR9faxAeoB3wy58pqI_wngxJX1pZ23qwyAmtb7JVZed0NO2_t7QpZKnBoImGMFnsm_0dKFBK7NW72VGGQNrwPkcUxjVJCdB5ntNFrTJJwKRH-8tdy8OmWQM7n8sBMzzj3XqQRPN8O8irJZnWV13I4NbA8-wcLb-wLPDnDW_6RGw3JWx0bCphmHmIznZlA0rGxpoqPlogQjohcsiGXqh9O7BKWnvGPyoJ7I3Bm1BG8USHIGCI3YsmdHLhyRHpmknyAJYWZjZCDWy1H9Autf-5VLEdTtlXF_HD2eLqMMvM5uIYBPr00BnSKyr3uLVwqtu4HzMJaDBIbSQWcqbbR3h78tyz77U7sK1c6_AETCsYItWrzyFGpMjtOZPQ7Sv1E0Opo9ycbFRZtGH0UIQTCrg9xeNbzDzxbITBwJkMNrXpy-P9sAKLeFB6QdXBwvRKfrUzl6CGeAvAgGnp90gNg5I6bQS2lZ0RUvy6sIIz4KXC7ouFRq4aLoLsZINfeq1Cxk1XlyoV-4flu87A8__YvRpjf3S9I0l8ZppCIGwrA2ZenuqC-5oQkMYmwbYyX8Ub5LL85I-k3UzQt2G4faYRshiJ-yDOGKh5Ob1iS7IHrMftBXLsGRdBvqJfNleghSk7e6WOONKvEozNaQXaosaYKh5ZLcn75Ojd5qJslv5nl15X_nYP2LRSPYdT_YL9X9m20LGX-zeKHIvC0izX5TAr6ATc0_GNLLcumeDxK_LJWnWIfqVgqh-pDXwZ6F3dFabFmnR5Mk_ToiYCRy9mvyfhKGS8iuvvTDR2LXl2T7Q1zGcZpdq1ShOq5Ex6io2d5s8fnmUOmbqLWlp4t7BIO9xn5Lt2LP2TAzbIP3QYOxQmMavPlmhyBjNG0vTPAcXJnkwhzbor5fZHxVpW0Yhma23qyksCQtu3TixXnLRGDu5dPKzmlEEBtYjD8ByviFXLwtJW_HQU7VJIQz-kOAujBeexJb0c8lrbvAsbw5DpYvY8T-wxwbTPkDe1AfrNdBhi06nYlRmMHaEooOLDQ4PShmTOe4KoXy2LDVcja0Rgc0W88dHghZLbM3GhI28WnC2wmy98DB6zv8skUEF5oPVAwzcNjaeBkq3IzCs3a2W2r4bWcokWWHbEQHY5YRHnaDE6p00E_q2WlWHfn-RJL6zwqZjY3Hwd6ab7PuqLvU61ctr3ltq4sA8PPWQXymwIhf55daG2Eg0Ap4Th9J21cWMG86nySLFjdQMz0UUT7fk7jMtEb8HpQk436hmj_J8OaeSJr7V903zXWADMPCatBfqgf_Fb0O8N92Cl4sRPu2j7e8B377kYslwFkoIq96pgl_Gp4RQbXlaINhK9n0LGipmKFokgEj7R1o83zTOdJjsVjz6IsQd--Yu1iqdvygJE4OnhKwbxWtycSHBHtWxbDrt6BsjntYFsFc30EHjyMQWtMMeOMVJf7wM4HnnSjhsLGh5mgcZUZ9MdmOjvmHvOwJ0B4LsXi6sa4PEtBUsOql4tzQT2EyDT"
+    }
+  ],
+  "authentication": [
+    "did:web:vouch-protocol.com#key-1"
+  ],
+  "assertionMethod": [
+    "did:web:vouch-protocol.com#key-1",
+    "did:web:vouch-protocol.com#key-2"
+  ]
+}

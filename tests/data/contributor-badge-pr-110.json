@@ -1,0 +1,51 @@
+{
+  "@context": [
+    "https://www.w3.org/ns/credentials/v2",
+    "https://vouch-protocol.com/contexts/v1"
+  ],
+  "id": "urn:uuid:4d786816-85ed-476c-a305-a5fa9d97c7f4",
+  "type": [
+    "VerifiableCredential",
+    "VouchCredential"
+  ],
+  "issuer": "did:web:vouch-protocol.com:contributors",
+  "validFrom": "2026-06-20T06:11:45Z",
+  "validUntil": "2126-05-27T06:11:45Z",
+  "credentialSubject": {
+    "id": "did:web:vouch-protocol.com:contributors",
+    "vouchVersion": "1.0",
+    "intent": {
+      "action": "attest",
+      "target": "github:Franflorio",
+      "resource": "https://github.com/vouch-protocol/vouch/pull/110",
+      "role": "verified-contributor",
+      "repository": "vouch-protocol/vouch",
+      "pullRequest": 110
+    },
+    "delegationChain": [
+      {
+        "issuer": "did:web:vouch-protocol.com",
+        "subject": "did:web:vouch-protocol.com:contributors",
+        "intent": {
+          "action": "attest",
+          "target": "github:Franflorio",
+          "resource": "https://github.com/vouch-protocol/vouch/pull/110",
+          "role": "verified-contributor",
+          "repository": "vouch-protocol/vouch",
+          "pullRequest": 110
+        },
+        "validFrom": "2026-06-19T04:45:43Z",
+        "validUntil": "2036-06-16T04:45:43Z",
+        "parentProofValue": "z5g1N4udQdy5asdxnV3qFhApB5cAh28DkMqHjEUSNG6cc8hrDDsxWyVbgn1XXUFR"
+      }
+    ]
+  },
+  "proof": {
+    "type": "DataIntegrityProof",
+    "cryptosuite": "eddsa-jcs-2022",
+    "created": "2026-06-20T06:11:45Z",
+    "verificationMethod": "did:web:vouch-protocol.com:contributors#key-1",
+    "proofPurpose": "assertionMethod",
+    "proofValue": "z9dKGUFn5w963PBfEzXq2wEEGUtAFWo8QugrjBDYGbD6oR9tRvaWzAAb6w7VRTzhYTrafko78CecNiwXpHhQN2HH"
+  }
+}

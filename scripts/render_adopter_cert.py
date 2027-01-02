@@ -22,12 +22,10 @@ SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
+from badge_page import SUITE_WORDS, did_web_to_url, signatures  # noqa: E402
 from cert_page_text import https_link, script_json  # noqa: E402
 
 ADOPTERS_URL = "https://vouch-protocol.org/adopters/"
-# The issuer is did:web:vouch-protocol.com:adopters, so its DID document is
-# fetched from that domain.
-ISSUER_DID_DOC_URL = "https://vouch-protocol.com/adopters/did.json"
 DISCUSSIONS_URL = "https://github.com/vouch-protocol/vouch/discussions"
 
 # Social handles.
@@ -116,9 +114,13 @@ def render(cred: dict, slug: str) -> str:
     chain = subject.get("delegationChain") or []
     root = chain[0].get("issuer", "") if chain else ""
     issuer = cred.get("issuer", "")
-    proof = cred.get("proof", {})
-    proof_value = proof.get("proofValue", "")
-    cryptosuite = proof.get("cryptosuite", "eddsa-jcs-2022")
+    # The page shows where this badge's own issuer publishes its key, so an
+    # older badge points at the .com document and a newer one at .org.
+    try:
+        did_doc_url = did_web_to_url(issuer)
+    except ValueError:
+        did_doc_url = did_web_to_url("did:web:vouch-protocol.org:adopters")
+    signed = signatures(cred)
     issued = fmt_date(cred.get("validFrom", ""))
     issued_time = fmt_time(cred.get("validFrom", ""))
 
@@ -158,12 +160,21 @@ def render(cred: dict, slug: str) -> str:
         )
     sections.append(
         section(
-            "Cryptosuite",
-            f'      <div class="mono-text dim">{esc(cryptosuite)} &middot; Ed25519 over RFC 8785 JCS</div>',
+            "Cryptosuite" if len(signed) == 1 else "Cryptosuites",
+            "\n".join(
+                f'      <div class="mono-text dim">{esc(suite)} &middot; '
+                f"{esc(SUITE_WORDS.get(suite, suite))}</div>"
+                for suite, _ in signed
+            ),
         )
     )
     sections.append(
-        section("Signature", f'      <div class="mono-text dim">{esc(proof_value)}</div>')
+        section(
+            "Signature" if len(signed) == 1 else "Signatures",
+            "\n".join(
+                f'      <div class="mono-text dim">{esc(value)}</div>' for _, value in signed
+            ),
+        )
     )
     if live_surface:
         sections.append(
@@ -175,9 +186,16 @@ def render(cred: dict, slug: str) -> str:
         )
     terminal = (
         '      <div class="terminal"><span class="comment"># Fetch the issuer DID document</span>\n'
-        f'<span class="prompt">$</span> curl {ISSUER_DID_DOC_URL}\n\n'
-        '<span class="comment"># Verify the credential proof against it</span>\n'
-        '<span class="prompt">&gt;&gt;&gt;</span> Verifier.verify(cred, public_key)  # True</div>'
+        f'<span class="prompt">$</span> curl {esc(did_doc_url)}\n\n'
+        '<span class="comment"># Verify the credential and its chain to the root</span>\n'
+        '<span class="prompt">&gt;&gt;&gt;</span> vouch.verify(cred, trusted_root=[&quot;vouch-protocol.org&quot;, &quot;vouch-protocol.com&quot;]'
+        # A badge signed as .com, before the move, carries one signature.
+        + (
+            ", require_post_quantum=False"
+            if str(issuer).startswith("did:web:vouch-protocol.com")
+            else ""
+        )
+        + ")</div>"
     )
     sections.append(section("Verify locally", terminal, cls="no-print"))
     sections_html = "\n  \n".join(sections)

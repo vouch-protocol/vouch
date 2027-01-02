@@ -15,9 +15,9 @@ name: Verified Contributor credential
 # Can also be run manually (workflow_dispatch) with a PR number to re-issue a
 # certificate for an already-merged PR, for example after a transient failure.
 #
-# Setup: repository secrets VOUCH_PRIVATE_KEY (the contributor-issuer Ed25519
-# JWK) and VOUCH_DID (did:web:vouch-protocol.com:contributors). The job is a
-# safe no-op if they are not set. The badge is chained back to the root
+# Setup: repository secret VOUCH_PRIVATE_KEY (the contributor-issuer Ed25519
+# JWK). The issuer DID is the one contributors/delegation.json names. The job
+# is a safe no-op if the secret is not set. The badge is chained back to the root
 # authority through contributors/delegation.json (re-minted with
 # scripts/remint_root_grants.py).
 #
@@ -195,7 +195,7 @@ jobs:
       - name: Mint credential
         env:
           VOUCH_KEY: ${{ secrets.VOUCH_PRIVATE_KEY }}
-          VOUCH_DID: ${{ secrets.VOUCH_DID }}
+          VOUCH_CONTRIBUTOR_MLDSA_SECRET: ${{ secrets.VOUCH_CONTRIBUTOR_MLDSA_SECRET }}
           PR_AUTHOR: ${{ needs.resolve.outputs.login }}
           PR_URL: ${{ needs.resolve.outputs.pr_url }}
           PR_NUMBER: ${{ needs.resolve.outputs.pr_number }}
@@ -203,7 +203,7 @@ jobs:
           CONTRIBUTION_TYPE: ${{ needs.resolve.outputs.contribution_type }}
           CONTRIBUTION: ${{ needs.resolve.outputs.contribution }}
         run: |
-          if [ -z "$VOUCH_KEY" ] || [ -z "$VOUCH_DID" ]; then
+          if [ -z "$VOUCH_KEY" ]; then
             echo "Issuer key not configured; skipping credential minting."
             exit 0
           fi
@@ -211,8 +211,8 @@ jobs:
           if [ "$CONTRIBUTION_TYPE" = "design" ]; then
             CONTRIBUTION_ARGS=(--contribution-type design --contribution "$CONTRIBUTION")
           fi
-          # The badge is signed under the root's grant, so it verifies back
-          # to did:web:vouch-protocol.com.
+          # The badge is signed under the root's grant, as the issuer the
+          # grant names, so it verifies back to the root.
           python scripts/mint_contributor_credential.py \
             --subject "$PR_AUTHOR" \
             --pr-url "$PR_URL" \
@@ -226,9 +226,10 @@ jobs:
         if: hashFiles('credential.json') != ''
         run: |
           # Offline, against the DID documents in this commit, with
-          # did:web:vouch-protocol.com as the only trusted starting point.
+          # the root (did:web:vouch-protocol.org, or did:web:vouch-protocol.com
+          # for its earlier grants) as the only trusted starting point.
           if ! python scripts/verify_root_chain.py --badge credential.json; then
-            echo "::error::The minted badge does not verify back to the root. Check that the VOUCH_PRIVATE_KEY secret (passed as VOUCH_KEY) and VOUCH_DID hold the contributor issuer key and that contributors/delegation.json names it."
+            echo "::error::The minted badge does not verify back to the root. Check that the VOUCH_PRIVATE_KEY secret (passed as VOUCH_KEY) holds the contributor issuer key that contributors/delegation.json names."
             exit 1
           fi
 

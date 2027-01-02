@@ -108,9 +108,9 @@ def test_a_real_badge_under_the_reminted_grant_verifies_to_the_root(tmp_path, mo
     from vouch.crypto.ed25519_check import raw_public_key
     from vouch.verifier import _coerce_ed25519_public_key
 
-    root_keys = generate_identity("vouch-protocol.com")
-    issuer_keys = generate_identity("vouch-protocol.com:contributors")
-    root_did, issuer_did = "did:web:vouch-protocol.com", mint.CONTRIBUTOR_DID
+    root_keys = generate_identity("vouch-protocol.org")
+    issuer_keys = generate_identity("vouch-protocol.org:contributors")
+    root_did, issuer_did = "did:web:vouch-protocol.org", mint.CONTRIBUTOR_DID
 
     def doc(did, jwk_text):
         raw = raw_public_key(_coerce_ed25519_public_key(jwk_text))
@@ -162,10 +162,10 @@ def test_a_real_badge_under_the_reminted_grant_verifies_to_the_root(tmp_path, mo
         did=issuer_did,
         parent_credential=grant,
     )
-    outcome = vouch.verify(badge, trusted_root=["vouch-protocol.com"])
+    outcome = vouch.verify(badge, trusted_root=["vouch-protocol.org"])
     assert outcome[0] is True, outcome.reason
     assert outcome[1].delegation_chain[0].issuer == root_did
     # A badge is shown many times: it is long-lived, so it is not single use.
-    assert vouch.verify(badge, trusted_root=["vouch-protocol.com"])[0] is True
+    assert vouch.verify(badge, trusted_root=["vouch-protocol.org"])[0] is True
     # And it starts nowhere else.
     assert vouch.verify(badge, trusted_root=["other.example"])[0] is False

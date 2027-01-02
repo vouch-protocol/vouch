@@ -10140,8 +10140,9 @@ When a pull request of yours is merged on the [repository](https://github.com/vo
 
 ## The credential
 
-- It's signed with the \`eddsa-jcs-2022\` cryptosuite, the same default format every Vouch Protocol SDK produces.
-- It's issued by \`did:web:vouch-protocol.com:contributors\`, which links back to the project's root identity \`did:web:vouch-protocol.com\`.
+- It carries two signatures, \`eddsa-jcs-2022\` (Ed25519) and \`mldsa44-jcs-2024\` (ML-DSA-44), the same default format every Vouch Protocol SDK produces.
+- It's issued by \`did:web:vouch-protocol.org:contributors\`, which links back to the project's root identity \`did:web:vouch-protocol.org\`.
+- Badges issued before the move to .org name the project's earlier identity, \`did:web:vouch-protocol.com:contributors\` under the root \`did:web:vouch-protocol.com\`. It's the same issuer with the same keys, and those badges keep verifying. A verifier checks each badge against the DID it names, so a signature made as one name never passes as the other.
 - It names the author of the merged commits. So credit stays with the right person, even when a maintainer passes on a contribution for someone else.
 
 ## Verify it
@@ -10151,12 +10152,15 @@ It's a normal Vouch Protocol credential, so anyone can check it with the SDK or 
 \`\`\`python
 import vouch
 
-# The issuer's key comes from the contributor DID document.
-is_valid, passport = vouch.verify(credential)
+# Trust the project root under both of its names.
+is_valid, passport = vouch.verify(
+    credential,
+    trusted_root=["vouch-protocol.org", "vouch-protocol.com"],
+)
 print(is_valid, passport.sub if is_valid else None)
 \`\`\`
 
-Badges issued after the project root's grants are re-minted carry a chain back to the root. They verify with \`vouch.verify(credential, trusted_root=["vouch-protocol.com"])\`. Until then, badges are issued without the chain, and verify against the contributor issuer's DID, as above.
+The badge carries a chain back to the root, so it checks out against either name of the root and nowhere else. It carries two signatures, Ed25519 and ML-DSA-44, and so does the root's grant inside it, and both are checked. An older badge that names vouch-protocol.com carries the Ed25519 signature alone, so check that one with \`require_post_quantum=False\` added.
 
 Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can't be used twice. Long-lived ones, such as badges, are meant to be shown many times. The contributor credential is long-lived, so it verifies every time it's shown.
 

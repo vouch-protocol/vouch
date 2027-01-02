@@ -3,14 +3,14 @@ name: Bootstrap adopter authority (one-time)
 # Create the delegated Adopter Authority key entirely in CI, using the root key
 # that is already a repository secret. Mirrors the Conformance Authority setup.
 # This:
-#   1. Generates a fresh Ed25519 key for did:web:vouch-protocol.com:adopters.
+#   1. Generates a fresh Ed25519 key for did:web:vouch-protocol.org:adopters.
 #   2. Signs a root -> adopter delegation with the VOUCH_ROOT_PRIVATE_KEY secret
 #      (the true root key that signed contributors/delegation.json, held offline,
 #      added as a secret for this one run; not VOUCH_PRIVATE_KEY, which is the
 #      contributor authority key).
 #   3. Commits the public DID document and the delegation to main.
-#   4. Stores VOUCH_ADOPTER_PRIVATE_KEY and VOUCH_ADOPTER_DID as repository
-#      secrets (needs GH_ADMIN_TOKEN), or uploads the key as a short-lived
+#   4. Stores VOUCH_ADOPTER_PRIVATE_KEY as a repository
+#      secret (needs GH_ADMIN_TOKEN), or uploads the key as a short-lived
 #      private artifact for one-time manual entry if that token is not set.
 #
 # The root private key is read from the secret and never leaves the runner.
@@ -97,7 +97,6 @@ jobs:
         id: store
         env:
           GH_ADMIN_TOKEN: ${{ secrets.GH_ADMIN_TOKEN }}
-          ADOPTER_DID_VALUE: did:web:vouch-protocol.com:adopters
         run: |
           if [ ! -f adopter-authority-key.json ]; then
             echo "stored=skip" >> "$GITHUB_OUTPUT"
@@ -107,20 +106,17 @@ jobs:
           if [ -n "$GH_ADMIN_TOKEN" ]; then
             GH_TOKEN="$GH_ADMIN_TOKEN" gh secret set VOUCH_ADOPTER_PRIVATE_KEY \
               --body "$(cat adopter-authority-key.json)"
-            GH_TOKEN="$GH_ADMIN_TOKEN" gh secret set VOUCH_ADOPTER_DID \
-              --body "$ADOPTER_DID_VALUE"
             rm -f adopter-authority-key.json
             echo "stored=true" >> "$GITHUB_OUTPUT"
-            echo "Stored VOUCH_ADOPTER_PRIVATE_KEY and VOUCH_ADOPTER_DID as repository secrets." >> "$GITHUB_STEP_SUMMARY"
+            echo "Stored VOUCH_ADOPTER_PRIVATE_KEY as a repository secret." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "stored=false" >> "$GITHUB_OUTPUT"
             {
               echo "### Adopter authority bootstrapped"
               echo ""
               echo "No GH_ADMIN_TOKEN was set, so the signing key could not be stored automatically."
-              echo "Download the \`adopter-authority-key\` artifact below and set two repository secrets:"
+              echo "Download the \`adopter-authority-key\` artifact below and set this repository secret:"
               echo ""
-              echo "- \`VOUCH_ADOPTER_DID\` = \`did:web:vouch-protocol.com:adopters\`"
               echo "- \`VOUCH_ADOPTER_PRIVATE_KEY\` = the artifact contents"
               echo ""
               echo "Then delete the artifact."
