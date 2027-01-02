@@ -179,14 +179,26 @@ def _guard(owner: Any, url: str, card: Dict[str, Any]) -> Guard:
     )
 
 
-def _call(guard: Guard, agent: Any, card: Dict[str, Any], action: str, **arguments: Any) -> Any:
+def _signed(agent: Any, card: Dict[str, Any], action: str, **arguments: Any) -> Any:
+    """A call signed now, to send later: ``(credential, action, arguments)``.
+    Valid for 15 minutes, so a busy machine does not make it run out."""
     card_id = card["credentialSubject"]["intent"]["resource"].split(":", 1)[1]
     credential = agent.sign(
         action=action,
         target=TARGET,
         resource=call_resource(card_id, arguments),
         parent_credential=card,
+        valid_seconds=900,
     )
+    return credential, action, arguments
+
+
+def _call(guard: Guard, agent: Any, card: Dict[str, Any], action: str, **arguments: Any) -> Any:
+    return _send(guard, agent, _signed(agent, card, action, **arguments))
+
+
+def _send(guard: Guard, agent: Any, signed: Any) -> Any:
+    credential, action, arguments = signed
     return guard.check(
         credential,
         Call(
@@ -223,9 +235,17 @@ def test_the_command_line_counter_counts_a_card_that_names_it_from_start_to_stop
         card = issue_card(owner, lead, _body(vitals), store_id=new_ids()["storeId"], target=TARGET)
         _beat(lead, service.url, card)
         guards = [_guard(owner, service.url, card) for _ in range(2)]
-        lookups = [
-            _call(guards[n % 2], lead, card, "crm_lookup", customer_id=f"C{n}") for n in range(5)
+        # The calls that find a full line are all signed before the first is
+        # told so, as calls in flight are. A call signed more than a few
+        # seconds after the agent heard its line is full is a try, and three
+        # tries pause the agent: how long this machine takes must not decide
+        # which these are.
+        early = [_signed(lead, card, "crm_lookup", customer_id=f"C{n}") for n in range(5)]
+        later = [
+            _signed(lead, card, "send_email", to="asha@acme.com"),
+            _signed(lead, card, "crm_lookup", customer_id="C9"),
         ]
+        lookups = [_send(guards[n % 2], lead, early[n]) for n in range(5)]
         assert [d.allowed for d in lookups] == [True, True, False, False, False]
         assert {d.code for d in lookups if not d.allowed} == {"job_full"}
         assert _call(guards[0], lead, card, "send_email", to="asha@acme.com").allowed
@@ -243,8 +263,8 @@ def test_the_command_line_counter_counts_a_card_that_names_it_from_start_to_stop
         again = service.start()
         assert again["vitals"] == vitals and again["counter"] == vitals
         _beat(lead, service.url, card)
-        assert _call(guards[0], lead, card, "send_email", to="asha@acme.com").code == "job_full"
-        assert _call(guards[1], lead, card, "crm_lookup", customer_id="C9").code == "job_full"
+        assert _send(guards[0], lead, later[0]).code == "job_full"
+        assert _send(guards[1], lead, later[1]).code == "job_full"
         assert _call(guards[0], lead, card, "run_tests").allowed
 
         # Cards counted somewhere else are refused here: at a store of their

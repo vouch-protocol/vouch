@@ -358,7 +358,7 @@ def test_a_request_that_is_not_a_count_request_is_refused():
 
 
 # ---------------------------------------------------------------------------
-# A counter that cannot answer: refused, and nothing counted
+# A counter that cannot answer: refused
 # ---------------------------------------------------------------------------
 
 
@@ -369,7 +369,9 @@ def test_a_guard_that_cannot_reach_the_counter_refuses_every_line():
     asked = check(guard, job.sign("deploy", env="prod"), "deploy", env="prod")
     free = check(guard, job.sign("run_tests"), "run_tests")
     assert limited.code == "job_store_unavailable"
-    assert "nothing was counted" in str(limited.detail)
+    # Nothing came back, so the guard cannot know whether the counter got the
+    # call: it says the call may have used a slot, and here none was.
+    assert "may have used one slot" in str(limited.detail)
     assert asked.code == "job_store_unavailable"
     assert free.code == "job_store_unavailable"
     assert counted(job) == 0
@@ -404,8 +406,8 @@ def test_a_slow_counter_times_out_into_a_refusal():
         server.server_close()
     assert decision.code == "job_store_unavailable", decision
     # The caller is not told why. The owner's log is.
-    assert decision.note.startswith("the vitals service could not be reached (")
-    assert "reached (" not in decision.refusal_text("t")
+    assert decision.note == "the vitals service gave no answer within 0.5 seconds"
+    assert "no answer within" not in decision.refusal_text("t")
     assert took < 2.5
 
 
@@ -605,3 +607,135 @@ def test_a_guard_whose_first_answer_is_lost_asks_again_and_counts_once(monkeypat
     assert decided.allowed, decided
     assert sent.count("/count") == 2
     assert counted(job) == 1
+
+
+def test_a_copy_of_a_request_still_counted_waits_as_long_as_a_guard_may(monkeypatch):
+    """A guard whose first try got no answer in time sends the same request
+    again and waits up to its timeout, at most MOST_TIMEOUT. The copy waits
+    at the vitals service that long for the first try's answer: given up on
+    sooner, it is refused while the first is still counted, and that slot is
+    used by a call that never runs."""
+    from vouch.servers.vitals import count as count_mod
+
+    owner, vitals = AgentIdentity(persist=False), AgentIdentity(persist=False)
+    counter = VitalsCounter(
+        MemoryJobStore(store_id=vitals.did), signer=vitals._signer, owners=[owner.did]
+    )
+    started, release = threading.Event(), threading.Event()
+    waits: List[Optional[float]] = []
+
+    def slow(name: str, body: Any) -> Any:
+        started.set()
+        assert release.wait(10)
+        return 200, {"counted": name}
+
+    class Done(threading.Event):
+        def wait(self, timeout: Optional[float] = None) -> bool:
+            waits.append(timeout)
+            release.set()
+            return super().wait(timeout)
+
+    real_init = count_mod._Kept.__init__
+
+    def kept(self: Any, until: float) -> None:
+        real_init(self, until)
+        self.done = Done()
+
+    monkeypatch.setattr(counter, "answer", slow)
+    monkeypatch.setattr(count_mod._Kept, "__init__", kept)
+    with ThreadPoolExecutor(1) as pool:
+        first = pool.submit(counter.count, {"request": "the same"})
+        assert started.wait(10)
+        assert counter.count({"request": "the same"}) == (200, {"counted": "count"})
+        assert first.result(10) == (200, {"counted": "count"})
+    assert waits == [vitals_client.MOST_TIMEOUT]
+    # The longest a guard may wait, and no longer.
+    url, did = "http://127.0.0.1:1", vitals.did
+    VitalsJobStore(url, vitals=did, store_id=did, timeout=vitals_client.MOST_TIMEOUT)
+    with pytest.raises(ValueError, match="at most 30 seconds"):
+        VitalsJobStore(url, vitals=did, store_id=did, timeout=vitals_client.MOST_TIMEOUT + 1)
+
+
+def test_only_a_few_copies_from_one_caller_wait_at_once(monkeypatch):
+    """Each copy that waits holds a worker for as long as a guard may wait.
+    A few copies from one caller, checked by its signature, and a few dozen
+    over all, may wait; the rest are refused at once, and the waiting ones
+    still get the answer. So one caller, or a copied body, cannot take every
+    waiting place."""
+    from vouch.servers.vitals import count as count_mod
+
+    monkeypatch.setattr(count_mod, "MAX_COPIES_OF_ONE", 2)
+    monkeypatch.setattr(count_mod, "MAX_COPIES_WAITING", 3)
+    vitals = AgentIdentity(persist=False)
+    counter = VitalsCounter(
+        MemoryJobStore(store_id=vitals.did), signer=vitals._signer, owners=[vitals.did]
+    )
+    a, b = AgentIdentity(persist=False), AgentIdentity(persist=False)
+
+    def body(agent: Any, name: str) -> Dict[str, Any]:
+        signed = agent.sign(action="crm_lookup", target="t", resource=f"r/{name}")
+        return {"credential": signed, "request": name}
+
+    bodies = {"a1": body(a, "a1"), "a2": body(a, "a2"), "b1": body(b, "b1")}
+    release = threading.Event()
+    started: List[str] = []
+
+    def slow(name: str, got: Any) -> Any:
+        started.append(got["request"])
+        assert release.wait(10)
+        return 200, {"counted": got["request"]}
+
+    def waiting() -> int:
+        with counter._kept_lock:
+            return counter._copies_waiting
+
+    def until(n: int) -> None:
+        deadline = time.monotonic() + 10
+        while waiting() < n:
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+
+    monkeypatch.setattr(counter, "answer", slow)
+    busy = (503, {"ok": False, "reasons": ["counter_unavailable"]})
+    with ThreadPoolExecutor(8) as pool:
+        firsts = [pool.submit(counter.count, bodies[n]) for n in ("a1", "a2", "b1")]
+        deadline = time.monotonic() + 10
+        while len(started) < 3:
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+        # Two copies from a wait, of two different calls.
+        copies = [pool.submit(counter.count, bodies[n]) for n in ("a1", "a2")]
+        until(2)
+        # A third from a is one too many for that caller, of any of its calls.
+        assert counter.count(bodies["a1"]) == busy
+        assert counter.count(bodies["a2"]) == busy
+        # b has its own places: its copy waits.
+        copies.append(pool.submit(counter.count, bodies["b1"]))
+        until(3)
+        # Three wait over all: a second copy from b is refused too.
+        assert counter.count(bodies["b1"]) == busy
+        release.set()
+        assert [f.result(10)[1]["counted"] for f in firsts] == ["a1", "a2", "b1"]
+        assert [f.result(10)[1]["counted"] for f in copies] == ["a1", "a2", "b1"]
+    assert waiting() == 0 and counter._copies_of == {}
+    # Once answered, a copy is answered from what was kept, with no wait.
+    assert counter.count(bodies["a1"]) == (200, {"counted": "a1"})
+
+
+def test_a_copy_is_put_to_its_caller_only_when_its_signature_checks_out():
+    from vouch.servers.vitals.count import _signed_by
+
+    agent = AgentIdentity(persist=False)
+    signed = agent.sign(action="crm_lookup", target="t", resource="r/1")
+    assert _signed_by(signed) == agent.did
+    # Changed after it was signed: it is nobody's, and shares one allowance.
+    bent = dict(signed, validUntil="2099-01-01T00:00:00Z")
+    assert _signed_by(bent) == ""
+    # Naming another caller as its issuer does not make it theirs.
+    other = AgentIdentity(persist=False)
+    assert _signed_by(dict(signed, issuer=other.did)) == ""
+    assert _signed_by(None) == "" and _signed_by({"issuer": agent.did}) == ""
+    # A value the check cannot even read (as a direct call may hold): nobody's,
+    # not a failure of the service.
+    assert _signed_by(dict(signed, validUntil=b"x")) == ""
+    assert _signed_by(dict(signed, credentialSubject={1, 2})) == ""

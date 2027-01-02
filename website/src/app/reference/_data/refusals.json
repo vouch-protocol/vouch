@@ -2647,7 +2647,7 @@
     },
     {
       "code": "job_store_unavailable",
-      "meaning": "The job's counter could not be read or written."
+      "meaning": "The job's counter could not be read or written, or gave no answer in time."
     },
     {
       "code": "job_stopped",

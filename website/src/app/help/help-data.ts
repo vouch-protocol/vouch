@@ -3734,7 +3734,7 @@ For the same call, \`vouch verify --json\` gives the reason \`scope_exceeds_pare
 | \`job_no_card\` | The call names a job, and no job card is in its chain. |
 | \`job_card_misplaced\` | A job card sits somewhere other than the first grant of the chain. |
 | \`job_wrong_store\` | The server counts the job in another place than the one the card names. |
-| \`job_store_unavailable\` | The job's counter could not be read or written. |
+| \`job_store_unavailable\` | The job's counter could not be read or written, or gave no answer in time. |
 | \`job_stopped\` | The owner stopped the job. |
 | \`job_already_used\` | This signed call was counted once already. |
 | \`job_pass_missing\` | The call came with no job pass from the card's vitals service, or with a pass that is not for this card. |
