@@ -14,7 +14,11 @@
 <div class="tsd-comment tsd-typography"><p>The vitals services a verifier trusts: <code>{vitals DID: key}</code> (a Multikey, a
 JWK, or null for a did:key, whose key is read from the DID) or a list of
 did:key DIDs. A single key (a did:key DID or a Multikey) checks a live pass
-with one proof from that vitals service.</p>
+from that vitals service.</p>
+<p>A live pass has two signatures. Name both keys of a service to check them:
+<code>{ ed25519, mldsa }</code>, for one service or for each DID (<code>ed25519</code> may be null
+for a did:key). The service prints its ML-DSA key with
+<code>vouch whoami --mldsa-key</code>.</p>
 </div></div>
 <div class="col-sidebar">
 <div class="page-menu">

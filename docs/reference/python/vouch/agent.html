@@ -881,7 +881,7 @@ print(public_multikey)
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">heartbeat</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">to</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>, </span><span class="param"><span class="o">*</span>, </span><span class="param"><span class="n">retry</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">heartbeat</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">to</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">retry</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -893,8 +893,13 @@ print(public_multikey)
 with a live pass, which a guard asks for before it lets a call
 through::</p>
 
-<pre><code>live_pass = vitals.check(agent.heartbeat(to=vitals<a href="did.html">vouch.did</a>))
+<pre><code>vitals = Vitals(vitals_identity, agent_keys=[agent])
+live_pass = vitals.check(agent.heartbeat(to=vitals<a href="did.html">vouch.did</a>))
 </code></pre>
+
+<p>It is signed with both of this agent's keys, Ed25519 and ML-DSA. The
+vitals service checks the second signature with the ML-DSA key it was
+given for this agent (<code>vouch whoami --mldsa-key</code> prints it).</p>
 
 <p>The agent keeps its heartbeat session between calls, so each
 heartbeat follows the one before it. There is one session per agent:
@@ -913,6 +918,9 @@ answer, a lapsed session and a restart.</p>
 or a list of them. Needed on the first call.</li>
 <li><strong>retry:</strong>  send the last heartbeat again, signed with a later time, when
 the send failed or the answer was lost.</li>
+<li><strong>post_quantum:</strong>  False signs this session's heartbeats with the Ed25519
+key alone, for a vitals service on an older version. Said once, on
+the call that opens the session.</li>
 </ul>
 
 <h6 id="returns">Returns:</h6>
@@ -935,7 +943,7 @@ than the session's, or the heartbeats run on a timer.</li>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">start_heartbeats</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">to</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">every</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">60</span>,</span><span class="param">	<span class="n">on_problem</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="ne">Exception</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">vitals_did</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">card</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+        <span class="name">start_heartbeats</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">to</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">every</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">60</span>,</span><span class="param">	<span class="n">on_problem</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="ne">Exception</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">vitals_did</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">card</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">vitals_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
 
         
     </div>
@@ -966,6 +974,16 @@ way could name its own key.</li>
 service (<code>countedAt.vitals</code>). Left out, it is the card this
 identity holds (from <code><a href="#AgentIdentity.helper">helper()</a></code>, or the one given once),
 when that card names one.</li>
+<li><strong>vitals_keys:</strong>  the ML-DSA key of each vitals service at an address,
+<code>{DID: "u..."}</code> (<code>vouch whoami --mldsa-key</code> prints it there).
+It checks the second signature of what the service signs for this
+agent, such as its note that a job is paused. Without it the note
+does not count, and this agent keeps to its own timer. A card that
+names the key beside its vitals service (<code>countedAt.vitalsKeys</code>,
+made with <code>vitals_did="DID=KEY"</code>) gives it too.</li>
+<li><strong>post_quantum:</strong>  False signs the heartbeats, and the session proofs of
+calls, with the Ed25519 key alone, for a vitals service or a guard
+on an older version.</li>
 </ul>
 
 <h6 id="raises">Raises:</h6>

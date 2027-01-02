@@ -85,7 +85,7 @@ Protocol SDK uses.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_live_pass</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">live_pass</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">at_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">allow_self_issued</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">subject_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span>:</span></span>
+        <span class="name">verify_live_pass</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">live_pass</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">at_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">allow_self_issued</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">subject_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -105,8 +105,11 @@ may be an Ed25519PublicKey, a Multikey string, a JWK, or the
 vitals service's did:key DID. Given as a did:key, the proof must also be
 made by that DID.</li>
 <li>An <code>eddsa-jcs-2022</code> proof with proofPurpose <code>assertionMethod</code>, made
-by one of the live pass's issuers, verifies under <code>public_key</code>
--> <code>live_pass_signature_invalid</code>.</li>
+by one of the live pass's issuers, verifies under <code>public_key</code>, and
+an ML-DSA proof of the same issuer under its ML-DSA key
+-> <code>live_pass_signature_invalid</code>. With one signature the reason is
+<code>post_quantum_required</code>, and with no ML-DSA key to check the second
+it is <code>mldsa_key_missing</code>.</li>
 <li><code>at_time</code> (default now) is within [validFrom, validUntil], allowing
 <code>clock_skew_seconds</code> -> <code>live_pass_not_yet_valid</code> / <code>live_pass_expired</code>.</li>
 <li>It was not issued by its own subject (an agent cannot vouch for
@@ -123,7 +126,15 @@ issued the live pass to itself.</li>
 <p><code>clock_skew_seconds</code> is a whole number from 0 to 120, as for every other
 verifier.</p>
 
-<p>This checks one proof. A live pass meant to carry the proofs of several
+<p>The ML-DSA key is one you know from the vitals service, never one a live
+pass names: give <code>mldsa_public_key</code>, or give the service's key as
+<code>{"ed25519": key, "mldsa": "u..."}</code>, its DID document or its own identity.
+The service prints the key with <code>vouch whoami --mldsa-key</code>.
+<code>require_post_quantum=False</code> takes a pass with the Ed25519 proof alone, for
+a service on an older version. An ML-DSA proof that the pass does carry
+must still hold when you gave the service's ML-DSA key.</p>
+
+<p>This checks one vitals service. A live pass meant to carry the proofs of several
 vitals services (a quorum) is checked with <code><a href="#verify_live_pass_quorum">verify_live_pass_quorum</a></code>.</p>
 
 <p>Returns <code>(True, "live_pass_ok")</code> or <code>(False, reason)</code>.</p>
@@ -145,10 +156,12 @@ vitals services (a quorum) is checked with <code><a href="#verify_live_pass_quor
 <span class="n">agent</span> <span class="o">=</span> <span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="n">vitals_identity</span> <span class="o">=</span> <span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="n">session</span> <span class="o">=</span> <span class="n">HeartbeatSession</span><span class="p">(</span><span class="n">subject_did</span><span class="o">=</span><span class="n">agent</span><span class="o">.</span><span class="n">did</span><span class="p">,</span> <span class="n">signer</span><span class="o">=</span><span class="n">agent</span><span class="o">.</span><span class="n">signer</span><span class="p">)</span>
-<span class="n">vitals</span> <span class="o">=</span> <span class="n">HeartbeatVitals</span><span class="p">(</span><span class="n">vitals_did</span><span class="o">=</span><span class="n">vitals_identity</span><span class="o">.</span><span class="n">did</span><span class="p">,</span> <span class="n">interval_seconds</span><span class="o">=</span><span class="mi">60</span><span class="p">)</span>
+<span class="n">vitals</span> <span class="o">=</span> <span class="n">HeartbeatVitals</span><span class="p">(</span>
+    <span class="n">vitals_did</span><span class="o">=</span><span class="n">vitals_identity</span><span class="o">.</span><span class="n">did</span><span class="p">,</span> <span class="n">interval_seconds</span><span class="o">=</span><span class="mi">60</span><span class="p">,</span> <span class="n">agent_keys</span><span class="o">=</span><span class="p">[</span><span class="n">agent</span><span class="p">]</span>
+<span class="p">)</span>
 <span class="n">result</span> <span class="o">=</span> <span class="n">vitals</span><span class="o">.</span><span class="n">validate</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">build_request</span><span class="p">()</span><span class="o">.</span><span class="n">to_dict</span><span class="p">())</span>
 <span class="n">live_pass</span> <span class="o">=</span> <span class="n">sign_live_pass</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">live_pass</span><span class="p">,</span> <span class="n">vitals_identity</span><span class="o">.</span><span class="n">signer</span><span class="p">)</span>
-<span class="n">ok</span><span class="p">,</span> <span class="n">reason</span> <span class="o">=</span> <span class="n">verify_live_pass</span><span class="p">(</span><span class="n">live_pass</span><span class="p">,</span> <span class="n">vitals_identity</span><span class="o">.</span><span class="n">did</span><span class="p">)</span>
+<span class="n">ok</span><span class="p">,</span> <span class="n">reason</span> <span class="o">=</span> <span class="n">verify_live_pass</span><span class="p">(</span><span class="n">live_pass</span><span class="p">,</span> <span class="n">vitals_identity</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">ok</span><span class="p">,</span> <span class="n">reason</span><span class="p">)</span>  <span class="c1"># True live_pass_ok</span>
 </code></pre>
   </div>
@@ -161,7 +174,7 @@ vitals services (a quorum) is checked with <code><a href="#verify_live_pass_quor
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_live_pass_quorum</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">live_pass</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">vitals_keys</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">threshold</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">at_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">subject_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span>:</span></span>
+        <span class="name">verify_live_pass_quorum</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">live_pass</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">vitals_keys</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">threshold</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">at_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">subject_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -177,9 +190,16 @@ must be the same live pass apart from their proofs.</p>
 
 <p><code>vitals_keys</code> names the vitals services the verifier trusts:
 {vitals DID: key} or a list of did:key DIDs (see <code><a href="#vitals_key_map">vitals_key_map</a></code>).
-A vitals service counts once, only when a proof by that DID (its
-verificationMethod) verifies under that vitals service's key and the DID is
-one of the live pass's issuers. One key cannot count for two DIDs.</p>
+A vitals service counts once, only when both its proofs (each names that
+DID in its verificationMethod) verify under that vitals service's keys and
+the DID is one of the live pass's issuers. One key cannot count for two DIDs.
+Give each service's keys as {"ed25519": key, "mldsa": "u..."} (for a did:key
+the "mldsa" part is enough), its DID document or its own identity. The ML-DSA
+key is one you know from the service, which prints it with
+<code>vouch whoami --mldsa-key</code>. <code>require_post_quantum=False</code> checks the Ed25519
+proofs alone, for services on an older version. A service with one
+signature gives <code>post_quantum_required</code> when it would have made the count,
+and one whose ML-DSA key is not given <code>mldsa_key_missing</code>.</p>
 
 <p>Copies built apart by vitals services in quorum mode
 (<code>HeartbeatVitals(quorum_members=...)</code>) are the same live pass, so a
@@ -221,6 +241,9 @@ that cannot be read, a threshold that is not 1..N, a
 <p>Accepts a mapping {vitals DID: key} (a key may be a Multikey, JWK,
 Ed25519PublicKey or the DID itself; for a did:key DID it may be None,
 and the key is read from the DID), or a list of did:key DIDs.</p>
+
+<p>Each service's Ed25519 key only: a key may also be given with its ML-DSA
+key beside it, as <code><a href="#verify_live_pass_quorum">verify_live_pass_quorum</a></code> takes it.</p>
 
 <h6 id="raises">Raises:</h6>
 

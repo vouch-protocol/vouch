@@ -53,7 +53,13 @@
                                 <a class="function" href="#JobFreezes.add">add</a>
                         </li>
                         <li>
+                                <a class="function" href="#JobFreezes.flush">flush</a>
+                        </li>
+                        <li>
                                 <a class="function" href="#JobFreezes.unfreeze">unfreeze</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#JobFreezes.current">current</a>
                         </li>
                 </ul>
 
@@ -217,14 +223,46 @@ service wrote it.</li>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">add</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">proof</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+        <span class="name">add</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">proof</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>, </span><span class="param"><span class="o">*</span>, </span><span class="param"><span class="n">write</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#JobFreezes.add"></a>
     
             <div class="docstring"><p>Freeze <code>did</code>, keeping <code><a href="#JobFreezes.proof">proof</a></code>. A freeze that cannot be written
-is still kept in memory, and logged.</p>
+is still kept in memory, and logged. With <code>write=False</code> the freeze
+holds at once and its line waits for <code><a href="#JobFreezes.flush">flush()</a></code>: a caller that holds
+a lock of its own writes it after letting go.</p>
+
+<p>A freeze that comes while the owner's word lifting the last one is
+being written waits for that line, then holds, and its own line goes
+on disk after it. When the lift cannot be saved, it holds in place of
+the old freeze: the new evidence is never lost.</p>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>The <code><a href="#proof_digest">proof_digest</a></code> of the freeze that holds for <code>did</code> now, which
+  is the one already there when <code>did</code> was frozen.</p>
+</blockquote>
+</div>
+
+
+                            </div>
+                            <div id="JobFreezes.flush" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">flush</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#JobFreezes.flush"></a>
+    
+            <div class="docstring"><p>Put the freezes made so far on disk, in order, before returning. A
+freeze that cannot be written stays in memory, and is logged. With no
+freeze waiting, or being written, it returns at once: it waits on an
+unfreeze line only when a freeze waits to go on disk after it.</p>
 </div>
 
 
@@ -252,6 +290,23 @@ frozen.</p>
 lifted a freeze already; nothing is lifted.</li>
 <li><strong>OSError:</strong>  the unfreeze could not be written; it is not made.</li>
 </ul>
+</div>
+
+
+                            </div>
+                            <div id="JobFreezes.current" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">current</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#JobFreezes.current"></a>
+    
+            <div class="docstring"><p>The <code><a href="#proof_digest">proof_digest</a></code> of the freeze of <code>did</code> that holds now, or
+that holds once the unfreeze line being written is on disk. None when
+there is none.</p>
 </div>
 
 

@@ -353,7 +353,7 @@ vitals service.</p>
                 <section id="MAX_OPENING_BYTES">
                     <div class="attr variable">
             <span class="name">MAX_OPENING_BYTES</span>        =
-<span class="default_value">4096</span>
+<span class="default_value">12288</span>
 
         
     </div>
@@ -644,6 +644,12 @@ vitals service.</p>
             <div class="docstring"><p>A vitals service's lineage records: chain heads, successions, freezes with
 their proofs, and the authority records of authority state by reference.</p>
 
+<p>An opening longer than MAX_OPENING_BYTES is never dropped without a word:
+the log names the agent and the size. A listed agent's is kept whole with
+its succession. For another agent the size is kept (<code>bytes</code>), so a second
+opening that follows the same session still freezes the DID, with the
+signed opening that came last as its proof.</p>
+
 <p>Memory only, or kept in a journal file (<code>path</code>, in the vitals service's data
 directory) written and fsynced before the vitals service answers. A line torn
 by a crash at the end of the journal is cut off at the next start; a
@@ -862,7 +868,7 @@ is not.</p>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">decide</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">session_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">opening</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">predecessor</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">links</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">head_state</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>,</span><span class="param">	<span class="n">lapse_requires_reset</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="n"><a href="#LineageDecision">LineageDecision</a></span>:</span></span>
+        <span class="name">decide</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">session_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">opening</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">predecessor</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">links</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">head_state</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>,</span><span class="param">	<span class="n">lapse_requires_reset</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">mldsa_key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n"><a href="#LineageDecision">LineageDecision</a></span>:</span></span>
 
         
     </div>
@@ -872,6 +878,8 @@ is not.</p>
 session <code>session_id</code>. <code>opening</code> is the heartbeat when it is an opening
 (it carries <code>predecessor</code>), else None. <code>head_state(session)</code> says
 whether a session is "lapsed", "broken", "superseded" or live (None).
+Each of <code>links</code> needs both signatures of the agent: <code>key</code> checks the
+first and <code>mldsa_key</code> (its ML-DSA Multikey) the second.
 Nothing is recorded here: call <code><a href="#LineageRegistry.apply">apply</a></code> once the heartbeat is accepted
 (and <code><a href="#LineageRegistry.freeze">freeze</a></code> at once for a proof).</p>
 
@@ -1224,20 +1232,27 @@ same predecessor in different sessions.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_equivocation_proof</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">proof</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span>:</span></span>
+        <span class="name">verify_equivocation_proof</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">proof</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#verify_equivocation_proof"></a>
     
-            <div class="docstring"><p>Check an equivocation proof against the agent's public key.</p>
+            <div class="docstring"><p>Check an equivocation proof against the agent's public keys.</p>
 
 <p>It holds when both heartbeats are well-formed heartbeats of <code>agent</code>, both
 are signed by <code>public_key</code> for assertionMethod (proof method of the
 agent's DID), both are openings naming the same predecessor session, and
 their session ids differ. Two heartbeats of one session never prove
 anything, and neither do two openings that both name "genesis": an
-honest agent that starts again without its lineage file sends those.
+honest agent that starts again without its lineage file sends those.</p>
+
+<p>Each heartbeat needs both the agent's signatures. Give its ML-DSA key as
+<code>mldsa_public_key</code>, or give <code>public_key</code> as {"ed25519": key, "mldsa":
+"u..."}, the agent's identity or its DID document. With one signature the
+reason is <code>post_quantum_required</code>, and with no ML-DSA key
+<code>mldsa_key_missing</code>. <code>require_post_quantum=False</code> checks the Ed25519
+signatures alone, for heartbeats made with an older version.
 The check runs in the Rust core, as in every SDK.</p>
 
 <h6 id="returns">Returns:</h6>
@@ -1261,6 +1276,10 @@ The check runs in the Rust core, as in every SDK.</p>
     
             <div class="docstring"><p>The first proof in <code>proofs</code> that holds for <code>did</code> under <code>public_key</code>.</p>
 
+<p>It is evidence against an agent, so the Ed25519 signatures alone are
+enough here: a second signature that is missing or cannot be checked never
+lets a copied key through.</p>
+
 <p>Proofs for other DIDs are skipped first; at most MAX_PROOFS_CHECKED
 proofs that name <code>did</code> are checked, wherever they sit in the list.</p>
 </div>
@@ -1271,7 +1290,7 @@ proofs that name <code>did</code> are checked, wherever they sit in the list.</p
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">freeze_verdict</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">proof</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">own_digests</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+        <span class="name">freeze_verdict</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">proof</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">own_digests</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
 
         
     </div>
@@ -1291,7 +1310,7 @@ key holder, or this agent lost its lineage file), "unproven" otherwise.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">foreign_head_opening</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">head</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">own_digests</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+        <span class="name">foreign_head_opening</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">head</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">own_digests</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
 
         
     </div>

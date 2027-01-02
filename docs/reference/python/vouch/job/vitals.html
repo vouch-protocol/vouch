@@ -65,6 +65,12 @@
                                 <a class="variable" href="#VitalsJobStore.vitals">vitals</a>
                         </li>
                         <li>
+                                <a class="variable" href="#VitalsJobStore.mldsa_key">mldsa_key</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VitalsJobStore.require_post_quantum">require_post_quantum</a>
+                        </li>
+                        <li>
                                 <a class="variable" href="#VitalsJobStore.store_id">store_id</a>
                         </li>
                         <li>
@@ -272,6 +278,12 @@ read that checks out, so it is not confirmed that it happened.</p>
 <code>http</code> only to this machine; <code>https</code> to any other.</li>
 <li><strong>vitals:</strong>  the vitals service's DID (a did:key). Only answers signed by it
 count.</li>
+<li><strong>mldsa_key:</strong>  the vitals service's ML-DSA key (<code>"u..."</code>), which
+<code>vouch vitals</code> prints beside its DID when it starts. Every answer
+carries two signatures, and this key checks the second. A guard whose
+policy pins the service's keys (<code>trust.keys</code>) needs no key here.</li>
+<li><strong>require_post_quantum:</strong>  False takes an answer on its Ed25519 signature
+alone, for a vitals service on an older version.</li>
 <li><strong>store_id:</strong>  the id of the store the vitals service counts in, as the
 card's <code>countedAt.store</code>.</li>
 <li><strong>token:</strong>  the vitals service's count token (<code>VOUCH_VITALS_COUNT_TOKEN</code>),
@@ -292,7 +304,7 @@ sent once more; past a second wait, the call is refused.</li>
                             <div id="VitalsJobStore.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">VitalsJobStore</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">url</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">vitals</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">store_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">token</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">2.0</span></span>)</span>
+        <span class="name">VitalsJobStore</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">url</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">vitals</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">store_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">token</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">2.0</span>,</span><span class="param">	<span class="n">mldsa_key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span>)</span>
 
         
     </div>
@@ -335,6 +347,28 @@ sent once more; past a second wait, the call is refused.</li>
     
 
                             </div>
+                            <div id="VitalsJobStore.mldsa_key" class="classattr">
+                                <div class="attr variable">
+            <span class="name">mldsa_key</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VitalsJobStore.mldsa_key"></a>
+    
+    
+
+                            </div>
+                            <div id="VitalsJobStore.require_post_quantum" class="classattr">
+                                <div class="attr variable">
+            <span class="name">require_post_quantum</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VitalsJobStore.require_post_quantum"></a>
+    
+    
+
+                            </div>
                             <div id="VitalsJobStore.store_id" class="classattr">
                                 <div class="attr variable">
             <span class="name">store_id</span>
@@ -362,7 +396,7 @@ sent once more; past a second wait, the call is refused.</li>
                     <div class="decorator decorator-classmethod">@classmethod</div>
 
         <span class="def">def</span>
-        <span class="name">of</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">cls</span>,</span><span class="param">	<span class="n">url</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">card</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">vitals_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">token</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">2.0</span></span><span class="return-annotation">) -> <span class="n"><a href="#VitalsJobStore">VitalsJobStore</a></span>:</span></span>
+        <span class="name">of</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">cls</span>,</span><span class="param">	<span class="n">url</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">card</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">vitals_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">token</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">2.0</span>,</span><span class="param">	<span class="n">mldsa_key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n"><a href="#VitalsJobStore">VitalsJobStore</a></span>:</span></span>
 
         
     </div>
@@ -702,7 +736,7 @@ answer to it.</li>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">self_report</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">agent</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">card</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">refused</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">self_report</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">agent</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">card</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">refused</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -710,8 +744,9 @@ answer to it.</li>
     
             <div class="docstring"><p>Report calls <code>agent</code> (its own <code>AgentIdentity</code> or <code>Signer</code>)
 refused itself before signing them: ``[{action, target, resource,
-at}]``, 1 to 8. Signed by the agent, so it can only pause the agent
-itself. <code>{counted, pause?}</code>, as for <code><a href="#VitalsJobStore.report">report()</a></code>.</p>
+at}]``, 1 to 8. Signed by the agent with both its keys, so it can only
+pause the agent itself. <code>post_quantum=False</code> signs with the Ed25519
+key alone. <code>{counted, pause?}</code>, as for <code><a href="#VitalsJobStore.report">report()</a></code>.</p>
 
 <h6 id="raises">Raises:</h6>
 
@@ -734,12 +769,14 @@ working under the card here.</li>
     <a class="headerlink" href="#VitalsJobStore.frozen"></a>
     
             <div class="docstring"><p>Whether the vitals service gives <code>did</code> no job pass:
-<code>{did, frozen, kind?, proofDigest?}</code>.</p>
+<code>{did, frozen, kind?, proofDigest?}</code>. The answer is signed for this
+one read, and checked as every other answer of the vitals service is.</p>
 
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>ValueError:</strong>  the vitals service could not be reached or did not say.</li>
+<li><strong>NotConfirmed:</strong>  the answer does not check out.</li>
+<li><strong>ValueError:</strong>  the vitals service could not be reached or refused.</li>
 </ul>
 </div>
 
@@ -764,8 +801,8 @@ frozen.</p>
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>NotConfirmed:</strong>  no answer came in time, so the freeze may be lifted
-or not: ask again with <code><a href="#VitalsJobStore.frozen">frozen()</a></code>.</li>
+<li><strong>NotConfirmed:</strong>  no answer came in time, or none that checks out, so
+the freeze may be lifted or not: ask again with <code><a href="#VitalsJobStore.frozen">frozen()</a></code>.</li>
 <li><strong>ValueError:</strong>  the vitals service refused the word or could not be
 reached, or the freeze is still there after it.</li>
 </ul>

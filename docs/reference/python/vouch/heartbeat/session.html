@@ -143,6 +143,9 @@
                                 <a class="variable" href="#HeartbeatRequest.session_key">session_key</a>
                         </li>
                         <li>
+                                <a class="variable" href="#HeartbeatRequest.session_mldsa_key">session_mldsa_key</a>
+                        </li>
+                        <li>
                                 <a class="variable" href="#HeartbeatRequest.restart_commitment">restart_commitment</a>
                         </li>
                         <li>
@@ -224,6 +227,9 @@
                                 <a class="variable" href="#HeartbeatSession.predecessor_reveal">predecessor_reveal</a>
                         </li>
                         <li>
+                                <a class="variable" href="#HeartbeatSession.post_quantum">post_quantum</a>
+                        </li>
+                        <li>
                                 <a class="variable" href="#HeartbeatSession.attach_lineage">attach_lineage</a>
                         </li>
                         <li>
@@ -249,6 +255,9 @@
                         </li>
                         <li>
                                 <a class="function" href="#HeartbeatSession.job_session">job_session</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#HeartbeatSession.job_mldsa_keypair">job_mldsa_keypair</a>
                         </li>
                         <li>
                                 <a class="function" href="#HeartbeatSession.start_new_session">start_new_session</a>
@@ -714,7 +723,7 @@ vitals service's operator for a reset that names the new key.</p>
                             <div id="HeartbeatRequest.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">HeartbeatRequest</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">subject_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">session_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">interval_index</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">issued_at</span><span class="p">:</span> <span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span>,</span><span class="param">	<span class="n">action_merkle_root</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">canary_commitment</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">behavioral_digest</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">canary_reveal</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">authority_epoch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">action_leaf_hashes</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">audience</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">proof</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">canary_earlier_reveals</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">authority_state_digest</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">predecessor</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">session_key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">restart_commitment</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">predecessor_reveal</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">session_end</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">authority_state</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">lineage</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">HeartbeatRequest</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">subject_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">session_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">interval_index</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">issued_at</span><span class="p">:</span> <span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span>,</span><span class="param">	<span class="n">action_merkle_root</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">canary_commitment</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">behavioral_digest</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">canary_reveal</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">authority_epoch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">action_leaf_hashes</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">audience</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">proof</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">canary_earlier_reveals</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">authority_state_digest</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">predecessor</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">session_key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">session_mldsa_key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">restart_commitment</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">predecessor_reveal</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">session_end</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">authority_state</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">lineage</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -850,7 +859,7 @@ vitals service's operator for a reset that names the new key.</p>
                             </div>
                             <div id="HeartbeatRequest.proof" class="classattr">
                                 <div class="attr variable">
-            <span class="name">proof</span><span class="annotation">: Optional[Dict[str, Any]]</span>        =
+            <span class="name">proof</span><span class="annotation">: Optional[Any]</span>        =
 <span class="default_value">None</span>
 
         
@@ -904,6 +913,18 @@ vitals service's operator for a reset that names the new key.</p>
         
     </div>
     <a class="headerlink" href="#HeartbeatRequest.session_key"></a>
+    
+    
+
+                            </div>
+                            <div id="HeartbeatRequest.session_mldsa_key" class="classattr">
+                                <div class="attr variable">
+            <span class="name">session_mldsa_key</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#HeartbeatRequest.session_mldsa_key"></a>
     
     
 
@@ -988,13 +1009,22 @@ signs).</p>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">sign</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">signer</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+        <span class="name">sign</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="o">*</span>, </span><span class="param"><span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#HeartbeatRequest.sign"></a>
     
-            <div class="docstring"><p>Attach an eddsa-jcs-2022 proof made by <code>signer</code> over the request.</p>
+            <div class="docstring"><p>Sign the request with both of <code>signer</code>'s keys, Ed25519
+(eddsa-jcs-2022) and ML-DSA, or with <code>post_quantum=False</code> with the
+Ed25519 key alone, for a vitals service on an older version.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>HeartbeatError:</strong>  the signer has no ML-DSA key and <code>post_quantum</code> is
+not False. The message says how to add one.</li>
+</ul>
 </div>
 
 
@@ -1003,13 +1033,14 @@ signs).</p>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">to_dict</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="o">*</span>, </span><span class="param"><span class="n">resign</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">to_dict</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="o">*</span>, </span><span class="param"><span class="n">resign</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>, </span><span class="param"><span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#HeartbeatRequest.to_dict"></a>
     
-            <div class="docstring"><p>The wire object. With <code>resign</code>, re-sign it first (after an edit).</p>
+            <div class="docstring"><p>The wire object. With <code>resign</code>, re-sign it first (after an edit),
+with both keys unless <code>post_quantum</code> is False.</p>
 </div>
 
 
@@ -1137,6 +1168,11 @@ session then takes its predecessor and earlier openings from it
 was made), writes each opening there before it is sent, and holds
 the DID's lineage lock, so a second process with the same key cannot
 run.</li>
+<li><strong>post_quantum:</strong>  Sign each heartbeat with both keys of the agent, Ed25519
+and ML-DSA (the default). False signs with the Ed25519 key alone, for
+a vitals service on an older version. The vitals service checks the
+second signature with the agent's ML-DSA key, which it is given
+beforehand (the agent prints it with <code>vouch whoami --mldsa-key</code>).</li>
 </ul>
 
 <p>A session belongs to the process that made it. In a forked copy of that
@@ -1164,7 +1200,7 @@ process did in the first process, which reports it.</p>
                             <div id="HeartbeatSession.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">HeartbeatSession</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">subject_did</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">session_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">collector</span><span class="p">:</span> <span class="n"><a href="behavioral.html#BehavioralCollector">vouch.heartbeat.behavioral.BehavioralCollector</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">chain</span><span class="p">:</span> <span class="n"><a href="canary.html#CanaryChain">vouch.heartbeat.canary.CanaryChain</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">authority_epoch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_foreign_signer</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">audience</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">earlier_reveals</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span>,</span><span class="param">	<span class="n">authority_state</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">predecessor</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">lineage_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">job_key</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">predecessor_reveal</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">HeartbeatSession</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">subject_did</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">session_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">collector</span><span class="p">:</span> <span class="n"><a href="behavioral.html#BehavioralCollector">vouch.heartbeat.behavioral.BehavioralCollector</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">chain</span><span class="p">:</span> <span class="n"><a href="canary.html#CanaryChain">vouch.heartbeat.canary.CanaryChain</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">authority_epoch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_foreign_signer</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">audience</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">earlier_reveals</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span>,</span><span class="param">	<span class="n">authority_state</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">predecessor</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">lineage_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">job_key</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">predecessor_reveal</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span>)</span>
 
         
     </div>
@@ -1337,6 +1373,18 @@ process did in the first process, which reports it.</p>
     
 
                             </div>
+                            <div id="HeartbeatSession.post_quantum" class="classattr">
+                                <div class="attr variable">
+            <span class="name">post_quantum</span><span class="annotation">: bool</span>        =
+<span class="default_value">True</span>
+
+        
+    </div>
+    <a class="headerlink" href="#HeartbeatSession.post_quantum"></a>
+    
+    
+
+                            </div>
                             <div id="HeartbeatSession.attach_lineage" class="classattr">
                                 <div class="attr variable">
             <span class="name">attach_lineage</span><span class="annotation">: bool</span>        =
@@ -1483,6 +1531,22 @@ that follows it does, to show it comes from the same holder.</p>
             <div class="docstring"><p><code>(session id, session seed, session key)</code> of the current session,
 made with it (<code>job_key=True</code>), or None. A new session gets a new
 seed and key, so a seed works only for the session it was made for.</p>
+</div>
+
+
+                            </div>
+                            <div id="HeartbeatSession.job_mldsa_keypair" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">job_mldsa_keypair</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#HeartbeatSession.job_mldsa_keypair"></a>
+    
+            <div class="docstring"><p>The ML-DSA key pair (public, secret) of the current session, made
+with its session key, or None. <code><a href="#HeartbeatSession.job_session">job_session</a></code> gives the other key.</p>
 </div>
 
 
@@ -1748,7 +1812,7 @@ forked copy of the session's process.</li>
                 <section id="MAX_EVIDENCE_BYTES">
                     <div class="attr variable">
             <span class="name">MAX_EVIDENCE_BYTES</span>        =
-<span class="default_value">4096</span>
+<span class="default_value">12288</span>
 
         
     </div>

@@ -173,9 +173,6 @@
                                 <a class="variable" href="#Decision.looked_in_body">looked_in_body</a>
                         </li>
                         <li>
-                                <a class="variable" href="#Decision.one_signature">one_signature</a>
-                        </li>
-                        <li>
                                 <a class="variable" href="#Decision.code">code</a>
                         </li>
                         <li>
@@ -1146,7 +1143,7 @@ them as it does one by a DID its policy names. New in 5.1.0.</li>
                     <div class="decorator decorator-dataclass">@dataclass(frozen=True, init=False)</div>
 
     <span class="def">class</span>
-    <span class="name">Decision</span><wbr>(<span class="base">vouch.guard._engine._KeepsSigners</span>):
+    <span class="name">Decision</span><wbr>(<span class="base">vouch._help._KeepsCode</span>):
 
         
     </div>
@@ -1165,17 +1162,10 @@ more than <code><a href="#Decision.reason">reason</a></code> and <code><a href="
 <code><a href="#Decision.refusal">refusal()</a></code> gives the caller the code that fits the text it is sent.
 Read <code><a href="#Decision.allowed">allowed</a></code> to decide, never the code.</p>
 
-<p>For an allowed call under a job card, <code><a href="#Decision.one_signature">one_signature</a></code> names the agents
-below the card that were checked on their Ed25519 signature alone: the
-record carries no other, or this guard has no ML-DSA key for them (<code><a href="#Decision.note">note</a></code>
-then says so, and so does the log). It is empty when every agent was
-checked on both. Pin an agent's ML-DSA key in <code>trust.keys</code> to require
-both from it.</p>
-
 <p>A code given here stays with the reason and detail it was given for.
 <code>copy</code> and <code>pickle</code> keep it. Any copy made with <code>dataclasses.replace</code>
 or <code>Decision(**vars(d))</code>, changed or not, reads its code again from its
-own reason and detail, and has an empty <code><a href="#Decision.one_signature">one_signature</a></code>.</p>
+own reason and detail.</p>
 
 <p>On the answer for a web request, <code><a href="#Decision.looked_in_body">looked_in_body</a></code> says whether the guard
 looked for a credential in the request's body. When it is False, nobody
@@ -1309,19 +1299,6 @@ checked a <code>vouchProtocol</code> member there, so do not use one. New in 5.1
     <a class="headerlink" href="#Decision.looked_in_body"></a>
     
     
-
-                            </div>
-                            <div id="Decision.one_signature" class="classattr">
-                                <div class="attr variable">
-            <span class="name">one_signature</span><span class="annotation">: Tuple[str, ...]</span>
-
-        
-    </div>
-    <a class="headerlink" href="#Decision.one_signature"></a>
-    
-            <div class="docstring"><p>The agents below the job card that were checked on Ed25519 alone.</p>
-</div>
-
 
                             </div>
                             <div id="Decision.code" class="classattr">

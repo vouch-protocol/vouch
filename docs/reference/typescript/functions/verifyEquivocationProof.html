@@ -13,7 +13,7 @@
 <section class="tsd-panel">
 <ul class="tsd-signatures">
 <li class="">
-<div class="tsd-signature tsd-anchor-link" id="verifyequivocationproof"><span class="tsd-kind-call-signature">verifyEquivocationProof</span><span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">proof</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">,</span> <span class="tsd-kind-parameter">publicKey</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">any</span><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/EquivocationVerdict.html" class="tsd-signature-type tsd-kind-interface">EquivocationVerdict</a><a href="#verifyequivocationproof" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
+<div class="tsd-signature tsd-anchor-link" id="verifyequivocationproof"><span class="tsd-kind-call-signature">verifyEquivocationProof</span><span class="tsd-signature-symbol">(</span><br/>    <span class="tsd-kind-parameter">proof</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">publicKey</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">any</span><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">options</span><span class="tsd-signature-symbol">?:</span> <a href="../interfaces/RecordChecking.html" class="tsd-signature-type tsd-kind-interface">RecordChecking</a><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/EquivocationVerdict.html" class="tsd-signature-type tsd-kind-interface">EquivocationVerdict</a><a href="#verifyequivocationproof" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
 <div class="tsd-comment tsd-typography"><p>Check an equivocation proof against the agent's public key.</p>
 <p>It holds when both heartbeats are well-formed heartbeats of <code>agent</code>, both
@@ -28,13 +28,22 @@ session ids differ. Two heartbeats of one session never prove anything.</p>
 <code>proof_same_session</code>, <code>proof_genesis_openings</code> (two openings that both
 name &quot;genesis&quot; are what an honest agent sends when it starts again without
 its lineage file); <code>equivocation_proven</code> when it holds.</p>
+<p>Each heartbeat needs both the agent's signatures: give its ML-DSA key as
+<code>mldsaPublicKey</code>. With one signature the reason is <code>post_quantum_required</code>,
+and with no ML-DSA key <code>mldsa_key_missing</code>. <code>requirePostQuantum: false</code>
+checks the Ed25519 signatures alone, for heartbeats made with 5.0.0 or older.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>
 <ul class="tsd-parameter-list">
 <li><span><span class="tsd-kind-parameter">proof</span>: <span class="tsd-signature-type">unknown</span></span></li>
-<li><span><span class="tsd-kind-parameter">publicKey</span>: <span class="tsd-signature-type">any</span></span></li></ul></div>
-<h4 class="tsd-returns-title">Returns <a href="../interfaces/EquivocationVerdict.html" class="tsd-signature-type tsd-kind-interface">EquivocationVerdict</a></h4></div></li></ul></section></div>
+<li><span><span class="tsd-kind-parameter">publicKey</span>: <span class="tsd-signature-type">any</span></span></li>
+<li><span><span class="tsd-kind-parameter">options</span>: <a href="../interfaces/RecordChecking.html" class="tsd-signature-type tsd-kind-interface">RecordChecking</a><span class="tsd-signature-symbol"> = {}</span></span></li></ul></div>
+<h4 class="tsd-returns-title">Returns <a href="../interfaces/EquivocationVerdict.html" class="tsd-signature-type tsd-kind-interface">EquivocationVerdict</a></h4>
+<div class="tsd-comment tsd-typography">
+<div class="tsd-tag-throws">
+<h4 class="tsd-anchor-link" id="throws">Throws<a href="#throws" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>Error <code>mldsaPublicKey</code> is no ML-DSA key.</p>
+</div></div></div></li></ul></section></div>
 <div class="col-sidebar">
 <div class="page-menu">
 <div class="tsd-navigation settings">

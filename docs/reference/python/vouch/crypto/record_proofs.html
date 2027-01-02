@@ -59,6 +59,9 @@
                     <a class="function" href="#sign_record">sign_record</a>
             </li>
             <li>
+                    <a class="function" href="#check_signer">check_signer</a>
+            </li>
+            <li>
                     <a class="function" href="#need_keypair">need_keypair</a>
             </li>
             <li>
@@ -277,6 +280,22 @@ post_quantum=False.</li>
 <li><strong>ValueError:</strong>  <code>record</code> holds a value no signature can cover, such as a
 whole number outside the 64-bit range.</li>
 </ul>
+</div>
+
+
+                </section>
+                <section id="check_signer">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">check_signer</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	error: Type[Exception] = &lt;class &#x27;ValueError&#x27;&gt;</span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#check_signer"></a>
+    
+            <div class="docstring"><p>Refuse a signer that cannot sign as asked: <code><a href="#sign_record">sign_record()</a></code>'s own
+refusals of the signer's keys, before there is a record to sign.</p>
 </div>
 
 

@@ -41,6 +41,15 @@
                                 <a class="function" href="#VitalsCounter.__init__">VitalsCounter</a>
                         </li>
                         <li>
+                                <a class="variable" href="#VitalsCounter.post_quantum">post_quantum</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VitalsCounter.require_post_quantum">require_post_quantum</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VitalsCounter.mldsa_key">mldsa_key</a>
+                        </li>
+                        <li>
                                 <a class="variable" href="#VitalsCounter.vitals">vitals</a>
                         </li>
                         <li>
@@ -48,6 +57,9 @@
                         </li>
                         <li>
                                 <a class="variable" href="#VitalsCounter.log_rule">log_rule</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VitalsCounter.reporter_keys">reporter_keys</a>
                         </li>
                         <li>
                                 <a class="variable" href="#VitalsCounter.pauses">pauses</a>
@@ -72,6 +84,12 @@
                         </li>
                         <li>
                                 <a class="function" href="#VitalsCounter.count">count</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#VitalsCounter.call_pass_refusal">call_pass_refusal</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#VitalsCounter.answer_keys">answer_keys</a>
                         </li>
                         <li>
                                 <a class="function" href="#VitalsCounter.note_tries">note_tries</a>
@@ -188,12 +206,18 @@ names never counts.</li>
 <p>The agents' own calls and grants carry both proofs, Ed25519 and ML-DSA.
 Only the owner's key is pinned: the card names the ML-DSA key of the
 agent it is for, and each grant below it the key of its helper. An agent
-whose key is named that way needs both proofs. When nothing here names
-an agent's ML-DSA key, as under a card made for its DID alone, its
-Ed25519 proof is checked, and the log says so. That holds only under a
-card whose owner is pinned with both keys, and only when the card names
-that same ML-DSA key. A call under the card of an owner with no ML-DSA
-pin is refused: pin it with <code>vouch vitals --mldsa-key DID=KEY</code>.</p>
+whose key is named that way needs both proofs. A call under the card of
+an owner with no ML-DSA pin is refused: pin it with
+<code>vouch vitals --mldsa-key DID=KEY</code>. When an agent signs with both keys
+and its ML-DSA key is not known, its Ed25519 proof is checked, and the log
+names it.</p>
+
+<p><code><a href="#VitalsCounter.post_quantum">post_quantum</a></code> signs each answer with both of <code>signer</code>'s keys; False
+signs with the Ed25519 key alone, for guards on an older version.
+<code><a href="#VitalsCounter.require_post_quantum">require_post_quantum</a></code> asks for both signatures on each reported try,
+under the reporter's key in <code>agent_keys</code> (<code>{DID: {"mldsa": "u..."}}</code>, as
+<code>vouch vitals --mldsa-key</code> gives them), and, while <code><a href="#VitalsCounter.post_quantum">post_quantum</a></code> is
+on, on the job passes and session proofs of the calls.</p>
 
 <p>The logs in <code>families_file</code> and <code>pauses_file</code> are signed with both of
 <code>signer</code>'s keys. <code>post_quantum_logs=False</code> uses the Ed25519 key alone.
@@ -205,11 +229,44 @@ one signature, and signs them again with both.</p>
                             <div id="VitalsCounter.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">VitalsCounter</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">store</span><span class="p">:</span> <span class="n"><a href="../../job.html#JobStore">vouch.job.JobStore</a></span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">owners</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">clock</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[],</span> <span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">held</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[],</span> <span class="nb">bool</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">revocation</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">families_file</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">pauses_file</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">pause_after</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="mi">3</span>,</span><span class="param">	<span class="n">owner_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum_logs</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">require_post_quantum_logs</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span>)</span>
+        <span class="name">VitalsCounter</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">store</span><span class="p">:</span> <span class="n"><a href="../../job.html#JobStore">vouch.job.JobStore</a></span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">owners</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">clock</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[],</span> <span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">held</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[],</span> <span class="nb">bool</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">revocation</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">families_file</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">pauses_file</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">pause_after</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="mi">3</span>,</span><span class="param">	<span class="n">owner_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum_logs</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">require_post_quantum_logs</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">agent_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
     <a class="headerlink" href="#VitalsCounter.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="VitalsCounter.post_quantum" class="classattr">
+                                <div class="attr variable">
+            <span class="name">post_quantum</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VitalsCounter.post_quantum"></a>
+    
+    
+
+                            </div>
+                            <div id="VitalsCounter.require_post_quantum" class="classattr">
+                                <div class="attr variable">
+            <span class="name">require_post_quantum</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VitalsCounter.require_post_quantum"></a>
+    
+    
+
+                            </div>
+                            <div id="VitalsCounter.mldsa_key" class="classattr">
+                                <div class="attr variable">
+            <span class="name">mldsa_key</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VitalsCounter.mldsa_key"></a>
     
     
 
@@ -243,6 +300,17 @@ one signature, and signs them again with both.</p>
         
     </div>
     <a class="headerlink" href="#VitalsCounter.log_rule"></a>
+    
+    
+
+                            </div>
+                            <div id="VitalsCounter.reporter_keys" class="classattr">
+                                <div class="attr variable">
+            <span class="name">reporter_keys</span><span class="annotation">: Dict[str, str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VitalsCounter.reporter_keys"></a>
     
     
 
@@ -396,6 +464,36 @@ for its answer.</p>
 
 
                             </div>
+                            <div id="VitalsCounter.call_pass_refusal" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">call_pass_refusal</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">live_pass</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">session_proof</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#VitalsCounter.call_pass_refusal"></a>
+    
+            <div class="docstring"><p><code><a href="#job_pass_refusal">job_pass_refusal()</a></code> with this service's own keys and rule.</p>
+</div>
+
+
+                            </div>
+                            <div id="VitalsCounter.answer_keys" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">answer_keys</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#VitalsCounter.answer_keys"></a>
+    
+            <div class="docstring"><p>The members of <code>job.countAnswer</code> that say how an answer is signed.</p>
+</div>
+
+
+                            </div>
                             <div id="VitalsCounter.note_tries" class="classattr">
                                 <div class="attr function">
             
@@ -422,7 +520,7 @@ rule under the same card pauses the whole family
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">job_pass_refusal</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">live_pass</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">session_proof</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">vitals_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span>:</span></span>
+        <span class="name">job_pass_refusal</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">live_pass</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">session_proof</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">vitals_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">mldsa_key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span>:</span></span>
 
         
     </div>
@@ -435,7 +533,11 @@ check out, as <code>(code, detail)</code>, or None.</p>
 <code>job</code> member), as at every guard: the pass must be this vitals
 service's own, for the call's card and the caller, at most 30 seconds
 old, and name the session key that made <code>session_proof</code> over this very
-call. A call under a card counted at a store (<code>countedAt.store</code>) needs
+call. Both signatures of the pass and of the proof are checked: the pass
+under <code>mldsa_key</code>, this vitals service's own ML-DSA key, and the proof
+under the session key's partner that the pass names. With
+<code>require_post_quantum=False</code> the first of each is enough. A call under a
+card counted at a store (<code>countedAt.store</code>) needs
 no job pass, as at every guard.</p>
 </div>
 

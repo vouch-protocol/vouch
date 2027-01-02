@@ -306,9 +306,6 @@
                                 <a class="variable" href="#Decision.looked_in_body">looked_in_body</a>
                         </li>
                         <li>
-                                <a class="variable" href="#Decision.one_signature">one_signature</a>
-                        </li>
-                        <li>
                                 <a class="variable" href="#Decision.code">code</a>
                         </li>
                         <li>
@@ -417,6 +414,9 @@
                                 <a class="variable" href="#HeartbeatScheduler.max_missed_intervals">max_missed_intervals</a>
                         </li>
                         <li>
+                                <a class="variable" href="#HeartbeatScheduler.require_post_quantum">require_post_quantum</a>
+                        </li>
+                        <li>
                                 <a class="variable" href="#HeartbeatScheduler.restart_on_broken_chain">restart_on_broken_chain</a>
                         </li>
                         <li>
@@ -486,6 +486,9 @@
                                 <a class="variable" href="#HeartbeatSession.predecessor_reveal">predecessor_reveal</a>
                         </li>
                         <li>
+                                <a class="variable" href="#HeartbeatSession.post_quantum">post_quantum</a>
+                        </li>
+                        <li>
                                 <a class="variable" href="#HeartbeatSession.attach_lineage">attach_lineage</a>
                         </li>
                         <li>
@@ -511,6 +514,9 @@
                         </li>
                         <li>
                                 <a class="function" href="#HeartbeatSession.job_session">job_session</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#HeartbeatSession.job_mldsa_keypair">job_mldsa_keypair</a>
                         </li>
                         <li>
                                 <a class="function" href="#HeartbeatSession.start_new_session">start_new_session</a>
@@ -621,6 +627,12 @@
                                 <a class="variable" href="#HeartbeatVitals.require_post_quantum_authority_states">require_post_quantum_authority_states</a>
                         </li>
                         <li>
+                                <a class="variable" href="#HeartbeatVitals.require_post_quantum">require_post_quantum</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#HeartbeatVitals.agent_keys">agent_keys</a>
+                        </li>
+                        <li>
                                 <a class="function" href="#HeartbeatVitals.session_idle_seconds">session_idle_seconds</a>
                         </li>
                         <li>
@@ -649,6 +661,12 @@
                         </li>
                         <li>
                                 <a class="function" href="#HeartbeatVitals.job_session">job_session</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#HeartbeatVitals.trust_agent">trust_agent</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#HeartbeatVitals.keys_of">keys_of</a>
                         </li>
                         <li>
                                 <a class="function" href="#HeartbeatVitals.known_sessions">known_sessions</a>
@@ -1063,6 +1081,9 @@
                             <ul class="memberlist">
                         <li>
                                 <a class="function" href="#Vitals.__init__">Vitals</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Vitals.trust_agent">trust_agent</a>
                         </li>
                         <li>
                                 <a class="variable" href="#Vitals.did">did</a>
@@ -1897,7 +1918,7 @@ print(public_multikey)
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">heartbeat</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">to</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>, </span><span class="param"><span class="o">*</span>, </span><span class="param"><span class="n">retry</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">heartbeat</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">to</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">retry</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -1909,8 +1930,13 @@ print(public_multikey)
 with a live pass, which a guard asks for before it lets a call
 through::</p>
 
-<pre><code>live_pass = vitals.check(agent.heartbeat(to=vitals<a href="vouch/did.html">vouch.did</a>))
+<pre><code>vitals = Vitals(vitals_identity, agent_keys=[agent])
+live_pass = vitals.check(agent.heartbeat(to=vitals<a href="vouch/did.html">vouch.did</a>))
 </code></pre>
+
+<p>It is signed with both of this agent's keys, Ed25519 and ML-DSA. The
+vitals service checks the second signature with the ML-DSA key it was
+given for this agent (<code>vouch whoami --mldsa-key</code> prints it).</p>
 
 <p>The agent keeps its heartbeat session between calls, so each
 heartbeat follows the one before it. There is one session per agent:
@@ -1929,6 +1955,9 @@ answer, a lapsed session and a restart.</p>
 or a list of them. Needed on the first call.</li>
 <li><strong>retry:</strong>  send the last heartbeat again, signed with a later time, when
 the send failed or the answer was lost.</li>
+<li><strong>post_quantum:</strong>  False signs this session's heartbeats with the Ed25519
+key alone, for a vitals service on an older version. Said once, on
+the call that opens the session.</li>
 </ul>
 
 <h6 id="returns">Returns:</h6>
@@ -1951,7 +1980,7 @@ than the session's, or the heartbeats run on a timer.</li>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">start_heartbeats</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">to</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">every</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">60</span>,</span><span class="param">	<span class="n">on_problem</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="ne">Exception</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">vitals_did</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">card</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+        <span class="name">start_heartbeats</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">to</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">every</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">60</span>,</span><span class="param">	<span class="n">on_problem</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="ne">Exception</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">vitals_did</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">card</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">vitals_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
 
         
     </div>
@@ -1982,6 +2011,16 @@ way could name its own key.</li>
 service (<code>countedAt.vitals</code>). Left out, it is the card this
 identity holds (from <code><a href="#AgentIdentity.helper">helper()</a></code>, or the one given once),
 when that card names one.</li>
+<li><strong>vitals_keys:</strong>  the ML-DSA key of each vitals service at an address,
+<code>{DID: "u..."}</code> (<code>vouch whoami --mldsa-key</code> prints it there).
+It checks the second signature of what the service signs for this
+agent, such as its note that a job is paused. Without it the note
+does not count, and this agent keeps to its own timer. A card that
+names the key beside its vitals service (<code>countedAt.vitalsKeys</code>,
+made with <code>vitals_did="DID=KEY"</code>) gives it too.</li>
+<li><strong>post_quantum:</strong>  False signs the heartbeats, and the session proofs of
+calls, with the Ed25519 key alone, for a vitals service or a guard
+on an older version.</li>
 </ul>
 
 <h6 id="raises">Raises:</h6>
@@ -3039,7 +3078,7 @@ plain "is it past validUntil now" check for display and policy logic.</p>
                     <div class="decorator decorator-dataclass">@dataclass(frozen=True, init=False)</div>
 
     <span class="def">class</span>
-    <span class="name">Decision</span><wbr>(<span class="base">vouch.guard._engine._KeepsSigners</span>):
+    <span class="name">Decision</span><wbr>(<span class="base">vouch._help._KeepsCode</span>):
 
         
     </div>
@@ -3058,17 +3097,10 @@ more than <code><a href="#Decision.reason">reason</a></code> and <code><a href="
 <code><a href="#Decision.refusal">refusal()</a></code> gives the caller the code that fits the text it is sent.
 Read <code><a href="#Decision.allowed">allowed</a></code> to decide, never the code.</p>
 
-<p>For an allowed call under a job card, <code><a href="#Decision.one_signature">one_signature</a></code> names the agents
-below the card that were checked on their Ed25519 signature alone: the
-record carries no other, or this guard has no ML-DSA key for them (<code><a href="#Decision.note">note</a></code>
-then says so, and so does the log). It is empty when every agent was
-checked on both. Pin an agent's ML-DSA key in <code>trust.keys</code> to require
-both from it.</p>
-
 <p>A code given here stays with the reason and detail it was given for.
 <code>copy</code> and <code>pickle</code> keep it. Any copy made with <code>dataclasses.replace</code>
 or <code>Decision(**vars(d))</code>, changed or not, reads its code again from its
-own reason and detail, and has an empty <code><a href="#Decision.one_signature">one_signature</a></code>.</p>
+own reason and detail.</p>
 
 <p>On the answer for a web request, <code><a href="#Decision.looked_in_body">looked_in_body</a></code> says whether the guard
 looked for a credential in the request's body. When it is False, nobody
@@ -3202,19 +3234,6 @@ checked a <code>vouchProtocol</code> member there, so do not use one. New in 5.1
     <a class="headerlink" href="#Decision.looked_in_body"></a>
     
     
-
-                            </div>
-                            <div id="Decision.one_signature" class="classattr">
-                                <div class="attr variable">
-            <span class="name">one_signature</span><span class="annotation">: Tuple[str, ...]</span>
-
-        
-    </div>
-    <a class="headerlink" href="#Decision.one_signature"></a>
-    
-            <div class="docstring"><p>The agents below the job card that were checked on Ed25519 alone.</p>
-</div>
-
 
                             </div>
                             <div id="Decision.code" class="classattr">
@@ -3698,7 +3717,7 @@ counted, and a decision it returns is the answer instead.</p>
 <pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">AgentIdentity</span><span class="p">,</span> <span class="n">HeartbeatRefused</span><span class="p">,</span> <span class="n">Vitals</span>
 
 <span class="n">agent</span> <span class="o">=</span> <span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-<span class="n">vitals</span> <span class="o">=</span> <span class="n">Vitals</span><span class="p">(</span><span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">))</span>
+<span class="n">vitals</span> <span class="o">=</span> <span class="n">Vitals</span><span class="p">(</span><span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">),</span> <span class="n">agent_keys</span><span class="o">=</span><span class="p">[</span><span class="n">agent</span><span class="p">])</span>
 <span class="n">first</span> <span class="o">=</span> <span class="n">agent</span><span class="o">.</span><span class="n">heartbeat</span><span class="p">(</span><span class="n">to</span><span class="o">=</span><span class="n">vitals</span><span class="o">.</span><span class="n">did</span><span class="p">)</span>
 <span class="n">vitals</span><span class="o">.</span><span class="n">check</span><span class="p">(</span><span class="n">first</span><span class="p">)</span>
 <span class="n">vitals</span><span class="o">.</span><span class="n">check</span><span class="p">(</span><span class="n">agent</span><span class="o">.</span><span class="n">heartbeat</span><span class="p">())</span>
@@ -3933,7 +3952,7 @@ two heartbeats in a row, instead of reporting it. Off by default.</li>
                             <div id="HeartbeatScheduler.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">HeartbeatScheduler</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">session</span><span class="p">:</span> <span class="n"><a href="#HeartbeatSession">HeartbeatSession</a></span>,</span><span class="param">	<span class="n">interval_seconds</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">submit_callback</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n"><a href="vouch/heartbeat/session.html#HeartbeatRequest">vouch.heartbeat.session.HeartbeatRequest</a></span><span class="p">],</span> <span class="n">Awaitable</span><span class="p">[</span><span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">on_failure</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="ne">Exception</span><span class="p">],</span> <span class="n">Awaitable</span><span class="p">[</span><span class="n">NoneType</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[],</span> <span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">learn_audience</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">live_pass_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">quorum_threshold</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_missed_intervals</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span>,</span><span class="param">	<span class="n">restart_on_broken_chain</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span>)</span>
+        <span class="name">HeartbeatScheduler</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">session</span><span class="p">:</span> <span class="n"><a href="#HeartbeatSession">HeartbeatSession</a></span>,</span><span class="param">	<span class="n">interval_seconds</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">submit_callback</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n"><a href="vouch/heartbeat/session.html#HeartbeatRequest">vouch.heartbeat.session.HeartbeatRequest</a></span><span class="p">],</span> <span class="n">Awaitable</span><span class="p">[</span><span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">on_failure</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="ne">Exception</span><span class="p">],</span> <span class="n">Awaitable</span><span class="p">[</span><span class="n">NoneType</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[],</span> <span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">learn_audience</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">live_pass_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">quorum_threshold</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_missed_intervals</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">restart_on_broken_chain</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span>)</span>
 
         
     </div>
@@ -4043,6 +4062,18 @@ two heartbeats in a row, instead of reporting it. Off by default.</li>
         
     </div>
     <a class="headerlink" href="#HeartbeatScheduler.max_missed_intervals"></a>
+    
+    
+
+                            </div>
+                            <div id="HeartbeatScheduler.require_post_quantum" class="classattr">
+                                <div class="attr variable">
+            <span class="name">require_post_quantum</span><span class="annotation">: bool</span>        =
+<span class="default_value">True</span>
+
+        
+    </div>
+    <a class="headerlink" href="#HeartbeatScheduler.require_post_quantum"></a>
     
     
 
@@ -4236,6 +4267,11 @@ session then takes its predecessor and earlier openings from it
 was made), writes each opening there before it is sent, and holds
 the DID's lineage lock, so a second process with the same key cannot
 run.</li>
+<li><strong>post_quantum:</strong>  Sign each heartbeat with both keys of the agent, Ed25519
+and ML-DSA (the default). False signs with the Ed25519 key alone, for
+a vitals service on an older version. The vitals service checks the
+second signature with the agent's ML-DSA key, which it is given
+beforehand (the agent prints it with <code>vouch whoami --mldsa-key</code>).</li>
 </ul>
 
 <p>A session belongs to the process that made it. In a forked copy of that
@@ -4263,7 +4299,7 @@ process did in the first process, which reports it.</p>
                             <div id="HeartbeatSession.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">HeartbeatSession</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">subject_did</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">session_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">collector</span><span class="p">:</span> <span class="n"><a href="vouch/heartbeat/behavioral.html#BehavioralCollector">vouch.heartbeat.behavioral.BehavioralCollector</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">chain</span><span class="p">:</span> <span class="n"><a href="vouch/heartbeat/canary.html#CanaryChain">vouch.heartbeat.canary.CanaryChain</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">authority_epoch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_foreign_signer</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">audience</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">earlier_reveals</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span>,</span><span class="param">	<span class="n">authority_state</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">predecessor</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">lineage_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">job_key</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">predecessor_reveal</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">HeartbeatSession</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">subject_did</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">session_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">collector</span><span class="p">:</span> <span class="n"><a href="vouch/heartbeat/behavioral.html#BehavioralCollector">vouch.heartbeat.behavioral.BehavioralCollector</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">chain</span><span class="p">:</span> <span class="n"><a href="vouch/heartbeat/canary.html#CanaryChain">vouch.heartbeat.canary.CanaryChain</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">authority_epoch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_foreign_signer</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">audience</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">earlier_reveals</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span>,</span><span class="param">	<span class="n">authority_state</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">predecessor</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">lineage_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">job_key</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">predecessor_reveal</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span>)</span>
 
         
     </div>
@@ -4436,6 +4472,18 @@ process did in the first process, which reports it.</p>
     
 
                             </div>
+                            <div id="HeartbeatSession.post_quantum" class="classattr">
+                                <div class="attr variable">
+            <span class="name">post_quantum</span><span class="annotation">: bool</span>        =
+<span class="default_value">True</span>
+
+        
+    </div>
+    <a class="headerlink" href="#HeartbeatSession.post_quantum"></a>
+    
+    
+
+                            </div>
                             <div id="HeartbeatSession.attach_lineage" class="classattr">
                                 <div class="attr variable">
             <span class="name">attach_lineage</span><span class="annotation">: bool</span>        =
@@ -4582,6 +4630,22 @@ that follows it does, to show it comes from the same holder.</p>
             <div class="docstring"><p><code>(session id, session seed, session key)</code> of the current session,
 made with it (<code>job_key=True</code>), or None. A new session gets a new
 seed and key, so a seed works only for the session it was made for.</p>
+</div>
+
+
+                            </div>
+                            <div id="HeartbeatSession.job_mldsa_keypair" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">job_mldsa_keypair</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#HeartbeatSession.job_mldsa_keypair"></a>
+    
+            <div class="docstring"><p>The ML-DSA key pair (public, secret) of the current session, made
+with its session key, or None. <code><a href="#HeartbeatSession.job_session">job_session</a></code> gives the other key.</p>
 </div>
 
 
@@ -4849,7 +4913,18 @@ Without it, anyone can also break a session's chain on purpose.</li>
 <li><strong>require_audience:</strong>  Refuse a request that does not name its vitals service.
 Off by default so older agents keep working; a request that names
 another vitals service is always refused.</li>
-<li><strong>key_resolver:</strong>  <code>did -&gt; key</code> for non-did:key subjects (did:key resolves offline).</li>
+<li><strong>key_resolver:</strong>  <code>did -&gt; key</code> for agents whose keys are looked up (the
+Ed25519 key of a did:key is read from the DID). It may give both keys
+as {"ed25519": key, "mldsa": "u..."}, a DID document or an identity.</li>
+<li><strong>agent_keys:</strong>  The keys of agents you know: {DID: {"mldsa": "u..."}} (with
+"ed25519" too for a DID that is not a did:key), or a list of
+identities. A heartbeat has two signatures, and a did:key names only
+the Ed25519 key, so the agent's ML-DSA key is given here. The agent
+prints it with <code>vouch whoami --mldsa-key</code>.</li>
+<li><strong>require_post_quantum:</strong>  Refuse a heartbeat with one signature
+(<code>post_quantum_required</code>), or with two when the agent's ML-DSA key is
+not known (<code>mldsa_key_missing</code>). False checks the Ed25519 signature
+alone, for agents on an older version.</li>
 <li><strong>require_action_leaf_hashes:</strong>  Refuse a request that does not carry the
 leaf hashes its actionMerkleRoot was built from.</li>
 <li><strong>interval_seconds:</strong>  The expected heartbeat interval.</li>
@@ -4914,7 +4989,9 @@ data directory). Default: in memory.</li>
 <span class="n">agent</span> <span class="o">=</span> <span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="n">vitals_identity</span> <span class="o">=</span> <span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="n">session</span> <span class="o">=</span> <span class="n">HeartbeatSession</span><span class="p">(</span><span class="n">subject_did</span><span class="o">=</span><span class="n">agent</span><span class="o">.</span><span class="n">did</span><span class="p">,</span> <span class="n">signer</span><span class="o">=</span><span class="n">agent</span><span class="o">.</span><span class="n">signer</span><span class="p">)</span>
-<span class="n">vitals</span> <span class="o">=</span> <span class="n">HeartbeatVitals</span><span class="p">(</span><span class="n">vitals_did</span><span class="o">=</span><span class="n">vitals_identity</span><span class="o">.</span><span class="n">did</span><span class="p">,</span> <span class="n">interval_seconds</span><span class="o">=</span><span class="mi">60</span><span class="p">)</span>
+<span class="n">vitals</span> <span class="o">=</span> <span class="n">HeartbeatVitals</span><span class="p">(</span>
+    <span class="n">vitals_did</span><span class="o">=</span><span class="n">vitals_identity</span><span class="o">.</span><span class="n">did</span><span class="p">,</span> <span class="n">interval_seconds</span><span class="o">=</span><span class="mi">60</span><span class="p">,</span> <span class="n">agent_keys</span><span class="o">=</span><span class="p">[</span><span class="n">agent</span><span class="p">]</span>
+<span class="p">)</span>
 <span class="n">result</span> <span class="o">=</span> <span class="n">vitals</span><span class="o">.</span><span class="n">validate</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">build_request</span><span class="p">()</span><span class="o">.</span><span class="n">to_dict</span><span class="p">())</span>
 <span class="n">live_pass</span> <span class="o">=</span> <span class="n">sign_live_pass</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">live_pass</span><span class="p">,</span> <span class="n">vitals_identity</span><span class="o">.</span><span class="n">signer</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">ok</span><span class="p">,</span> <span class="n">live_pass</span><span class="p">[</span><span class="s2">"type"</span><span class="p">][</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>  <span class="c1"># True LivePass</span>
@@ -4927,7 +5004,7 @@ data directory). Default: in memory.</li>
                             <div id="HeartbeatVitals.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">HeartbeatVitals</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">vitals_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">initial_trust</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1.0</span>,</span><span class="param">	<span class="n">decay_lambda</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.01</span>,</span><span class="param">	<span class="n">max_ttl_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">3600</span>,</span><span class="param">	<span class="n">live_pass_valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">120</span>,</span><span class="param">	<span class="n">scope</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">store</span><span class="p">:</span> <span class="n"><a href="vouch/heartbeat/vitals.html#HeartbeatStoreInterface">vouch.heartbeat.vitals.HeartbeatStoreInterface</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">require_signature</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_action_leaf_hashes</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">interval_seconds</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">60.0</span>,</span><span class="param">	<span class="n">max_missed_intervals</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span>,</span><span class="param">	<span class="n">max_request_age_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">120</span>,</span><span class="param">	<span class="n">max_clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">require_audience</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">max_tracked_epochs</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">20000</span>,</span><span class="param">	<span class="n">clock</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">function</span> <span class="n">HeartbeatVitals</span><span class="o">.&lt;</span><span class="k">lambda</span><span class="o">&gt;&gt;</span>,</span><span class="param">	<span class="n">quorum_members</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_authorities</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_authority_state_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">3600</span>,</span><span class="param">	<span class="n">is_revoked</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="nb">bool</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">session_lineage</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'report'</span>,</span><span class="param">	<span class="n">lapse_requires_reset</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">lineage</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="vouch/heartbeat/lineage.html#LineageRegistry">vouch.heartbeat.lineage.LineageRegistry</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">job_freezes</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="vouch/heartbeat/job_freezes.html#JobFreezes">vouch.heartbeat.job_freezes.JobFreezes</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum_authority_states</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span>)</span>
+        <span class="name">HeartbeatVitals</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">vitals_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">initial_trust</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1.0</span>,</span><span class="param">	<span class="n">decay_lambda</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.01</span>,</span><span class="param">	<span class="n">max_ttl_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">3600</span>,</span><span class="param">	<span class="n">live_pass_valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">120</span>,</span><span class="param">	<span class="n">scope</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">store</span><span class="p">:</span> <span class="n"><a href="vouch/heartbeat/vitals.html#HeartbeatStoreInterface">vouch.heartbeat.vitals.HeartbeatStoreInterface</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">require_signature</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_action_leaf_hashes</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">interval_seconds</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">60.0</span>,</span><span class="param">	<span class="n">max_missed_intervals</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span>,</span><span class="param">	<span class="n">max_request_age_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">120</span>,</span><span class="param">	<span class="n">max_clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">require_audience</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">max_tracked_epochs</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">20000</span>,</span><span class="param">	<span class="n">clock</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">function</span> <span class="n">HeartbeatVitals</span><span class="o">.&lt;</span><span class="k">lambda</span><span class="o">&gt;&gt;</span>,</span><span class="param">	<span class="n">quorum_members</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_authorities</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_authority_state_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">3600</span>,</span><span class="param">	<span class="n">is_revoked</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="nb">bool</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">session_lineage</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'report'</span>,</span><span class="param">	<span class="n">lapse_requires_reset</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">lineage</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="vouch/heartbeat/lineage.html#LineageRegistry">vouch.heartbeat.lineage.LineageRegistry</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">job_freezes</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="vouch/heartbeat/job_freezes.html#JobFreezes">vouch.heartbeat.job_freezes.JobFreezes</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum_authority_states</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">agent_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -5246,6 +5323,30 @@ data directory). Default: in memory.</li>
     
 
                             </div>
+                            <div id="HeartbeatVitals.require_post_quantum" class="classattr">
+                                <div class="attr variable">
+            <span class="name">require_post_quantum</span><span class="annotation">: bool</span>        =
+<span class="default_value">True</span>
+
+        
+    </div>
+    <a class="headerlink" href="#HeartbeatVitals.require_post_quantum"></a>
+    
+    
+
+                            </div>
+                            <div id="HeartbeatVitals.agent_keys" class="classattr">
+                                <div class="attr variable">
+            <span class="name">agent_keys</span><span class="annotation">: Optional[Any]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#HeartbeatVitals.agent_keys"></a>
+    
+    
+
+                            </div>
                             <div id="HeartbeatVitals.session_idle_seconds" class="classattr">
                                 <div class="attr function">
             
@@ -5430,9 +5531,43 @@ was frozen.</p>
     <a class="headerlink" href="#HeartbeatVitals.job_session"></a>
     
             <div class="docstring"><p>What a job pass for this session may name: ``({sessionKey,
-waitFor}, "")<code>, or</code>(None, reason)<code>.</code>waitFor`` is a session that
+sessionMldsaKey, waitFor}, "")<code>, or</code>(None, reason)<code>.</code>waitFor`` is a session that
 must be gone before this one gets a job pass (None when there is
 none).</p>
+</div>
+
+
+                            </div>
+                            <div id="HeartbeatVitals.trust_agent" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">trust_agent</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">agent</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">keys</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#HeartbeatVitals.trust_agent"></a>
+    
+            <div class="docstring"><p>Take <code>agent</code> (an identity, or its DID with <code>keys</code>, a pin as in
+<code><a href="#HeartbeatVitals.agent_keys">agent_keys</a></code>) as an agent whose signatures this service can check.</p>
+</div>
+
+
+                            </div>
+                            <div id="HeartbeatVitals.keys_of" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">keys_of</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">subject_did</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#HeartbeatVitals.keys_of"></a>
+    
+            <div class="docstring"><p>The keys this vitals service checks <code>subject_did</code>'s signatures with:
+its Ed25519 key (or None) and its ML-DSA key as a "u" Multikey (or
+None). They come from <code><a href="#HeartbeatVitals.agent_keys">agent_keys</a></code>, then from <code><a href="#HeartbeatVitals.key_resolver">key_resolver</a></code>; a did:key
+carries its Ed25519 key. Never from what the agent sends.</p>
 </div>
 
 
@@ -8121,8 +8256,12 @@ itself.</p>
 <li><strong>every:</strong>  the heartbeat interval in seconds (60 by default). The agents
 that send to this vitals service beat at the same pace.</li>
 <li>**<strong>settings:</strong>  any other <code><a href="#HeartbeatVitals">HeartbeatVitals</a></code> setting, such as
-<code>live_pass_valid_seconds</code>, <code>max_missed_intervals</code>, <code>key_resolver</code>,
-<code>session_lineage</code> or <code>store</code>. <code>require_audience</code> is on by default.</li>
+<code>live_pass_valid_seconds</code>, <code>max_missed_intervals</code>, <code>agent_keys</code>,
+<code>key_resolver</code>, <code>session_lineage</code> or <code>store</code>. <code>require_audience</code> is on
+by default.</li>
+<li><strong>post_quantum:</strong>  sign each live pass with both keys, Ed25519 and ML-DSA
+(the default). False signs with the Ed25519 key alone, for guards on
+an older version. <code>require_post_quantum</code> says what a heartbeat needs.</li>
 </ul>
 
 <h6 id="raises">Raises:</h6>
@@ -8140,7 +8279,7 @@ identity).</li>
 <pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">AgentIdentity</span><span class="p">,</span> <span class="n">Vitals</span>
 
 <span class="n">agent</span> <span class="o">=</span> <span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-<span class="n">vitals</span> <span class="o">=</span> <span class="n">Vitals</span><span class="p">(</span><span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">))</span>
+<span class="n">vitals</span> <span class="o">=</span> <span class="n">Vitals</span><span class="p">(</span><span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">),</span> <span class="n">agent_keys</span><span class="o">=</span><span class="p">[</span><span class="n">agent</span><span class="p">])</span>
 <span class="n">live_pass</span> <span class="o">=</span> <span class="n">vitals</span><span class="o">.</span><span class="n">check</span><span class="p">(</span><span class="n">agent</span><span class="o">.</span><span class="n">heartbeat</span><span class="p">(</span><span class="n">to</span><span class="o">=</span><span class="n">vitals</span><span class="o">.</span><span class="n">did</span><span class="p">))</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">live_pass</span><span class="p">[</span><span class="s2">"type"</span><span class="p">][</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>  <span class="c1"># LivePass</span>
 </code></pre>
@@ -8152,13 +8291,29 @@ identity).</li>
                             <div id="Vitals.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">Vitals</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">identity</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="o">*</span>, </span><span class="param"><span class="n">every</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>, </span><span class="param"><span class="o">**</span><span class="n">settings</span><span class="p">:</span> <span class="n">Any</span></span>)</span>
+        <span class="name">Vitals</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">identity</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">every</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="o">**</span><span class="n">settings</span><span class="p">:</span> <span class="n">Any</span></span>)</span>
 
         
     </div>
     <a class="headerlink" href="#Vitals.__init__"></a>
     
     
+
+                            </div>
+                            <div id="Vitals.trust_agent" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">trust_agent</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">agent</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">keys</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Vitals.trust_agent"></a>
+    
+            <div class="docstring"><p>Know one more agent: its identity, or its DID and its keys
+(<code>{"mldsa": "u..."}</code>, printed by <code>vouch whoami --mldsa-key</code>).</p>
+</div>
+
 
                             </div>
                             <div id="Vitals.did" class="classattr">
@@ -8624,7 +8779,9 @@ negative threshold is refused.</p>
 <span class="n">agent</span> <span class="o">=</span> <span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="n">vitals_identity</span> <span class="o">=</span> <span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="n">session</span> <span class="o">=</span> <span class="n">HeartbeatSession</span><span class="p">(</span><span class="n">subject_did</span><span class="o">=</span><span class="n">agent</span><span class="o">.</span><span class="n">did</span><span class="p">,</span> <span class="n">signer</span><span class="o">=</span><span class="n">agent</span><span class="o">.</span><span class="n">signer</span><span class="p">)</span>
-<span class="n">vitals</span> <span class="o">=</span> <span class="n">HeartbeatVitals</span><span class="p">(</span><span class="n">vitals_did</span><span class="o">=</span><span class="n">vitals_identity</span><span class="o">.</span><span class="n">did</span><span class="p">,</span> <span class="n">interval_seconds</span><span class="o">=</span><span class="mi">60</span><span class="p">)</span>
+<span class="n">vitals</span> <span class="o">=</span> <span class="n">HeartbeatVitals</span><span class="p">(</span>
+    <span class="n">vitals_did</span><span class="o">=</span><span class="n">vitals_identity</span><span class="o">.</span><span class="n">did</span><span class="p">,</span> <span class="n">interval_seconds</span><span class="o">=</span><span class="mi">60</span><span class="p">,</span> <span class="n">agent_keys</span><span class="o">=</span><span class="p">[</span><span class="n">agent</span><span class="p">]</span>
+<span class="p">)</span>
 <span class="n">result</span> <span class="o">=</span> <span class="n">vitals</span><span class="o">.</span><span class="n">validate</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">build_request</span><span class="p">()</span><span class="o">.</span><span class="n">to_dict</span><span class="p">())</span>
 <span class="n">live_pass</span> <span class="o">=</span> <span class="n">sign_live_pass</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">live_pass</span><span class="p">,</span> <span class="n">vitals_identity</span><span class="o">.</span><span class="n">signer</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">evaluate_trust</span><span class="p">(</span><span class="n">live_pass</span><span class="p">,</span> <span class="n">threshold</span><span class="o">=</span><span class="mf">0.5</span><span class="p">)</span><span class="o">.</span><span class="n">passed</span><span class="p">)</span>  <span class="c1"># True</span>
@@ -9527,7 +9684,7 @@ reasons.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_live_pass</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">live_pass</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">at_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">allow_self_issued</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">subject_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span>:</span></span>
+        <span class="name">verify_live_pass</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">live_pass</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">at_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">allow_self_issued</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">subject_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -9547,8 +9704,11 @@ may be an Ed25519PublicKey, a Multikey string, a JWK, or the
 vitals service's did:key DID. Given as a did:key, the proof must also be
 made by that DID.</li>
 <li>An <code>eddsa-jcs-2022</code> proof with proofPurpose <code>assertionMethod</code>, made
-by one of the live pass's issuers, verifies under <code>public_key</code>
--> <code>live_pass_signature_invalid</code>.</li>
+by one of the live pass's issuers, verifies under <code>public_key</code>, and
+an ML-DSA proof of the same issuer under its ML-DSA key
+-> <code>live_pass_signature_invalid</code>. With one signature the reason is
+<code>post_quantum_required</code>, and with no ML-DSA key to check the second
+it is <code>mldsa_key_missing</code>.</li>
 <li><code>at_time</code> (default now) is within [validFrom, validUntil], allowing
 <code>clock_skew_seconds</code> -> <code>live_pass_not_yet_valid</code> / <code>live_pass_expired</code>.</li>
 <li>It was not issued by its own subject (an agent cannot vouch for
@@ -9565,7 +9725,15 @@ issued the live pass to itself.</li>
 <p><code>clock_skew_seconds</code> is a whole number from 0 to 120, as for every other
 verifier.</p>
 
-<p>This checks one proof. A live pass meant to carry the proofs of several
+<p>The ML-DSA key is one you know from the vitals service, never one a live
+pass names: give <code>mldsa_public_key</code>, or give the service's key as
+<code>{"ed25519": key, "mldsa": "u..."}</code>, its DID document or its own identity.
+The service prints the key with <code>vouch whoami --mldsa-key</code>.
+<code>require_post_quantum=False</code> takes a pass with the Ed25519 proof alone, for
+a service on an older version. An ML-DSA proof that the pass does carry
+must still hold when you gave the service's ML-DSA key.</p>
+
+<p>This checks one vitals service. A live pass meant to carry the proofs of several
 vitals services (a quorum) is checked with <code>verify_live_pass_quorum</code>.</p>
 
 <p>Returns <code>(True, "live_pass_ok")</code> or <code>(False, reason)</code>.</p>
@@ -9587,10 +9755,12 @@ vitals services (a quorum) is checked with <code>verify_live_pass_quorum</code>.
 <span class="n">agent</span> <span class="o">=</span> <span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="n">vitals_identity</span> <span class="o">=</span> <span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="n">session</span> <span class="o">=</span> <span class="n">HeartbeatSession</span><span class="p">(</span><span class="n">subject_did</span><span class="o">=</span><span class="n">agent</span><span class="o">.</span><span class="n">did</span><span class="p">,</span> <span class="n">signer</span><span class="o">=</span><span class="n">agent</span><span class="o">.</span><span class="n">signer</span><span class="p">)</span>
-<span class="n">vitals</span> <span class="o">=</span> <span class="n">HeartbeatVitals</span><span class="p">(</span><span class="n">vitals_did</span><span class="o">=</span><span class="n">vitals_identity</span><span class="o">.</span><span class="n">did</span><span class="p">,</span> <span class="n">interval_seconds</span><span class="o">=</span><span class="mi">60</span><span class="p">)</span>
+<span class="n">vitals</span> <span class="o">=</span> <span class="n">HeartbeatVitals</span><span class="p">(</span>
+    <span class="n">vitals_did</span><span class="o">=</span><span class="n">vitals_identity</span><span class="o">.</span><span class="n">did</span><span class="p">,</span> <span class="n">interval_seconds</span><span class="o">=</span><span class="mi">60</span><span class="p">,</span> <span class="n">agent_keys</span><span class="o">=</span><span class="p">[</span><span class="n">agent</span><span class="p">]</span>
+<span class="p">)</span>
 <span class="n">result</span> <span class="o">=</span> <span class="n">vitals</span><span class="o">.</span><span class="n">validate</span><span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">build_request</span><span class="p">()</span><span class="o">.</span><span class="n">to_dict</span><span class="p">())</span>
 <span class="n">live_pass</span> <span class="o">=</span> <span class="n">sign_live_pass</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">live_pass</span><span class="p">,</span> <span class="n">vitals_identity</span><span class="o">.</span><span class="n">signer</span><span class="p">)</span>
-<span class="n">ok</span><span class="p">,</span> <span class="n">reason</span> <span class="o">=</span> <span class="n">verify_live_pass</span><span class="p">(</span><span class="n">live_pass</span><span class="p">,</span> <span class="n">vitals_identity</span><span class="o">.</span><span class="n">did</span><span class="p">)</span>
+<span class="n">ok</span><span class="p">,</span> <span class="n">reason</span> <span class="o">=</span> <span class="n">verify_live_pass</span><span class="p">(</span><span class="n">live_pass</span><span class="p">,</span> <span class="n">vitals_identity</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">ok</span><span class="p">,</span> <span class="n">reason</span><span class="p">)</span>  <span class="c1"># True live_pass_ok</span>
 </code></pre>
   </div>
