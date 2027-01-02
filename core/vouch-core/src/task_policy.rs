@@ -334,7 +334,8 @@ fn argument_sources(tools: &[(&String, Tool<'_>)], assignment: &Value) -> Result
 /// "target", "now", "validSeconds"?, "workerEpoch"?, "verificationMethod"?,
 /// "documents"?}` to `{"grants": {tool: {"intent", "prepared",
 /// "signingInput"}}, "sources", "policyHash", "validSeconds"}`. A policy that
-/// cannot be compiled is an error.
+/// cannot be compiled is an error. `worker` is the worker's DID, or its line
+/// ([`crate::delegatee_keys::read_line`]), which also names its keys.
 pub(crate) fn compile_json(request: &Value) -> Result<Value> {
     let m = object(
         request,
@@ -387,6 +388,11 @@ pub(crate) fn compile_json(request: &Value) -> Result<Value> {
     if worker.is_empty() {
         return refuse("worker is required");
     }
+    // A line from `vouch whoami --keys` also gives the keys to name.
+    let (worker, worker_keys) = match worker.contains('=') {
+        true => crate::delegatee_keys::read_line(worker)?,
+        false => (worker.to_string(), None),
+    };
     let target = text_member(m, "target")?;
     let epoch = match present(m, "workerEpoch") {
         None => None,
@@ -421,6 +427,9 @@ pub(crate) fn compile_json(request: &Value) -> Result<Value> {
             "rate": task_rate(spec.calls, valid_seconds, &standing),
             "policy": policy,
         });
+        if let Some(keys) = &worker_keys {
+            intent["delegateeKeys"] = keys.clone();
+        }
         if let Some(epoch) = epoch {
             intent[crate::task_call::GRANT_EPOCH_KEY] = json!(epoch);
         }

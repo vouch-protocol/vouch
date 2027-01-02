@@ -120,7 +120,8 @@ final class HttpGuardTests: XCTestCase {
             }
             let server = request["server"]!
             guard case .number(let port)? = server["port"] else { return XCTFail(name) }
-            let body = Data((request["body"]?.string ?? "").utf8)
+            let sent = (request["body"]?.string ?? "").replacingOccurrences(of: "@credential@", with: credential)
+            let body = Data(sent.utf8)
             let chain = peer.flatMap { $0["chain"] }.flatMap { $0.isNull ? nil : der($0) }
             let fails = request["bodyFails"] != nil
             let call = HttpCall(
@@ -137,9 +138,12 @@ final class HttpGuardTests: XCTestCase {
             if case .bool(let bind)? = routeOf["bindBody"] { bindBody = bind }
             var bodyHasNoAmount = false
             if case .bool(let none)? = routeOf["bodyHasNoAmount"] { bodyHasNoAmount = none }
+            var bodyCredential = false
+            if case .bool(let looks)? = routeOf["bodyCredential"] { bodyCredential = looks }
             let route = try HttpRoute(
                 action: action, resource: routeOf["resource"]?.string, params: params, bindBody: bindBody,
-                amount: routeOf["amount"]?.string, bodyHasNoAmount: bodyHasNoAmount)
+                amount: routeOf["amount"]?.string, bodyHasNoAmount: bodyHasNoAmount,
+                bodyCredential: bodyCredential)
             let http = try gate(agent, item["allow"]!.strings!, target, vector["maxBytes"]!, checking)
             if case .number(let sent)? = item["sent"] {
                 for _ in 1..<Int(sent)! { XCTAssertTrue(http.check(call, route).allowed, name) }
@@ -147,6 +151,9 @@ final class HttpGuardTests: XCTestCase {
             let got = http.check(call, route)
             guard case .bool(let allowed)? = want["allowed"] else { return XCTFail(name) }
             XCTAssertEqual(got.allowed, allowed, "\(name): \(got.decision.reason ?? "") \(got.decision.detail ?? "")")
+            if got.allowed, case .bool(let looked)? = want["lookedInBody"] {
+                XCTAssertEqual(got.lookedInBody, looked, name)
+            }
             if got.allowed || want["reason"] == nil { continue }
             XCTAssertEqual(got.decision.reason, want["reason"]?.string, name)
             XCTAssertEqual(got.decision.detail, want["detail"]?.string, name)

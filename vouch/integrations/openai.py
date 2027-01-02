@@ -40,7 +40,9 @@ Neither imports the OpenAI SDK, so the core package carries no extra dependency;
 
 from __future__ import annotations
 
+import copy
 import functools
+import inspect
 import json
 from typing import (
     TYPE_CHECKING,
@@ -175,8 +177,7 @@ def signed_tool(
 
     Pass a helper made with :meth:`vouch.AgentIdentity.helper` itself as
     ``signer``, and each call is signed under the job card it holds: for the
-    hash of its arguments (``resource`` is not used), with the Ed25519 proof
-    alone unless you pass ``post_quantum=True``.
+    hash of its arguments (``resource`` is not used).
     ``guard`` checks each call under a job card right here, before the tool
     runs (see :func:`vouch.autosign.signed`). Leave it out when a server with
     its own guard checks the call.
@@ -392,9 +393,7 @@ def _sign(
                 parent_credential=parent_credential,
                 valid_seconds=settings.get("valid_seconds"),
                 extra=extra,
-                **proofs_for(
-                    settings.get("post_quantum"), parent_credential, settings.get("signer")
-                ),
+                **proofs_for(settings.get("post_quantum")),
             )
     except Exception as e:  # noqa: BLE001 - a signer that fails refuses the call
         hint = "" if resource is not None else _resource_hint(parent_credential, named)
@@ -435,6 +434,7 @@ def sign_tools(
     out: List[Any] = []
     for t in tools:
         if _is_function_tool(t):
+            _runs(t)  # an invoker of a shape not known here is refused before anything is signed
             given = _given(signer=signer, **signed_kwargs)
             out.append(
                 signed_copy(
@@ -486,31 +486,91 @@ def _given(
     }
 
 
+#: The SDK's own invoker (in openai-agents 0.14 to 0.30 at least): it holds the function
+#: that runs a call, and keeps the failure handling and approval checks around it.
+_SDK_INVOKER = ("_FailureHandlingFunctionToolInvoker", "_invoke_tool_impl")
+#: The invoker an MCP tool gets: it holds the SDK's own invoker.
+_MCP_INVOKER = ("_MCPPolicyInvoker", "_invoke")
+#: What the SDK reads from the function inside its invoker, for example to
+#: check a call's arguments before it asks for approval.
+_SDK_MARKS = "__agents_"
+
+
+def _held_by(invoker: Any, tool_name: str) -> Optional[str]:
+    """Where ``invoker``, one of the SDK's own, holds what it runs, or None
+    for a plain function."""
+    if inspect.isroutine(invoker) or isinstance(invoker, functools.partial):
+        return None
+    name = type(invoker).__name__
+    for kind, field in (_SDK_INVOKER, _MCP_INVOKER):
+        if name == kind and callable(vars(invoker).get(field)):
+            return field
+    raise TypeError(
+        f"vouch sign_tools() cannot sign the tool {tool_name}: "
+        f"this version of the OpenAI Agents SDK runs it with a {name}, which Vouch Protocol "
+        "does not know, and replacing it could drop the SDK's own checks. Sign the function "
+        "before function_tool() makes the tool: function_tool(signed_tool(fn))"
+    )
+
+
+def _runs(tool: Any) -> Any:
+    """What runs a call of ``tool`` in the end: the function inside the SDK's
+    invokers, or ``on_invoke_tool`` itself when it is a plain function.
+
+    Raises:
+      TypeError: the SDK runs the tool with an invoker of a shape not known here.
+    """
+    found = tool.on_invoke_tool
+    for _ in range(8):
+        field = _held_by(found, tool.name)
+        if field is None:
+            return found
+        found = vars(found)[field]
+    raise TypeError(
+        f"vouch sign_tools() cannot sign the tool {tool.name}: its invoker nests too deeply"
+    )
+
+
+def _run_with(tool: Any, invoker: Any, function: Any) -> Any:
+    """``invoker`` with ``function`` in place of what it runs in the end. The
+    SDK's invokers are copied, not replaced, so the SDK still knows them for
+    its own and keeps its failure handling and approval checks."""
+    field = _held_by(invoker, tool.name)
+    if field is None:
+        return function
+    made = copy.copy(invoker)
+    vars(made)[field] = _run_with(tool, vars(invoker)[field], function)
+    if field == _SDK_INVOKER[1]:
+        vars(made)["_function_tool"] = tool
+    return made
+
+
 def _made_from(tool: Any) -> Any:
-    """The function ``function_tool()`` was given. The SDK forgets it once a
-    tool is signed."""
-    return settings_of(tool.on_invoke_tool).get("function") or getattr(tool, "__wrapped__", None)
+    """The function ``function_tool()`` was given."""
+    return settings_of(_runs(tool)).get("function") or getattr(tool, "__wrapped__", None)
 
 
 def _signed_by(tool: Any) -> List[Any]:
     """What signs the calls of ``tool`` now, or would: the function it was
     made from when that is signed, else what the SDK calls."""
+    runs = _runs(tool)
     function = _made_from(tool)
-    signed_inside = is_signed(function) and not is_signed(tool.on_invoke_tool)
-    return [function if signed_inside else tool.on_invoke_tool]
+    signed_inside = is_signed(function) and not is_signed(runs)
+    return [function if signed_inside else runs]
 
 
 def _sign_function_tool(
     tool: Any, original: Optional[Original], options: bool, given: Mapping[str, Any]
 ) -> None:
     """Sign a ``FunctionTool`` where it is."""
-    invoke = to_wrap(tool.on_invoke_tool, options)
+    runs = _runs(tool)
+    invoke = to_wrap(runs, options)
     if invoke is None:
         return
     function = _made_from(tool)
     if function_is_signed(function, options):
         return
-    signed_by = tool.on_invoke_tool if invoke is not tool.on_invoke_tool else function
+    signed_by = runs if invoke is not runs else function
     settings = {
         **_settings(given, signed_by, tool.name),
         "function": function,
@@ -544,7 +604,10 @@ def _sign_function_tool(
         return await arun_signed(prepare, refusal_text)
 
     mark_signed(on_invoke_tool, invoke, settings=settings)
-    tool.on_invoke_tool = on_invoke_tool
+    for name, value in getattr(invoke, "__dict__", {}).items():
+        if name.startswith(_SDK_MARKS):
+            setattr(on_invoke_tool, name, value)
+    tool.on_invoke_tool = _run_with(tool, tool.on_invoke_tool, on_invoke_tool)
 
 
 def refusal_text(error: BaseException) -> str:
@@ -585,8 +648,7 @@ def sign_tool_call(
         receiver must compute the same string). Not used under a job card,
         where a call is signed for the hash of its arguments.
       post_quantum: True signs with both proofs, Ed25519 and ML-DSA, False
-        with the Ed25519 key alone. Default: both proofs, or Ed25519 alone
-        for a helper under its job card.
+        with the Ed25519 key alone. Default: both proofs.
 
     Returns None only when the call cannot be signed and the computer's
     admin account let such calls run unsigned (see ``vouch unsigned``); then
@@ -631,7 +693,7 @@ def sign_tool_call(
             signer=found,  # the one this call found: signing does not look again
             parent_credential=parent_credential,
             publish=publish,
-            **proofs_for(post_quantum, parent_credential, signer),
+            **proofs_for(post_quantum),
         )
     except ValueError as e:
         if not isinstance(e, NoCredentialError) and not isinstance(e.__cause__, NoCredentialError):

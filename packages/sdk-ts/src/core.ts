@@ -150,6 +150,7 @@ export type RuleEntry =
   | 'limitsRules'
   | 'jobRules'
   | 'identityRules'
+  | 'policyRules'
   | 'guardRules';
 
 /**

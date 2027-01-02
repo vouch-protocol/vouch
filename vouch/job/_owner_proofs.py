@@ -52,6 +52,11 @@ def proofs_hold(
 
     if not isinstance(signed, Mapping):
         return False
+    if pin is None and owner_key is not None:
+        # A look-up may give both keys at once, as a pin is written.
+        found = owner_key(owner)
+        if isinstance(found, Mapping) and "mldsa" in found:
+            pin = found
     try:
         moment = parse_protocol_time(signed.get("validFrom"))  # type: ignore[arg-type]
     except (TypeError, ValueError):

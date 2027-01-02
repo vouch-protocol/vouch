@@ -133,16 +133,21 @@ static void status_lists(const Json& vectors) {
 static void live_passes(const Json& vectors) {
   const Json& v = vectors.at("livePass");
   for (const Json& c : v.at("cases").as_list()) {
-    const auto got = vouch::LivePass::verify(c.at("livePass").dump(), c.at("key").as_text(), c.at("now").as_text());
+    // The vectors carry the Ed25519 signature alone.
+    const auto got = vouch::LivePass::verify(c.at("livePass").dump(), c.at("key").as_text(), c.at("now").as_text(), 30,
+                                             false, "", "", false);
     CHECK(got.ok == c.at("ok").as_boolean());
     CHECK(got.reason == c.at("reason").as_text());
   }
   const Json& q = v.at("quorum");
   std::vector<std::string> dids;
   for (const Json& d : q.at("vitals").as_list()) dids.push_back(d.as_text());
-  const auto got = vouch::LivePass::verify_quorum(q.at("livePass").dump(), dids, 2, q.at("now").as_text());
+  const auto got =
+      vouch::LivePass::verify_quorum(q.at("livePass").dump(), dids, 2, q.at("now").as_text(), 30, "", {}, false);
   CHECK(!got.ok && got.reason == q.at("reason").as_text());
-  CHECK(vouch::LivePass::verify_quorum(q.at("livePass").dump(), dids, 1, q.at("now").as_text()).ok);
+  CHECK(vouch::LivePass::verify_quorum(q.at("livePass").dump(), dids, 1, q.at("now").as_text(), 30, "", {}, false).ok);
+  // By default both signatures are needed.
+  CHECK(!vouch::LivePass::verify_quorum(q.at("livePass").dump(), dids, 1, q.at("now").as_text()).ok);
   CHECK(refusal([&] { vouch::LivePass::verify_quorum(q.at("livePass").dump(), dids, 3); }) ==
         "threshold must be a whole number from 1 to 2");
   CHECK(vouch::LivePass::verify("{", dids[0]).reason == "live_pass_malformed:not plain JSON");
@@ -313,8 +318,48 @@ static void roots() {
   CHECK(refusal([&] { rot::build_agent_identity_credential(issuer, agent.did, "{}"); }) != "(no refusal)");
 }
 
+// The shared identity-chain pinned-keys vector: a pinned key finds a DID's
+// key and never makes that DID a starting point for the action's grants.
+static void pinned_keys_vector() {
+  namespace rot = vouch::root_of_trust;
+  const Json v = load("identity-chain-pins/vector.json");
+  vouch::IdentityChainOptions options;
+  options.require_post_quantum = false;
+  options.replay = false;
+  for (const auto& did : {"did:web:pinned.example", "did:web:agent.example", "did:web:root.example"}) {
+    options.pinned_keys[did] = v.at("pinnedKeysBase64").at(did).as_text();
+  }
+  int seen = 0;
+  for (const Json& c : v.at("cases").as_list()) {
+    seen++;
+    const std::string root = c.at("trustedRoot").as_text();
+    const std::string recognized = c.at("recognized").dump();
+    vouch::IdentityChainOptions run = options;
+    run.action_credential = c.at("action").dump();
+    const auto got = rot::verify_identity_chain(c.at("identity").dump(), recognized, root, run);
+    const Json& reason = c.at("expected").at("reason");
+    CHECK(got.ok == c.at("expected").at("ok").as_boolean());
+    CHECK(got.reason == (reason.dump() == "null" ? std::string() : reason.as_text()));
+    if (c.at("name").as_text() == "did_web_agent_pinned_key_no_chain_passes") {
+      vouch::IdentityChainOptions unpinned = run;
+      unpinned.pinned_keys.erase("did:web:agent.example");
+      CHECK(!rot::verify_identity_chain(c.at("identity").dump(), recognized, root, unpinned).ok);
+      vouch::IdentityChainOptions wrong = run;
+      wrong.pinned_keys["did:web:agent.example"] = options.pinned_keys["did:web:pinned.example"];
+      CHECK(!rot::verify_identity_chain(c.at("identity").dump(), recognized, root, wrong).ok);
+    }
+    if (c.at("name").as_text() == "pinned_did_web_root_named_as_trusted_root_passes") {
+      vouch::IdentityChainOptions unpinned = run;
+      unpinned.pinned_keys.erase("did:web:root.example");
+      CHECK(!rot::verify_identity_chain(c.at("identity").dump(), recognized, root, unpinned).ok);
+    }
+  }
+  CHECK(seen == 5);
+}
+
 int main() {
   const Json vectors = load("trust-wrappers/vector.json");
+  pinned_keys_vector();
   keys_and_times(vectors);
   status_lists(vectors);
   live_passes(vectors);

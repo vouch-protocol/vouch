@@ -103,6 +103,24 @@ def add_arguments(parser: Any) -> None:
         "--no-require-post-quantum-states for an authority on an older version, which signs with one",
     )
     parser.add_argument(
+        "--require-post-quantum",
+        dest="require_post_quantum",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Take a heartbeat or a reported try only when it carries both signatures, Ed25519 and ML-DSA (on by "
+        "default; give each did:key agent's ML-DSA key with --mldsa-key). Use "
+        "--no-require-post-quantum for agents on an older version, which sign with one",
+    )
+    parser.add_argument(
+        "--post-quantum-passes",
+        dest="post_quantum_passes",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Sign live passes and count answers with both keys, Ed25519 and ML-DSA (on by default). Use "
+        "--no-post-quantum-passes for guards on an older version, or for a key with no ML-DSA "
+        "key beside it, such as one in VOUCH_KEY",
+    )
+    parser.add_argument(
         "--post-quantum-logs",
         dest="post_quantum_logs",
         action=argparse.BooleanOptionalAction,
@@ -166,12 +184,14 @@ def add_arguments(parser: Any) -> None:
         action="append",
         default=[],
         metavar="DID=KEY",
-        help="The ML-DSA public key of a --trusted-authority (repeat for several). It checks "
+        help="The ML-DSA public key of an agent or of a --trusted-authority (repeat for "
+        "several). An agent's checks the second signature of its heartbeats: a did:web agent's "
+        "is read from its DID document, and a did:key agent's is given here. An authority's checks "
         "the second signature of its AuthorityStates. With --counter it is also "
         "the key of a job card owner counted here: a did:key names its Ed25519 key alone; with "
         "this pin, that owner's cards, yeses, stops and reads must carry an ML-DSA proof under "
         "this key. The owner prints it with vouch whoami --mldsa-key. Calls under a card are "
-        "counted only for an owner pinned this way, since helpers sign with Ed25519 alone",
+        "counted only for an owner pinned this way",
     )
     parser.add_argument(
         "--data-dir",

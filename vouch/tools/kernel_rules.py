@@ -169,6 +169,49 @@ def _file_ops(raw: Any, i: int) -> List[str]:
     return sorted(ops)
 
 
+_C_DIGITS = {8: "01234567", 10: "0123456789", 16: "0123456789abcdefABCDEF"}
+
+
+def _c_number(part: str) -> Optional[int]:
+    """Read ``part`` the way C's ``strtoul(.., 0)`` does inside ``inet_aton``:
+    "0x" hex, a leading "0" octal, else decimal. None when it is not a number.
+
+    Mirrors ``c_number`` in ``core/vouch-core/src/did_web.rs``.
+    """
+    if part[:2] in ("0x", "0X"):
+        digits, base = part[2:], 16
+    elif len(part) > 1 and part[0] == "0":
+        digits, base = part[1:], 8
+    else:
+        digits, base = part, 10
+    if not digits or any(c not in _C_DIGITS[base] for c in digits):
+        return None
+    value = int(digits, base)
+    if value >= 1 << 64:
+        return None
+    return value
+
+
+def _is_inet_aton_address(host: str) -> bool:
+    """True when ``host`` is an IPv4 address in any form ``inet_aton`` accepts
+    ("127.0.0.1", "127.1", "0x7f000001", "017700000001", ...).
+
+    Mirrors ``is_inet_aton_address`` in ``core/vouch-core/src/did_web.rs``.
+    """
+    parts = host.split(".")
+    if len(parts) > 4:
+        return False
+    values = []
+    for part in parts:
+        value = _c_number(part)
+        if value is None:
+            return False
+        values.append(value)
+    if any(v > 255 for v in values[:-1]):
+        return False
+    return values[-1] < (1 << (8 * (5 - len(parts))))
+
+
 def _normalize_host(raw: Any, i: int) -> str:
     if not isinstance(raw, str) or not raw:
         raise KernelRuleError("kernelScope entry %d: a connect entry needs a host" % (i + 1))
@@ -210,6 +253,11 @@ def _normalize_host(raw: Any, i: int) -> str:
     if labels[-1].isdigit():
         raise KernelRuleError(
             "kernelScope entry %d: %r is neither an address nor a host name" % (i + 1, raw)
+        )
+    if _is_inet_aton_address(host):
+        raise KernelRuleError(
+            "kernelScope entry %d: %r is an IP address written another way; "
+            "write it as a plain address such as 127.0.0.1" % (i + 1, raw)
         )
     return host
 

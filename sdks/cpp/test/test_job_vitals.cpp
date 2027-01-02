@@ -24,6 +24,8 @@
 #include "vouch_guard.hpp"
 #include "vouch_job.hpp"
 #include "vouch_job_vitals.hpp"
+#include "vouch_heartbeat.hpp"
+#include "vouch_media.hpp"  // the keys of a test identity
 
 namespace fs = std::filesystem;
 using vouch::detail::Json;
@@ -49,7 +51,9 @@ static std::string python() {
 // The Python vitals service: one JSON command per line in, one answer out.
 class PythonVitals {
  public:
-  explicit PythonVitals(const std::string& owner) {
+  // With `both`, `owner` is an agent line and the service signs and asks for
+  // both signatures.
+  explicit PythonVitals(const std::string& owner, bool both = false) {
     int in[2], out[2];
     if (::pipe(in) != 0 || ::pipe(out) != 0) throw std::runtime_error("no pipe");
     home_ = fs::temp_directory_path() / ("vouch-vitals-cpp-" + std::to_string(::getpid()));
@@ -66,7 +70,8 @@ class PythonVitals {
       for (const char* name : {"VOUCH_KEY", "VOUCH_DID", "VOUCH_GRANT", "VOUCH_POLICY"}) ::unsetenv(name);
       const std::string script = (kRepo / "packages" / "sdk-ts" / "tests" / "helpers" / "vitals_counter.py").string();
       const std::string py = python();
-      ::execlp(py.c_str(), py.c_str(), script.c_str(), owner.c_str(), static_cast<char*>(nullptr));
+      ::execlp(py.c_str(), py.c_str(), script.c_str(), owner.c_str(), both ? "--both-signatures" : static_cast<char*>(nullptr),
+               static_cast<char*>(nullptr));
       std::_Exit(127);
     }
     ::close(in[0]);
@@ -77,6 +82,8 @@ class PythonVitals {
     url = started.at("url").as_text();
     vitals = started.at("vitals").as_text();
     store_id = started.at("storeId").as_text();
+    const Json* second = started.find("mldsa");
+    if (second != nullptr) mldsa = second->as_text_or_empty();
   }
   ~PythonVitals() {
     if (to_ != nullptr) std::fclose(to_);
@@ -96,7 +103,7 @@ class PythonVitals {
     return Json::parse(line());
   }
 
-  std::string url, vitals, store_id;
+  std::string url, vitals, store_id, mldsa;
 
  private:
   std::string line() {
@@ -112,8 +119,9 @@ class PythonVitals {
   fs::path home_;
 };
 
-// These tests are about counting at a vitals service, so the agents hold the
-// Ed25519 key alone and the guards take that alone.
+// Most of these tests are about counting at a vitals service, so their agents
+// hold the Ed25519 key alone and their guards take that alone. The tests with
+// both signatures are below them.
 static vouch::AgentIdentity new_agent() {
   char* err = nullptr;
   const std::string kp = vouch::detail::take(vouch_generate_ed25519(&err), err);
@@ -149,7 +157,8 @@ struct Family {
                                                      const std::string& id = std::string(),
                                                      std::chrono::milliseconds wait = std::chrono::milliseconds(2000)) {
     return std::make_shared<vouch::job::VitalsJobStore>(url.empty() ? vitals.url : url, did.empty() ? vitals.vitals : did,
-                                                        id.empty() ? vitals.store_id : id, "", wait);
+                                                        id.empty() ? vitals.store_id : id, "", wait,
+                                                        vouch::Network(), "", false);
   }
 
   std::unique_ptr<vouch::Guard> server(std::shared_ptr<vouch::job::JobStore> at,
@@ -298,6 +307,8 @@ static void a_vitals_card_call_carries_its_pass_and_proof() {
   const auto guard = f.server(f.store(url, vitals, vitals), made.at("owner").as_text());
   vouch::HelperOptions under;
   under.parent_credential = made.at("card").dump();
+  // The family's agent holds the Ed25519 key alone, so its helper and its calls sign with that key alone.
+  under.post_quantum = false;
   const vouch::AgentIdentity helper = f.agent.helper({"run_tests"}, under);
   std::string code;
   vouch::McpSession session(
@@ -317,7 +328,9 @@ static void a_vitals_card_call_carries_its_pass_and_proof() {
       });
   const auto call = [&] {
     code = "not sent";
-    helper.call(session, "run_tests", "{}");
+    vouch::CallOptions one;
+    one.post_quantum = false;
+    helper.call(session, "run_tests", "{}", one);
     return code;
   };
   check(call() == "job_pass_missing", "with no heartbeats the call has no job pass");
@@ -370,6 +383,8 @@ static void a_watching_guard_reports_tries_in_the_background() {
   roots.push(made.at("owner"));
   trust.set("roots", roots);
   policy.set("trust", trust);
+  // The watcher holds no ML-DSA key, so it signs its reports with one.
+  policy.set("signing", Json::parse(R"({"hybrid": false})"));
   vouch::GuardOptions alone;
   alone.replay_store = std::make_shared<vouch::MemoryReplayStore>();
   alone.identity = watcher;
@@ -443,6 +458,139 @@ static void only_its_vitals() {
   auto wrong_store = f.server(f.store("", "", "st_other"));
   check(f.call(*wrong_store, "run_tests") != "allowed", "a guard counting at another store refuses");
   check(f.counted() == 0, "nothing was counted");
+}
+
+// The policy of a guard that asks for both signatures, the default.
+static Json both_policy(const std::string& owner_did, const std::string& owner_mldsa, const std::string& vitals_did = "",
+                        const std::string& vitals_mldsa = "") {
+  Json policy = Json::parse(R"({"version": 1, "target": "acme-dev", "audit": false, "checks": {"revocation": false},
+      "rules": [{"did": "*", "allow": [{"action": "*", "target": "*", "resource": "**"}]}]})");
+  Json keys = Json::object();
+  const auto pin = [&keys](const std::string& did, const std::string& mldsa) {
+    Json one = Json::object();
+    one.set("ed25519", Json::text(did.substr(8)));
+    one.set("mldsa", Json::text(mldsa));
+    keys.set(did, one);
+  };
+  pin(owner_did, owner_mldsa);
+  if (!vitals_did.empty()) pin(vitals_did, vitals_mldsa);
+  Json roots = Json::array();
+  roots.push(Json::text(owner_did));
+  Json trust = Json::object();
+  trust.set("roots", roots);
+  trust.set("keys", keys);
+  policy.set("trust", trust);
+  return policy;
+}
+
+static std::string second_key_of(const vouch::AgentIdentity& identity) {
+  return vouch::detail::HeartbeatAccess::mldsa_multikey(identity);
+}
+
+static void both_signatures() {
+  const vouch::AgentIdentity owner = vouch::AgentIdentity::create();
+  const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
+  PythonVitals vitals(owner.agent_line(), true);
+  check(!vitals.mldsa.empty(), "the service says its ML-DSA key");
+  const auto store = [&](const std::string& mldsa, bool require = true) {
+    return std::make_shared<vouch::job::VitalsJobStore>(vitals.url, vitals.vitals, vitals.store_id, "",
+                                                        std::chrono::milliseconds(2000),
+                                                        vouch::Network(), mldsa, require);
+  };
+  vouch::JobCardOptions card_options;
+  // The card names the agent's two keys.
+  card_options.to = agent.agent_line();
+  card_options.tools_json = kTools;
+  card_options.target = kTarget;
+  card_options.store = store(vitals.mldsa);
+  card_options.approve = [](const std::string&, const std::string&) { return true; };
+  const std::string card = owner.job_card(kPrompt, card_options);
+  const std::string card_id = Json::parse(card).at("credentialSubject").at("intent").at("resource").as_text().substr(4);
+  const std::string owner_key = second_key_of(owner);
+  const auto call = [&](std::shared_ptr<vouch::job::JobStore> at, const Json& policy) {
+    vouch::GuardOptions options;
+    options.replay_store = std::make_shared<vouch::MemoryReplayStore>();
+    options.job_store = std::move(at);
+    vouch::Guard guard(vouch::Policy::from_json(policy.dump()), options);
+    vouch::SignOptions signing;
+    signing.parent_credential = card;
+    const std::string resource = vouch::job::call_resource(card_id, "{}");
+    vouch::Call one("run_tests", resource);
+    one.arguments = "{}";
+    const vouch::Decision d = guard.check(agent.sign("run_tests", kTarget, resource, signing), one);
+    return d.allowed() ? std::string("allowed") : d.code().empty() ? d.reason() : d.code();
+  };
+  const Json plain = both_policy(owner.did(), owner_key);
+  check(call(store(vitals.mldsa), plain) == "allowed", "both signatures, the service's key given to the store");
+  check(call(store(""), plain) == "job_store_unavailable", "with no second key for the service, refused");
+  check(call(store(""), both_policy(owner.did(), owner_key, vitals.vitals, vitals.mldsa)) == "allowed",
+        "the service's key pinned in the policy");
+  check(call(store(owner_key), plain) == "job_store_unavailable", "a wrong second key is refused");
+  check(call(store("", false), plain) == "allowed", "the opt-out takes the Ed25519 signature alone");
+}
+
+// A guard signs its reports with both signatures, so one with no ML-DSA key
+// does not start.
+static void a_reporting_guard_needs_both_keys() {
+  const vouch::AgentIdentity owner = vouch::AgentIdentity::create();
+  Json policy = both_policy(owner.did(), second_key_of(owner));
+  const std::string did = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
+  vouch::GuardOptions options;
+  options.replay_store = std::make_shared<vouch::MemoryReplayStore>();
+  options.job_store = std::make_shared<vouch::job::VitalsJobStore>("http://127.0.0.1:1", did, "st_1");
+  options.identity = std::make_shared<const vouch::AgentIdentity>(new_agent());
+  std::string said;
+  try {
+    vouch::Guard guard(vouch::Policy::from_json(policy.dump()), options);
+  } catch (const vouch::PolicyError& e) {
+    said = e.what();
+  }
+  check(said.find("vouch init --add-post-quantum-key") != std::string::npos, "refused, naming the fix: " + said);
+  policy.set("signing", Json::parse(R"({"hybrid": false})"));
+  vouch::Guard one_signature(vouch::Policy::from_json(policy.dump()), options);
+  options.identity = std::make_shared<const vouch::AgentIdentity>(vouch::AgentIdentity::create());
+  vouch::Guard both(vouch::Policy::from_json(both_policy(owner.did(), second_key_of(owner)).dump()), options);
+}
+
+// The guard takes the vitals service's ML-DSA key from the job card only when
+// its policy pins the card's owner.
+static void the_card_names_the_counters_key() {
+  const vouch::AgentIdentity owner = vouch::AgentIdentity::create();
+  const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
+  const vouch::AgentIdentity counter = vouch::AgentIdentity::create();
+  const std::string counter_key = second_key_of(counter);
+  const std::string now = vouch::job::detail::protocol_time(std::chrono::system_clock::now());
+  Json body = Json::parse(R"({"title": "Run the tests", "endsIn": 3600, "lines": [{"action": "run_tests"}]})");
+  body.set("vitals", Json::text(counter.did() + "=" + counter_key));
+  Json ask = Json::object();
+  ask.set("body", body);
+  ask.set("cardId", vouch::job::detail::ask("job.newIds", Json::object()).at("cardId"));
+  ask.set("storeId", vouch::job::detail::ask("job.newIds", Json::object()).at("storeId"));  // the vitals takes its place
+  ask.set("nowIso", Json::text(now));
+  ask.set("ownerDid", Json::text(owner.did()));
+  ask.set("agentDid", Json::text(agent.agent_line()));
+  ask.set("target", Json::text(kTarget));
+  ask.set("mldsaPublicKey", Json::text(second_key_of(owner)));
+  const Json issued = vouch::job::detail::ask("job.issue", std::move(ask));
+  const Json keys = vouch::detail::MediaAccess::keys(owner);
+  Json grant = Json::object();
+  grant.set("issuer", Json::text(owner.did()));
+  grant.set("intent", issued.at("intent"));
+  grant.set("now", Json::text(now));
+  grant.set("validFrom", issued.at("validFrom"));
+  grant.set("validSeconds", issued.at("validSeconds"));
+  grant.set("postQuantum", Json::boolean(true));
+  for (const char* name : {"ed25519Seed", "mldsaSecretKey", "mldsaPublicKey"}) grant.set(name, keys.at(name));
+  const Json card = Json::parse(vouch::issue_credential(grant.dump()));
+  const auto store = std::make_shared<vouch::job::VitalsJobStore>("http://127.0.0.1:1", counter.did(), "st_1");
+
+  const auto key_read = [&](const Json& pins) {
+    const auto keyed = vouch::guard_detail::keyed_store(store, pins, card, false);
+    return dynamic_cast<const vouch::job::VitalsKeyed&>(*keyed).mldsa_key();
+  };
+  const Json pins = both_policy(owner.did(), second_key_of(owner)).at("trust").at("keys");
+  check(key_read(pins) == counter_key, "the key the card names is read, the owner being pinned");
+  check(key_read(Json::object()).empty(), "with the owner not pinned the card's key is not taken");
 }
 
 static void addresses() {
@@ -548,6 +696,8 @@ static void the_last_look_decides() {
 int main() {
   addresses();
   the_last_look_decides();
+  a_reporting_guard_needs_both_keys();
+  the_card_names_the_counters_key();
   const std::string probe = python() + " -c 'import uvicorn, vouch.servers.vitals.count, vouch.job.vitals' 2>/dev/null";
   ::setenv("PYTHONPATH", kRepo.c_str(), 1);
   if (std::system(probe.c_str()) != 0) {
@@ -563,6 +713,7 @@ int main() {
   a_vitals_card_call_carries_its_pass_and_proof();
   a_watching_guard_reports_tries_in_the_background();
   down_and_back();
+  both_signatures();
   only_its_vitals();
   std::printf("job vitals: %d passed, %d failed\n", passed, failures);
   return failures == 0 ? 0 : 1;

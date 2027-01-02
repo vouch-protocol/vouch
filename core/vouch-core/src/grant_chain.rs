@@ -764,7 +764,7 @@ fn link_for(grant: &Value, intent: &Value) -> Result<Value, GrantChainError> {
             .cloned()
             .unwrap_or(Value::Null),
     );
-    link.insert("intent".into(), intent.clone());
+    link.insert("intent".into(), crate::delegatee_keys::link_copy(intent));
     for k in ["validFrom", "validUntil"] {
         link.insert(k.into(), grant.get(k).cloned().unwrap_or(Value::Null));
     }
@@ -1231,6 +1231,11 @@ pub fn grant_chain(parent: &Value, grant: &Value) -> Result<Vec<Value>, GrantCha
 /// - `isReplicaGrant` (`grant`), `isGrantIntent` (`intent`) -> true or false;
 /// - `grantResourceProblem` (`resource`) -> why a grant for it would hold a
 ///   `*`, with the fix, or null;
+/// - `readAgentLine` (`text`) -> `{"did", "delegateeKeys"}` (the keys, or
+///   null), and `writeAgentLine` (`did`, `mldsa`, `slhdsa128` as Multikey
+///   text) -> the line ([`crate::delegatee_keys::read_line`]);
+/// - `noteNamedKeys` -> the post-quantum keys a verified grant names, added to
+///   the ones the grants above it name ([`crate::delegatee_keys::note_json`]);
 /// - `presentedChainProblem` (`credentials`) -> `[index, reason]` or null;
 /// - `parentGrants` (`parent`), `chainLinks` and `checkGrantChain`
 ///   (`grants`, `intent`), `chainCapability` (`grants`, `includeTime`),
@@ -1299,6 +1304,36 @@ pub fn rules_json(request: &Value) -> crate::error::Result<Value> {
         "grantResourceProblem" => ok(json!(arg("resource")
             .as_str()
             .and_then(grant_resource_problem))),
+        "readAgentLine" => {
+            match crate::delegatee_keys::read_line(arg("text").as_str().unwrap_or_default()) {
+                Ok((did, keys)) => ok(json!({ "did": did, "delegateeKeys": keys })),
+                Err(e) => {
+                    json!({ "error": crate::error::plain_words(e.to_string()), "kind": "refused" })
+                }
+            }
+        }
+        "noteNamedKeys" => match crate::delegatee_keys::note_json(request) {
+            Ok(answer) => ok(answer),
+            Err(e) => {
+                json!({ "error": crate::error::plain_words(e.to_string()), "kind": "refused" })
+            }
+        },
+        "writeAgentLine" => {
+            let raw = |name: &str| match arg(name).as_str() {
+                None => Ok(None),
+                Some(key) => crate::multikey::decode(key).map(|k| Some(k.raw_key)),
+            };
+            let did = arg("did").as_str().unwrap_or_default();
+            match raw("mldsa").and_then(|mldsa| {
+                let slhdsa128 = raw("slhdsa128")?;
+                crate::delegatee_keys::write_line(did, mldsa.as_deref(), slhdsa128.as_deref())
+            }) {
+                Ok(line) => ok(json!(line)),
+                Err(e) => {
+                    json!({ "error": crate::error::plain_words(e.to_string()), "kind": "refused" })
+                }
+            }
+        }
         "presentedChainProblem" => ok(match presented_chain_problem(&list("credentials")) {
             Some((i, reason)) => json!([i, reason]),
             None => Value::Null,

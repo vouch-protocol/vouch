@@ -139,6 +139,15 @@ class HeartbeatVectorsTest {
             for (String k : new String[] {"expect", "session", "lineage"}) {
                 if (s.containsKey(k)) want.put(k, s.get(k));
             }
+            if (want.get("session") != null) {
+                // What the reference's own service keeps for job passes.
+                Map<String, Object> session = new LinkedHashMap<>(object(want.get("session")));
+                for (String k : new String[] {"session_key", "session_mldsa_key", "job_restart_commitment",
+                        "job_clean"}) {
+                    session.remove(k);
+                }
+                want.put("session", session);
+            }
             if (event.get("type").equals("heartbeat")) {
                 Map<String, Object> answer = object(service.step(now, event));
                 Map<String, Object> seen = passView(map("ok", answer.get("ok"), "reasons", answer.get("reasons"),
@@ -228,7 +237,7 @@ class HeartbeatVectorsTest {
                 "publicKey", key.get("publicKey"), "sessionId", spec.get("sessionId"),
                 "audience", spec.get("audience"), "earlierReveals", spec.get("earlierReveals"),
                 "predecessor", spec.get("predecessor"), "authorityState", spec.get("authorityState"),
-                "asText", true);
+                "asText", true, "postQuantum", false);
         Object store = c.get("lineageStore");
         if ("create".equals(store)) start.put("lineage", map("file", null, "create", true));
         if ("missing".equals(store)) start.put("lineage", map("file", null, "create", false));
@@ -318,7 +327,7 @@ class HeartbeatVectorsTest {
     @TestFactory
     List<DynamicTest> vitalsVectors() throws IOException {
         List<DynamicTest> tests = new ArrayList<>();
-        for (String file : new String[] {"vector.json", "random.json"}) {
+        for (String file : new String[] {"vector.json", "both-signatures.json", "random.json"}) {
             for (Object c : list(load("heartbeat-vitals", file).get("cases"))) {
                 tests.add(DynamicTest.dynamicTest(file + ": " + object(c).get("name"), () -> playVitals(object(c))));
             }

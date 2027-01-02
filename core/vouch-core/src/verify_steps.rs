@@ -546,6 +546,9 @@ pub(crate) fn verify_step_json(request: &Value) -> Result<Value> {
         "credential": credential,
         "now": decision::format_time_micros(now_ns)?,
         "checkStatus": check_status,
+        // An identity has no policy: whom it names is whom it trusts, and
+        // those keys are in the request.
+        "callersByName": [],
     });
     // Whether the caller named the roots: a refusal names trustedRoot as
     // given only then.

@@ -723,19 +723,6 @@ const heldChains = new WeakMap<object, VouchCredential[]>();
 /** The identities that were made with their chain. */
 const madeWithChain = new WeakSet<object>();
 
-/** The identities `helper` made. */
-const helpers = new WeakSet<object>();
-
-/** Note that `helper` made `agent`. @internal */
-export function markHelper(agent: object): void {
-  helpers.add(agent);
-}
-
-/** Whether `helper` made `agent`. @internal */
-export function isHelper(agent: unknown): boolean {
-  return helpers.has(agent as object);
-}
-
 /**
  * Let `agent` work under `chain` (root first) from now on: its `sign`,
  * `signCall` and `helper`, and the tools it signs, need no `parentCredential`.

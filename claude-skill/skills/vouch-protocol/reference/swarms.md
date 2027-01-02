@@ -11,9 +11,9 @@ Job cards are new in release 5.0.0. Specification: Section 9.2.1 of the W3C CG r
 1. The owner runs `vouch job "<prompt>" --tools tools.json -- <command>`.
 2. Vouch Protocol turns the prompt and the tool list into a suggested card. No AI model is used, so the same prompt and tools give the same card every time.
 3. The owner reads the card and says Yes, Change or No. Change opens the card's text (YAML) in the owner's editor. Only a yes signs the card, with the owner's key.
-4. `vouch job` makes a fresh identity for the agent, in memory, and starts the command with it and the card, in `VOUCH_KEY`, `VOUCH_DID` and `VOUCH_GRANT`. The agent's code stays the same: `sign_tools` signs each call under the card by itself.
+4. `vouch job` makes a fresh identity for the agent, in memory, and starts the command with it and the card, in `VOUCH_KEY`, `VOUCH_DID` and `VOUCH_GRANT`. `sign_tools` signs each call under the card by itself, so the agent passes no grant.
 5. Each helper the agent makes gets its own identity and a grant under the card. A helper gets the same card or less, never more.
-6. Every call goes through a guard, a small check in front of each tool. The guard checks the call against the card, then counts it in one place for the whole family.
+6. Each tool sits behind a guard, a small check in front of it. The guard checks each call against the card, then counts it in one place for the whole family. The card holds only for calls that reach a guard: a tool wrapped with `sign_tools(tools, guard=guard)`, or a tool on a server with a guard. A tool the agent calls as a plain function, with no guard, is not checked or counted. When the agent stops, `vouch job` says what the guards checked, or that no call reached one.
 7. When something goes past the card, that one kind of action stops, and the rest of the work carries on.
 
 ## The three groups
@@ -22,7 +22,7 @@ Job cards are new in release 5.0.0. Specification: Section 9.2.1 of the W3C CG r
 - **Limited:** allowed up to a number, for the whole family. Example: 20 different customers, or 1 email, only to asha@acme.com.
 - **Ask me first:** each call waits for the owner's yes. Example: deploy, delete, pay.
 
-Anything that is not on the card is refused.
+A guard refuses anything that is not on the card.
 
 A limited line counts one of three things: calls (`max`), different values of one argument (`max` with `different`), or a total of one argument (`total`). A line can also pin an argument: `within` (a folder), `value` (one exact value) or `oneOf` (a short list).
 
@@ -102,13 +102,13 @@ While the job runs:
 
 - `vouch job` shows each job, its counts and the requests waiting for the owner.
 - `vouch job approve 3` says yes to request 3. It shows the exact call first, and always asks.
-- `vouch revoke ~/.vouch/jobs/<job>/card.json` stops the job. Every call under the card is refused from then on, free ones too. Where a server policy is present, the card's grant also goes on that server's revoked list.
+- `vouch revoke st_...` (the job's id, which `vouch job` prints) or `vouch revoke ~/.vouch/jobs/<job>/card.json` stops the job. Every call under the card is refused from then on, free ones too. Where a server policy is present, the card's grant also goes on that server's revoked list.
 
 ## The owner's key is never the agent's key
 
 The owner and the agent are two programs, so the agent can never sign as the owner.
 
-- On Linux with Landlock, the agent runs inside a fence that can't reach the owner's key or the counts.
+- On Linux with Landlock, the agent runs inside a fence that can't reach the owner's key or the counts. A Python agent's own Python and virtual environment are opened for it to read and run, with no flag: their bin, lib and include folders, and only for a real Python install. They are never opened for writing. A virtual environment in the workspace is the agent's to change, so nothing more is opened for it: add a folder it needs outside with --rx.
 - On other systems, the owner's key needs a passphrase, typed each time `vouch job` signs. `VOUCH_KEY_PASSPHRASE` is not read there, because an agent running as you could read it too.
 - A key saved without a passphrase is refused. So is a key whose lock is kept in the computer's own vault, which is what `vouch init` does by default: the agent runs as you, so it could open the vault too.
 - To make a key locked with a passphrase, run `VOUCH_VAULT=none VOUCH_DIR=<a new folder> vouch init` and choose a passphrase when asked. Then put the same `VOUCH_DIR=<that folder>` in front of `vouch job`.
@@ -146,17 +146,14 @@ A helper is a fresh identity and a grant with fewer actions:
 
 ```python
 helper = AgentIdentity(persist=False)
-grant = agent.delegate(to=helper.did, action=["crm_lookup"], parent_credential=[card],
-                       post_quantum=False)
+grant = agent.delegate(to=helper, action=["crm_lookup"], parent_credential=[card])
 ```
 
-Helpers work under the default policy. `helper` and `sign_call` (TypeScript `helper` and `signCall`) sign with Ed25519 alone by default, because a helper is made while the job runs and no guard can pin its ML-DSA key.
+A helper has two keys, Ed25519 and ML-DSA, and signs each call with both. Its grant names both keys, because you gave `delegate` the helper itself (`to=helper`). `helper` and `sign_call` (TypeScript `helper` and `signCall`) do all of this for you.
 
-The only setup is your pin. Pin the owner with both keys in `trust.keys`: `{"ed25519": "z6Mk...", "mldsa": "u..."}`. A guard then takes a call with the Ed25519 signature alone only under a card whose owner is pinned this way, and only when the card names that same ML-DSA key. The card itself still needs both signatures, and so does every call outside such a card.
+The only setup is your pin. Pin the owner with both keys in `trust.keys`: `{"ed25519": "z6Mk...", "mldsa": "u..."}`. A guard reads the lead's keys from your job card and each helper's keys from its grant, so no server has to be told of a helper.
 
-From 5.1.0 (TypeScript SDK 6.1.0): A lead's tools, `call` and `delegate` sign with both keys. When any agent under the card, a lead or a helper, signs with both and the guard does not know its ML-DSA key, the guard checks its Ed25519 signature, and the log and the answer (`one_signature`, `oneSignature` in TypeScript) name that agent.
-
-`delegate` signs both by default. If your guards still run 5.0.0, pass `post_quantum=False` (TypeScript `postQuantum: false`) on a grant you write for a helper by hand, as above. An agent whose own ML-DSA key the guard pins passes `post_quantum=True` to `sign_call`, because a pinned key always needs its signature.
+A grant for a DID alone (`to=helper.did`), or a helper made with 5.0.0, names no second key. The guard refuses its calls, and its log says what to make again. To take one signature instead, set `"credential": {"requirePostQuantum": false}` in the policy, name the DID alone, and pass `post_quantum=False` (TypeScript `postQuantum: false`) to each call that signs.
 
 If a call fails because your policy has no ML-DSA key for a `did:key` it trusts, the guard's log line says so and shows the `trust.keys` entry to add. The caller is not told.
 
@@ -229,7 +226,7 @@ Python:
 ```python
 card = owner.job_card(
     "Look up 20 customers and email Asha",
-    to=agent.did, tools=[crm_lookup, send_email], target="acme-dev",
+    to=agent, tools=[crm_lookup, send_email], target="acme-dev",
     approve=lambda screen, body: show_and_ask(screen),
 )
 ```
@@ -238,7 +235,7 @@ TypeScript:
 
 ```ts
 const card = await owner.jobCard('Look up 20 customers', {
-  to: agent.did,
+  to: agent,
   tools: [{ name: 'crm_lookup', arguments: ['customer_id'] }],
   target: 'acme-dev',
   store,
@@ -259,8 +256,8 @@ from vouch.policy import Rules
 owner, lead, helper = (AgentIdentity(persist=False) for _ in range(3))
 store = MemoryJobStore()  # the counter for this job
 
-# The only setup: pin the owner with both keys. Calls under this owner's card
-# may then carry the Ed25519 signature alone. The card still needs both.
+# The only setup: pin the owner with both keys. The card names the lead's
+# keys, and the lead's grant names the helper's.
 rules = Rules(target="acme-dev", roots=[owner.did]).trust_key(
     owner.did, owner.signer.get_public_key_multikey(),
     owner.signer.public_key_mldsa_multikey())
@@ -277,15 +274,12 @@ def crm_lookup(customer_id: str) -> str:
     return lookup(customer_id=customer_id, credential=current_credential())
 
 
-card = owner.job_card("Look up 2 customers", to=lead.did, tools=[crm_lookup],
+card = owner.job_card("Look up 2 customers", to=lead, tools=[crm_lookup],
                       target="acme-dev", approve=lambda screen, body: True, store=store)
 
-grant = lead.delegate(to=helper.did, action=["crm_lookup"], parent_credential=[card],
-                      post_quantum=False)
-[by_lead] = sign_tools([crm_lookup], signer=lead.signer, parent_credential=[card],
-                       post_quantum=False)
-[by_helper] = sign_tools([crm_lookup], signer=helper.signer, parent_credential=[card, grant],
-                         post_quantum=False)
+grant = lead.delegate(to=helper, action=["crm_lookup"], parent_credential=[card])
+[by_lead] = sign_tools([crm_lookup], signer=lead.signer, parent_credential=[card])
+[by_helper] = sign_tools([crm_lookup], signer=helper.signer, parent_credential=[card, grant])
 
 for tool, customer in [(by_lead, "C1"), (by_helper, "C2"), (by_helper, "C3")]:
     try:

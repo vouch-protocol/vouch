@@ -9,6 +9,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 
+use vouch_core::attenuation::MAX_SAFE_INTEGER;
 use vouch_core::record_proof::SecondProof;
 use vouch_core::{
     authority_state, credentials, data_integrity, delegation, hybrid, keys, lineage, multikey, pq,
@@ -100,25 +101,76 @@ fn skew_arg(v: &JsValue) -> Result<i64, JsError> {
     Ok(n as i64)
 }
 
+/// A JavaScript number that is a whole number from `min` to `max`, or none.
+/// A string, a boolean, an array, null, NaN, a fraction or a number out of
+/// range (such as 2^32 + 3) gives none: it is never coerced or wrapped.
+fn whole_in(v: &JsValue, min: i64, max: i64) -> Option<i64> {
+    let n = v.as_f64()?;
+    (n.is_finite() && n.fract() == 0.0 && n >= min as f64 && n <= max as f64).then_some(n as i64)
+}
+
+/// A whole number from JavaScript, from `min` to `max`, refused otherwise
+/// with "{name} must be a whole number".
+fn whole_arg(v: &JsValue, name: &str, min: i64, max: i64) -> Result<i64, JsError> {
+    whole_in(v, min, max).ok_or_else(|| JsError::new(&format!("{name} must be a whole number")))
+}
+
+/// [`whole_arg`] for a number that may be left out: null or undefined is none.
+fn opt_whole_arg(v: &JsValue, name: &str, min: i64, max: i64) -> Result<Option<i64>, JsError> {
+    given(v).map(|v| whole_arg(v, name, min, max)).transpose()
+}
+
+/// A value that was given: none for null or undefined.
+fn given(v: &JsValue) -> Option<&JsValue> {
+    (!v.is_null() && !v.is_undefined()).then_some(v)
+}
+
+/// A 64-bit whole number from JavaScript: a BigInt in range, never a number,
+/// a string or a boolean, and never wrapped into 64 bits.
+fn bigint_arg<T: TryFrom<JsValue>>(v: &JsValue, name: &str) -> Result<T, JsError> {
+    T::try_from(v.clone())
+        .map_err(|_| JsError::new(&format!("{name} must be a whole number (a BigInt)")))
+}
+
+/// [`bigint_arg`] for a count that may be left out: null or undefined is none.
+fn opt_bigint_arg<T: TryFrom<JsValue>>(v: &JsValue, name: &str) -> Result<Option<T>, JsError> {
+    given(v).map(|v| bigint_arg(v, name)).transpose()
+}
+
 /// An authority epoch from JavaScript: a whole number from 0 to 2^53-1.
-/// Anything else (a fraction, NaN, a negative, 2^31, 2^32 + 5) is refused
-/// rather than truncated to 32 bits.
-fn epoch_arg(v: f64, name: &str) -> Result<i64, JsError> {
-    if !v.is_finite()
-        || v.fract() != 0.0
-        || !(0.0..=authority_state::MAX_AUTHORITY_EPOCH as f64).contains(&v)
-    {
-        return Err(JsError::new(&format!(
-            "{name} must be a whole number from 0 to 2^53-1"
-        )));
-    }
-    Ok(v as i64)
+/// Anything else (a fraction, NaN, a negative, 2^32 + 5, a string, a
+/// boolean, an array or null) is refused, never truncated or read as 0.
+fn epoch_arg(v: &JsValue, name: &str) -> Result<i64, JsError> {
+    whole_in(v, 0, authority_state::MAX_AUTHORITY_EPOCH)
+        .ok_or_else(|| JsError::new(&format!("{name} must be a whole number from 0 to 2^53-1")))
+}
+
+/// An epoch that may be unknown: null or undefined is none, anything else
+/// must pass [`epoch_arg`].
+fn opt_epoch_arg(v: &JsValue, name: &str) -> Result<Option<i64>, JsError> {
+    given(v).map(|v| epoch_arg(v, name)).transpose()
 }
 
 /// A flag from JavaScript: a real boolean, never a truthy or falsy value.
 fn bool_arg(v: &JsValue, name: &str) -> Result<bool, JsError> {
     v.as_bool()
         .ok_or_else(|| JsError::new(&format!("{name} must be true or false")))
+}
+
+/// A flag that may be left out: null or undefined is none, any other value
+/// must be a real boolean. `nullable` picks the refusal text: "true, false
+/// or null" where null has its own meaning, "true or false" otherwise.
+fn opt_bool_arg(v: &JsValue, name: &str, nullable: bool) -> Result<Option<bool>, JsError> {
+    let Some(v) = given(v) else {
+        return Ok(None);
+    };
+    v.as_bool().map(Some).ok_or_else(|| {
+        JsError::new(&if nullable {
+            format!("{name} must be true, false or null")
+        } else {
+            format!("{name} must be true or false")
+        })
+    })
 }
 
 // --------------------------------------------------------------------------
@@ -133,9 +185,14 @@ pub fn help_for(reason: &str, detail: Option<String>) -> Option<String> {
 }
 
 /// Help for an error a command or server prints, by its text and, when known,
-/// its exit code. Always returns help.
+/// its exit code. Always returns help: an exit code that is not a whole
+/// number in 32 bits is left out, as Python and TypeScript do.
 #[wasm_bindgen(js_name = helpForMessage)]
-pub fn help_for_message(text: &str, exit_code: Option<i32>) -> String {
+pub fn help_for_message(
+    text: &str,
+    #[wasm_bindgen(unchecked_param_type = "number | null | undefined")] exit_code: JsValue,
+) -> String {
+    let exit_code = whole_in(&exit_code, i32::MIN as i64, i32::MAX as i64).map(|c| c as i32);
     vouch_core::help::help_for_message(text, exit_code).to_owned()
 }
 
@@ -592,8 +649,24 @@ pub fn validate_delegation_chain(request_json: &str) -> String {
 /// minSigners of which can sign together. Returns JSON
 /// {shares: [{identifier, key_package}, ...], group_public_key: {verifying_key, public_key_package}}.
 #[wasm_bindgen(js_name = thresholdGenerateKey)]
-pub fn threshold_generate_key(min_signers: u16, max_signers: u16) -> Result<String, JsError> {
-    threshold_json::generate_key(min_signers, max_signers).map_err(jerr)
+pub fn threshold_generate_key(
+    #[wasm_bindgen(unchecked_param_type = "number")] min_signers: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] max_signers: JsValue,
+) -> Result<String, JsError> {
+    let min = whole_arg(&min_signers, "minSigners", 0, MAX_SAFE_INTEGER)?;
+    let max = whole_arg(&max_signers, "maxSigners", 0, MAX_SAFE_INTEGER)?;
+    // The core's own range check, before the numbers are narrowed to 16 bits.
+    if min < 2 || min > max {
+        return Err(JsError::new(&format!(
+            "require 2 <= min_signers <= max_signers, got min={min} max={max}"
+        )));
+    }
+    if max > u16::MAX as i64 {
+        return Err(JsError::new(&format!(
+            "require max_signers <= 65535, got max={max}"
+        )));
+    }
+    threshold_json::generate_key(min as u16, max as u16).map_err(jerr)
 }
 
 /// Round 1 for one signer (one entry from thresholdGenerateKey's shares
@@ -864,7 +937,7 @@ pub fn check_credential_status(
 pub fn build_authority_state(
     issuer_did: &str,
     credential_id: &str,
-    authority_epoch: f64,
+    #[wasm_bindgen(unchecked_param_type = "number")] authority_epoch: JsValue,
     status: &str,
     valid_from: &str,
     valid_until: &str,
@@ -873,7 +946,7 @@ pub fn build_authority_state(
     let opts = authority_state::BuildAuthorityStateOptions {
         issuer_did: issuer_did.to_string(),
         credential_id: credential_id.to_string(),
-        authority_epoch: epoch_arg(authority_epoch, "authorityEpoch")?,
+        authority_epoch: epoch_arg(&authority_epoch, "authorityEpoch")?,
         status: status.to_string(),
         valid_from: valid_from.to_string(),
         valid_until: valid_until.to_string(),
@@ -907,7 +980,7 @@ fn mldsa_arg(key: Option<String>) -> Result<Option<Vec<u8>>, JsError> {
 pub fn sign_authority_state(
     issuer_did: &str,
     credential_id: &str,
-    authority_epoch: f64,
+    #[wasm_bindgen(unchecked_param_type = "number")] authority_epoch: JsValue,
     status: &str,
     valid_from: &str,
     valid_until: &str,
@@ -917,12 +990,14 @@ pub fn sign_authority_state(
     created: &str,
     mldsa_secret_b64: Option<String>,
     mldsa_public_b64: Option<String>,
-    post_quantum: Option<bool>,
+    #[wasm_bindgen(unchecked_param_type = "boolean | null | undefined")] post_quantum: JsValue,
 ) -> Result<String, JsError> {
+    // Left out or null signs with both keys; any other value must be a real boolean.
+    let post_quantum = opt_bool_arg(&post_quantum, "postQuantum", false)?;
     let opts = authority_state::BuildAuthorityStateOptions {
         issuer_did: issuer_did.to_string(),
         credential_id: credential_id.to_string(),
-        authority_epoch: epoch_arg(authority_epoch, "authorityEpoch")?,
+        authority_epoch: epoch_arg(&authority_epoch, "authorityEpoch")?,
         status: status.to_string(),
         valid_from: valid_from.to_string(),
         valid_until: valid_until.to_string(),
@@ -997,19 +1072,17 @@ pub fn read_authority_status(credential_json: &str) -> Result<String, JsError> {
 #[wasm_bindgen(js_name = evaluateAuthorityFreshness)]
 pub fn evaluate_authority_freshness(
     tier: &str,
-    live_pass_epoch: Option<f64>,
-    last_seen_epoch: Option<f64>,
+    #[wasm_bindgen(unchecked_param_type = "number | null | undefined")] live_pass_epoch: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number | null | undefined")] last_seen_epoch: JsValue,
     current_status: Option<String>,
-    live_cosign_ok: Option<bool>,
+    #[wasm_bindgen(unchecked_param_type = "boolean | null | undefined")] live_cosign_ok: JsValue,
 ) -> Result<String, JsError> {
     // An epoch that is not a whole number from 0 to 2^53-1 is refused, never
-    // truncated or wrapped into a different number.
-    let live_pass_epoch = live_pass_epoch
-        .map(|e| epoch_arg(e, "livePassEpoch"))
-        .transpose()?;
-    let last_seen_epoch = last_seen_epoch
-        .map(|e| epoch_arg(e, "lastSeenEpoch"))
-        .transpose()?;
+    // truncated, wrapped or coerced into a different number.
+    let live_pass_epoch = opt_epoch_arg(&live_pass_epoch, "livePassEpoch")?;
+    let last_seen_epoch = opt_epoch_arg(&last_seen_epoch, "lastSeenEpoch")?;
+    // The co-sign counts only as a real boolean; null or undefined is unevaluated.
+    let live_cosign_ok = opt_bool_arg(&live_cosign_ok, "liveCosignOk", true)?;
     let verdict = authority_state::evaluate_authority_freshness(
         tier,
         live_pass_epoch,
@@ -1127,13 +1200,21 @@ pub fn check_attached_authority_state(
 }
 
 /// Check a heartbeat equivocation proof against the agent's key (a did:key
-/// DID or the raw key in base64). Returns {valid, reason}; reason is
-/// equivocation_proven or the shared refusal reason.
+/// DID or the raw key in base64) and its ML-DSA key (a "u" Multikey). Returns
+/// {valid, reason}; reason is equivocation_proven or the shared refusal
+/// reason. `requirePostQuantum` false checks the Ed25519 signatures alone.
 #[wasm_bindgen(js_name = verifyEquivocationProof)]
-pub fn verify_equivocation_proof(proof_json: &str, public_key: &str) -> Result<String, JsError> {
+pub fn verify_equivocation_proof(
+    proof_json: &str,
+    public_key: &str,
+    mldsa_public_key: Option<String>,
+    require_post_quantum: Option<JsValue>,
+) -> Result<String, JsError> {
     let proof = parse(proof_json)?;
+    let mldsa = mldsa_arg(mldsa_public_key)?;
+    let rule = second_proof(require_post_quantum)?.with_key(mldsa.as_deref());
     Ok(
-        lineage::verify_equivocation_proof_text_key(&proof, public_key)
+        lineage::verify_equivocation_proof_text_key_with(&proof, public_key, rule)
             .to_json()
             .to_string(),
     )
@@ -1241,22 +1322,21 @@ pub fn robotics_call(name: &str, request_json: &str) -> Result<String, JsError> 
 pub fn robotics_call_limited(
     name: &str,
     request_json: &str,
-    max_input_bytes: f64,
-    max_items: f64,
+    #[wasm_bindgen(unchecked_param_type = "number")] max_input_bytes: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] max_items: JsValue,
 ) -> Result<String, JsError> {
-    let whole = |v: f64, k: &str| -> Result<u64, JsError> {
-        if v.is_finite() && v >= 0.0 && v.fract() == 0.0 && v <= 9_007_199_254_740_991.0 {
-            Ok(v as u64)
-        } else {
-            Err(JsError::new(&format!("{k} must be a whole number from 0")))
-        }
+    // A real number only: text such as "" or "5" is refused, never read as a limit.
+    let whole = |v: &JsValue, k: &str| -> Result<u64, JsError> {
+        whole_in(v, 0, MAX_SAFE_INTEGER)
+            .map(|n| n as u64)
+            .ok_or_else(|| JsError::new(&format!("{k} must be a whole number from 0")))
     };
     let defaults = vouch_core::robotics_json::LogLimits::DEFAULT;
-    let bytes = match whole(max_input_bytes, "maxInputBytes")? {
+    let bytes = match whole(&max_input_bytes, "maxInputBytes")? {
         0 => defaults.max_bytes as u64,
         n => n,
     };
-    let items = match whole(max_items, "maxItems")? {
+    let items = match whole(&max_items, "maxItems")? {
         0 => defaults.max_items as u64,
         n => n,
     };
@@ -1436,7 +1516,7 @@ pub fn robotics_genesis_prev_hash() -> String {
 #[wasm_bindgen(js_name = roboticsBlackboxAppend)]
 pub fn robotics_blackbox_append(
     key_b64: &str,
-    seq: u64,
+    #[wasm_bindgen(unchecked_param_type = "bigint")] seq: JsValue,
     event: &str,
     payload_json: &str,
     timestamp: &str,
@@ -1444,7 +1524,7 @@ pub fn robotics_blackbox_append(
 ) -> Result<String, JsError> {
     rjson::blackbox_append_entry(
         &b64d(key_b64)?,
-        seq,
+        bigint_arg::<u64>(&seq, "seq")?,
         event,
         payload_json,
         timestamp,
@@ -1576,23 +1656,25 @@ pub fn robotics_verify_heartbeat(
 pub fn robotics_is_live(
     credential_json: &str,
     now_iso: &str,
-    interval_seconds: Option<i64>,
-    grace_intervals: i64,
+    #[wasm_bindgen(unchecked_param_type = "bigint | null | undefined")] interval_seconds: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "bigint")] grace_intervals: JsValue,
 ) -> Result<bool, JsError> {
-    rjson::is_live(credential_json, now_iso, interval_seconds, grace_intervals).map_err(jerr)
+    let interval = opt_bigint_arg::<i64>(&interval_seconds, "intervalSeconds")?;
+    let grace = bigint_arg::<i64>(&grace_intervals, "graceIntervals")?;
+    rjson::is_live(credential_json, now_iso, interval, grace).map_err(jerr)
 }
 
 // Per-credential revocation (Phase 5.8).
 #[wasm_bindgen(js_name = roboticsBuildStatusEntry)]
 pub fn robotics_build_status_entry(
     status_list_credential: &str,
-    status_list_index: i64,
+    #[wasm_bindgen(unchecked_param_type = "bigint")] status_list_index: JsValue,
     status_purpose: &str,
     entry_id: Option<String>,
 ) -> Result<String, JsError> {
     rjson::build_status_list_entry(
         status_list_credential,
-        status_list_index,
+        bigint_arg::<i64>(&status_list_index, "statusListIndex")?,
         status_purpose,
         entry_id.as_deref(),
     )
@@ -1943,8 +2025,11 @@ pub fn robotics_verify_robot_credential(
     mldsa_public_b64: Option<String>,
     issuer_did: Option<String>,
     now_iso: Option<String>,
-    require_post_quantum: Option<bool>,
+    #[wasm_bindgen(unchecked_param_type = "boolean | null | undefined")]
+    require_post_quantum: JsValue,
 ) -> Result<bool, JsError> {
+    // Left out or null means the default, required; any other value must be a real boolean.
+    let require_post_quantum = opt_bool_arg(&require_post_quantum, "requirePostQuantum", false)?;
     let ml = match mldsa_public_b64 {
         Some(b) => Some(b64d(&b)?),
         None => None,
@@ -2551,18 +2636,20 @@ pub fn reasoning_artifact_digest(artifact_json: &str) -> Result<String, JsError>
 pub fn reasoning_build_justification(
     intent_json: &str,
     anchors_json: &str,
-    commitment_level: Option<i32>,
+    #[wasm_bindgen(unchecked_param_type = "number | null | undefined")] commitment_level: JsValue,
 ) -> Result<String, JsError> {
+    let commitment_level = opt_whole_arg(
+        &commitment_level,
+        "commitmentLevel",
+        -MAX_SAFE_INTEGER,
+        MAX_SAFE_INTEGER,
+    )?;
     let anchors = match parse(anchors_json)? {
         Value::Array(a) => a,
         _ => return Err(JsError::new("anchors must be a JSON array")),
     };
-    let just = reasoning::build_justification(
-        &parse(intent_json)?,
-        &anchors,
-        commitment_level.map(|l| l as i64),
-    )
-    .map_err(jerr)?;
+    let just = reasoning::build_justification(&parse(intent_json)?, &anchors, commitment_level)
+        .map_err(jerr)?;
     Ok(just.to_string())
 }
 
@@ -2577,11 +2664,16 @@ pub fn reasoning_justification_digest(justification_json: &str) -> Result<String
 #[wasm_bindgen(js_name = reasoningPulseWindow)]
 pub fn reasoning_pulse_window(
     last_pulse: &str,
-    interval_seconds: i32,
+    #[wasm_bindgen(unchecked_param_type = "number")] interval_seconds: JsValue,
     exec_time: &str,
 ) -> Result<String, JsError> {
-    let w =
-        reasoning::pulse_window(last_pulse, interval_seconds as i64, exec_time).map_err(jerr)?;
+    let interval = whole_arg(
+        &interval_seconds,
+        "intervalSeconds",
+        -MAX_SAFE_INTEGER,
+        MAX_SAFE_INTEGER,
+    )?;
+    let w = reasoning::pulse_window(last_pulse, interval, exec_time).map_err(jerr)?;
     Ok(json!({
         "in_window": w.in_window,
         "in_gap": w.in_gap,
@@ -2598,14 +2690,17 @@ pub fn reasoning_pulse_window(
 #[wasm_bindgen(js_name = reasoningVerifyIntentFreshness)]
 pub fn reasoning_verify_intent_freshness(
     credential_json: &str,
-    tier: i32,
+    #[wasm_bindgen(unchecked_param_type = "number")] tier: JsValue,
     last_pulse: &str,
 ) -> Result<Option<String>, JsError> {
+    // A tier must be a real whole number: text, undefined, NaN or 2^32 is
+    // refused, never read as tier 0.
+    let tier = whole_arg(&tier, "tier", -MAX_SAFE_INTEGER, MAX_SAFE_INTEGER)?;
     reasoning::verify_intent_freshness(
         &parse_credential(credential_json)?,
-        tier as i64,
+        tier,
         last_pulse,
-        reasoning::default_requirement(tier as i64),
+        reasoning::default_requirement(tier),
     )
     .map_err(jerr)
 }
@@ -3716,7 +3811,9 @@ pub fn verify_delegated_chain(
     Ok(r.to_json().to_string())
 }
 
-fn split_args(threshold: u32, shares: u32) -> Result<(u16, u16), JsError> {
+fn split_args(threshold: &JsValue, shares: &JsValue) -> Result<(u16, u16), JsError> {
+    let threshold = whole_arg(threshold, "threshold", 0, MAX_SAFE_INTEGER)?;
+    let shares = whole_arg(shares, "shares", 0, MAX_SAFE_INTEGER)?;
     if !(2..=255).contains(&threshold) || shares < threshold || shares > 255 {
         return Err(JsError::new("require 2 <= threshold <= shares <= 255"));
     }
@@ -3727,10 +3824,10 @@ fn split_args(threshold: u32, shares: u32) -> Result<(u16, u16), JsError> {
 #[wasm_bindgen(js_name = recoverySplitSecret)]
 pub fn recovery_split_secret(
     secret_b64: &str,
-    threshold: u32,
-    shares: u32,
+    #[wasm_bindgen(unchecked_param_type = "number")] threshold: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] shares: JsValue,
 ) -> Result<String, JsError> {
-    let (t, n) = split_args(threshold, shares)?;
+    let (t, n) = split_args(&threshold, &shares)?;
     vouch_core::recovery_json::split_secret(secret_b64, t, n).map_err(jerr)
 }
 
@@ -3744,10 +3841,10 @@ pub fn recovery_combine_shares(shares_json: &str) -> Result<String, JsError> {
 #[wasm_bindgen(js_name = recoverySplitIdentity)]
 pub fn recovery_split_identity(
     seed_b64: &str,
-    threshold: u32,
-    shares: u32,
+    #[wasm_bindgen(unchecked_param_type = "number")] threshold: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] shares: JsValue,
 ) -> Result<String, JsError> {
-    let (t, n) = split_args(threshold, shares)?;
+    let (t, n) = split_args(&threshold, &shares)?;
     vouch_core::recovery_json::split_identity(seed_b64, t, n).map_err(jerr)
 }
 
@@ -3755,10 +3852,10 @@ pub fn recovery_split_identity(
 #[wasm_bindgen(js_name = recoverySplitIdentityKeys)]
 pub fn recovery_split_identity_keys(
     identity_json: &str,
-    threshold: u32,
-    shares: u32,
+    #[wasm_bindgen(unchecked_param_type = "number")] threshold: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] shares: JsValue,
 ) -> Result<String, JsError> {
-    let (t, n) = split_args(threshold, shares)?;
+    let (t, n) = split_args(&threshold, &shares)?;
     vouch_core::recovery_json::split_identity_keys(identity_json, t, n).map_err(jerr)
 }
 

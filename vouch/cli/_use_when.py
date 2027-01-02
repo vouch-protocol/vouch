@@ -75,7 +75,8 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--yes, -y": (
             "Use it when nobody is at the keyboard: a CI job, a Dockerfile, a setup script. It "
             "asks no questions. The key's lock goes to the OS vault; with no vault, set "
-            "VOUCH_KEY_PASSPHRASE first or nothing is saved."
+            "VOUCH_KEY_PASSPHRASE first or nothing is saved. A person at a terminal is asked for a "
+            "passphrase instead."
         ),
         "--no-passphrase": (
             "Use it on a throwaway machine, such as a test container, with no OS vault, where a "
@@ -88,9 +89,14 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Use it when you have saved several identities and want to confirm that one of them "
             "is really on this machine. It must be saved here, or the command fails."
         ),
+        "--keys": (
+            "Use it when someone gives you permission or trusts what you sign. A did:key names "
+            "one of your keys alone, and this line names them all. Send it as a file: vouch "
+            "whoami --keys > agent.txt. Nothing in it is secret."
+        ),
         "--mldsa-key": (
-            "Use it when someone checks what you sign and needs your post-quantum key: a did:key "
-            "names the Ed25519 key alone. Send them what it prints, for --mldsa-key DID=KEY."
+            "Use it when a program needs your ML-DSA key alone, with no DID in front. To give "
+            "your keys to a person, use --keys."
         ),
     },
     "did-document": {
@@ -155,9 +161,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
     },
     "delegate": {
-        "--to DID": (
-            "Use it to name who receives the grant: the DID of the sub-agent or the tool you are "
-            "handing a task to."
+        "--to AGENT": (
+            "Use it to name who receives the grant. Give the agent.txt the agent made with vouch "
+            "whoami --keys: the grant then names its post-quantum key, and a server that knows "
+            "your keys needs nothing else. A DID works too. For a did:key that is not saved on "
+            "this computer, each server must then pin the agent's key."
         ),
         "--action ACTION": (
             "Use it to limit what the grant allows. Give one action, such as read, or a comma-"
@@ -257,7 +265,9 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--trust DID_OR_DOMAIN": (
             "Use it when you check a delegated credential and need to say whose grants you accept"
             " as the starting point, for example your company's own DID. Repeat it for several. "
-            "Without it, the roots in your policy are used."
+            "Without it, the roots in your policy are used. For another agent's did:key, give "
+            "its keys file (agent.txt, which vouch whoami --keys > agent.txt makes where that "
+            "agent is): it names the DID and both keys, so no --mldsa-key is needed."
         ),
         "--policy FILE": (
             "Use it when the roots you trust live in a policy file other than the default one, "
@@ -269,8 +279,8 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
         "--mldsa-key DID=KEY": (
             "Use it when a did:key signer's credential carries the post-quantum proof: its DID "
-            "names the Ed25519 key alone. Repeat it for each signer in a chain. The signer prints "
-            "KEY with vouch whoami --mldsa-key."
+            "names the Ed25519 key alone. Repeat it for each signer in a chain. Give the keys "
+            "file the signer makes with vouch whoami --keys > agent.txt, or DID=KEY."
         ),
         "--json": (
             "Use it when a script reads the answer: a CI step or a gateway. You get JSON to "
@@ -346,9 +356,9 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "itself. Use it for a policy file that is somewhere else."
         ),
         "--mldsa-key DID=KEY": (
-            "Use it when your server checks did:key callers: each one's post-quantum key is "
-            "pinned in the policy, so their second proof can be checked. Pin the root and "
-            "everyone under it; the policy must trust a root first."
+            "Use it when a did:key agent holds a grant that does not name its post-quantum key, "
+            "or when the policy names the agent itself. Give the line that vouch whoami --keys "
+            "prints for it, or a .txt file with it. The policy must trust a root first."
         ),
         "--yes": (
             "Use it when the command stopped to show you that others named in the policy are "
@@ -382,10 +392,14 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Use it with watch to print the job's family once and stop, for a script or a log, "
             "instead of following it live."
         ),
-        "--vitals-did DID": (
-            "Use it with --vitals when the card does not name its vitals service. Give the "
-            "did:key that vouch vitals prints when it starts. Only answers signed by that DID "
+        "--vitals-did DID=KEY": (
+            "Use it with --vitals. Give the did:key and the ML-DSA key of the vitals service, "
+            "which vouch vitals prints together when it starts. Only answers signed with both "
             "are believed, so a program in between cannot answer for it."
+        ),
+        "--no-require-post-quantum": (
+            "Use it with --vitals when the vitals service still runs an older version, which "
+            "signs its answers with one key."
         ),
         "--card FILE": (
             "Use it with approve --vitals: the card file of the job, so the request is read and "
@@ -409,8 +423,9 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "data it works on."
         ),
         "--rx PATH": (
-            "Use it on Linux when the agent's interpreter or tools live outside the system "
-            "folders, such as a virtual environment."
+            "Use it on Linux when the agent needs a toolchain outside the system folders, such "
+            "as ~/.nvm. A Python agent needs no flag: its Python and its virtual environment "
+            "are opened for reading and running on their own."
         ),
         "--rw PATH": (
             "Use it on Linux when the agent must change files outside its workspace. Keep it "
@@ -485,10 +500,14 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "at one vitals service. The stop is signed with your key and sent there, and every "
             "server refuses the job's calls from the next one on."
         ),
-        "--vitals-did DID": (
-            "Use it with --vitals when the card does not name its vitals service. Give the "
-            "did:key that vouch vitals prints when it starts. Only answers signed by that DID "
+        "--vitals-did DID=KEY": (
+            "Use it with --vitals. Give the did:key and the ML-DSA key of the vitals service, "
+            "which vouch vitals prints together when it starts. Only answers signed with both "
             "are believed, so a program in between cannot answer for it."
+        ),
+        "--no-require-post-quantum": (
+            "Use it with --vitals when the vitals service still runs an older version, which "
+            "signs its answers with one key."
         ),
         "--undo": (
             "Use it to let an agent or a grant in again at this server. A grant you took back in "
@@ -520,9 +539,10 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Use it with --signer when the policy is for an identity other than the one "
             "'vouch whoami' prints here: one on another machine, or one of several saved here."
         ),
-        "--root DOMAIN": (
+        "--root ROOT": (
             "Use it to say whose agents may call your server. It is all most servers need: an "
-            "agent with a grant from that company may then do what its grant allows, and no more."
+            "agent with a grant from that company may then do what its grant allows, and no "
+            "more. With no domain, give the root.txt the owner made with vouch whoami --keys."
         ),
         "--action ACTION": (
             "Use it when this server should allow less than a grant might, for example only "
@@ -689,7 +709,8 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--yes, -y": (
             "Use it when nobody is at the keyboard: a CI job or a setup script. It asks no "
             "questions. The key's lock goes to the OS vault; with no vault, set "
-            "VOUCH_KEY_PASSPHRASE first or nothing is saved."
+            "VOUCH_KEY_PASSPHRASE first or nothing is saved. A person at a terminal is asked for a "
+            "passphrase instead."
         ),
         "--no-passphrase": (
             "Use it on a throwaway machine, such as a test container. The key is saved in plain "
@@ -791,7 +812,8 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--yes, -y": (
             "Use it when nobody is at the keyboard, for example a provisioning script. It asks no"
             " questions. A newly generated agent key's lock goes to the OS vault; with no vault, "
-            "set VOUCH_KEY_PASSPHRASE first or nothing is saved."
+            "set VOUCH_KEY_PASSPHRASE first or nothing is saved. A person at a terminal is asked for a "
+            "passphrase instead."
         ),
         "--no-passphrase": (
             "Use it when a newly generated agent key should be saved without a passphrase on "
@@ -1142,6 +1164,14 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
     },
     "vitals": {
+        "--require-post-quantum, --no-require-post-quantum": (
+            "A heartbeat needs both signatures by default. Use --no-require-post-quantum while "
+            "some of your agents still run an older version, which signs with one."
+        ),
+        "--post-quantum-passes, --no-post-quantum-passes": (
+            "Live passes and count answers carry both signatures by default. Use "
+            "--no-post-quantum-passes while a guard still runs an older version, which reads one."
+        ),
         "--post-quantum-logs, --no-post-quantum-logs": (
             "The job logs carry both signatures by default. Use --no-post-quantum-logs when the "
             "service's key has no ML-DSA key beside it and you can't add one."
@@ -1217,9 +1247,10 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "service for each job, and put the store id it prints in the card."
         ),
         "--mldsa-key DID=KEY": (
-            "Use it with --counter when you know a card owner's ML-DSA key: then only cards, yeses "
-            "and stops signed with that very key count here. Give the key vouch whoami --mldsa-key "
-            "prints for the owner."
+            "Use it for each did:key agent, so the second signature of its heartbeats can be "
+            "checked. Give the key vouch whoami --mldsa-key prints on the agent's machine. With "
+            "--counter, give a card owner's key too: then only cards, yeses and stops signed with "
+            "that very key count here."
         ),
         "--data-dir DATA_DIR": (
             "Use it when the default ~/.vouch/vitals is wrong for your machine, for example a "

@@ -496,6 +496,8 @@ def test_vouch_job_watch_prints_the_tree_and_the_page_link(tmp_path, monkeypatch
                     "--once",
                     "--vitals-did",
                     s.vitals.did,
+                    # The services of these tests sign with Ed25519 alone.
+                    "--no-require-post-quantum",
                 ]
             )
         out = capsys.readouterr().out
@@ -755,6 +757,7 @@ def test_a_fake_service_at_the_same_address_shows_nothing(swarm, fake):
             return replayed
         return rule(
             "job.countAnswer",
+            postQuantum=False,
             vitals=liar.vitals,
             seed=liar._seed,
             kind="family",

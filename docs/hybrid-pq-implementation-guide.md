@@ -240,19 +240,101 @@ proof points at `#key-2`.
 | Total credential size (typical) | ~700 bytes | ~3,200 bytes |
 
 A credential carrying the proof set is about 3 KB, and a delegation chain adds
-the grants it carries. **Send it in the `Vouch-Credential` header**, as for any
-credential. A guard accepts a header up to the policy's `credential.maxBytes`
-(256 KiB by default). Many HTTP servers and proxies limit one header to 8 KiB or
-16 KiB, so raise that limit on every server and proxy on the path to fit the
-largest credential you accept. The guards read the credential from the header
-only, not from a request body.
+the grants it carries.
+
+### How big a call is, and where it has to fit
+
+| The call | About |
+|---|---|
+| Under one grant that names the agent's keys | 11 KB |
+| Under two grants that name the agents' keys | 18 KB |
+| Under a job card, by the agent the card is for | 13.5 KB |
+| Under a job card, by a helper | 20.5 KB |
+| Under a job card, by a helper's helper | 27.4 KB |
+| Under a job card, with one signature by choice | 8.2 KB |
+
+**Over MCP there is nothing to do.** The credential travels in the message
+(`_meta`), so no header limit applies.
+
+**Over HTTP the credential travels in one header, `Vouch-Credential`, or in the
+JSON body.** The guard accepts up to the policy's `credential.maxBytes` (256 KiB
+by default). Many servers stop a header at 8 or 16 KB, and then the call never
+reaches the guard. Even a call with one signature under a job card is past
+nginx's 8 KB.
+
+**The easiest way is the body.** No header limit applies there. For a POST, PUT,
+PATCH or DELETE with a JSON body, put the credential in the member
+`vouchProtocol`, and sign the body as a dict:
+
+```python
+url, body = "https://api.example/charge", {"amount": 5}
+credential = agent.sign(
+    action="charge", target="shop", resource=http_resource("POST", url, body)
+)
+requests.post(url, json={**body, "vouchProtocol": {"credential": credential}})
+```
+
+A live pass goes beside it as `livePass`, and a session proof as `sessionProof`.
+Send all of them in the body or all of them in headers: a request that uses both
+places is refused. The whole body counts toward `credential.maxBytes`. The
+HTTP guard of every language reads both places.
+
+That holds where the signature covers the body, as it does unless you say
+otherwise. On a route with `resource=` or `bind_body=False` it does not, so the
+guard does not look in the body, and only the headers count. The answer says so
+(`looked_in_body` is False): use nothing from `vouchProtocol` there. Write
+`body_credential=True` to take a credential from the body there too. The guard
+then refuses a body it cannot read whole as JSON.
+
+**For a GET, or a body that is no JSON, use the header.** Then raise the limit
+on every server and proxy on the way:
+
+| Server | Limit when you change nothing | What to set |
+|---|---|---|
+| nginx | 8 KB for one header | `large_client_header_buffers 4 64k;` |
+| Apache httpd | 8190 bytes for one header | `LimitRequestFieldSize 65536` |
+| Node.js | 16 KB for all headers together | `node --max-http-header-size=65536 server.js` |
+| AWS Application Load Balancer | 16 KB for one header | It cannot be raised |
+
+Where you cannot raise the limit, make the call smaller:
+
+- Give the agent its grant straight from the root. One grant is about 11 KB,
+  which fits in 16 KB.
+- Or give the grants to the agents' DIDs alone and pin each agent's key in the
+  policy with `vouch trust --mldsa-key DID=KEY`. A call under two grants is then
+  about 14.6 KB. It fits in a 16 KB header, but not where all headers together
+  must fit in 16 KB with much else beside it.
+
+### Behind Hasura
+
+Hasura asks your webhook whether a request may run. It sends the webhook the
+client's headers, and in POST mode also the query and its variables. It passes
+on nothing else from the body: its engine drops `extensions`, and refuses a
+variable that the query does not use. So with Hasura the credential stays in the
+header.
+
+Hasura itself takes 1 MB of headers together. What is in front of it and behind
+it may take less:
+
+- **In front of Hasura** (nginx, a load balancer): raise the header limit as in
+  the table above.
+- **Behind Hasura** (your webhook): set `HASURA_GRAPHQL_AUTH_HOOK_MODE=POST`.
+  Hasura then sends the client's headers inside a JSON body, so the webhook
+  server's own header limit does not matter. The app from
+  `create_webhook_app` reads both modes. With `GET`, raise the limit of the
+  webhook's server: for gunicorn that is `--limit-request-field_size 65536`.
+- **Hasura's own limit** is `HASURA_GRAPHQL_MAX_TOTAL_HEADER_LENGTH`, in bytes.
+
+See Hasura's pages on
+[webhook mode](https://hasura.io/docs/2.0/auth/authentication/webhook/) and
+[server settings](https://hasura.io/docs/2.0/deployment/graphql-engine-flags/reference/).
 
 ## Migration path
 
 | Phase | Issuer | Verifier |
 |---|---|---|
-| Today | Ed25519 only (`eddsa-jcs-2022`), the proof set optional | Validates the `eddsa-jcs-2022` proof, or both proofs |
-| As CNSA 2.0 phases in | The proof set recommended for regulated sectors | Validates both proofs by default in regulated sectors |
+| Before 5.0.0 | Ed25519 alone (`eddsa-jcs-2022`), the proof set optional | Validates the `eddsa-jcs-2022` proof, or both proofs |
+| Today | The proof set by default | Validates both proofs by default |
 | As classical signatures reach end-of-life | The proof set, or an ML-DSA-44 proof alone | Validates the `mldsa44-jcs-2024` proof |
 
 A credential issued today under the profile remains verifiable through every

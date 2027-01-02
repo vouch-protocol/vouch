@@ -38,8 +38,6 @@ public struct AgentIdentity {
     // first): the one it was made with by ``helper(_:options:)`` or as a
     // replica, or the card it was first given. Shared by copies of this value.
     private let heldChainBox = HeldChain()
-    // True for an identity `helper` made while the job runs.
-    var isHelper = false
     var held: String? {
         get { heldChainBox.get() }
         nonmutating set { heldChainBox.set(newValue) }
@@ -151,6 +149,26 @@ public struct AgentIdentity {
         (extra["mldsaPublicKey"] as? String).flatMap { Data(base64Encoded: $0) }
     }
 
+    /// The line this agent hands to whoever gives it permission: its DID and, for a
+    /// did:key, every post-quantum key it signs with, as public text
+    /// (`did:key:z6Mk...=uZg...`). `vouch whoami --keys` prints the same line. Give
+    /// it to ``delegate(to:action:target:resource:options:)`` as `to`, and a server
+    /// that trusts the owner needs to be told nothing about this agent.
+    public func agentLine() throws -> String {
+        let answer = try AgentIdentity.rules(["fn": "agentLine", "keys": publicKeys()])
+        guard let line = answer["line"] as? String else { throw VouchError.Core(message: "the core gave no line") }
+        return line
+    }
+
+    // The keys without their secrets, as the core takes them.
+    private func publicKeys() -> [String: Any] {
+        var keys: [String: Any] = ["did": did, "ed25519PublicKey": publicKey.base64EncodedString()]
+        for name in ["mldsaPublicKey", "slhdsa128PublicKey"] {
+            if let value = extra[name] { keys[name] = value }
+        }
+        return keys
+    }
+
     // Signs with the Ed25519 key alone and no grant: how load checks that the
     // keys belong together.
     private func signPlain(
@@ -239,11 +257,11 @@ public struct AgentIdentity {
             keys[issuerDid] = AgentIdentity.jwkText(key)
         }
         // The ML-DSA keys, as Multikeys: this identity's own, and those pinned.
+        // A key pinned for this identity's own DID counts too: its own key,
+        // when it holds one, comes first.
         var mldsaKeys: [String: String] = [:]
+        for (issuerDid, key) in trustedMldsa { mldsaKeys[issuerDid] = key.multikey }
         if let own = mldsaPublicKey { mldsaKeys[did] = try Multikey.encodeMldsaPublic(own) }
-        for (issuerDid, key) in trustedMldsa where issuerDid != did {
-            mldsaKeys[issuerDid] = key.multikey
-        }
         var checkStatus = false
         var lists: [String] = []
         if let given = status.statusLists {
@@ -262,6 +280,8 @@ public struct AgentIdentity {
             "mldsaKeys": mldsaKeys,
             "requirePostQuantum": requirePostQuantum,
             "requireTrustedIssuer": true,
+            // No policy names anybody beside the trusted keys above.
+            "callersByName": [String](),
             "checkStatus": checkStatus,
         ] as [String: Any])
         do {
@@ -315,6 +335,17 @@ public struct AgentIdentity {
     /// read is wanted here, so the digest itself is dropped.
     static func isOneJsonObject(_ text: String) -> Bool {
         !text.contains("\0") && (try? Vouch.grantDigest(text)) != nil
+    }
+
+    /// Caller text that goes into a request as one member: exactly one JSON
+    /// object, read strictly (no key named twice, nothing after it, no zero
+    /// byte), or an error naming the member.
+    static func objectPart(_ text: String, _ name: String) throws -> String {
+        let first = text.unicodeScalars.first { !" \t\r\n".unicodeScalars.contains($0) }
+        guard !text.unicodeScalars.contains("\u{0}"), first == "{",
+              (try? VouchCore.checkJsonNoDuplicates(text: text)) != nil
+        else { throw VouchError.Core(message: "\(name) must be a JSON object") }
+        return text
     }
 
     /// True when a status list can go into a verify request: it is one JSON
@@ -466,6 +497,36 @@ public struct AgentIdentity {
         return (secret, publicKey)
     }
 
+    /// This identity's ML-DSA public key as a "u" Multikey, for the second
+    /// signature of a live message. Refused when it holds none, saying how to
+    /// add one or how to sign with one signature (`optOut`). It never signs
+    /// with one on its own.
+    func liveMldsaKey(_ what: String, _ optOut: String) throws -> String {
+        if ownMldsa() != nil, let key = mldsaPublicKey { return try Multikey.encodeMldsaPublic(key) }
+        if backend != nil {
+            throw VouchError.Core(message: "\(what) has two signatures, and the key of \(did) is held elsewhere, "
+                + "so this identity signs with the Ed25519 key alone: \(optOut)")
+        }
+        throw VouchError.Core(message: "\(what) has two signatures, and \(did) holds no ML-DSA key. Add one with "
+            + "`vouch init --did \(did) --add-post-quantum-key`, then open it again with AgentIdentity.load, or "
+            + "\(optOut) to sign with the Ed25519 key alone")
+    }
+
+    /// An agent's line (``agentLine()``) as its DID and ML-DSA Multikey.
+    static func readAgentLine(_ line: String) throws -> (did: String, mldsa: String) {
+        let read = try JsonReader.read(
+            grantChainRules(
+                requestJson: Json.object([
+                    Json.Member("fn", .string("readAgentLine")), Json.Member("text", .string(line)),
+                ]).text))
+        if let error = read["error"]?.string { throw VouchError.Core(message: error) }
+        guard let did = read["ok"]?["did"]?.string, let mldsa = read["ok"]?["delegateeKeys"]?["mldsa"]?.string else {
+            throw VouchError.Core(
+                message: "\(line) names no ML-DSA key: give the agent's line (vouch whoami --keys), or its key")
+        }
+        return (did, mldsa)
+    }
+
     /// Save this identity in the keystore (~/.vouch/keys) or in `keyDir`, locked
     /// with `passphrase`. With none a random lock is made and kept in the OS
     /// vault (the macOS Keychain, Windows DPAPI, systemd-creds or the Secret
@@ -556,10 +617,14 @@ public struct AgentIdentity {
             parentCredential: options.parentCredential, postQuantum: options.postQuantum)
     }
 
-    /// Give another agent (`to`, its DID) a permission: this action, at this
-    /// service, on this and what is under it. Returns the grant, or under
-    /// VOUCH_GRANT or the chain this identity was made with the whole chain,
-    /// ready to hand on.
+    /// Give another agent a permission: this action, at this service, on this and
+    /// what is under it. Returns the grant, or under VOUCH_GRANT or the chain this
+    /// identity was made with the whole chain, ready to hand on.
+    ///
+    /// `to` is the agent's line (``agentLine()``). The grant then names its
+    /// post-quantum key, and a server that trusts you takes the agent's calls with
+    /// nothing more to set up. A DID alone works too: a server must then have the
+    /// agent's ML-DSA key in its policy.
     public func delegate(
         to: String, action: String, target: String, resource: String,
         options: DelegateOptions = DelegateOptions()
@@ -881,8 +946,8 @@ public struct AgentIdentity {
     /// publishes for it, then send it. `arguments` is a JSON object. Returns the
     /// result of tools/call; a refusal by the server comes back the same way.
     /// A call that is not sent throws ``CallNotSent``. The call carries the
-    /// Ed25519 proof and the post-quantum proof. Under a job card it carries the
-    /// Ed25519 proof alone, as `signCall` signs it. A grant given comes first,
+    /// Ed25519 proof and the post-quantum proof, under a job card too, as
+    /// `signCall` signs it, for a lead and a helper alike. A grant given comes first,
     /// then the one this identity holds, then the one VOUCH_GRANT names.
     public func call(_ session: McpSession, _ tool: String, arguments: String = "{}",
                      target: String? = nil, parentCredential: String? = nil) throws -> String {
@@ -924,15 +989,17 @@ public struct AgentIdentity {
         _ credentialJson: String, _ options: AgentVerifyOptions, _ pinned: [String: Data],
         _ pinnedMldsa: [String: (key: Data, multikey: String)]
     ) throws -> VerifyOutcome {
-        var own: [String: Any] = ["did": did, "ed25519PublicKey": publicKey.base64EncodedString()]
-        for name in ["mldsaPublicKey", "slhdsa128PublicKey"] {
-            if let value = extra[name] { own[name] = value }
-        }
         var trusted: [String: Any] = [:]
         for (issuerDid, key) in pinned where issuerDid != did {
             var entry = ["ed25519": key.base64EncodedString()]
             if let ml = pinnedMldsa[issuerDid] { entry["mldsa"] = ml.key.base64EncodedString() }
             trusted[issuerDid] = entry
+        }
+        // The core takes this identity's own DID in `own` only, so an ML-DSA
+        // key pinned for it goes there, when it holds none of its own.
+        var own = publicKeys()
+        if own["mldsaPublicKey"] == nil, let ml = pinnedMldsa[did] {
+            own["mldsaPublicKey"] = ml.key.base64EncodedString()
         }
         var request: [String: Any] = [
             "fn": "verifyStep", "credential": credentialJson, "now": AgentIdentity.iso(Date()), "own": own,

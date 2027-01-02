@@ -40,10 +40,11 @@ namespace vouch {
 namespace guard_detail {
 struct GuardAccess {
   using LastCheck = Guard::LastCheck;
+  using TakeLast = Guard::TakeLast;
 
   static Decision check(const Guard& guard, const std::string& credential, const Call& call,
-                        const LastCheck& last) {
-    return guard.checked(credential, call, nullptr, &last);
+                        const LastCheck& last, const TakeLast* take = nullptr) {
+    return guard.checked(credential, call, nullptr, &last, take);
   }
   static Decision refuse(const Guard& guard, const Call& call, const Decision& refusal) {
     return guard.refuse_call(call, refusal);
@@ -425,8 +426,9 @@ class TaskGrantGuard {
   }
 
   // Decide one call. `arguments_json` is the tool's arguments alone. Run the
-  // tool with the arguments of the decision. A call refused here is not marked
-  // used and uses none of the grant's calls.
+  // tool with the arguments of the decision. A call refused here uses none of
+  // the grant's calls, and one refused before the guard marks its credential
+  // used can be sent again.
   Decision check(const std::string& credential, const std::string& tool,
                  const std::string& arguments_json) const {
     using namespace governor_detail;
@@ -443,12 +445,36 @@ class TaskGrantGuard {
     } catch (const std::exception&) {
       return guard_detail::GuardAccess::refuse(guard_, Call(tool, ""), guard_detail::GuardAccess::denied(REASON_MISMATCH));
     }
+    // The grant's rule is asked in the guard's last check, and one of its calls
+    // is taken in the guard's take, after the credential is marked used and
+    // checked again: a call refused at any step takes no call.
+    std::optional<Json> counting;
+    bool taken = false;
     const guard_detail::GuardAccess::LastCheck last = [&](const Decision& first) -> std::optional<Decision> {
-      std::optional<Decision> refusal = refused(credential, tool, arguments_json);
+      std::optional<Decision> refusal = refused(credential, tool, arguments_json, counting);
       if (refusal) return guard_detail::GuardAccess::named(std::move(*refusal), first);
       return std::nullopt;
     };
-    Decision decision = guard_detail::GuardAccess::check(guard_, credential, Call(tool, resource), last);
+    const guard_detail::GuardAccess::TakeLast take = [&]() -> std::optional<Decision> {
+      if (!counting) return unavailable(kNoAnswer);
+      std::optional<Decision> refusal;
+      try {
+        refusal = count(*counting);
+      } catch (const std::exception&) {
+        refusal = guard_detail::GuardAccess::denied(REASON_DID_NOT_VERIFY, DETAIL_FAILED);
+      }
+      taken = !refusal;
+      return refusal;
+    };
+    // A task grant counts for who signed it, so the guard checks the governor
+    // with a key it knows, wherever in the chain it stands.
+    Call call(tool, resource);
+    call.callers_by_name = {governor_did_};
+    Decision decision = guard_detail::GuardAccess::check(guard_, credential, call, last, &take);
+    if (decision.allowed() && !taken) {
+      // Never a yes that did not take one of the grant's calls.
+      return guard_detail::GuardAccess::named(unavailable(kNoAnswer), decision);
+    }
     if (decision.allowed()) guard_detail::GuardAccess::set_tool(decision, tool, arguments_json);
     return decision;
   }
@@ -469,10 +495,11 @@ class TaskGrantGuard {
     return guard_detail::GuardAccess::denied(REASON_DID_NOT_VERIFY, "replay store unavailable", note);
   }
 
-  // What the task grant says of a call the guard would allow. Nothing when it
-  // may run, and then it is counted.
+  // What the task grant says of a call the guard would allow: a refusal, or
+  // nothing when it may run, and then `counting` holds the core's counting
+  // step. The step is counted later, in the guard's take.
   std::optional<Decision> refused(const std::string& credential, const std::string& tool,
-                                  const std::string& arguments_json) const {
+                                  const std::string& arguments_json, std::optional<Json>& counting) const {
     using namespace governor_detail;
     try {
       Json request = object();
@@ -505,7 +532,8 @@ class TaskGrantGuard {
       const std::string next = limits_detail::member_text(step, "next");
       if (next == "done") return answered(limits_detail::at(step, "answer"));
       if (next != "mark") return unavailable(kNoAnswer);
-      return count(step);
+      counting = std::move(step);
+      return std::nullopt;
     } catch (const std::exception&) {
       return guard_detail::GuardAccess::denied(REASON_DID_NOT_VERIFY, DETAIL_FAILED);
     }

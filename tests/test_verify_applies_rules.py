@@ -472,10 +472,12 @@ def test_a_tier_that_does_not_say_is_one_only_a_guard_can_check():
     del document["heartbeat"]
     rules = Policy.from_dict(document).rules
     intent = {"action": "pay", "target": "bank", "resource": "accounts/1"}
-    refused = vouch.verifier._rules_refusal(rules, FreshnessPolicy(), intent, s.did, "bank")
+    refused = vouch.verifier._rules_refusal(
+        rules, FreshnessPolicy(), intent, s.did, "bank", chain=()
+    )
     assert refused == vouch.verifier.REASON_POLICY_GUARD_TIER
     resolved = FreshnessPolicy().resolved(False)
-    assert vouch.verifier._rules_refusal(rules, resolved, intent, s.did, "bank") is None
+    assert vouch.verifier._rules_refusal(rules, resolved, intent, s.did, "bank", chain=()) is None
 
 
 def test_a_tier_with_nothing_only_a_guard_sees_is_checked_here():

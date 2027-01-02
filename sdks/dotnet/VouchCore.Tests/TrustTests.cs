@@ -125,17 +125,20 @@ public class TrustTests
         foreach (JsonNode? c in v["cases"]!.AsArray())
         {
             string key = Text(c!["key"]);
-            var got = LivePass.Verify(c["livePass"]!.ToJsonString(), key.Length == 0 ? null : key, At(c["now"]));
+            // The vectors carry the Ed25519 signature alone.
+            var got = LivePass.Verify(c["livePass"]!.ToJsonString(), key.Length == 0 ? null : key, At(c["now"]), requirePostQuantum: false);
             Assert.Equal(c["ok"]!.GetValue<bool>(), got.Ok);
             Assert.Equal(Text(c["reason"]), got.Reason);
         }
         JsonNode q = v["quorum"]!;
         List<string> dids = q["vitals"]!.AsArray().Select(Text).ToList();
         string livePass = q["livePass"]!.ToJsonString();
-        var short1 = LivePass.VerifyQuorum(livePass, dids, 2, At(q["now"]));
+        var short1 = LivePass.VerifyQuorum(livePass, dids, 2, At(q["now"]), requirePostQuantum: false);
         Assert.False(short1.Ok);
         Assert.Equal(Text(q["reason"]), short1.Reason);
-        Assert.True(LivePass.VerifyQuorum(livePass, dids, 1, At(q["now"])).Ok);
+        Assert.True(LivePass.VerifyQuorum(livePass, dids, 1, At(q["now"]), requirePostQuantum: false).Ok);
+        // By default both signatures are needed.
+        Assert.False(LivePass.VerifyQuorum(livePass, dids, 1, At(q["now"])).Ok);
         Same("threshold must be a whole number from 1 to 2", () => LivePass.VerifyQuorum(livePass, dids, 3));
         Assert.Equal("live_pass_malformed:not plain JSON", LivePass.Verify("{", dids[0]).Reason);
 
@@ -166,6 +169,45 @@ public class TrustTests
 
     private static int Proofs(string credential)
         => JsonNode.Parse(credential)!["proof"] is JsonArray set ? set.Count : 1;
+
+    // The shared identity-chain pinned-keys vector: a pinned key finds a DID's
+    // key and never makes that DID a starting point for the action's grants.
+    [Fact]
+    public void APinnedKeyFindsAKeyAndNeverStartsAChain()
+    {
+        JsonNode v = Load("identity-chain-pins-vector.json");
+        var pins = v["pinnedKeysBase64"]!.AsObject().ToDictionary(e => e.Key, e => Text(e.Value));
+        var cases = v["cases"]!.AsArray();
+        Assert.Equal(5, cases.Count);
+        foreach (JsonNode? c in cases)
+        {
+            string root = Text(c!["trustedRoot"]);
+            string recognized = c["recognized"]!.ToJsonString();
+            string identity = c["identity"]!.ToJsonString();
+            var options = new RootOfTrust.ChainOptions
+            {
+                ActionCredential = c["action"]!.ToJsonString(),
+                PinnedKeys = pins,
+                RequirePostQuantum = false,
+                Replay = false,
+            };
+            var got = RootOfTrust.VerifyIdentityChain(identity, recognized, root, options);
+            Assert.True(c["expected"]!["ok"]!.GetValue<bool>() == got.Ok, Text(c["name"]) + ": " + got.Reason);
+            Assert.Equal(c["expected"]!["reason"]?.GetValue<string>(), got.Reason);
+            if (Text(c["name"]) == "did_web_agent_pinned_key_no_chain_passes")
+            {
+                var unpinned = pins.Where(e => e.Key != "did:web:agent.example").ToDictionary(e => e.Key, e => e.Value);
+                Assert.False(RootOfTrust.VerifyIdentityChain(identity, recognized, root, options with { PinnedKeys = unpinned }).Ok);
+                var wrong = new Dictionary<string, string>(pins) { ["did:web:agent.example"] = pins["did:web:pinned.example"] };
+                Assert.False(RootOfTrust.VerifyIdentityChain(identity, recognized, root, options with { PinnedKeys = wrong }).Ok);
+            }
+            if (Text(c["name"]) == "pinned_did_web_root_named_as_trusted_root_passes")
+            {
+                var unpinned = pins.Where(e => e.Key != "did:web:root.example").ToDictionary(e => e.Key, e => e.Value);
+                Assert.False(RootOfTrust.VerifyIdentityChain(identity, recognized, root, options with { PinnedKeys = unpinned }).Ok);
+            }
+        }
+    }
 
     [Fact]
     public void TheRootOfTrustChainHoldsAndAnActionIsUsedOnce()

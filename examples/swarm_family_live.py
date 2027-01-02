@@ -67,6 +67,7 @@ class Demo:
         self.lead = AgentIdentity(persist=False)
         vitals = AgentIdentity(persist=False)
         self.vitals_did = vitals.did
+        self.vitals_key = vitals.signer.public_key_mldsa_multikey()
         self.store = MemoryJobStore()
         signer = self.owner.signer
         # The owner's keys, pinned at the vitals service as in a policy's trust.keys.
@@ -87,7 +88,7 @@ class Demo:
         # A demo is short: a helper with no call for 8 seconds shows as quiet.
         counter.family.quiet_after = 8.0
         self.card = issue_card(
-            self.owner, self.lead.did, BODY, store_id=self.store.store_id, target=TARGET
+            self.owner, self.lead, BODY, store_id=self.store.store_id, target=TARGET
         )
         self.card_id = self.card["credentialSubject"]["intent"]["resource"].split(":", 1)[1]
         self.port = port
@@ -111,20 +112,30 @@ class Demo:
         while not self.server.started:
             time.sleep(0.05)
         url = f"http://127.0.0.1:{self.port}"
-        # The default policy, with the owner pinned with both keys. Its card
-        # and stop carry both proofs; the agents' own calls and grants under
-        # that card carry Ed25519 alone, and the guard takes them so.
+        # The default policy, with the owner pinned with both keys. The card,
+        # the grants and the calls carry both signatures, and no agent needs a
+        # pin: the card and the grants name each agent's keys.
         rules = Rules(target=TARGET, roots=[self.owner.did]).trust_key(self.owner)
         for action in ("read_file", "run_tests", "crm_lookup", "send_email", "deploy", "payroll"):
             rules = rules.allow(action, resource="job:*/*")
         for _ in range(3):  # three servers, one count
-            store = VitalsJobStore(url, vitals=self.vitals_did, store_id=self.store.store_id)
+            store = VitalsJobStore(
+                url,
+                vitals=self.vitals_did,
+                store_id=self.store.store_id,
+                mldsa_key=self.vitals_key,
+            )
             self.guards.append(
                 Guard(rules, job_store=store, replay_store=MemoryReplayStore(), audit=False)
             )
         from vouch.job.family import family_code_as, view_link
 
-        owner_store = VitalsJobStore(url, vitals=self.vitals_did, store_id=self.store.store_id)
+        owner_store = VitalsJobStore(
+            url,
+            vitals=self.vitals_did,
+            store_id=self.store.store_id,
+            mldsa_key=self.vitals_key,
+        )
         return view_link(owner_store, family_code_as(owner_store, self.owner, self.card))
 
     def pause(self, seconds: float) -> None:
@@ -142,7 +153,6 @@ class Demo:
             target=TARGET,
             resource=resource,
             parent_credential=chain,
-            post_quantum=False,
         )
         guard = self.rng.choice(self.guards)
         return guard.check(credential, Call(action=action, resource=resource, arguments=arguments))
@@ -153,10 +163,9 @@ class Demo:
         name, who, chain, _ = self.agents[maker]
         helper = AgentIdentity(persist=False)
         grant = who.delegate(
-            to=helper.did,
+            to=helper,
             action=list(HELPER_ACTIONS),
             parent_credential=chain,
-            post_quantum=False,
         )
         self.agents.append(("helper", helper, grant_chain(chain, grant), list(HELPER_ACTIONS)))
         n = len(self.agents) - 1
@@ -172,7 +181,6 @@ class Demo:
             who._signer,
             action=list(HELPER_ACTIONS),
             parent_credential=chain,
-            post_quantum=False,
         )
         # Under a grant, what comes back is already the replica's whole chain.
         self.agents.append(("replica", copy, grant, list(HELPER_ACTIONS)))
@@ -239,7 +247,10 @@ class Demo:
         from vouch.job.vitals import VitalsJobStore
 
         store = VitalsJobStore(
-            f"http://127.0.0.1:{self.port}", vitals=self.vitals_did, store_id=self.store.store_id
+            f"http://127.0.0.1:{self.port}",
+            vitals=self.vitals_did,
+            store_id=self.store.store_id,
+            mldsa_key=self.vitals_key,
         )
         store.stop(sign_stop(self.owner, self.card), self.card)
         d = self.call(0, "run_tests", {})

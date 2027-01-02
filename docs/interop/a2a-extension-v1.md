@@ -166,7 +166,7 @@ An interface that speaks gRPC may give a host and a port instead, such as `agent
 An address may also stand in a member that A2A does not define, such as a `mirrors` list. The rules for all these addresses depend on who signed:
 
 - **The receiver's policy lists the signer** in `trust.issuers`, `trust.keys` or `trust.roots`. The signer speaks for every address in the card. An address in a member A2A does not define is accepted as it is, even when it is not `https`.
-- **The credential is signed under a grant from one of `trust.roots`.** Each address must be in the `target` of every grant, or belong to the signer's own `did:web` host. The receiver needs both keys of the owner, and both keys of the agent. A `did:web` agent lists both in its DID document. A `did:key` shows only the Ed25519 one, so the receiver pins that agent's keys in `trust.keys`: `{"ed25519": "z6Mk...", "mldsa": "u..."}`. A signer that is pinned there speaks for every address in the card, as in the first rule.
+- **The credential is signed under a grant from one of `trust.roots`.** Each address must be in the `target` of every grant, or belong to the signer's own `did:web` host. The receiver needs both keys of the owner, and both keys of the agent. A `did:web` agent lists both in its DID document. A `did:key` shows only the Ed25519 one, so the grant names the other. The owner gives the grant to the agent's own line: `owner.delegate(to=agent.agent_line, ...)`. The receiver then needs to know nothing about the agent. Under a grant to the DID alone, the receiver pins that agent's keys in `trust.keys`: `{"ed25519": "z6Mk...", "mldsa": "u..."}`. A signer that is pinned there speaks for every address in the card, as in the first rule.
 - **Anyone else,** when the receiver's policy lets in signers it does not list. Each address must be `https`, and on the host that the signer's `did:web` names. A `did:web` with no path speaks for every path on its host. A `did:web` with a path speaks only for addresses under that path, and an address there may not have `..` or `//` in its path. A `%` may only stand for a letter, a digit, `-`, `.`, `_` or `~`, so `%7E` counts as `~` (RFC 3986). Any other one, such as `%2F`, is refused.
 
 These may point anywhere, because nobody calls the agent there: the provider's website, the documentation, the icon, the login service, `signatures`, and the `uri` and `params` of an extension. This holds only for a member with the exact name A2A gives it, in the place A2A puts it. An address in `provider.url` may point anywhere. One in `Provider.url` or `provider.endpoint` counts as an address in a member A2A does not define.
@@ -220,7 +220,10 @@ The signed call goes in `Message.metadata`, under the extension's URI. It has th
             "resource": "job:<card id>/sha256:<64 lowercase hex characters>"
           }
         },
-        "proof": "<one signature or a list of them, as your SDK makes them>"
+        "proof": [
+          { "type": "DataIntegrityProof", "cryptosuite": "eddsa-jcs-2022" },
+          { "type": "DataIntegrityProof", "cryptosuite": "mldsa44-jcs-2024" }
+        ]
       }
     }
   }
@@ -231,7 +234,7 @@ The credential above is shortened too: it leaves out the chain of grants, among 
 
 An A2A 0.3 message has other field names around it (`"kind": "message"`, `"role": "user"`). The signed call is in the same place.
 
-**Signatures.** The owner's job card carries both signatures by default, Ed25519 and ML-DSA. A helper's call, and the grant it works under, carry the ones your SDK makes by default. So `proof` may be one object or a list, and a receiver MUST take both forms. The receiver's policy says which signatures it asks for.
+**Signatures.** The owner's job card, a helper's call and the grant it works under all carry both signatures by default, Ed25519 and ML-DSA. The card and each grant name the agent's two keys, so a receiver that knows the owner's keys can check both signatures of every helper. A signer can still choose one signature, so `proof` may be one object or a list, and a receiver MUST take both forms. The receiver's policy says which signatures it asks for.
 
 ### 4.1 What the receiver checks
 
@@ -328,7 +331,7 @@ lead = AgentIdentity(persist=False)
 store = MemoryJobStore()
 job_card = owner.job_card(
     "Look up two customers",
-    to=lead.did,
+    to=lead,
     tools=[{"name": "look_up_customer", "arguments": ["customer_id"]}],
     limits="limited:\n  - look_up_customer: { max: 2 }\n",
     target=AGENT_URL,

@@ -62,7 +62,7 @@ from typing import (
     Union,
 )
 
-from vouch import _person, _wrapped
+from vouch import _autogen_save, _person, _wrapped
 from vouch._operator_grant import (
     OperatorGrantError,
     Under,
@@ -90,6 +90,9 @@ from vouch.signer import ParentCredential, Signer
 if TYPE_CHECKING:
     from vouch.guard import Decision, Guard
 from vouch._renamed import renamed
+
+if TYPE_CHECKING:
+    from vouch.agent import AgentIdentity
 
 logger = logging.getLogger(__name__)
 
@@ -736,6 +739,7 @@ def run_signed(
     Raises:
       SigningRefusedError: the call must not run.
     """
+    _autogen_save.guard()  # see vouch._autogen_save
     try:
         check, tool = prepare()
         if check is not None:
@@ -757,6 +761,7 @@ async def arun_signed(
     named: Optional[Callable[[], Mapping[str, Any]]] = None,
 ) -> Any:
     """:func:`run_signed` for a tool that is awaited."""
+    _autogen_save.guard()  # see vouch._autogen_save
     try:
         check, tool = prepare()
         if check is not None:
@@ -923,7 +928,7 @@ def _saved_post_quantum_provider(
 def attach_saved_post_quantum_key(signer: Signer, did: str) -> None:
     """Let a signer made from VOUCH_KEY use its identity's saved post-quantum key.
 
-    VOUCH_KEY holds the Ed25519 key only. When the keystore holds the same
+    A bare key in VOUCH_KEY is the Ed25519 key alone. When the keystore holds the same
     identity (the same public key), unlocked, its saved ML-DSA key is used,
     so post-quantum proofs carry the same key on every run. Otherwise nothing
     changes.
@@ -1227,10 +1232,7 @@ def sign_intent(
     The credential carries two proofs by default, Ed25519 and ML-DSA (and
     SLH-DSA too when the signer holds that key). ``post_quantum=False`` signs
     with the Ed25519 key alone, for a key held elsewhere or a verifier that
-    accepts that. For a helper (:meth:`vouch.AgentIdentity.helper`) under its
-    job card the default is the Ed25519 proof alone, as with
-    :meth:`vouch.AgentIdentity.sign_call`; ``post_quantum=True`` adds the
-    others.
+    accepts that.
 
     With ``publish`` on, the current credential is cleared first, so when
     signing fails (no identity, or a call outside the grant) no earlier
@@ -1266,7 +1268,7 @@ def sign_intent(
         extra=extra,
         publish=publish,
         valid_seconds=valid_seconds,
-        **proofs_for(_wrapped.post_quantum_setting(post_quantum), under.parent, signer),
+        **proofs_for(_wrapped.post_quantum_setting(post_quantum)),
     )
 
 
@@ -1341,21 +1343,11 @@ def card_resource(
     return _job_call(card_id, parent, action, target, arguments)
 
 
-def proofs_for(
-    post_quantum: Optional[bool],
-    parent: Optional[ParentCredential],
-    signer: Any,
-) -> Dict[str, bool]:
-    """The ``post_quantum`` option a wrapper signs one call with, for the
-    ``signer`` it was given. What was chosen counts. Else a call by a helper
-    (:meth:`vouch.AgentIdentity.helper`) under its job card carries the Ed25519
-    proof alone, as :meth:`vouch.AgentIdentity.sign_call` signs it. Any other
-    call, a lead's under its card included, is signed as :func:`sign_intent`
-    signs by default, with both proofs."""
-    if post_quantum is not None:
-        return {"post_quantum": post_quantum}
-    helper = getattr(signer, "_is_helper", False) is True and _job_card_id(parent) is not None
-    return {"post_quantum": False} if helper else {}
+def proofs_for(post_quantum: Optional[bool]) -> Dict[str, bool]:
+    """The ``post_quantum`` option a wrapper signs one call with. What was
+    chosen counts. Else the call is signed as :func:`sign_intent` signs by
+    default, with both proofs."""
+    return {} if post_quantum is None else {"post_quantum": post_quantum}
 
 
 def _job_call(
@@ -1439,7 +1431,7 @@ def delegate(
     action: str,
     target: str,
     resource: str,
-    to: Optional[str] = None,
+    to: Union[None, str, "AgentIdentity"] = None,
     signer: Optional[Signer] = None,
     valid_seconds: Optional[int] = None,
     reputation_score: Optional[int] = None,
@@ -1460,7 +1452,7 @@ def delegate(
 
         grant = vouch.delegate(action="charge", target="api.bank",
                                resource="https://api.bank/invoices",
-                               to=agent.get_did(), signer=principal)
+                               to=agent.agent_line, signer=principal)
         agent_tools = sign_tools([charge_invoice], parent_credential=grant,
                               action="charge",
                               resource="https://api.bank/invoices/{invoice_id}")
@@ -1469,8 +1461,12 @@ def delegate(
     ``invoice_id`` argument). A call outside the grant is refused with
     :class:`SigningRefusedError` and does not run.
 
-    ``to`` is the delegatee's DID, and an agent can only chain under a grant
-    that names it. The grant records it as ``intent.delegatee``; the agent's
+    ``to`` is the agent the grant is for: its line
+    (:attr:`~vouch.agent.AgentIdentity.agent_line`, what ``vouch whoami
+    --keys`` prints there), the agent itself when it is in this program, or
+    its DID. With the line, the grant names the agent's post-quantum key, and
+    a server that trusts the principal needs no pin for the agent. An agent
+    can only chain under a grant that names it. The grant records it as ``intent.delegatee``; the agent's
     signer refuses a grant that names no delegatee or someone else, and a
     verifier refuses a chain whose link does not match it. A grant issued
     without ``to`` is a plain credential that nobody can delegate under.
@@ -1513,7 +1509,7 @@ def delegate(
       boss = AgentIdentity(persist=False)
       helper = AgentIdentity(persist=False)
       grant = delegate(action="read", target="reports-api", resource="reports",
-                       to=helper.did, signer=boss.signer, valid_seconds=3600)
+                       to=helper, signer=boss.signer, valid_seconds=3600)
       print(grant["credentialSubject"]["intent"]["delegatee"] == helper.did)  # True
       ```
     """
@@ -1534,7 +1530,9 @@ def delegate(
 
     intent: Dict[str, Any] = {"action": action, "target": target, "resource": resource}
     if to:
-        intent["delegatee"] = to
+        from vouch.delegation.grants import delegatee_members
+
+        intent.update(delegatee_members(to))
     if grant_policy is not None:
         intent["policy"] = grant_policy
     chosen = _wrapped.post_quantum_setting(post_quantum)
@@ -2188,9 +2186,7 @@ def signed(
 
     Each credential made here carries two proofs, Ed25519 and ML-DSA.
     ``post_quantum=False`` signs with the Ed25519 key alone, for a verifier
-    that takes it. A helper's calls under its job card carry the Ed25519 proof
-    alone, as with :meth:`vouch.AgentIdentity.sign_call`; ``post_quantum=True``
-    signs them with both, for a helper whose ML-DSA key the guard pins.
+    that takes it.
 
     ``guard`` (a :class:`vouch.Guard`) checks each call under a job card right
     here, after it is signed and given to ``on_signed`` and before the
@@ -2466,7 +2462,7 @@ def sign_function(
                     parent_credential=parent,
                     valid_seconds=valid_seconds,
                     extra=None if spend is None else {"amount": spend},
-                    **proofs_for(settings.get("post_quantum"), parent, signer),
+                    **proofs_for(settings.get("post_quantum")),
                 )
         except Exception as e:
             hint = "" if resource is not None else _resource_hint(parent, arguments)
@@ -2537,6 +2533,9 @@ def mark_signed(
     wrapper.__vouch_signed__ = True
     if original is not None:
         wrapper.__wrapped__ = original
+    # AutoGen would save a tool made from it as source code, and load it back
+    # unsigned: it refuses to save one.
+    _autogen_save.guard()
 
 
 def has_options(*values: Any, **named: Any) -> bool:
@@ -2808,9 +2807,7 @@ def sign_tools(
 
     Each credential carries two proofs, Ed25519 and ML-DSA (and SLH-DSA too
     when the signer holds that key). Pass ``post_quantum=False`` to sign
-    with the Ed25519 key alone, for a key held elsewhere. A helper's calls under
-    its job card carry the Ed25519 proof alone unless you pass
-    ``post_quantum=True``.
+    with the Ed25519 key alone, for a key held elsewhere.
 
     Pass ``on_signed=`` (a plain function of one argument) to receive each
     credential, for example ``on_signed=seen.append``. It reaches you even

@@ -43,8 +43,6 @@ type AgentIdentity struct {
 	// chainMu guards it, as one identity may sign from many goroutines.
 	chainMu sync.Mutex
 	chain   []map[string]any
-	// isHelper is true for an identity Helper made while the job runs.
-	isHelper bool
 }
 
 // heldOwn is the chain this identity holds, or nil.
@@ -363,7 +361,11 @@ func (a *AgentIdentity) Sign(opts SignOptions) (map[string]any, error) {
 type DelegateOptions struct {
 	// Action, Target and Resource are what the other agent may do.
 	Action, Target, Resource string
-	// To is the DID of the agent the grant is for.
+	// To is the agent the grant is for: its line (AgentIdentity.AgentLine,
+	// what `vouch whoami --keys` prints there). The grant then names its
+	// post-quantum key, and a server that trusts this owner takes the agent's
+	// calls with nothing more to set up. A DID alone works too: a server must
+	// then have the agent's ML-DSA key in its policy.
 	To string
 	// MaxSpend caps what each action under the grant may spend. The other
 	// agent then states what each action spends.
@@ -384,10 +386,12 @@ type DelegateOptions struct {
 
 // Delegate gives another agent a permission, or part of the one this agent
 // holds. What comes back is the whole grant chain, root first: hand it to the
-// other agent, which signs with it as SignOptions.ParentChain.
+// other agent, which signs with it as SignOptions.ParentChain. Give the other
+// agent's line as To, and the grant names its post-quantum key: a company pins
+// its own keys at a server, and no agent's.
 func (a *AgentIdentity) Delegate(opts DelegateOptions) ([]map[string]any, error) {
 	if opts.To == "" {
-		return nil, errors.New("a grant needs To, the DID of the agent it is for")
+		return nil, errors.New("a grant needs To, the line or the DID of the agent it is for")
 	}
 	if problem, err := grantResourceProblem(opts.Resource); err != nil {
 		return nil, err
@@ -397,7 +401,10 @@ func (a *AgentIdentity) Delegate(opts DelegateOptions) ([]map[string]any, error)
 	if opts.ParentChain == nil {
 		opts.ParentChain = a.heldOwn()
 	}
-	intent := map[string]any{"action": opts.Action, "target": opts.Target, "resource": opts.Resource, "delegatee": opts.To}
+	intent := map[string]any{"action": opts.Action, "target": opts.Target, "resource": opts.Resource}
+	if err := NameDelegatee(intent, opts.To); err != nil {
+		return nil, err
+	}
 	if opts.MaxSpend != nil {
 		if most := *opts.MaxSpend; math.IsNaN(most) || most < 0 || most > guardMaxSafeAmount {
 			return nil, fmt.Errorf("MaxSpend must be a number from 0 to %d", int64(guardMaxSafeAmount))

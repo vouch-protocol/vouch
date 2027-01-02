@@ -119,7 +119,10 @@ class Job:
         rules = Rules(target=TARGET, roots=roots or [self.owner.did])
         for action in ACTIONS:
             rules = rules.allow(action, resource="job:*/*")
-        options = {"vitals": self.vitals.did, "store_id": self.store.store_id, **store}
+        # A busy machine may take longer over one answer than the 2 seconds a
+        # guard waits by default. A test of that wait gives its own.
+        options = {"vitals": self.vitals.did, "store_id": self.store.store_id, "timeout": 20.0}
+        options.update(store)
         # Each guard is a server of its own, with a replay store of its own.
         return Guard(
             rules,
@@ -276,13 +279,22 @@ def test_a_copied_answer_is_no_answer_for_another_request():
     other = rule("job.countRequest", credential=credential, arguments={"customer_id": "C1"})
     asked = dict(answer=reply["answer"], vitals=job.vitals.did, store=job.store.store_id)
     now = reply["answer"]["validFrom"]
-    assert rule("job.countVerify", kind="count", request=body, now=now, **asked)["said"] == {
-        "answer": "allowed"
-    }
+    assert rule(
+        "job.countVerify", requirePostQuantum=False, kind="count", request=body, now=now, **asked
+    )["said"] == {"answer": "allowed"}
     with pytest.raises(ValueError, match="another request"):
-        rule("job.countVerify", kind="count", request=other["request"], now=now, **asked)
+        rule(
+            "job.countVerify",
+            requirePostQuantum=False,
+            kind="count",
+            request=other["request"],
+            now=now,
+            **asked,
+        )
     with pytest.raises(ValueError, match="not an answer to a look"):
-        rule("job.countVerify", kind="look", request=body, now=now, **asked)
+        rule(
+            "job.countVerify", requirePostQuantum=False, kind="look", request=body, now=now, **asked
+        )
 
 
 def test_a_forged_signature_is_refused_and_counts_nothing():
@@ -400,6 +412,9 @@ def test_a_slow_counter_times_out_into_a_refusal():
         server.shutdown()
         server.server_close()
     assert decision.code == "job_store_unavailable", decision
+    # The caller is not told why. The owner's log is.
+    assert decision.note.startswith("the vitals service could not be reached (")
+    assert "reached (" not in decision.refusal_text("t")
     assert took < 2.5
 
 

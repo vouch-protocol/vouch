@@ -7,7 +7,7 @@ use std::net::{IpAddr, TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 
 use base64::Engine as _;
-use serde_json::Value;
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use vouch_core::sdk::fetch::{
@@ -278,6 +278,57 @@ fn safe_fetch_matches_the_shared_answers() {
             }
             (None, Ok(text)) => assert!(same(&text, expect, "text"), "{name}"),
             (None, Err(why)) => assert!(case["mayRefuse"] == true, "{name}: {why}"),
+        }
+    }
+}
+
+/// A server that answers with no document or log did answer: a guard refuses
+/// the agent, also with both of its keys pinned. An error page is a fetch that
+/// failed, and then the pins count.
+#[test]
+fn a_guard_tells_an_unusable_answer_from_a_failed_fetch() {
+    use std::time::{Duration, SystemTime};
+    use vouch_core::sdk::{Guard, GuardOptions, MemoryJobStore, MemoryReplayStore, Policy};
+
+    let wire = Arc::new(Wire::new());
+    let vector = read("delegatee-keys/vector.json");
+    let guards = vector["guards"].as_array().unwrap();
+    let down = b"HTTP/1.1 500 Down\r\nContent-Length: 0\r\n\r\n".to_vec();
+    for (name, unusable) in [
+        (
+            "a-did-document-that-is-not-json-and-both-pins",
+            ok(b"<html></html>"),
+        ),
+        ("a-did-log-that-is-an-empty-body-and-both-pins", ok(b"\xff")),
+    ] {
+        let case = guards.iter().find(|one| one["name"] == name).unwrap();
+        let now = vouch_core::time::iso_to_epoch_seconds(case["now"].as_str().unwrap()).unwrap();
+        let at = SystemTime::UNIX_EPOCH + Duration::from_secs(now as u64);
+        for (reply, allowed) in [(unusable, false), (down.clone(), true)] {
+            wire.reply(reply);
+            let (one, two) = (wire.clone(), wire.clone());
+            let store = MemoryJobStore::with_id(case["storeId"].as_str().unwrap()).unwrap();
+            let options = GuardOptions::new()
+                .job_store(Arc::new(store))
+                .replay_store(MemoryReplayStore::new())
+                .clock(move || at)
+                .log(|_| {})
+                .fetch_document(move |did| {
+                    safe_fetch_did_document(did, &[], &one.network(&["93.184.215.14"]))
+                })
+                .fetch_did_log(move |did| {
+                    safe_fetch_did_log(did, &[], &two.network(&["93.184.215.14"]))
+                });
+            let policy = Policy::from_json(&case["policy"].to_string()).unwrap();
+            let request = json!({
+                "action": case["action"],
+                "arguments": case["arguments"],
+                "credential": case["credential"],
+            });
+            let decision = Guard::with_options(policy, options)
+                .unwrap()
+                .check_call(&request.to_string(), Default::default());
+            assert_eq!(decision.allowed, allowed, "{name}: {decision:?}");
         }
     }
 }

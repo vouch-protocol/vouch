@@ -570,7 +570,7 @@ def check_heartbeat() -> CheckResult:
     advancing, and an unsigned heartbeat is refused."""
     agent = _did_key_signer()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
-    vitals = HeartbeatVitals(vitals_did="did:web:vitals.conformance.test")
+    vitals = HeartbeatVitals(vitals_did="did:web:vitals.conformance.test", agent_keys=[agent])
 
     unsigned = HeartbeatSession(subject_did=agent.did).build_request()
     if vitals.validate(unsigned.to_dict()).ok:
@@ -611,7 +611,10 @@ def check_vitals_quorum() -> CheckResult:
     request = session.build_request().to_dict()
 
     def make_vitals() -> List[HeartbeatVitals]:
-        return [HeartbeatVitals(vitals_did=f"did:web:v{i}.conformance.test") for i in range(3)]
+        return [
+            HeartbeatVitals(vitals_did=f"did:web:v{i}.conformance.test", agent_keys=[agent])
+            for i in range(3)
+        ]
 
     # Met: two of three is enough, and all three approve a fresh request.
     met = HeartbeatQuorum(

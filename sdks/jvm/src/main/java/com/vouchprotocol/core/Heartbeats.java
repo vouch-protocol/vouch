@@ -98,6 +98,18 @@ final class Heartbeats {
         return Base64.getEncoder().encodeToString(identity.signBytes(input));
     }
 
+    /** The members that answer a rule's "sign": the Ed25519 signature, and the ML-DSA key pair when it asks for two (the core signs with it). */
+    static Map<String, Object> signatures(AgentIdentity identity, Object signObject) {
+        Map<?, ?> wanted = (Map<?, ?>) signObject;
+        Map<String, Object> out = TrustNative.map("signature", sign(identity, wanted.get("signingInput")));
+        if (wanted.get("mldsaSigningInput") instanceof String) {
+            String[] pair = identity.mldsaPair();
+            out.put("mldsaSecretKey", pair[0]);
+            out.put("mldsaPublicKey", pair[1]);
+        }
+        return out;
+    }
+
     static void checkEvery(double every) {
         if (!(every > 0) || Double.isInfinite(every)) {
             throw new AgentIdentity.AgentIdentityException("every must be a number of seconds above 0");
@@ -146,21 +158,27 @@ final class Heartbeats {
     // The key of each of those that had one.
     private static final Map<String, Map<String, Object>> ENDED_KEYS = new HashMap<>();
 
-    private static Beats beatsFor(AgentIdentity agent, Object to) {
+    // postQuantum null: the caller did not say, so a new session signs with both.
+    private static Beats beatsFor(AgentIdentity agent, Object to, Boolean postQuantum) {
         Beats beats = BEATS.get(agent.did());
         if (beats != null) {
+            if (postQuantum != null && postQuantum != beats.session.postQuantum()) {
+                throw new AgentIdentity.AgentIdentityException("This agent's heartbeat session was opened with "
+                        + "postQuantum " + beats.session.postQuantum() + ". Call agent.stopHeartbeats() first.");
+            }
             beats.session.check(to);
             return beats;
         }
-        beats = new Beats(new HeartbeatSession(agent, to, ENDED.get(agent.did()), true));
+        beats = new Beats(new HeartbeatSession(agent, to, ENDED.get(agent.did()),
+                postQuantum == null || postQuantum));
         BEATS.put(agent.did(), beats);
         return beats;
     }
 
-    static String heartbeat(AgentIdentity agent, Object to, boolean retry) {
+    static String heartbeat(AgentIdentity agent, Object to, boolean retry, Boolean postQuantum) {
         Beats beats;
         synchronized (BEATS) {
-            beats = beatsFor(agent, to);
+            beats = beatsFor(agent, to, postQuantum);
             if (beats.onTimer) {
                 throw new AgentIdentity.AgentIdentityException("This agent's heartbeats run on a timer. "
                         + "Read agent.livePass(), or call agent.stopHeartbeats() first.");
@@ -170,8 +188,8 @@ final class Heartbeats {
     }
 
     static void start(AgentIdentity agent, String did, Function<String, String> send, double every,
-            Consumer<String> onProblem) {
-        start(agent, did, send, every, onProblem, null);
+            Consumer<String> onProblem, Boolean postQuantum) {
+        startBeats(agent, did, send, every, onProblem, postQuantum, null);
     }
 
     /** {@link AgentIdentity#startHeartbeatsAt(String, AgentIdentity.HeartbeatsAtOptions)}. */
@@ -183,17 +201,22 @@ final class Heartbeats {
                     "the job card is not counted at a vitals service (countedAt.vitals)");
         }
         String vitals = JsonReader.string(JsonReader.object(context), "vitals");
-        VitalsJobStore store = new VitalsJobStore(url, vitals, vitals, null, 10_000, options.network);
-        start(agent, vitals, heartbeat -> GuardNative.write(store.post("/heartbeat", JsonReader.objectStrict(heartbeat))),
-                options.every, options.onProblem, new JobBeats(card, vitals, store, options.onProblem));
+        // The key the card names beside its vitals service checks the second
+        // signature of that service's answers, as the card's DID names it.
+        Object keys = Job.ask("job.heldVitalsKeys", "card", card).get("keys");
+        Object key = keys instanceof Map ? ((Map<?, ?>) keys).get("mldsa") : null;
+        VitalsJobStore store = new VitalsJobStore(url, vitals, vitals, null, 10_000, options.network,
+                key instanceof String ? new RecordChecking().mldsaPublicKey((String) key) : null);
+        startBeats(agent, vitals, heartbeat -> GuardNative.write(store.post("/heartbeat", JsonReader.objectStrict(heartbeat))),
+                options.every, options.onProblem, null, new JobBeats(card, vitals, store, options.onProblem));
     }
 
-    private static void start(AgentIdentity agent, String did, Function<String, String> send, double every,
-            Consumer<String> onProblem, JobBeats job) {
+    private static void startBeats(AgentIdentity agent, String did, Function<String, String> send, double every,
+            Consumer<String> onProblem, Boolean postQuantum, JobBeats job) {
         checkEvery(every);
         Beats beats;
         synchronized (BEATS) {
-            beats = beatsFor(agent, did);
+            beats = beatsFor(agent, did, postQuantum);
             if (beats.onTimer) {
                 throw new AgentIdentity.AgentIdentityException("This agent's heartbeats already run on a timer");
             }
@@ -347,8 +370,16 @@ final class Heartbeats {
         Map<String, Object> asked = Job.ask("job.passAsk", "agent", agent.did(), "sessionId", session, "key", job.key,
                 "card", job.card, "held", job.held, "vitals", job.vitals, "now", now());
         if (asked.get("signingInput") == null) return asked.get("jobPass");
-        Map<String, Object> sent = Job.ask("job.passSend", "request", asked.get("request"), "signature",
+        Map<String, Object> send = TrustNative.map("request", asked.get("request"), "signature",
                 sign(agent, asked.get("signingInput")), "card", job.card);
+        // A session with an ML-DSA session key asks with both signatures.
+        Object request = asked.get("request");
+        if (request instanceof Map && ((Map<?, ?>) request).get("sessionMldsaKey") instanceof String) {
+            String[] pair = agent.mldsaPair();
+            send.put("mldsaSecretKey", pair[0]);
+            send.put("mldsaPublicKey", pair[1]);
+        }
+        Map<String, Object> sent = Job.ask("job.passSend", send);
         Map<String, Object> answer = job.store.post("/job-pass", sent.get("body"));
         Object pass = Job.ask("job.passTake", "answer", answer, "agent", agent.did(), "key", job.key, "card", job.card)
                 .get("jobPass");
@@ -365,13 +396,16 @@ final class Heartbeats {
     static String sessionProof(AgentIdentity agent, String credential) {
         Beats beats = running(agent);
         if (beats == null) return null;
-        Object seed;
+        Map<String, Object> key;
         synchronized (beats.jobLock) {
             if (beats.job == null || beats.job.key == null) return null;
-            seed = beats.job.key.get("sessionSeed");
+            key = beats.job.key;
         }
+        // A session with an ML-DSA session key signs its proofs with both keys.
+        Object secret = key.get("sessionMldsaSecretKey");
         return GuardNative.write(Job.ask("job.sessionProofBuild", "call", JsonReader.objectStrict(credential),
-                "sessionSeed", seed, "created", now()).get("sessionProof"));
+                "sessionSeed", key.get("sessionSeed"), "created", now(), "postQuantum", secret instanceof String,
+                "mldsaSecretKey", secret, "mldsaPublicKey", key.get("sessionMldsaPublicKey")).get("sessionProof"));
     }
 
     /**

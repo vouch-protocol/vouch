@@ -147,6 +147,7 @@ class Job:
     def report(self, by: Any, member: str, tries: List[Dict[str, Any]]) -> Dict[str, Any]:
         return rule(
             "job.reportBuild",
+            postQuantum=False,
             kind="guard",
             by=by.did,
             seed=_seed(by),
@@ -373,6 +374,7 @@ def test_a_self_report_can_hurt_only_its_signer(job):
     # Signed by the drifter, naming the victim: the signature breaks.
     report = rule(
         "job.reportBuild",
+        postQuantum=False,
         kind="self",
         by=drifter.did,
         seed=_seed(drifter),

@@ -267,7 +267,7 @@ robotics entry point (`Call`, `CallLimited`).
 
 ## Check an HTTP request in every language
 
-Check an HTTP request before its handler runs (new in 5.1.0): the guard reads the request on your server and lets it through only with a `Vouch-Credential` header that names this action and this exact request. Use it for requests coming in. To fetch a web address safely, that is a different feature.
+Check an HTTP request before its handler runs (new in 5.1.0): the guard reads the request on your server and lets it through only with a `Vouch-Credential` header that names this action and this exact request. A request with a JSON body can carry the credential there instead, in `vouchProtocol.credential` (new in 5.1.0): it then signs the URL and the SHA-256 of the other members in canonical form (RFC 8785). On a route with its own resource, or whose signature leaves the body out, the guard does not look in the body, and the answer says so (`LookedInBody`; `lookedInBody` in Java and Swift, `looked_in_body` in Rust and C++). Set `BodyCredential` (`bodyCredential`, `body_credential`) on the route to take a credential there too. Use it for requests coming in. To fetch a web address safely, that is a different feature.
 
 | Language | What to call |
 |---|---|
@@ -337,7 +337,7 @@ Every Vouch Protocol SDK now uses one name for one thing. If you know the name i
 
 An empty list trusts nobody. `trusted_root=[]` names no trusted root, so a credential with a chain of grants is refused. With no trusted root at all, such a credential is refused too.
 
-The identity chain check (`verify_identity_chain`) takes both: `trusted_root` is the one root you trust, and `pinned_keys` is a map of keys you already hold. They are two different things, so you can give both.
+The identity chain check (`verify_identity_chain`) takes both: `trusted_root` is the one root you trust, and `pinned_keys` is a map of keys you already hold. They are two different things, so you can give both. A pinned key only tells the check which key goes with a DID. It never makes that DID trusted. So a did:web agent whose key you pinned is found, and a chain of grants on its action must still start at `trusted_root`. Every SDK gives the same answer here. This is separate from `trust.keys` in a guard policy. There, a key you keep does make that DID a trusted caller.
 
 ### The names
 

@@ -21,7 +21,7 @@ bash build-native.sh        # builds core/uniffi and puts lib/libvouch_core_unif
 go build ./cmd/vouch-sidecar
 ```
 
-Run `build-native.sh` again after the core changes. To build for another platform, set `CARGO_BUILD_TARGET` to the Rust target and build Go with the matching `CC`, `GOOS` and `GOARCH`.
+Run `build-native.sh` again after the core changes. A `go build` before it stops with an error that says to run it. To build for another platform, set `CARGO_BUILD_TARGET` to the Rust target and build Go with the matching `CC`, `GOOS` and `GOARCH`.
 
 ## Examples
 
@@ -114,7 +114,7 @@ A request carries `intent`, and may add `validSeconds` (a whole number above zer
 
 To sign under a grant, send the grant (or the grant chain, root first) as `parentCredential`. The sidecar checks the intent against it with the same rules the SDKs apply when they sign, builds the delegation links itself, and refuses anything outside the grant with the SDK's reason. It never signs links sent to it. For an action that spends, put the amount in the intent (`"amount": 50`). A grant with a spending cap needs it on every action, 0 for one that spends nothing.
 
-To sign every credential under one grant, start the sidecar with `VOUCH_GRANT=grant.json` and leave `parentCredential` out. The file is read again for each request. While it is set, a request that brings a grant of its own gets a 403, and so does every request when the file cannot be used. When the intent names a `delegatee`, the answer is the whole grant chain (a JSON list, root first), so the helper can use it as it is.
+To sign every credential under one grant, start the sidecar with `VOUCH_GRANT=grant.json` and leave `parentCredential` out. The file is read again for each request. While it is set, a request that brings a grant of its own gets a 403, and so does every request when the file cannot be used. When the intent names a `delegatee`, the answer is the whole grant chain (a JSON list, root first), so the helper can use it as it is. The `delegatee` can be the agent's DID or the line `vouch whoami --keys` prints. With the line, the grant names the agent's ML-DSA key, and a server that trusts you needs no pin for that agent.
 
 A refusal is plain text with the reason. The `Vouch-Help` header says what to do next. When a grant is the problem, the `Vouch-Code` header has one fixed word, such as `scope_exceeds_parent`, spelled the same in every language, so your program can match on it. A header is left out when there is nothing to put in it.
 
@@ -151,11 +151,11 @@ The sidecar can send heartbeats to a vitals service by itself. Name the service 
 { "heartbeat": { "vitals": ["did:key:z6Mk..."], "client": { "vitals": "https://vitals.example.com", "interval": "60s" } } }
 ```
 
-It then sends a signed heartbeat every interval, signed with its own key. A heartbeat carries facts only: how many requests the sidecar signed since the last one (`apiCalls`) and when it signed the last (`lastCallAt`). It carries no score and no judgment.
+It then sends a signed heartbeat every interval, signed with both of its keys, Ed25519 and ML-DSA, unless `signing.hybrid` is false (new in 5.1.0). A heartbeat carries facts only: how many requests the sidecar signed since the last one (`apiCalls`) and when it signed the last (`lastCallAt`). It carries no score and no judgment.
 
 So a live pass from these heartbeats says one thing: the sidecar is running and still holds its key. It does not say the agent behind the sidecar behaves. The sidecar signs what the agent asks for, within the policy, and the guards and the policy rules are what decide whether a call goes ahead.
 
-Signing never waits for a heartbeat. When the vitals service is down or refuses, the sidecar keeps signing and tries again after a short wait that grows with each failure (about 1 second, then 2, 4 and so on) up to one interval. Once its last live pass ends, guards that ask for a live pass refuse its calls until a heartbeat gets through again. It never follows a redirect. The vitals service's DID must be pinned in `heartbeat.vitals`, as its only entry: the sidecar never asks the service who it is, and does not start without it, or with several DIDs listed there. A did:web service also needs its key in `trust.keys`. A live pass that does not check out against that key is not used. `GET /health` shows how it is going under `heartbeat`: the last heartbeat, the last live pass and when it ends, how many tries failed and why the last one did. The current live pass is there too, as `livePass`, for the agent to send with its calls. Set the interval to the vitals service's own: a longer one lets the session lapse between heartbeats. With no `heartbeat.client`, the sidecar sends nothing, as before. Give each sidecar its own key: two sidecars that share one key and both send heartbeats look to the vitals service like a copied key.
+Signing never waits for a heartbeat. When the vitals service is down or refuses, the sidecar keeps signing and tries again after a short wait that grows with each failure (about 1 second, then 2, 4 and so on) up to one interval. Once its last live pass ends, guards that ask for a live pass refuse its calls until a heartbeat gets through again. It never follows a redirect. The vitals service's DID must be pinned in `heartbeat.vitals`, as its only entry: the sidecar never asks the service who it is, and does not start without it, or with several DIDs listed there. A did:web service also needs its key in `trust.keys`. A live pass carries two signatures, so pin the service's ML-DSA key there too, as `"mldsa": "u..."` (it prints it with `vouch whoami --mldsa-key`), or set `credential.requirePostQuantum` to false for a service on an older version. A live pass that does not check out against those keys is not used. `GET /health` shows how it is going under `heartbeat`: the last heartbeat, the last live pass and when it ends, how many tries failed and why the last one did. The current live pass is there too, as `livePass`, for the agent to send with its calls. Set the interval to the vitals service's own: a longer one lets the session lapse between heartbeats. With no `heartbeat.client`, the sidecar sends nothing, as before. Give each sidecar its own key: two sidecars that share one key and both send heartbeats look to the vitals service like a copied key.
 
 Each session makes a session key in memory and names it in its signed first heartbeat, so a job pass from the vitals service can name it. That first heartbeat also commits to a restart secret, which no heartbeat shows. The sidecar keeps its last session and that secret in `~/.vouch/keys/lineage`, readable only by you, under a lock. After a restart, the new session names the last one and shows its secret, so the vitals service knows the same sidecar goes on and gives it job passes at once. The folder must be writable (`VOUCH_DIR` moves it), or the sidecar does not start. A copy of the key running somewhere else has neither: when the vitals service sees two sessions of one key at once, it stops job passes for that key until the owner lifts the stop. A second sidecar with the same key and `heartbeat.client` on the same computer does not start. A copy of the whole `~/.vouch/keys` folder, such as a restored backup, carries the secret too, and the vitals service catches it at the first heartbeat the original sends after it. A throwaway key (`VOUCH_KEY=ephemeral`) keeps nothing. `vouch sidecar` runs this same binary, so it works the same way there.
 
@@ -216,8 +216,11 @@ p.Guard(signer.WithAudit(signer.Audit{File: "logs/audit.jsonl", Required: true})
 
 An agent sends a signed heartbeat every interval. A vitals service checks it and gives back a live pass. A refusal is a `*signer.HeartbeatRefused` that says why in plain words, the same words as every other Vouch Protocol SDK.
 
+A heartbeat and a live pass each carry two signatures, Ed25519 and ML-DSA (new in 5.1.0). The vitals service checks the second one with the agent's ML-DSA key, so give it the agent's line (`agent.AgentLine()`, or what `vouch whoami --keys` prints) with `signer.WithAgentKeys`, or later with `v.TrustAgent(line)`. A heartbeat whose second key nobody gave is refused with `mldsa_key_missing`, and one with a single signature with `post_quantum_required`. An identity with no ML-DSA key is refused, with the command that adds one.
+
 ```go
-v, err := signer.NewVitals(vitalsIdentity)
+line, err := agent.AgentLine()
+v, err := signer.NewVitals(vitalsIdentity, signer.WithAgentKeys(line))
 hb, err := agent.Heartbeat(v.DID())
 livePass, err := v.Check(hb)
 
@@ -226,6 +229,8 @@ err = agent.StartHeartbeats(v, time.Minute, nil)
 pass := agent.LivePass()
 agent.StopHeartbeats()
 ```
+
+For a side still on 5.0.0, which reads one signature, say so on the newer side: `signer.HeartbeatOptions{PostQuantum: signer.Bool(false)}` (or `signer.HeartbeatSigning` in `StartHeartbeats`) for an agent, and `signer.WithVitalsSetting("postQuantum", false)` and `signer.WithVitalsSetting("requirePostQuantum", false)` for a vitals service. A session with a session key makes an ML-DSA key of its own beside it, in memory only, and names it in its first heartbeat (`session.SessionMLDSAKey()`).
 
 A vitals service never gives a pass to a heartbeat from its own DID or key, so an agent cannot vouch for itself. `signer.NewHeartbeatSession` is the step-by-step form, and `signer.CanaryChain` the chain of secrets that links one heartbeat to the next. A program that holds a `*signer.Signer` and no identity (the sidecar does, when its key lives in a cloud key service) starts its session with `signer.NewSignerHeartbeatSession`. `session.RecordCalls(endpoint, count, at)` records many calls at once, and `session.Send(target, again)` sends one heartbeat and reads the answer, as the timer does.
 
@@ -251,6 +256,7 @@ mux.Handle("POST /charge", h.Protect(chargeHandler, signer.HTTPRoute{Action: "ch
 
 A few things to know:
 
+- Many servers stop a header at 8 KB, and a credential can be larger. So a request with a JSON body can carry it there, as `{"vouchProtocol": {"credential": {...}}, ...}`, with `livePass` and `sessionProof` beside it (new in 5.1.0). The credential then names the URL and `#sha256:` with the SHA-256 of the other members in canonical form (RFC 8785). A request that uses the body and a header is refused. On a route with its own `Resource` or with `UnboundBody`, the signature does not cover the body, so the guard does not look in it, and `LookedInBody` in the answer is false: use nothing from `vouchProtocol` there. Set `BodyCredential: true` to take a credential from the body there too. The guard then refuses a body it cannot read whole as JSON.
 - What the credential must name is the whole path the client asked for. A router that takes a prefix off, such as `/admin`, still counts: a credential for `/x` does not open `/admin/x`.
 - `path:total` is `r.PathValue("total")`, and `body:total` is a member of the JSON body. Write the place your handler reads. Plain `total` works too, and the guard then looks in the path, then in the JSON body, or in the query on a `GET`. When it reads the amount outside the path, it logs once what to write. For the query, write `query:total`, and read it with `r.URL.Query().Get("total")`. `r.FormValue` looks into a form first. A request that also says the amount somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused.
 - On another router, set the path value before the guard: `r.SetPathValue("total", chi.URLParam(r, "total"))`.
@@ -296,7 +302,9 @@ Save a program as `main.go` in `myagent`, then run `go mod tidy && go run .`.
 
 ### Sign, verify, delegate and guard
 
-(`NewAgentIdentity`, `Delegate`, `policy.NewRules` and its options are new in sidecar 1.0.0)
+Tell the guard both keys of the one at the start of the chain. Each grant names the keys of the agent it is for, when you give `Delegate` that agent's `AgentLine`. A company with fifty agents gives a server its own two keys, once.
+
+(`NewAgentIdentity`, `Delegate`, `policy.NewRules` and its options are new in sidecar 1.0.0. `AgentLine` comes in the next version.)
 
 ```go
 package main
@@ -315,7 +323,7 @@ func check(err error) {
     }
 }
 
-// pin gives a policy both public keys of an agent. A did:key names only
+// pin gives a policy both public keys of the boss. A did:key names only
 // the Ed25519 key, so the ML-DSA key is pinned too.
 func pin(a *signer.AgentIdentity) policy.RulesOption {
     ed, err := a.Signer().PublicKeyMultikey()
@@ -340,8 +348,10 @@ func main() {
     // Delegate: the boss hands the helper a smaller permission
     helper, err := signer.NewAgentIdentity("")
     check(err)
+    line, err := helper.AgentLine() // its name and its public keys
+    check(err)
     grant, err := boss.Delegate(signer.DelegateOptions{
-        Action: "read", Target: "files", Resource: "reports", To: helper.DID()})
+        Action: "read", Target: "files", Resource: "reports", To: line})
     check(err)
     cred, err := helper.Sign(signer.SignOptions{
         Action: "read", Target: "files", Resource: "reports/q3", ParentChain: grant})
@@ -349,7 +359,7 @@ func main() {
 
     // Guard: only calls that start from the boss and match a rule may run
     g, err := policy.NewRules(policy.WithTarget("files"), policy.WithTrustedRoot(boss.DID()),
-        pin(boss), pin(helper)).
+        pin(boss)).
         Allow("read", "reports/**").
         Guard(signer.WithAudit(signer.Audit{Off: true})) // leave this out to keep a record
     check(err)
@@ -357,6 +367,10 @@ func main() {
     fmt.Println(d.Allowed) // true
 }
 ```
+
+`d.Passport.KeyNamedBy` says who named the caller's second key, when the guard has it from a grant alone. An agent that your policy names itself needs a key you pinned, or one that the company's own grant names.
+
+A `signer.GuardPolicy` that you write yourself, without a `policy.Policy`, should say in `RuleDIDs` which agents its rules name (an empty list for nobody). Without it, the guard takes a second key from the company's own grant and from no grant further down.
 
 ### Why a check failed, grant limits and exceptions
 
@@ -414,7 +428,7 @@ func main() {
     fmt.Println(out.RevokedEntry) // set when your own revoked list refused it
 
     // A limit on how long a grant may last, and an "except" rule
-    keys, err := json.Marshal(map[string]any{boss.DID(): keysOf(boss), helper.DID(): keysOf(helper)})
+    keys, err := json.Marshal(map[string]any{boss.DID(): keysOf(boss)}) // the grant names the helper's
     check(err)
     check(os.WriteFile("vouch-policy.json", []byte(`{
   "version": 1, "target": "files", "audit": false,
@@ -429,9 +443,11 @@ func main() {
     g, err := p.Guard()
     check(err)
 
+    line, err := helper.AgentLine()
+    check(err)
     try := func(grantSeconds int, resource string) {
         grant, err := boss.Delegate(signer.DelegateOptions{
-            Action: "read", Target: "files", Resource: "reports", To: helper.DID(), ValidSeconds: grantSeconds})
+            Action: "read", Target: "files", Resource: "reports", To: line, ValidSeconds: grantSeconds})
         check(err)
         cred, err := helper.Sign(signer.SignOptions{
             Action: "read", Target: "files", Resource: resource, ParentChain: grant})
@@ -809,7 +825,7 @@ fmt.Println(verdict["valid"], verdict["code"])
 
 (new in sidecar 1.0.0: `VerifyLivePass` and `LivePassOptions`)
 
-This block reads two files you were sent: `live-pass.json` (a live pass from a vitals service you trust) and `proof.json` (a proof that one key signed two versions of a session).
+This block reads the files you were sent: `live-pass.json` (a live pass from a vitals service you trust), `proof.json` (a proof that one key signed two versions of a session), and the ML-DSA keys of the service and of the agent (`vitals-mldsa-key.txt`, `agent-mldsa-key.txt`, each a `u...` Multikey).
 
 ```go
 // import: crypto/ed25519, encoding/json, fmt, os, time, signer
@@ -817,8 +833,12 @@ This block reads two files you were sent: `live-pass.json` (a live pass from a v
 var livePass map[string]any
 check(json.Unmarshal(must(os.ReadFile("live-pass.json")), &livePass))
 at := must(signer.ParseProtocolTime("2026-03-01T12:00:30Z"))            // use time.Now() in real code
-vitals := map[string]string{livePass["issuer"].([]any)[0].(string): ""} // "" for did:key
-verdict := must(signer.VerifyLivePass(livePass, vitals, signer.LivePassOptions{Now: at}))
+service := livePass["issuer"].([]any)[0].(string)
+vitals := map[string]string{service: ""} // "" for did:key
+// A live pass has two signatures: the service's ML-DSA key checks the second
+// (it prints it with vouch whoami --mldsa-key).
+mldsa := map[string]string{service: string(must(os.ReadFile("vitals-mldsa-key.txt")))}
+verdict := must(signer.VerifyLivePass(livePass, vitals, signer.LivePassOptions{Now: at, MLDSAKeys: mldsa}))
 fmt.Println(verdict.OK, verdict.Reason)
 trust := must(signer.EvaluateTrust(livePass, 0.5, at))
 fmt.Println(trust.Trust, trust.Passed)
@@ -827,7 +847,8 @@ fmt.Println(trust.Trust, trust.Passed)
 var proof map[string]any
 check(json.Unmarshal(must(os.ReadFile("proof.json")), &proof))
 agentKey := must(signer.Ed25519FromDIDKey(proof["agent"].(string)))
-fmt.Println(signer.VerifyEquivocationProof(proof, agentKey))
+agentMLDSAKey := string(must(os.ReadFile("agent-mldsa-key.txt"))) // its heartbeats have two signatures
+fmt.Println(signer.VerifyEquivocationProof(proof, agentKey, signer.RecordChecking{MLDSAPublicKey: agentMLDSAKey}))
 
 // Sign and check a statement of whether an authority still stands
 pub, priv, _ := ed25519.GenerateKey(nil)
@@ -1269,8 +1290,9 @@ One signed card for a whole job. It says what your agent, and every helper it ma
 
 ```go
 store := must(signer.NewMemoryJobStore("")) // or signer.OpenFileJobStore(id, "", true), shared on this computer
+line := must(agent.AgentLine()) // names the agent's two keys
 card := must(owner.JobCard("Look up 20 customers and email asha@acme.com", signer.JobCardOptions{
-	To: agent.DID(), Tools: []signer.JobTool{{Name: "crm_lookup", Arguments: []string{"customer_id"}}},
+	To: line, Tools: []signer.JobTool{{Name: "crm_lookup", Arguments: []string{"customer_id"}}},
 	Target: "acme-dev", Store: store,
 	Approve: func(screen string, _ map[string]any) bool { fmt.Println(screen); return true },
 }))
@@ -1282,11 +1304,14 @@ The agent signs each call under the card, for the resource `signer.JobCallResour
 Guards on several servers count one card at the vitals service it names (`vouch vitals --counter`). Give each guard the counter there:
 
 ```go
-store := must(signer.NewVitalsJobStore("http://127.0.0.1:8088", signer.VitalsJobStoreOptions{Vitals: vitalsDID, StoreID: storeID})) // storeID: the card's countedAt.store, or the vitals DID
+store := must(signer.NewVitalsJobStore("http://127.0.0.1:8088", signer.VitalsJobStoreOptions{
+	Vitals: vitalsDID, StoreID: storeID, // storeID: the card's countedAt.store, or the vitals DID
+	MLDSAKey: vitalsMLDSAKey, // the "u..." key vouch vitals prints when it starts
+}))
 guard := must(p.Guard(signer.WithGuardJobStore(store)))
 ```
 
-The guard sends each signed call to the vitals service, which checks it again, counts it and signs its answer. The guard believes only that service's answer to that very call, and asks once more, right before it allows the call, whether the job was stopped. Plain http goes only to this machine; use https for any other. When the counter cannot be reached, every call under the card is refused. A call can use a slot and still be refused, when its answer comes too late or the job was stopped in between, so a limit is never passed.
+The guard sends each signed call to the vitals service, which checks it again, counts it and signs its answer with both of its keys. `MLDSAKey` checks the second signature (new in 5.1.0). The guard finds it by itself when the policy pins the service's `mldsa` key in `trust.keys`, or when the card names it in `countedAt.vitalsKeys` and the policy pins both keys of the card's owner. Without it, the answer is not taken (`mldsa_key_missing`), and `RequirePostQuantum: signer.Bool(false)` reads a service on an older version. A call under a card counted at a vitals service brings its job pass and a session proof, each with two signatures, and the guard checks both. A guard with an identity signs its reports of refused calls with both keys, as the policy's `signing.hybrid` says. The guard believes only that service's answer to that very call, and asks once more, right before it allows the call, whether the job was stopped. Plain http goes only to this machine; use https for any other. When the counter cannot be reached, every call under the card is refused. A call can use a slot and still be refused, when its answer comes too late or the job was stopped in between, so a limit is never passed.
 
 When the owner's key has an ML-DSA part, as `NewAgentIdentity` makes it, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44. The guard checks both.
 Helpers and calls take one line each. A helper is a new identity with a grant for just the tools you name, under the card. It remembers its chain, so its own calls and helpers need no grant passed in:
@@ -1297,7 +1322,7 @@ request := must(helper.SignCall("crm_lookup", map[string]any{"customer_id": "C1"
 decision := guard.CheckCall(request, signer.CheckCallOptions{LivePass: pass}) // at the tool's server; run the tool with request["arguments"]
 ```
 
-A helper's grant and its calls carry the Ed25519 proof alone by default. A helper is made while the job runs, so no guard can pin its ML-DSA key. The guard lets these calls through under its default policy when it pins the card's owner with both keys in `trust.keys`, and the card itself still needs both proofs. Set `PostQuantum: signer.Bool(true)` in `HelperOptions` or `SignCallOptions` for an agent whose ML-DSA key the guard pins: a pinned key always needs its proof. When a call fails because the policy pins no ML-DSA key for a did:key it trusts, the guard's log line says so and shows the `trust.keys` entry to add. The caller is told no more than before.
+A helper's grant and its calls carry both signatures, Ed25519 and ML-DSA. A helper gets both keys when it is made, and its grant names them. The job card names the lead's keys when you make it for the text of `agent.AgentLine()`. So a guard has to know one thing: the owner's two keys, in `trust.keys`. A card for a DID alone, or a helper made with 5.0.0, names no second key: when the guard pins the owner with both keys, it checks that agent's Ed25519 signature, and the log and the answer (`OneSignature`) name the agent. When the owner is not pinned this way, the guard refuses the call. To take one signature for every call, set `requirePostQuantum` to false in the policy's `credential`, make the card for the DID alone, and set `PostQuantum: signer.Bool(false)` in `HelperOptions` and `SignCallOptions`. When a call fails because the policy pins no ML-DSA key for a did:key it trusts, the guard's log line says so and shows the `trust.keys` entry to add. The caller is told no more than before.
 
 The lead keeps the card it was given once, so its next `Helper` or `SignCall` needs no `ParentChain`. `CheckCall` works out the resource from the arguments that came, so changed arguments are refused. Pass what else came with the call, such as the live pass, in `CheckCallOptions`. `IssueReplica` gives back the replica and the chain it works under, root first: the replica grant alone, or under a card the whole chain with the replica grant last. The replica remembers that chain. Under a card it may make helpers, never another replica.
 
@@ -1316,7 +1341,7 @@ customer, err := tools["crm_lookup"](ctx, map[string]any{"customer_id": "C1"})
 
 `helper.Call(ctx, session, "crm_lookup", arguments)` does the same for a tool on a guarded MCP server.
 
-A call the card does not allow, or outside the helper's own grant, is not signed and does not run. Each call carries both signatures, Ed25519 and ML-DSA. A helper made with a new key while the job runs signs with Ed25519 alone, unless you set `PostQuantum: signer.Bool(true)`. `PostQuantum: signer.Bool(false)` signs with Ed25519 alone. A grant you pass in (`ParentChain`) is used first, then the one the helper holds, then the one `VOUCH_GRANT` names. With `Guard`, the guard checks and counts each call before the function runs. Leave it out when the tool's server has a guard of its own, or the call is counted twice. A tool with a guard inside another one with a guard: the same guard checks and counts the call once, and two different guards both check it, so the tool runs only when both say yes. Guards that share a job store count the call once, and guards with a store each count it in each.
+A call the card does not allow, or outside the helper's own grant, is not signed and does not run. Each call carries both signatures, Ed25519 and ML-DSA. A helper's do too: its grant names its ML-DSA key. `PostQuantum: signer.Bool(false)` signs with Ed25519 alone. A grant you pass in (`ParentChain`) is used first, then the one the helper holds, then the one `VOUCH_GRANT` names. With `Guard`, the guard checks and counts each call before the function runs. Leave it out when the tool's server has a guard of its own, or the call is counted twice. A tool with a guard inside another one with a guard: the same guard checks and counts the call once, and two different guards both check it, so the tool runs only when both say yes. Guards that share a job store count the call once, and guards with a store each count it in each.
 
 A card counted at a vitals service (`countedAt.vitals`) needs a live session. Start it at that service, and each MCP call under the card sends its job pass and session proof by itself, and so does a wrapped tool with a `Guard`: `helper.StartHeartbeatsAt("http://127.0.0.1:8088", signer.HeartbeatsAtOptions{})`. `JobPass` and `SessionProof` give the two for a call you send yourself. New in 5.1.0.
 

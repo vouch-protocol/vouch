@@ -878,7 +878,8 @@ char *vouch_live_pass_authority(const char *live_pass_json, char **err_out);
 /**
  * Check the AuthorityState attached to a call (JSON text, or NULL) against the
  * trusted authorities and the call's live pass. request_json is
- * {trustedAuthorities, live_pass?, caller?, nowIso, clockSkewSeconds?}. Returns
+ * {trustedAuthorities, livePass?, caller?, requirePostQuantum?, nowIso,
+ * clockSkewSeconds?}. Returns
  * JSON {ok, reason, passport}; reasons: authority_state_missing,
  * authority_issuer_untrusted, authority_state_digest_mismatch.
  */
@@ -887,12 +888,19 @@ char *vouch_check_attached_authority_state(const char *state_json,
                                            char **err_out);
 
 /**
- * Check a heartbeat equivocation proof (JSON) against the agent's key, given
- * as a did:key DID or the raw Ed25519 key in base64. Returns JSON {valid,
- * reason}: reason is equivocation_proven, or the shared refusal reason.
+ * Check a heartbeat equivocation proof (JSON) against the agent's keys: its
+ * Ed25519 key, given as a did:key DID or the raw key in base64, and its ML-DSA
+ * key as a Multikey ("u..."). Both signatures of both heartbeats are needed.
+ * mldsa_public_key may be NULL: the proof then never holds, and the reason
+ * says what is missing. Returns JSON {valid, reason}:
+ * reason is equivocation_proven, or the shared refusal reason. To check the
+ * Ed25519 signatures alone, for heartbeats made with 5.0.0 or older, use
+ * vouch_lineage_rules with "fn": "verifyEquivocationProof" and
+ * "requirePostQuantum": false.
  */
 char *vouch_verify_equivocation_proof(const char *proof_json,
                                       const char *public_key,
+                                      const char *mldsa_public_key,
                                       char **err_out);
 
 /**
@@ -2211,8 +2219,9 @@ char *vouch_evaluate_authority_freshness(const char *request_json, char **err_ou
  *
  * - "build" {issuerDid, credentialId, authorityEpoch, status, validFrom,
  *   validUntil, subjectDid?} to the unsigned credential;
- * - "verify" {credential (JSON text), publicKey (base64), now,
- *   clockSkewSeconds} to {proofValid, timeValid, valid};
+ * - "verify" {credential (JSON text), publicKey (base64), mldsaPublicKey?
+ *   ("u" Multikey), requirePostQuantum?, now, clockSkewSeconds} to
+ *   {proofValid, timeValid, valid};
  * - "readEpoch" / "readStatus" {credential (JSON text)} to the value;
  * - "freshnessRule" {tier} to {enforceEpoch, requireLiveCosign}.
  *
@@ -2314,7 +2323,8 @@ char *vouch_sign_dual(const char *credential_json,
  * Build and sign an AuthorityState credential (eddsa-jcs-2022):
  * {"issuerDid", "credentialId", "authorityEpoch", "status", "validFrom",
  * "validUntil", "subjectDid"?, "seed" (base64), "verificationMethod",
- * "created"} to the signed credential.
+ * "created"} to the signed credential. With "mldsaSecretKey" and
+ * "mldsaPublicKey" (base64) it carries an ML-DSA proof too.
  */
 char *vouch_sign_authority_state(const char *request_json, char **err_out);
 
@@ -2450,7 +2460,9 @@ char *vouch_robotics_call_limited(const char *name,
  *   "replayStoreEnv"?} to {"policy" (defaults filled in), "text", "errors"};
  * - "allow" {"document", "did", "entry"} to {"document"} or {"errors"};
  * - "check" {"policy" (its text), "did", "action", "target", "resource",
- *   "chain"?} to {"allow", "reason", "ruleId", "tier"}.
+ *   "chain"?} to {"allow", "reason", "ruleId", "tier"};
+ * - "bodyProofs" {"body" (a JSON body's text)} to {"proofs", "rest"} or
+ *   {"problem"}.
  *
  * NULL (with *err_out set) on a request it cannot read. A caller treats that
  * as a refusal.
@@ -2527,7 +2539,8 @@ char *vouch_revoked_list_file(const char *request_json, char **err_out);
  * with the rule's name in "fn":
  *
  * - keys and the saved file: "create", "load", "addKey", "publicKey",
- * "fileName", "openFile", "sealFile", "readKeyFile", "writeKeyFile";
+ * "fileName", "openFile", "sealFile", "readKeyFile", "writeKeyFile",
+ * "agentLine";
  * - signing: "sign", "prepare", "attach", "operatorGrant";
  * - verifying: "verifyStep", asked again until its "next" is "done";
  * - calls: "readListing", "toolCall", "functionCall";
@@ -2595,7 +2608,7 @@ char *vouch_limits_rules(const char *request_json, char **err_out);
 /**
  * The job card rules (vouch_core::job::rules_json), one JSON request with
  * the rule's name in "fn": "job.validate", "job.issue", "job.callResource",
- * "job.check", "job.takeStep", "job.answer", the counter on disk
+ * "job.check", "job.takeStep", "job.answer", "job.vitalsKeys", the counter on disk
  * ("job.storeOpen", "job.storeTake", "job.storeFree", "job.storeStop",
  * "job.storeRead", "job.storeApprove") and the owner's approval
  * ("approval.build", "approval.verify"). Returns the answer as JSON text;

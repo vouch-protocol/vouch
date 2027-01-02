@@ -35,7 +35,7 @@ DID: did:key:z6MknVDoE9wyyV6CmQg9RKSHP8fCzRgEVNyGeLp8EkJ1iShQ
 
 Your identity holds two keys. One is Ed25519, the signature in wide use today. The other is ML-DSA, which is built to hold up against quantum computers. Your computer's own vault keeps the lock (the macOS Keychain, Windows, or the keyring or TPM on Linux), so there is nothing to type.
 
-No vault on this computer, such as a server or a container? Then `vouch init` stops and says so. To try things out there, run `vouch init --no-passphrase`. It saves the identity in a file only you can read.
+No vault on this computer, such as a server or a container? Then `vouch init` asks you for a passphrase to lock the key with, even with `--yes`. In a script, with no terminal, it stops and prints the command to run. To try things out with no lock, run `vouch init --no-passphrase`. It saves the identity in a file only you can read.
 
 ### Step 3: sign a credential
 
@@ -86,7 +86,7 @@ def say_yes(screen, body):
 
 card = me.job_card(
     "Look up 3 customers",
-    to=helper.did,
+    to=helper,
     tools=tools,
     target="crm",
     store=store,
@@ -179,7 +179,7 @@ const tools = [
 ];
 const store = new MemoryJobStore();
 const card = await me.jobCard('Look up 3 customers', {
-  to: helper.did,
+  to: helper,
   tools,
   target: 'crm',
   store,

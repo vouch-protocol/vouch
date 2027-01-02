@@ -32,6 +32,7 @@ def _ask(w: PassWorld, session: Any) -> Tuple[int, Any, Optional[dict]]:
     session_id, _, key = session.job_session()
     request = rule(
         "job.passRequestBuild",
+        postQuantum=False,
         agent=w.lead.did,
         agentSeed=_beats._agent_seed(w.lead).hex(),
         sessionId=session_id,

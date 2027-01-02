@@ -37,8 +37,8 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::credentials::{VC_CONTEXT_V2, VOUCH_CONTEXT_V1};
-use crate::data_integrity::{self, BuildProofOptions};
 use crate::error::{CoreError, Result};
+use crate::record_proof::{problem_words, record_problem, ProofRule, SecondProof};
 use crate::rule_request::object;
 use crate::time::{epoch_seconds_to_iso, iso_to_epoch_seconds, parse_protocol_time_ns};
 
@@ -163,12 +163,15 @@ fn request_json(request: &Value) -> Result<Value> {
         "arguments": arguments,
         "nonce": nonce,
     });
-    for name in ["livePass", "sessionProof"] {
-        match m.get(name) {
-            None | Some(Value::Null) => {}
-            Some(v) if v.is_object() => out[name] = v.clone(),
-            Some(_) => return Err(bad(format!("\"{name}\" must be an object"))),
-        }
+    match m.get("livePass") {
+        None | Some(Value::Null) => {}
+        Some(v) if v.is_object() => out["livePass"] = v.clone(),
+        Some(_) => return Err(bad("\"livePass\" must be an object")),
+    }
+    match m.get("sessionProof") {
+        None | Some(Value::Null) => {}
+        Some(v) if crate::session_proof::is_proof(v) => out["sessionProof"] = v.clone(),
+        Some(_) => return Err(bad("\"sessionProof\" must be a proof or a list of two")),
     }
     match m.get("guard") {
         None | Some(Value::Null) => {}
@@ -422,13 +425,25 @@ fn vitals_key(vitals: &str) -> Result<Vec<u8>> {
 /// what was asked (`count`, `look`, `stop`, `approve` or `requests`),
 /// `request` the very body that came, `store` the vitals service's store id
 /// and `said` its answer. `seed` is the vitals service's Ed25519 seed (64 hex
-/// digits); the answer is checked under its DID before it leaves.
+/// digits) and `mldsaSecretKey` with `mldsaPublicKey` its ML-DSA key pair:
+/// the answer carries both signatures, or the first alone with `postQuantum`
+/// false. It is checked under those keys before it leaves.
 fn answer_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let m = object(
         request,
         &[
-            "fn", "vitals", "seed", "kind", "request", "store", "said", "now",
+            "fn",
+            "vitals",
+            "seed",
+            "mldsaSecretKey",
+            "mldsaPublicKey",
+            "postQuantum",
+            "kind",
+            "request",
+            "store",
+            "said",
+            "now",
         ],
     )?;
     let vitals = text(m, "vitals")?;
@@ -461,13 +476,18 @@ fn answer_json(request: &Value) -> Result<Value> {
         "credentialSubject": subject,
     });
     let seed = seed_of(m.get("seed").unwrap_or(&Value::Null))?;
-    let opts = BuildProofOptions::new(
-        crate::verification_method::ed25519_method(vitals),
+    let mldsa = crate::hybrid::record_signer(request, true)?;
+    let signed = crate::hybrid::sign_record(
+        &doc,
+        &seed,
+        &crate::verification_method::ed25519_method(vitals),
+        mldsa.as_ref(),
         doc["validFrom"].as_str().unwrap_or(now),
-    );
-    let signed = data_integrity::sign(&doc, &seed, &opts)?;
+    )?;
+    let public = mldsa.map(|key| key.public_key());
+    let rule = ProofRule::as_signed(public.as_deref());
     // The seed must be the vitals service's: the answer checks before it leaves.
-    verify(&signed, vitals, kind, asked, store, now, 0)
+    verify(&signed, vitals, rule, kind, asked, store, now, 0)
         .map_err(|_| bad("\"seed\" is not the key of this vitals service"))?;
     Ok(json!({ "answer": signed }))
 }
@@ -476,10 +496,14 @@ fn answer_json(request: &Value) -> Result<Value> {
 /// very body `request` that was sent, from the store `store`, and good when
 /// it came: `waited` seconds after `now`, the time the guard asked. A slow
 /// answer that came within the guard's wait is signed later than `now`, and
-/// is still fresh. Returns what the vitals service said.
+/// is still fresh. `rule` says which signatures count: both by default, the
+/// second under the vitals service's ML-DSA key, which the caller holds from
+/// a place it trusts. Returns what the vitals service said.
+#[allow(clippy::too_many_arguments)]
 pub fn verify(
     answer: &Value,
     vitals: &str,
+    rule: ProofRule<'_>,
     kind: &str,
     request: &Value,
     store: &str,
@@ -490,7 +514,9 @@ pub fn verify(
     if !KINDS.contains(&kind) {
         return Err(bad(format!("\"kind\" must be one of {}", KINDS.join(", "))));
     }
-    let key = vitals_key(vitals)?;
+    let key: [u8; 32] = vitals_key(vitals)?
+        .try_into()
+        .map_err(|_| bad("the vitals service's key is not an Ed25519 key"))?;
     let doc = answer
         .as_object()
         .ok_or_else(|| bad("the answer is not an object"))?;
@@ -506,12 +532,9 @@ pub fn verify(
             "the answer is not from the vitals service that was asked",
         ));
     }
-    let method = data_integrity::proof_verification_method(answer)?;
-    if !crate::verification_method::ed25519_method_names(&method, vitals) {
-        return Err(bad("the answer's proof names another key"));
-    }
-    if !data_integrity::verify_proof(answer, &key)? {
-        return Err(bad("the answer's proof does not verify"));
+    if let Some(problem) = record_problem(answer, Some(vitals), Some(&key), rule) {
+        let words = problem_words(problem, "the answer", "the vitals service");
+        return Err(bad(words));
     }
     let from = doc
         .get("validFrom")
@@ -574,17 +597,29 @@ pub fn verify(
     said_of(kind, &Value::Object(said))
 }
 
-/// `job.countVerify`: `{answer, vitals, kind, request, store, now, waited?}`
+/// `job.countVerify`: `{answer, vitals, mldsaPublicKey, kind, request, store,
+/// now, waited?, requirePostQuantum?}`
 /// to `{said}`, what the vitals service said, or an error when the answer is
 /// not this vitals service's answer of this kind to this very request.
 /// `waited` is how many whole seconds the guard waited for the answer, after
-/// `now` (0 when left out).
+/// `now` (0 when left out). `mldsaPublicKey` is the vitals service's ML-DSA
+/// key (a Multikey) and checks the second signature; `requirePostQuantum`
+/// false checks the first alone.
 fn verify_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let m = object(
         request,
         &[
-            "fn", "answer", "vitals", "kind", "request", "store", "now", "waited",
+            "fn",
+            "answer",
+            "vitals",
+            "mldsaPublicKey",
+            "requirePostQuantum",
+            "kind",
+            "request",
+            "store",
+            "now",
+            "waited",
         ],
     )?;
     let waited = match m.get("waited") {
@@ -598,9 +633,12 @@ fn verify_json(request: &Value) -> Result<Value> {
                 ))
             })?,
     };
+    let public = crate::hybrid::mldsa_public_of(request, "mldsaPublicKey")?;
+    let second = SecondProof::from_json(m.get("requirePostQuantum"))?;
     let said = verify(
         m.get("answer").unwrap_or(&Value::Null),
         text(m, "vitals")?,
+        second.with_key(public.as_deref()),
         kind_of(m)?,
         m.get("request").unwrap_or(&Value::Null),
         text(m, "store")?,

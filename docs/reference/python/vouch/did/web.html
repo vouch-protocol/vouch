@@ -32,6 +32,12 @@
             <h2>API Documentation</h2>
                 <ul class="memberlist">
             <li>
+                    <a class="class" href="#UnusableDocumentError">UnusableDocumentError</a>
+                            <ul class="memberlist">
+                </ul>
+
+            </li>
+            <li>
                     <a class="class" href="#VerificationMethod">VerificationMethod</a>
                             <ul class="memberlist">
                         <li>
@@ -87,6 +93,9 @@
                         </li>
                         <li>
                                 <a class="function" href="#DIDDocument.publishes_slhdsa128_assertion_key">publishes_slhdsa128_assertion_key</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#DIDDocument.assertion_methods">assertion_methods</a>
                         </li>
                         <li>
                                 <a class="function" href="#DIDDocument.get_public_key_jwk">get_public_key_jwk</a>
@@ -174,6 +183,22 @@ The domain itself is the root of trust.</p>
                 
                 
             </section>
+                <section id="UnusableDocumentError">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">UnusableDocumentError</span><wbr>(<span class="base">builtins.ValueError</span>):
+
+        
+    </div>
+    <a class="headerlink" href="#UnusableDocumentError"></a>
+    
+            <div class="docstring"><p>An answer came for a DID document, and it is not a JSON object that can
+be read. A document that could not be fetched raises something else.</p>
+</div>
+
+
+                </section>
                 <section id="VerificationMethod">
                     <div class="attr class">
                     <div class="decorator decorator-dataclass">@dataclass</div>
@@ -357,7 +382,8 @@ The domain itself is the root of trust.</p>
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>ValueError:</strong>  the document is not a JSON object.</li>
+<li><strong>UnusableDocumentError:</strong>  (a ValueError) the document is not a JSON
+object.</li>
 </ul>
 </div>
 
@@ -435,6 +461,21 @@ post-quantum proof, so it cannot be dropped from a credential.</p>
 whose Multikey is an SLH-DSA-SHA2-128s key. A verifier then requires
 the <code>slhdsa128-jcs-2024</code> proof, so it cannot be dropped from a
 credential.</p>
+</div>
+
+
+                            </div>
+                            <div id="DIDDocument.assertion_methods" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">assertion_methods</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#DIDDocument.assertion_methods"></a>
+    
+            <div class="docstring"><p>The ids of the methods listed for this DID's own assertions.</p>
 </div>
 
 

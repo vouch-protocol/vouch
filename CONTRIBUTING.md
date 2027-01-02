@@ -129,7 +129,9 @@ pre-commit install
 
 Lint bans the removed module paths (ruff `TID251`), so a stale import fails with the new path in its message. A new module goes where the table says, and a new extra goes in `pyproject.toml` with a missing-extra message that names it.
 
-Tests that start the real sidecar need the Go binary: build it with `go build -o vouch-sidecar ./cmd/vouch-sidecar` in `go-sidecar/` and set `VOUCH_SIDECAR_BIN` to it, or those tests skip. A service needs a policy file, so the helper in `tests/_go_sidecar.py` writes one for each test.
+**The TypeScript SDK from source.** `cd packages/sdk-ts && npm install && npm run build` builds it against the WASM core on npm. When your copy needs a newer core than npm has (the build stops with a type error), run `npm run build:local` there instead. It builds `core/wasm` from your copy, with the `wasm32-unknown-unknown` target and wasm-pack added when missing, uses it without changing `package.json`, and builds the SDK. Run it again after any `npm install`.
+
+Tests that start the real sidecar need the Go binary: build it with `bash build-native.sh` and then `go build -o vouch-sidecar ./cmd/vouch-sidecar` in `go-sidecar/` and set `VOUCH_SIDECAR_BIN` to it, or those tests skip. A service needs a policy file, so the helper in `tests/_go_sidecar.py` writes one for each test.
 
 **4. Run the test suite**
 

@@ -38,7 +38,7 @@
 
 ## Swarms of agents: approve the job once
 
-Every helper stays inside it. You write one job card, or check a draft made from your prompt, and read it in ten seconds: what your agent is free to do, what it may do only so many times, and what it must ask you about first. Your agent and every helper it makes share one set of limits.
+Every helper stays inside it. You write one job card, or check a draft made from your prompt, and read it in ten seconds: what your agent is free to do, what it may do only so many times, and what it must ask you about first. Your agent and every helper it makes share one set of limits. A guard in front of each tool checks each call to that tool against the card.
 
 - One limit for the whole swarm, however many agents it creates.
 - Hit a limit, and only that kind of action stops. The rest carries on.
@@ -111,7 +111,7 @@ DID: did:key:z6MknVDoE9wyyV6CmQg9RKSHP8fCzRgEVNyGeLp8EkJ1iShQ
 
 Your identity holds two keys. One is Ed25519, the signature in wide use today. The other is ML-DSA, which is built to hold up against quantum computers. Your computer's own vault keeps the lock (the macOS Keychain, Windows, or the keyring or TPM on Linux), so there is nothing to type.
 
-No vault on this computer, such as a server or a container? Then `vouch init` stops and says so. To try things out there, run `vouch init --no-passphrase`. It saves the identity in a file only you can read.
+No vault on this computer, such as a server or a container? Then `vouch init` asks you for a passphrase to lock the key with, even with `--yes`. In a script, with no terminal, it stops and prints the command to run. To try things out with no lock, run `vouch init --no-passphrase`. It saves the identity in a file only you can read.
 
 #### Step 3: sign a credential
 
@@ -162,7 +162,7 @@ def say_yes(screen, body):
 
 card = me.job_card(
     "Look up 3 customers",
-    to=helper.did,
+    to=helper,
     tools=tools,
     target="crm",
     store=store,
@@ -255,7 +255,7 @@ const tools = [
 ];
 const store = new MemoryJobStore();
 const card = await me.jobCard('Look up 3 customers', {
-  to: helper.did,
+  to: helper,
   tools,
   target: 'crm',
   store,
@@ -317,7 +317,7 @@ Vouch Protocol is not one tool, it is a set of them. Here is the whole map.
 ### On the command line
 - **`vouch init`** makes an agent identity (a DID, an Ed25519 key and a post-quantum key). On its own it makes a did:key, which needs nothing hosted. `--domain` makes a did:web, whose DID document `vouch did-document` prints. `vouch whoami` prints the saved DID.
 - **`vouch sign` / `vouch verify`** sign a payload and verify it.
-- **`vouch policy init --root yourcompany.com`** writes a `vouch-policy.json` for grants from your company: any agent holding one may call, within its grant. An agent with a did:key identity needs its second public key added once ([how](#4-guard-a-service-with-a-policy)). **`vouch delegate`** writes such a grant, **`vouch trust`** adds another company, and **`vouch policy check`** tells you every problem in the file.
+- **`vouch policy init --root yourcompany.com`** writes a `vouch-policy.json` for grants from your company: any agent holding one may call, within its grant. With no domain, the company sends you the file that `vouch whoami --keys > owner.txt` writes, and you give that: `--root owner.txt` ([how](#4-guard-a-service-with-a-policy)). **`vouch delegate`** writes such a grant, **`vouch trust`** adds another company, and **`vouch policy check`** tells you every problem in the file.
 - **`vouch sidecar`** runs the signing sidecar, which holds your agent's key so the model never has it. See [the sidecar](#the-signing-sidecar).
 - **`vouch vitals`** runs a heartbeat vitals service: agents send a signed heartbeat at every interval and get back a short-lived live pass.
 - **`vouch git`** signs every git commit cryptographically, set up in one command, with a verified badge for your README.
@@ -624,9 +624,9 @@ From the command line, your own credential:
 vouch verify credential.json
 ```
 
-Another agent's did:key credential needs both of its public keys. The first is the text after `did:key:`. The second is what `vouch whoami --mldsa-key` prints for them:
+Another agent's did:key credential needs both of its public keys. The agent makes a small keys file with `vouch whoami --keys > agent.txt` and sends it to you. Then:
 ```bash
-vouch verify credential.json --key z6Mk... --mldsa-key did:key:z6Mk...=u...
+vouch verify credential.json --trust agent.txt
 ```
 
 From Python:
@@ -665,19 +665,23 @@ vouch policy check
 
 The first line writes a policy for grants from your company: any agent holding one may call, and may do what its grant allows. `--target` is the name callers sign for (an MCP server uses its own name, so it needs none). The second line prints every problem in a policy, each with its place in the file.
 
-An agent with a web address identity (did:web) needs nothing more. A did:key agent signs with two keys, and its name holds only one, so also add both keys under `trust.keys`. `vouch whoami --mldsa-key` prints the second one. This command adds them, in the folder with the policy:
+Is your company's identity a did:key? Its name holds one of its two public keys, so give the command the file that `vouch whoami --keys > owner.txt` writes on the company's machine: `--root owner.txt`. A did:web identity lists both keys in its web document, so its domain is enough.
+
+Then your company gives each agent a grant. The agent writes down who it is, its name and its public keys, and sends you the file:
 
 ```bash
-vouch trust --mldsa-key AGENT_DID=KEY
+vouch whoami --keys > agent.txt
 ```
 
-Do the same for your company's own identity if it is a did:key.
-
-Then your company gives each agent a grant, from the machine that holds the company's identity:
+On the machine that holds the company's identity, give the grant to that file. The grant then names the agent's keys, so your service needs nothing new for this agent:
 
 ```bash
-vouch delegate --to AGENT_DID --action pay --target payments --resource invoice --valid-for 30d --out grant.json
+vouch delegate --to agent.txt --action pay --target payments --resource invoice --valid-for 30d --out grant.json
 ```
+
+So you pin the company's keys and no others. Say Acme has fifty agents, and each one signs with both of its keys. Your server is told Acme's two keys, once. It checks both signatures of all fifty, and of the next agent Acme adds.
+
+This needs 5.1.0 or later, on the server and where the grant is made. On 5.0.0, `vouch whoami --mldsa-key` prints a did:key's second key, and this command adds it to the policy, once for the company and once for each agent: `vouch trust --mldsa-key AGENT_DID=KEY`.
 
 An agent whose tools say what they act on (`resource="invoice/{invoice_id}"`) needs no change. Start it with the grant, and every call it signs is signed under it:
 
@@ -798,6 +802,7 @@ async def reports(passport: Annotated[Any, Depends(route_guard(action="read"))])
 # The credential comes in the Vouch-Credential header. Its resource is the request:
 # what vouch.guard.http_resource returns for it (the method and the URL, and for a
 # method with a body, a hash of the body), so the agent signs that same string.
+# Too large for a header? In a JSON body it goes in {"vouchProtocol": {"credential": ...}}.
 ```
 
 ```python
@@ -960,10 +965,13 @@ agent = resolve_signer()
 keys = vouch.generate_identity()
 raw = base64.urlsafe_b64decode(json.loads(keys.public_key_jwk)["x"] + "==")
 vitals_signer = vouch.Signer(
-  private_key=keys.private_key_jwk, did="did:key:" + multikey.encode_ed25519_public(raw)
+  private_key=keys.private_key_jwk,
+  did="did:key:" + multikey.encode_ed25519_public(raw),
+  mldsa_keypair=keys.mldsa_keypair(),
 )
+# agent_keys: the vitals service checks both of the agent's signatures.
 vitals = HeartbeatVitals(
-  vitals_did=vitals_signer.did, interval_seconds=60, max_missed_intervals=2
+  vitals_did=vitals_signer.did, agent_keys=[agent], interval_seconds=60, max_missed_intervals=2
 )
 
 # The agent keeps its session chain on disk, so a restart continues where it left off.

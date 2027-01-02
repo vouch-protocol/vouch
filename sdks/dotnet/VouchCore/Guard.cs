@@ -55,6 +55,12 @@ public sealed record Call(string Action, string Resource)
     public IReadOnlyList<byte[]>? PeerCertificate { get; init; }
 
     /// <summary>
+    /// The DIDs your own code gives something to, outside the policy (a role for one DID, say).
+    /// The guard checks a call by one of them as it does one by a DID its policy names.
+    /// </summary>
+    public IReadOnlyCollection<string>? CallersByName { get; init; }
+
+    /// <summary>
     /// The call's arguments, as the text of a JSON object, for a call under a job card:
     /// the card's lines read them, and the counter counts them. Such a call signs
     /// <see cref="Job.CallResource"/> of these arguments, so give that as <see cref="Resource"/>.
@@ -83,6 +89,12 @@ public sealed record Call(string Action, string Resource)
         if (peer is not null) writer.WriteText("peerSpiffeId", peer);
         if (SpiffeBinding is not null) writer.WriteJson("spiffeBinding", SpiffeBinding);
         if (PeerRead) writer.WriteBoolean("peerRead", true);
+        if (CallersByName is { Count: > 0 })
+        {
+            writer.WriteStartArray("callersByName");
+            foreach (string did in CallersByName) writer.WriteStringValue(did);
+            writer.WriteEndArray();
+        }
         writer.WriteEndObject();
     }
 }
@@ -400,6 +412,7 @@ public sealed partial class Guard : IDisposable
     private readonly Action<string>? _onSpan;
     private readonly string[] _partners;
     private readonly IJobStore? _jobStore;
+    private readonly JsonObject _pins;
     // Sends this guard's reports of tries, when it has an identity.
     private readonly TryReporter? _reporter;
     // What this guard can be asked for, by the name the core uses. Each is handed the name of what is asked, and the call's live pass.
@@ -446,7 +459,8 @@ public sealed partial class Guard : IDisposable
         _onSpan = options.OnSpan;
         _partners = options.SpanPartners?.ToArray() ?? Array.Empty<string>();
         _jobStore = options.JobStore;
-        if (options.Identity is { } identity) _reporter = new TryReporter(identity, _jobStore, _log, _clock);
+        _pins = (JsonObject)policy.TrustKeys.DeepClone();
+        if (options.Identity is { } identity) _reporter = new TryReporter(identity, _jobStore, _log, _clock, policy.SignsBoth, _pins);
         Target = policy.Target;
         foreach (string root in policy.Roots) _seen.KeepRoot(root);
         if (options.FetchDocument is { } document) _fetch["documents"] = (did, _) => Text(document(did));
@@ -601,6 +615,7 @@ public sealed partial class Guard : IDisposable
                 SpiffeBinding = options?.SpiffeBinding,
                 PeerRead = options?.PeerRead ?? false,
                 PeerCertificate = options?.PeerCertificate,
+                CallersByName = options?.CallersByName,
             };
             credential = LimitRules.Obj(read["credential"]).ToJsonString(TrustNative.Writing);
             jobArguments = LimitRules.Obj(call["arguments"]);
@@ -705,8 +720,10 @@ public sealed partial class Guard : IDisposable
     /// <summary>
     /// <see cref="Check"/> with one more rule of this SDK's own, asked when the guard would allow and
     /// before the credential is marked used. It gives the refusal, or null to go on.
+    /// <paramref name="take"/>, when given, runs after that: see <see cref="TakeLast"/>.
     /// </summary>
-    internal Decision CheckHooked(string? credential, Call call, JsonElement arguments, Func<Decision, Decision?> last)
+    internal Decision CheckHooked(string? credential, Call call, JsonElement arguments, Func<Decision, Decision?> last,
+        Func<Decision, Decision?>? take = null)
         => Answer("function", call.Action, call.Tier, () =>
         {
             // A call under a job card signs the hash of its arguments, under the card's resource.
@@ -714,9 +731,23 @@ public sealed partial class Guard : IDisposable
             if (job is not null && Job.ResourceOf(Job.ClaimedResource(credential), job) is string resource) call = call with { Resource = resource };
             // The certificate is read once, so every round decides on the same workload.
             string? peer = PeerOf(call);
-            return Decide(Input(credential, w => call.Write(w, peer)), call.LivePass, call.Consume, arguments, last: last, job: job,
-                signed: new(credential, call.LivePass, call.SessionProof));
+            return TakeLast(Decide(Input(credential, w => call.Write(w, peer)), call.LivePass, call.Consume, arguments, last: last, job: job,
+                signed: new(credential, call.LivePass, call.SessionProof)), take);
         }, Plain(call));
+
+    /// <summary>
+    /// What a call uses up, such as one of a task grant's calls, is taken as the very last step of
+    /// a call every other check let through: after the mark and every late check. A call refused
+    /// earlier takes nothing. <paramref name="take"/> is handed the yes and gives the refusal, or
+    /// null to go on. A trail that cannot take the entry refuses first, so it takes nothing.
+    /// </summary>
+    private Decision TakeLast(Decision decision, Func<Decision, Decision?>? take)
+    {
+        if (take is null || !decision.Allowed) return decision;
+        if (!AuditReady()) return Decision.AuditNotWritten(null);
+        if (take(decision) is not { } refusal) return decision;
+        return refusal.Allowed ? throw new JsonException("a refusal that allows") : refusal;
+    }
 
     /// <summary>Record and log a refusal made before the guard was asked.</summary>
     internal Decision RefuseCall(Call call, Decision refusal)
@@ -1145,7 +1176,7 @@ public sealed partial class Guard : IDisposable
     private Decision StoppedInstead(Decision decision, SignedCall? signed)
     {
         if (decision.Code is not ("job_pass_missing" or "job_pass_stale" or "job_session_proof_missing")) return decision;
-        if (_jobStore is not ISignedCallCounter counter || signed?.Credential is not string credential) return decision;
+        if (signed?.Credential is not string credential || StoreFor(credential) is not ISignedCallCounter counter) return decision;
         try
         {
             string said = counter.LastLook(credential, Job.Time(_clock()));
@@ -1247,7 +1278,7 @@ public sealed partial class Guard : IDisposable
                     marked = true;
                     break;
                 case "done":
-                    if (taken is not null && !looked && _jobStore is ISignedCallCounter counter
+                    if (taken is not null && !looked && StoreFor(signed?.Credential) is ISignedCallCounter counter
                         && answer.GetProperty("decision").GetProperty("allowed").ValueKind == JsonValueKind.True)
                     {
                         // A call counted elsewhere gets a last look there, as the guard's last step. A stop since
@@ -1275,6 +1306,23 @@ public sealed partial class Guard : IDisposable
         throw new InvalidOperationException("too many rounds");
     }
 
+    // The job store for this call: with the vitals service's ML-DSA key from the
+    // policy or from the call's card, when the store was given none.
+    private IJobStore? StoreFor(string? credential)
+    {
+        if (_jobStore is not IVitalsKeyed store || credential is null) return _jobStore;
+        try
+        {
+            return JsonNode.Parse(credential) is JsonObject read
+                ? KeyedStore.For(store, _pins, KeyedStore.FirstGrant(read), checkedCard: true)
+                : store;
+        }
+        catch (JsonException)
+        {
+            return store;
+        }
+    }
+
     /// <summary>
     /// Ask the job store what the core said to ask: this guard's store, else the folder
     /// store the card names in the default folder. A store that cannot answer is
@@ -1284,7 +1332,7 @@ public sealed partial class Guard : IDisposable
     {
         try
         {
-            if (_jobStore is ISignedCallCounter counter)
+            if (StoreFor(signed?.Credential) is ISignedCallCounter counter)
             {
                 // A store on another server is handed the signed call, which it checks again before it counts.
                 if (signed?.Credential is not string credential) return new JsonObject { ["answer"] = "unavailable" };
@@ -1368,6 +1416,11 @@ public sealed partial class Guard : IDisposable
                 try
                 {
                     found[name] = fetch(name, livePass);
+                }
+                catch (Exception e) when (e.GetBaseException() is SafeFetchException { Unusable: true } && (kind.Name is "documents" or "logs"))
+                {
+                    // The server answered with no document or log: the core refuses an empty one.
+                    found[name] = kind.Name == "logs" ? new JsonObject { ["text"] = "", ["seen"] = _seen.Get(name) } : "";
                 }
                 catch (Exception)
                 {

@@ -152,7 +152,7 @@ class HttpGuardTest {
             String bytes = (String) request.get("bodyB64");
             byte[] body = bytes != null
                 ? Base64.getDecoder().decode(bytes)
-                : (text == null ? "" : text).getBytes(StandardCharsets.UTF_8);
+                : (text == null ? "" : text.replace("@credential@", credential)).getBytes(StandardCharsets.UTF_8);
             boolean fails = Boolean.TRUE.equals(request.get("bodyFails"));
             call.body(max -> {
                 if (fails) throw new IOException("the client went away");
@@ -161,7 +161,8 @@ class HttpGuardTest {
 
             HttpRoute route = new HttpRoute(action).resource((String) routeOf.get("resource"))
                     .bindBody((Boolean) routeOf.get("bindBody")).amount((String) routeOf.get("amount"))
-                    .bodyHasNoAmount(Boolean.TRUE.equals(routeOf.get("bodyHasNoAmount")));
+                    .bodyHasNoAmount(Boolean.TRUE.equals(routeOf.get("bodyHasNoAmount")))
+                    .bodyCredential(Boolean.TRUE.equals(routeOf.get("bodyCredential")));
             object(routeOf.get("params")).forEach((k, v) -> route.param(k, (String) v));
 
             Guard.Options options = new Guard.Options().replayStore(new MemoryReplayStore()).log((line, decision) -> { });
@@ -179,6 +180,9 @@ class HttpGuardTest {
             HttpDecision got = http.check(call, route);
             String told = name + ": " + got.decision().reason() + " " + got.decision().detail();
             assertEquals(want.get("allowed"), got.allowed(), told);
+            if (got.allowed() && want.get("lookedInBody") != null) {
+                assertEquals(want.get("lookedInBody"), got.lookedInBody(), name);
+            }
             if (c.get("reads") != null && !got.allowed()) {
                 assertTrue(http.check(call, route.pathOnly(true)).allowed(), name);
             }

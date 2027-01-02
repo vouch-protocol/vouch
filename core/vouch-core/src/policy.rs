@@ -1862,15 +1862,25 @@ const MAX_FILE_BYTES: usize = 1024 * 1024;
 /// How deep a `document` in a request may nest. No policy comes near it.
 const MAX_DOCUMENT_DEPTH: usize = 256;
 
-const RULES: &[&str] = &["load", "allow", "check"];
+const RULES: &[&str] = &[
+    "load",
+    "allow",
+    "check",
+    "callersByName",
+    "strictestTier",
+    "bodyProofs",
+];
 
-/// Every policy rule as one JSON request: `{"fn": "load" | "allow" | "check",
-/// ...}`.
+/// Every policy rule as one JSON request: `{"fn": "load" | "allow" | "check" |
+/// "callersByName" | "strictestTier" | "bodyProofs", ...}`.
 pub fn rules_json(request: &Value) -> Result<Value> {
     match rule_name(request)? {
         "load" => load_json(request),
         "allow" => allow_json(request),
         "check" => check_json(request),
+        "callersByName" => callers_by_name_json(request),
+        "strictestTier" => crate::rules::strictest_tier_json(request),
+        "bodyProofs" => crate::http_body::body_proofs_json(request),
         _ => unknown_rule(RULES),
     }
 }
@@ -1920,6 +1930,130 @@ fn load_json(request: &Value) -> Result<Value> {
         Ok((policy, text)) => json!({ "policy": policy.to_json(), "text": text, "errors": [] }),
         Err(errors) => json!({ "policy": null, "text": null, "errors": errors }),
     })
+}
+
+/// The DIDs a policy names one by one, so that what it says of them holds for
+/// that one caller: the issuers, the DIDs with a kept key, the roots, the
+/// vitals services and every `rules` block but `"*"`; and `also`, the ones a
+/// guard names outside the policy (a role mapping, the SPIFFE bindings it
+/// keeps). This is the one place that says so, for every guard.
+///
+/// The verifier takes them as [`crate::decision::DecisionInput::callers_by_name`]:
+/// a call by one of them, when it is not the agent the chain's first grant
+/// was given to, must carry a post-quantum proof checked with a key this
+/// server got for that caller itself. Empty when the policy asks for no
+/// post-quantum proof, as then an Ed25519 proof alone says who calls.
+fn callers_by_name<'a>(
+    post_quantum: bool,
+    named: impl Iterator<Item = &'a str>,
+    also: &[String],
+) -> Vec<String> {
+    if !post_quantum {
+        return Vec::new();
+    }
+    let mut out: Vec<String> = named
+        .filter(|did| *did != crate::rules::ANY)
+        .map(String::from)
+        .chain(also.iter().cloned())
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+fn asks_post_quantum(required: bool, suites: &[String]) -> bool {
+    required
+        || suites
+            .iter()
+            .any(|suite| suite != crate::data_integrity::CRYPTOSUITE_ID)
+}
+
+impl Policy {
+    /// The callers this policy names one by one, with the ones the guard
+    /// names itself (see [`callers_by_name`]).
+    pub fn callers_by_name(&self, also: &[String]) -> Vec<String> {
+        let trust = &self.trust;
+        let named = trust
+            .issuers
+            .iter()
+            .chain(trust.keys.iter().map(|(did, _)| did))
+            .chain(&trust.roots)
+            .chain(&self.heartbeat.trusted_vitals)
+            .map(String::as_str)
+            .chain(self.rules.dids());
+        let c = &self.credential;
+        callers_by_name(
+            asks_post_quantum(c.require_post_quantum, &c.require_suites),
+            named,
+            also,
+        )
+    }
+}
+
+/// `{"fn": "callersByName", "document": a policy document, "also": [DIDs]}`
+/// to `{"dids": [...]}`: [`Policy::callers_by_name`] for a guard that holds
+/// its policy itself. Only the members it needs are read, each in the form
+/// [`Policy::to_json`] writes; another form is an error.
+fn callers_by_name_json(request: &Value) -> Result<Value> {
+    let members = object(request, &["fn", "document", "also"])?;
+    let document = members
+        .get("document")
+        .and_then(Value::as_object)
+        .ok_or_else(|| bad("\"document\" must be a policy document"))?;
+    let list = |value: Option<&Value>, name: &str| match value {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::Array(all)) => all
+            .iter()
+            .map(|did| did.as_str().map(String::from))
+            .collect::<Option<Vec<String>>>()
+            .ok_or_else(|| bad(&format!("\"{name}\" must be a list of text"))),
+        Some(_) => Err(bad(&format!("\"{name}\" must be a list of text"))),
+    };
+    let section = |name: &str| match document.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Object(section)) => Ok(Some(section)),
+        Some(_) => Err(bad(&format!("\"{name}\" must be an object"))),
+    };
+    let trust = section("trust")?;
+    let credential = section("credential")?;
+    let heartbeat = section("heartbeat")?;
+    let mut named = list(trust.and_then(|t| t.get("issuers")), "issuers")?;
+    named.extend(list(trust.and_then(|t| t.get("roots")), "roots")?);
+    named.extend(list(heartbeat.and_then(|h| h.get("vitals")), "vitals")?);
+    match trust.and_then(|t| t.get("keys")) {
+        None | Some(Value::Null) => {}
+        Some(Value::Object(keys)) => named.extend(keys.keys().cloned()),
+        Some(_) => return Err(bad("\"keys\" must be an object")),
+    }
+    match document.get("rules") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(blocks)) => {
+            for block in blocks {
+                let did = block.get("did").and_then(Value::as_str);
+                named.push(
+                    did.ok_or_else(|| bad("a \"rules\" block has no \"did\""))?
+                        .into(),
+                );
+            }
+        }
+        Some(_) => return Err(bad("\"rules\" must be a list")),
+    }
+    let required = match credential.and_then(|c| c.get("requirePostQuantum")) {
+        None => true,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err(bad("\"requirePostQuantum\" must be true or false")),
+    };
+    let suites = list(
+        credential.and_then(|c| c.get("requireSuites")),
+        "requireSuites",
+    )?;
+    let also = list(members.get("also"), "also")?;
+    let dids = callers_by_name(
+        asks_post_quantum(required, &suites),
+        named.iter().map(String::as_str),
+        &also,
+    );
+    Ok(json!({ "dids": dids }))
 }
 
 /// `{"fn": "check", "policy": text, "did", "action", "target", "resource",

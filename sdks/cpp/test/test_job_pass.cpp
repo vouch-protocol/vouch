@@ -74,24 +74,56 @@ static void proof_vectors() {
   const Json v = load("session-proof.json");
   const std::vector<uint8_t> seed = from_hex(v.at("sessionSeed").as_text());
   const std::string call = v.at("call").dump();
-  check(same(vouch::job::session_proof(call, seed, v.at("created").as_text()), v.at("sessionProof")),
-        "the session proof is the vector's");
+  const std::string secret = v.at("mldsaSecretKey").as_text();
+  const std::string public_key = v.at("mldsaPublicKey").as_text();
+  const std::string second_key = v.at("sessionMldsaKey").as_text();
+  // An ML-DSA signature differs from run to run, so the second proof is checked
+  // by verifying it.
+  const Json made = Json::parse(vouch::job::session_proof(call, seed, v.at("created").as_text(), secret, public_key));
+  check(made.as_list().size() == 2 && same(made.as_list().at(0).dump(), v.at("sessionProof").as_list().at(0)),
+        "the Ed25519 proof is the vector's");
+  check(vouch::job::session_proof_problem(made.dump(), call, v.at("sessionKey").as_text(), v.at("created").as_text(),
+                                          second_key)
+            .empty(),
+        "both proofs hold");
+  check(same(vouch::job::session_proof(call, seed, v.at("created").as_text(), "", "", false), v.at("oneSignature")),
+        "one signature, as the vector says");
+  bool named = false;
+  try {
+    vouch::job::session_proof(call, seed);
+  } catch (const vouch::VouchError& e) {
+    named = std::string(e.what()).find("post_quantum = false") != std::string::npos;
+  }
+  check(named, "a session proof with no ML-DSA key is refused, naming the opt-out");
   check(vouch::job::session_key_of(seed) == v.at("sessionKey").as_text(), "the session key is the vector's");
   const std::vector<uint8_t> short_seed(seed.begin(), seed.end() - 1);
   for (int which = 0; which < 2; which++) {
     bool refused = false;
     try {
-      which == 0 ? vouch::job::session_proof(call, short_seed) : vouch::job::session_key_of(short_seed);
+      which == 0 ? vouch::job::session_proof(call, short_seed, "", secret, public_key)
+                 : vouch::job::session_key_of(short_seed);
     } catch (const vouch::VouchError&) {
       refused = true;
     }
     check(refused, "a 31 byte seed is refused");
   }
   for (const Json& c : v.at("checks").as_list()) {
-    const std::string problem = vouch::job::session_proof_problem(c.at("sessionProof").dump(), c.at("call").dump(),
-                                                                  v.at("sessionKey").as_text(), c.at("now").as_text());
+    const Json* named_key = c.find("sessionMldsaKey");
+    const Json* required = c.find("requirePostQuantum");
+    const std::string problem = vouch::job::session_proof_problem(
+        c.at("sessionProof").dump(), c.at("call").dump(), v.at("sessionKey").as_text(), c.at("now").as_text(),
+        named_key == nullptr ? second_key : named_key->is_null() ? std::string() : named_key->as_text(),
+        required == nullptr || required->as_boolean());
     check(problem.empty() == c.at("ok").as_boolean(), "session proof check: " + c.at("what").as_text());
   }
+  // A proof made with another ML-DSA key is not this session's.
+  const Json other = Json::parse(vouch::generate_mldsa());
+  const std::string theirs = vouch::job::session_proof(call, seed, v.at("created").as_text(),
+                                                       other.at("secret_b64").as_text(), other.at("public_b64").as_text());
+  check(!vouch::job::session_proof_problem(theirs, call, v.at("sessionKey").as_text(), v.at("created").as_text(),
+                                           second_key)
+             .empty(),
+        "a proof by another ML-DSA key is refused");
 }
 
 struct Sent {

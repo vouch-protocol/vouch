@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "vouch_heartbeat.hpp"
+#include "vouch_trust.hpp"
 
 using vouch::detail::Json;
 using Ms = std::chrono::milliseconds;
@@ -307,6 +308,14 @@ static std::string play_vitals(const Json& c) {
     for (const char* name : {"expect", "session", "lineage"}) {
       if (step.find(name)) want.set(name, step.at(name));
     }
+    if (step.find("session") && is_object(step.at("session"))) {
+      // What the service keeps for the job pass, which the view leaves out.
+      Json shown = step.at("session");
+      for (const char* own : {"session_key", "session_mldsa_key", "job_restart_commitment", "job_clean"}) {
+        shown = without(shown, own);
+      }
+      want.set("session", shown);
+    }
     if (type == "heartbeat") {
       Json expect = step.at("expect");
       expect.set("reasons", kinds(expect.at("reasons")));
@@ -366,7 +375,8 @@ static std::string play_agent(const Json& v, const Json& c) {
                     {"audience", get(spec, "audience")},
                     {"earlierReveals", get(spec, "earlierReveals")},
                     {"predecessor", get(spec, "predecessor")},
-                    {"authorityState", get(spec, "authorityState")}});
+                    {"authorityState", get(spec, "authorityState")},
+                    {"postQuantum", get(spec, "postQuantum")}});
   const Json store = get(c, "lineageStore");
   if (store.is_text()) {
     const std::string kind = store.as_text();
@@ -448,7 +458,8 @@ static std::string play_agent(const Json& v, const Json& c) {
 }
 
 static void shared_vectors() {
-  for (const char* file : {"heartbeat-vitals/vector.json", "heartbeat-vitals/random.json"}) {
+  for (const char* file :
+       {"heartbeat-vitals/vector.json", "heartbeat-vitals/random.json", "heartbeat-vitals/both-signatures.json"}) {
     const Json v = load(file);
     for (const Json& c : v.at("cases").as_list()) {
       std::string problem;
@@ -498,7 +509,8 @@ static Json start(const std::string& session, const std::string& follow = "") {
                       {"did", str(k.did)},
                       {"publicKey", str(k.multikey)},
                       {"sessionId", str(session)},
-                      {"audience", str(kVitals)}});
+                      {"audience", str(kVitals)},
+                      {"postQuantum", Json::boolean(false)}});
   if (follow == "genesis") request.set("predecessor", str(follow));
   else if (!follow.empty()) request.set("predecessor", obj({{"session", str(follow)}}));
   return rules(request).at("agent");
@@ -587,7 +599,8 @@ static void answer_cases() {
                                      {"publicKey", str(other.multikey)},
                                      {"sessionId", str(sid(7))},
                                      {"audience", str(kVitals)},
-                                     {"predecessor", str("genesis")}}))
+                                     {"predecessor", str("genesis")},
+                                     {"postQuantum", Json::boolean(false)}}))
                               .at("agent");
     check(mismatch(agent, sid(7), beat(stranger, other.seed).second) != "keyCopy",
           "a head signed by an unknown key is no key copy");
@@ -673,6 +686,7 @@ static void sdk_and_attacks() {
   {
     vouch::AgentIdentity agent = vouch::AgentIdentity::create();
     vouch::Vitals v(vouch::AgentIdentity::create());
+    v.trust_agent(agent);
     const std::string hb = agent.heartbeat(v.did());
     check(has(v.check(hb), "LivePass"), "a heartbeat gives a live pass");
     check(has(refused(v, hb), "replay") || !refused(v, hb).empty(), "a replayed heartbeat is refused");
@@ -688,6 +702,8 @@ static void sdk_and_attacks() {
   {
     vouch::AgentIdentity agent = vouch::AgentIdentity::create(), stranger = vouch::AgentIdentity::create();
     vouch::Vitals v(vouch::AgentIdentity::create()), elsewhere(vouch::AgentIdentity::create());
+    v.trust_agent(agent);
+    elsewhere.trust_agent(agent);
     const std::string hb = agent.heartbeat(v.did());
     check(!refused(v, edited(hb, "interval_index", Json::integer(3))).empty(), "a changed heartbeat");
     check(!refused(v, edited(hb, "subject_did", str(stranger.did()))).empty(), "another agent's name");
@@ -705,6 +721,7 @@ static void sdk_and_attacks() {
     vouch::Vitals::Options open;
     open.settings = "{\"requireAudience\": false}";
     vouch::Vitals own(agent, open);
+    own.trust_agent(agent);
     vouch::HeartbeatSession unnamed(agent, "did:web:other.example.com");
     check(has(refused(own, unnamed.build()), "subject_is_vitals"),
           "a service never passes its own identity");
@@ -715,6 +732,7 @@ static void sdk_and_attacks() {
   {
     vouch::AgentIdentity agent = vouch::AgentIdentity::create();
     vouch::Vitals v(vouch::AgentIdentity::create());
+    v.trust_agent(agent);
     vouch::HeartbeatSession session(agent, v.did());
     session.record_action("submit_claim:HC-001");
     session.record_api_call("https://api.example.com/orders", 120, "urn:x");
@@ -734,6 +752,7 @@ static void sdk_and_attacks() {
     quick.every = 0.2;
     quick.settings = "{\"maxMissed\": 1}";
     vouch::Vitals v(vouch::AgentIdentity::create(), quick);
+    v.trust_agent(agent);
     vouch::HeartbeatSession session(agent, v.did());
     check(refused(v, session.build()).empty(), "a first heartbeat");
     std::this_thread::sleep_for(Ms(2500));
@@ -747,7 +766,9 @@ static void sdk_and_attacks() {
       if (broken) throw vouch::VouchError("the key service is down");
       return sign_b64(k.seed, input);
     });
-    vouch::HeartbeatSession session(agent, "did:web:vitals.example.com");
+    check(throws([&] { vouch::HeartbeatSession refused(agent, "did:web:vitals.example.com"); }, "post_quantum = false"),
+          "a key held elsewhere is refused, naming the opt-out");
+    vouch::HeartbeatSession session(agent, "did:web:vitals.example.com", "", false);
     check(throws([&] { session.build(); }, "key service is down"), "a signer that fails is said");
     check(session.interval_index() == 0, "a signer that fails moves nothing");
     broken = false;
@@ -780,6 +801,7 @@ static void sdk_and_attacks() {
     vouch::AgentIdentity agent = vouch::AgentIdentity::create();
     vouch::Vitals v(vouch::AgentIdentity::create());
     std::vector<std::string> said;
+    v.trust_agent(agent);
     agent.start_heartbeats(v, 60);
     check(has(agent.live_pass(), "LivePass"), "the timer keeps a live pass");
     check(throws([&] { agent.heartbeat(v.did()); }, "run on a timer"), "no hand-made beat beside a timer");
@@ -870,6 +892,78 @@ static void sdk_and_attacks() {
   check(lapsed.size() >= 2 && lapsed[0].first != lapsed[1].first, "a lapsed session is followed by a new one");
 }
 
+static void both_signatures() {
+  vouch::AgentIdentity agent = vouch::AgentIdentity::create();
+  vouch::AgentIdentity service = vouch::AgentIdentity::create();
+  {
+    vouch::Vitals v(service);
+    v.trust_agent(agent.agent_line());
+    const std::string hb = agent.heartbeat(v.did());
+    check(parse(hb).at("proof").as_list().size() == 2, "a heartbeat has two signatures");
+    Json one = parse(hb);
+    one.set("proof", parse(hb).at("proof").as_list().at(0));
+    check(has(refused(v, one.dump()), "post_quantum_required"), "a heartbeat with one signature is refused");
+    Json second = parse(hb).at("proof").as_list().at(1);
+    std::string value = second.at("proofValue").as_text();
+    value[10] = value[10] == '2' ? '3' : '2';
+    second.set("proofValue", str(value));
+    Json changed = parse(hb);
+    changed.set("proof", list({parse(hb).at("proof").as_list().at(0), second}));
+    check(!refused(v, changed.dump()).empty(), "a changed second signature is refused");
+    const Json answer = parse(v.answer(hb));
+    check(answer.at("ok").as_boolean(), "both signatures pass");
+    const Json pass = answer.at("livePass");
+    check(pass.at("proof").as_list().size() == 2, "a live pass has two signatures");
+    const std::string key = vouch::detail::HeartbeatAccess::mldsa_multikey(service), ed = v.did();
+    check(vouch::LivePass::verify(pass.dump(), ed, "", 30, false, "", key).ok, "the live pass checks with both");
+    check(vouch::LivePass::verify(pass.dump(), ed).reason.find("mldsa_key_missing") != std::string::npos,
+          "without the second key it is refused");
+    check(!vouch::LivePass::verify(pass.dump(), ed, "", 30, false, "", vouch::detail::HeartbeatAccess::mldsa_multikey(agent)).ok, "a wrong second key");
+    check(vouch::LivePass::verify_quorum(pass.dump(), {ed}, 1, "", 30, "", {{ed, key}}).ok, "a quorum of one");
+    agent.stop_heartbeats();
+  }
+  {
+    vouch::Vitals unknown(service);
+    check(has(refused(unknown, agent.heartbeat(unknown.did())), "mldsa_key_missing"), "no second key is known");
+    agent.stop_heartbeats();
+    vouch::Vitals wrong(service);
+    wrong.trust_agent(agent.did(), vouch::detail::HeartbeatAccess::mldsa_multikey(service));
+    check(!refused(wrong, agent.heartbeat(wrong.did())).empty(), "a wrong second key is refused");
+    agent.stop_heartbeats();
+  }
+  {
+    vouch::Vitals::Options options;
+    options.agent_keys = {agent.agent_line()};
+    vouch::Vitals v(service, options);
+    check(refused(v, agent.heartbeat(v.did())).empty(), "an agent given by its line");
+    check(throws([&] { agent.heartbeat(v.did(), false, false); }, "stop_heartbeats"),
+          "an open session keeps its signatures");
+    agent.stop_heartbeats();
+  }
+  {
+    vouch::Vitals::Options options;
+    options.post_quantum = false;
+    options.require_post_quantum = false;
+    vouch::Vitals v(service, options);
+    const std::string hb = agent.heartbeat(v.did(), false, false);
+    check(parse(hb).at("proof").find("cryptosuite") != nullptr, "one signature when asked");
+    const Json pass = parse(v.check(hb));
+    check(pass.at("proof").find("cryptosuite") != nullptr, "a live pass with one signature when asked");
+    check(vouch::LivePass::verify(pass.dump(), v.did(), "", 30, false, "", "", false).ok, "checked on one");
+    agent.stop_heartbeats();
+  }
+  {
+    // An identity loaded from the Ed25519 keys alone.
+    const Keys k = keys_of("agent-1");
+    const std::string public_b64 = vouch::detail::base64_encode(vouch::multikey::decode(k.multikey).public_key);
+    const vouch::AgentIdentity bare = vouch::AgentIdentity::load(k.did, k.seed, public_b64);
+    check(throws([&] { bare.heartbeat(service.did()); }, "vouch init --add-post-quantum-key"),
+          "an agent with no ML-DSA key is refused, naming the fix");
+    check(throws([&] { vouch::Vitals v(bare); }, "vouch init --add-post-quantum-key"),
+          "a service with no ML-DSA key is refused, naming the fix");
+  }
+}
+
 int main(int, char** argv) {
   const std::string self = argv[0];
   const size_t slash = self.find_last_of('/');
@@ -878,6 +972,7 @@ int main(int, char** argv) {
     shared_vectors();
     answer_cases();
     sdk_and_attacks();
+    both_signatures();
   } catch (const std::exception& e) {
     check(false, std::string("stopped: ") + e.what());
   }

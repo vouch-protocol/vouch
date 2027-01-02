@@ -132,7 +132,11 @@ answer within <code>network.fetchBudget</code>, or anything but true or false, a
 <div class="tsd-signature"><span class="tsd-kind-property">spiffe</span><span class="tsd-signature-symbol">?:</span> <a href="../classes/SpiffeBindings.html" class="tsd-signature-type tsd-kind-class">SpiffeBindings</a></div>
 <div class="tsd-comment tsd-typography"><p>With it, a call is allowed only when <code>peerSpiffeId</code> (the caller's mTLS
 SPIFFE ID) is the one a valid binding, signed by the verified issuer,
-names. Off when not given.</p>
+names. Off when not given. An object of your own needs <code>refusal(did, peerSpiffeId, options)</code>. Give it <code>spiffeIds(did)</code> too, which returns the
+SPIFFE IDs you keep for that agent, or an empty list. An agent with an ID
+there needs a key you have for it yourself, or one that the root's own
+grant names. Without <code>spiffeIds</code> that holds for every agent, except
+under a job card.</p>
 </div></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="statusfetch"><code class="tsd-tag">Optional</code><span>status<wbr/>Fetch</span><a href="#statusfetch" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>

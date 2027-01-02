@@ -184,3 +184,57 @@ func TestICMPRuleShape(t *testing.T) {
 		t.Fatalf("canonical %s, want %s", got, want)
 	}
 }
+
+// A host name the network stack would read as an IPv4 address is refused, in
+// every inet_aton form: hex, octal, short, mixed case.
+func TestHostWrittenAsAnotherIPFormIsRefused(t *testing.T) {
+	hosts := []string{
+		"0x7f000001", "0X7F000001", "0x7F00a001", "0xc0000201", "0x0", "0xffffffff",
+		"127.0x1", "127.0.0x1", "0x7f.0x0.0x0.0x1", "0177.0x1", "10.0.0xff", "10.0xffff",
+	}
+	for _, h := range hosts {
+		for _, kind := range []string{"connect", "icmp"} {
+			entry := map[string]any{"kind": kind, "host": h}
+			if kind == "connect" {
+				entry["port"] = 443
+			}
+			scope, _ := json.Marshal([]any{entry})
+			_, err := compileRaw(t, scope)
+			if err == nil || !strings.Contains(err.Error(), "IP address written another way") {
+				t.Errorf("%s %q: got %v", kind, h, err)
+			}
+		}
+	}
+	for _, h := range []string{"0x7f000001.", "127.0x1.", "017700000001", "0177.0.0.01", "0x7f.1", "127.1", "2130706433"} {
+		scope, _ := json.Marshal([]any{map[string]any{"kind": "connect", "host": h, "port": 443}})
+		if _, err := compileRaw(t, scope); err == nil {
+			t.Errorf("%q: accepted", h)
+		}
+	}
+}
+
+func TestNamesThatOnlyLookLikeNumbersAreKept(t *testing.T) {
+	for _, h := range []string{"0x", "0xg1", "0x7f.example", "cafe", "09a", "0x100000000", "1.2.3.0x100", "1.2.3.4.0x5", "deadbeef"} {
+		scope, _ := json.Marshal([]any{map[string]any{"kind": "connect", "host": h, "port": 443}})
+		if _, err := compileRaw(t, scope); err != nil {
+			t.Errorf("%q: %v", h, err)
+		}
+	}
+}
+
+// The Go rule gives the same answer as the Rust core's is_inet_aton_address
+// (and glibc inet_aton) on the edges of each form.
+func TestIsInetAtonAddressEdges(t *testing.T) {
+	cases := map[string]bool{
+		"0": true, "00": true, "08": false, "0x": false, "0x.1": false,
+		"0xffffffff": true, "0x100000000": false, "4294967295": true, "4294967296": false,
+		"1.16777215": true, "1.16777216": false, "1.2.65535": true, "1.2.65536": false,
+		"1.2.3.255": true, "1.2.3.256": false, "256.1": false, "1.2.3.4.5": false,
+		"1.2.3.4.": false, "": false, "0xffffffffffffffffff": false, "1..2": false,
+	}
+	for h, want := range cases {
+		if got := isInetAtonAddress(h); got != want {
+			t.Errorf("isInetAtonAddress(%q) = %v, want %v", h, got, want)
+		}
+	}
+}

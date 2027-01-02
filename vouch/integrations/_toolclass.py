@@ -21,6 +21,8 @@ _BASE = "__vouch_signed_class_of__"
 _METHODS = ("_run", "_arun")
 #: What a framework, or your own code, runs such a tool with.
 _ENTRIES = ("run", "arun", "invoke", "ainvoke")
+#: The last part of the name of every signed class.
+SIGNED_NAME = "vouch_signed"
 
 
 def unsigned_class(tool: Any) -> type:
@@ -34,7 +36,10 @@ def put_on_tool(tool: Any, methods: Dict[str, Callable[..., Any]]) -> None:
     base = unsigned_class(tool)
     namespace = {
         "__module__": base.__module__,
-        "__qualname__": base.__qualname__,
+        # Not the name of the class it signs: a framework that keeps its tool
+        # classes by name, as CrewAI does to restore a checkpoint, must never
+        # find a signed class in place of that one.
+        "__qualname__": f"{base.__qualname__}.{SIGNED_NAME}",
         "__doc__": base.__doc__,
     }
     namespace.update(methods)

@@ -422,7 +422,7 @@ def test_the_owner_approves_and_stops_at_the_vitals_from_the_command_line(
         with pytest.raises(SystemExit, match="--card"):
             cli.main(["job", "approve", "1", "--vitals", url, "--unlocked-owner-key"])
         monkeypatch.setattr("builtins.input", lambda _prompt="": "y")
-        pinned = ["--vitals-did", job.vitals.did]
+        pinned = ["--vitals-did", job.vitals.did, "--no-require-post-quantum"]
         # Without the vitals service's DID, the command says how to give it.
         with pytest.raises(SystemExit, match="--vitals-did"):
             cli.main(["job", "approve", "1", "--vitals", url, "--card", card_path])

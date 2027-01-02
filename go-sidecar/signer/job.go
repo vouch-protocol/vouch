@@ -118,7 +118,9 @@ type JobContact struct {
 
 // JobCardOptions says whom a job card is for and how it is made.
 type JobCardOptions struct {
-	// To is the agent's DID.
+	// To is the agent's line (AgentLine, or what `vouch whoami --keys` prints).
+	// The card then names its post-quantum key, so no guard has to pin it. A
+	// DID alone works too: a guard must then have the agent's ML-DSA key.
 	To string
 	// Tools are the agent's tools.
 	Tools []JobTool
@@ -161,8 +163,9 @@ type JobCardOptions struct {
 // by this identity alone, never under VOUCH_GRANT.
 //
 //	store, _ := signer.NewMemoryJobStore("")
+//	line, _ := agent.AgentLine()
 //	card, err := owner.JobCard("Look up 20 customers", signer.JobCardOptions{
-//		To: agent.DID(), Tools: tools, Target: "acme-dev", Store: store,
+//		To: line, Tools: tools, Target: "acme-dev", Store: store,
 //		Approve: func(screen string, _ map[string]any) bool { fmt.Println(screen); return true },
 //	})
 //	guard, err := signer.NewGuard(policy, signer.WithGuardJobStore(store))
@@ -170,6 +173,10 @@ func (a *AgentIdentity) JobCard(prompt string, opts JobCardOptions) (map[string]
 	if opts.Approve == nil {
 		return nil, errors.New("nobody can say yes to this job card here. Set Approve (a function that shows the " +
 			"card and returns true on yes), or run: vouch job")
+	}
+	whom := map[string]any{}
+	if err := NameDelegatee(whom, opts.To); err != nil {
+		return nil, err
 	}
 	tools := opts.Tools
 	if tools == nil {
@@ -184,7 +191,7 @@ func (a *AgentIdentity) JobCard(prompt string, opts JobCardOptions) (map[string]
 	}
 	if opts.Policy != nil {
 		request["policy"] = opts.Policy
-		request["agentDid"] = opts.To
+		request["agentDid"] = whom["delegatee"]
 		request["target"] = opts.Target
 	}
 	var suggested map[string]any
@@ -219,7 +226,7 @@ func (a *AgentIdentity) JobCard(prompt string, opts JobCardOptions) (map[string]
 		}
 	}
 	shown, err := jobRule("job.show", map[string]any{
-		"body": body, "agentDid": opts.To, "labels": labels, "fence": "off", "keyLocked": opts.KeyLocked,
+		"body": body, "agentDid": whom["delegatee"], "labels": labels, "fence": "off", "keyLocked": opts.KeyLocked,
 	})
 	if err != nil {
 		return nil, err
@@ -239,7 +246,7 @@ func (a *AgentIdentity) JobCard(prompt string, opts JobCardOptions) (map[string]
 			return nil, err
 		}
 	}
-	card, err := a.issueJobCard(opts.To, body, counter.StoreID(), opts.Target)
+	card, err := a.issueJobCard(whom, body, counter.StoreID(), opts.Target)
 	if err != nil {
 		return nil, err
 	}
@@ -252,17 +259,18 @@ func (a *AgentIdentity) JobCard(prompt string, opts JobCardOptions) (map[string]
 	return card, nil
 }
 
-// issueJobCard signs the card the core makes of body, as a root grant. When
+// issueJobCard signs the card the core makes of body, as a root grant for the
+// agent whom says (what NameDelegatee writes). When
 // this identity holds an ML-DSA key, the card names it and carries two
-// proofs, Ed25519 and ML-DSA-44.
-func (a *AgentIdentity) issueJobCard(agentDID string, body map[string]any, storeID, target string) (map[string]any, error) {
+// proofs, Ed25519 and ML-DSA.
+func (a *AgentIdentity) issueJobCard(whom map[string]any, body map[string]any, storeID, target string) (map[string]any, error) {
 	cardID, _, err := newJobIDs()
 	if err != nil {
 		return nil, err
 	}
 	request := map[string]any{
 		"body": body, "cardId": cardID, "storeId": storeID, "nowIso": jobTime(timeNow()),
-		"ownerDid": a.DID(), "agentDid": agentDID, "target": target,
+		"ownerDid": a.DID(), "agentDid": whom["delegatee"], "target": target,
 	}
 	// Only a key this identity keeps: a later yes or stop signs with it too.
 	postQuantum := a.held["mldsaSecretKey"] != nil
@@ -278,6 +286,11 @@ func (a *AgentIdentity) issueJobCard(agentDID string, body map[string]any, store
 		return nil, err
 	}
 	intent, _ := issued["intent"].(map[string]any)
+	for name, value := range whom {
+		if intent != nil {
+			intent[name] = value
+		}
+	}
 	from, err := parseISO8601(fmt.Sprint(issued["validFrom"]))
 	if err != nil {
 		return nil, err
@@ -290,8 +303,8 @@ func (a *AgentIdentity) issueJobCard(agentDID string, body map[string]any, store
 	// Signed by this identity alone: a card is the first grant of a chain.
 	opts := SignOptions{Intent: intent, ValidSeconds: int(seconds), ValidFrom: from}
 	if postQuantum {
-		// ML-DSA-44 alone, even when this identity holds an SLH-DSA key too.
-		opts.PostQuantumSuites = []string{CryptosuiteMLDSA44Jcs2024}
+		// ML-DSA alone, even when this identity holds an SLH-DSA key too.
+		opts.PostQuantumSuites = []string{MLDSACryptosuite(a.signer.MLDSALevel())}
 		return a.signer.SignPostQuantum(opts)
 	}
 	return a.signer.Sign(opts)
@@ -330,6 +343,28 @@ func (a *AgentIdentity) ownerKeys(ask map[string]any) (func(), error) {
 		ask["mldsaSecretKey"] = secret
 	}
 	return func() { clear(seed); clear(secret) }, nil
+}
+
+// mldsaMembers adds this signer's ML-DSA key pair, as a core rule signs the
+// second signature of a live message with it: mldsaSecretKey and
+// mldsaPublicKey, base64. A signer with no ML-DSA key is refused, saying how
+// to add one. Call the returned function to clear the secret.
+func (s *Signer) mldsaMembers(ask map[string]any) (func(), error) {
+	if err := s.recordKey(); err != nil {
+		return nil, err
+	}
+	held, err := s.mldsaPrivate.MarshalBinary()
+	if err != nil {
+		return nil, fmt.Errorf("marshal ML-DSA private: %w", err)
+	}
+	defer clear(held)
+	secret := make([]byte, 0, 2+base64.StdEncoding.EncodedLen(len(held)))
+	secret = append(secret, '"')
+	secret = base64.StdEncoding.AppendEncode(secret, held)
+	secret = append(secret, '"')
+	ask["mldsaSecretKey"] = json.RawMessage(secret)
+	ask["mldsaPublicKey"] = base64.StdEncoding.EncodeToString(mldsaPublicBytes(s.mldsaPublic))
+	return func() { clear(secret) }, nil
 }
 
 // SignJobApproval signs the owner's yes to one request a job counter filed
@@ -860,6 +895,46 @@ func (s *FileJobStore) KeepCard(card map[string]any) (string, error) {
 	}
 	path := filepath.Join(s.folder, "card.json")
 	return path, os.WriteFile(path, text, 0o600)
+}
+
+// JobVitalsKeysAnswer is what JobVitalsKeys answers.
+type JobVitalsKeysAnswer struct {
+	// Vitals is the service the card is counted at, empty for a card counted
+	// elsewhere.
+	Vitals string `json:"vitals"`
+	// Keys are its post-quantum keys, nil when nobody named any.
+	Keys *DelegateeKeys `json:"keys"`
+	// NamedBy is the card's owner, when a key here comes from the card alone.
+	// Empty when you gave them all.
+	NamedBy string `json:"namedBy"`
+	// Problem is job_vitals_key_mismatch when the card names another key than
+	// the one you gave: refuse the call.
+	Problem string `json:"problem"`
+}
+
+// JobVitalsKeys gives the post-quantum keys of the vitals service that card is
+// counted at.
+//
+// Give it a job card that you have verified. A key you give stands first. A
+// key the card names counts only when its owner signed the card with an ML-DSA
+// key you already had: ownerMLDSAPublicKey, as a Multikey, or empty. Take no
+// key for the service from anywhere else: not from a pass, not from its own
+// answers. given holds the keys you have for the service itself, or is nil.
+func JobVitalsKeys(card map[string]any, ownerMLDSAPublicKey string, given *DelegateeKeys) (JobVitalsKeysAnswer, error) {
+	request := map[string]any{"card": card, "given": given}
+	if ownerMLDSAPublicKey != "" {
+		request["ownerMldsaPublicKey"] = ownerMLDSAPublicKey
+	}
+	var found JobVitalsKeysAnswer
+	answer, err := jobRule("job.vitalsKeys", request)
+	if err != nil {
+		return found, err
+	}
+	text, err := json.Marshal(answer)
+	if err != nil {
+		return found, err
+	}
+	return found, json.Unmarshal(text, &found)
 }
 
 // JobCallResource is the resource a call under a card signs:

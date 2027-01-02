@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -72,6 +73,8 @@ public final class Guard {
     private volatile String told;
     private final Recording recording;
     private final JobStore jobStore;
+    // trust.keys of the policy: the keys pinned per DID.
+    private final Object trustKeys;
     // Sends this guard's reports of tries to the vitals service; null without an identity.
     private final TryReporter reporter;
 
@@ -118,7 +121,14 @@ public final class Guard {
         this.peerCertificate = options.peerCertificate;
         this.span = options.span;
         this.partners = options.partners;
-        this.jobStore = options.jobStore;
+        this.trustKeys = member(policy.filled(), "trust", "keys");
+        // The policy's own pin of the vitals service checks its answers too.
+        JobStore counter = options.jobStore;
+        if (counter instanceof VitalsJobStore && ((VitalsJobStore) counter).mldsaKey() == null) {
+            String pinned = pinnedMldsa(((VitalsJobStore) counter).vitals());
+            if (pinned != null) counter = ((VitalsJobStore) counter).withKey(pinned);
+        }
+        this.jobStore = counter;
         if (options.identity != null) {
             if (!options.identity.did().startsWith("did:key:") || !options.identity.holdsOwnKey()) {
                 throw new PolicyException("a guard's identity is a did:key with an Ed25519 key it holds");
@@ -127,7 +137,14 @@ public final class Guard {
                 throw new PolicyException("a guard with an identity reports to a vitals service: give it a "
                         + "VitalsJobStore (Options.jobStore)");
             }
-            this.reporter = new TryReporter(options.identity, (ReportTaker) jobStore, clock);
+            boolean both = !Boolean.FALSE.equals(member(policy.filled(), "signing", "hybrid"));
+            try {
+                this.reporter = new TryReporter(options.identity, both,
+                        card -> (ReportTaker) storeFor(card, false), clock);
+            } catch (AgentIdentity.AgentIdentityException e) {
+                throw new PolicyException(e.getMessage()
+                        + " (a guard signs its reports as its policy's signing.hybrid says)");
+            }
         } else {
             this.reporter = null;
         }
@@ -141,6 +158,68 @@ public final class Guard {
         }
         sayAtStart(listed);
         this.recording = startRecording(policy, options.audit);
+    }
+
+    private static Object member(Object value, String... path) {
+        for (String name : path) {
+            value = value instanceof Map ? ((Map<?, ?>) value).get(name) : null;
+        }
+        return value;
+    }
+
+    /** The ML-DSA key trust.keys pins for a DID, or null. */
+    private String pinnedMldsa(Object did) {
+        Object key = member(trustKeys, String.valueOf(did), "mldsa");
+        return key instanceof String ? (String) key : null;
+    }
+
+    /** The first grant of the credential's chain, or the credential itself: where a call under a job card has its card. */
+    private static Object firstGrant(Object credential) {
+        Object chain = member(credential, "credentialSubject", "delegationChain");
+        if (chain instanceof List && !((List<?>) chain).isEmpty()) {
+            Object parent = member(((List<?>) chain).get(0), "parentCredential");
+            if (parent != null) return parent;
+        }
+        return credential;
+    }
+
+    /** The job store for a call, from its credential's JSON text. */
+    JobStore storeForCall(Object credential) {
+        if (!(credential instanceof String)) return jobStore;
+        try {
+            return storeFor(firstGrant(JsonReader.parseStrict((String) credential)), true);
+        } catch (RuntimeException e) {
+            return jobStore;
+        }
+    }
+
+    /**
+     * The job store, with the vitals service's key from {@code card} when this
+     * guard was given none: the one the card names, which counts when the policy
+     * pins the ML-DSA key of the card's owner. {@code checked} is false for a
+     * card whose signatures nothing has checked yet.
+     */
+    private JobStore storeFor(Object card, boolean checked) {
+        if (!(jobStore instanceof VitalsJobStore) || ((VitalsJobStore) jobStore).mldsaKey() != null) return jobStore;
+        VitalsJobStore store = (VitalsJobStore) jobStore;
+        try {
+            if (!checked) {
+                // Both signatures: a card with two names its owner's key.
+                if (member(card, "credentialSubject", "intent", "policy", "job", "mldsaPublicKey") == null) {
+                    return store;
+                }
+                Job.ask("job.cardVerify", "card", card);
+            }
+            Object issuer = member(card, "issuer");
+            if (issuer instanceof Map) issuer = ((Map<?, ?>) issuer).get("id");
+            Map<String, Object> said = Job.ask("job.vitalsKeys", "card", card,
+                    "ownerMldsaPublicKey", pinnedMldsa(issuer), "given", null);
+            Object key = member(said, "keys", "mldsa");
+            if (!(key instanceof String) || !store.vitals().equals(said.get("vitals"))) return store;
+            return store.withKey((String) key);
+        } catch (RuntimeException e) {
+            return store; // not a card that can be read: no key from it
+        }
     }
 
     /**
@@ -326,6 +405,7 @@ public final class Guard {
         private String peerSpiffeId;
         private String spiffeBinding;
         private List<byte[]> peerCertificate;
+        private Collection<String> callersByName;
 
         /** As {@link Call#target(String)}. */
         public CheckCallOptions target(String value) {
@@ -385,6 +465,12 @@ public final class Guard {
             return this;
         }
 
+        /** As {@link Call#callersByName(Collection)}. */
+        public CheckCallOptions callersByName(Collection<String> dids) {
+            callersByName = dids;
+            return this;
+        }
+
         Call onto(Call call) {
             if (target != null) call.target(target);
             if (tier != null) call.tier(tier);
@@ -395,6 +481,7 @@ public final class Guard {
             if (peerSpiffeId != null) call.peerSpiffeId(peerSpiffeId);
             if (spiffeBinding != null) call.spiffeBinding(spiffeBinding);
             if (peerCertificate != null) call.peerCertificate(peerCertificate);
+            if (callersByName != null) call.callersByName(callersByName);
             return call;
         }
     }
@@ -490,9 +577,37 @@ public final class Guard {
 
     /** {@link #check} with one more rule, asked after every other check passed. */
     Decision checkHooked(String credential, Call call, Map<String, Object> arguments, LastCheck last) {
+        return checkHooked(credential, call, arguments, last, null);
+    }
+
+    /**
+     * {@link #checkHooked(String, Call, Map, LastCheck)} with a {@code take},
+     * run after that. It takes what the call uses up, such as one of a task
+     * grant's calls, as the very last step of a call every other check let
+     * through: after the mark and every late check. A call refused earlier
+     * takes nothing. It is handed the yes and gives the refusal, or null.
+     */
+    Decision checkHooked(String credential, Call call, Map<String, Object> arguments, LastCheck last,
+            LastCheck take) {
         Map<String, Object>[] sent = holder();
         return spanned("function", sent, decided(() -> call.action(),
-                () -> decide(credential, sent[0] = callJson(call), arguments, null, last), () -> shown(sent[0])));
+                () -> takeLast(decide(credential, sent[0] = callJson(call), arguments, null, last), take),
+                () -> shown(sent[0])));
+    }
+
+    /**
+     * Runs {@code take} on a call that is allowed, as the last step before the
+     * yes. A trail that cannot take the entry refuses first, so it takes nothing.
+     */
+    private Decision takeLast(Decision decision, LastCheck take) {
+        if (take == null || !decision.allowed()) return decision;
+        if (!auditReady()) return Decision.auditNotWritten(null);
+        Decision refusal = take.refusal(decision);
+        if (refusal == null) return decision;
+        if (refusal.allowed()) {
+            throw new BadAnswer("a refusal that allows");
+        }
+        return refusal;
     }
 
     /** Record and log a refusal made before the guard was asked. */
@@ -1127,7 +1242,7 @@ public final class Guard {
         Object credential = input.get("credential");
         if (!(jobStore instanceof SignedCallCounter) || !(credential instanceof String)) return decision;
         try {
-            String said = ((SignedCallCounter) jobStore).lastLook((String) credential, Job.time(now()));
+            String said = ((SignedCallCounter) storeForCall(credential)).lastLook((String) credential, Job.time(now()));
             if (!"stopped".equals(said) && !"paused".equals(said)) return decision;
             Map<String, Object> taken = new LinkedHashMap<>();
             taken.put("answer", said);
@@ -1205,7 +1320,8 @@ public final class Guard {
                 // given to the core as what the store said, and the core
                 // refuses the call; the slot stays used.
                 looked = true;
-                Map<String, Object> said = lastLook((SignedCallCounter) jobStore, input, now);
+                Map<String, Object> said = lastLook(
+                        (SignedCallCounter) storeForCall(input.get("credential")), input, now);
                 if (said != null) {
                     job.put("taken", said);
                     continue;
@@ -1351,7 +1467,7 @@ public final class Guard {
                 Map<String, Object> call = GuardNative.object(input.get("call"));
                 Object credential = input.get("credential");
                 if (!(credential instanceof String)) throw new BadAnswer("no credential to count");
-                String said = ((SignedCallCounter) jobStore).count((String) credential,
+                String said = ((SignedCallCounter) storeForCall(credential)).count((String) credential,
                         GuardNative.write(arguments == null ? new LinkedHashMap<>() : arguments),
                         call.get("livePass") == null ? null : GuardNative.write(call.get("livePass")),
                         call.get("sessionProof") == null ? null : GuardNative.write(call.get("sessionProof")),
@@ -1453,9 +1569,21 @@ public final class Guard {
                     got.put(what, from.get(what, livePass));
                 } catch (Exception e) {
                     // No answer: it stays null, and the core decides, as in Rust, Swift and .NET.
+                    // But a server that answered with no document or log did answer: the core
+                    // refuses an empty one.
+                    boolean ofDid = kind.getKey().equals("documents") || kind.getKey().equals("logs");
+                    if (ofDid && unusable(e)) got.put(what, "");
                 }
             }
         }
+    }
+
+    /** Whether a safe fetch said that the server sent no document or log. */
+    private static boolean unusable(Throwable e) {
+        for (int i = 0; e != null && i < 8; i++, e = e.getCause()) {
+            if (e instanceof VouchFetch.SafeFetchException) return ((VouchFetch.SafeFetchException) e).unusable;
+        }
+        return false;
     }
 
     /** The answers so far. A log goes with the newest version of it that was seen, as it is known now. */

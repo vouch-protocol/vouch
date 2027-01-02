@@ -944,6 +944,8 @@ issuing.cancel(worker_did)                    # epoch 1, once published
 <li><strong>store:</strong>  where each worker's epoch is kept
 (<code><a href="../limit_store.html#LimitStore">vouch.limit_store.LimitStore</a></code>). Default: one memory store for
 the whole process.</li>
+<li><strong>post_quantum:</strong>  False signs each state with the Ed25519 key alone. With
+both, every tool needs the governor's ML-DSA key.</li>
 </ul>
 
 <h6 id="raises">Raises:</h6>
@@ -959,7 +961,7 @@ whole number above zero.</li>
                             <div id="IssuingEpochs.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">IssuingEpochs</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">governor_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">publish</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">300</span>,</span><span class="param">	<span class="n">store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../limit_store.html#LimitStore">vouch.limit_store.LimitStore</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">IssuingEpochs</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">governor_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">publish</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">300</span>,</span><span class="param">	<span class="n">store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../limit_store.html#LimitStore">vouch.limit_store.LimitStore</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span>)</span>
 
         
     </div>
@@ -1089,7 +1091,9 @@ function that asks these epochs and adds to the answer.</p>
 
 <ul>
 <li><strong>trusted_authorities:</strong>  <code>{authority DID: key}</code>, the authorities whose
-states count (see <code>trusted_authority_keys()</code>).</li>
+states count (see <code>trusted_authority_pins()</code>).</li>
+<li><strong>require_post_quantum:</strong>  A state needs both proofs. False checks the
+Ed25519 proof alone, for an authority on an older version.</li>
 </ul>
 
 <h6 id="raises">Raises:</h6>
@@ -1103,7 +1107,7 @@ states count (see <code>trusted_authority_keys()</code>).</li>
                             <div id="AuthorityEpochs.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">AuthorityEpochs</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">trusted_authorities</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span></span>)</span>
+        <span class="name">AuthorityEpochs</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">trusted_authorities</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span>)</span>
 
         
     </div>
@@ -1596,8 +1600,9 @@ nothing live) checks grant epochs only when given <code>epochs</code>.</li>
     
             <div class="docstring"><p>Decide one call; never raises. <code>arguments</code> are the tool's
 arguments alone: the credential travels apart, and an argument named
-<code>credential</code> is refused. A call refused before the count is not
-marked used and uses none of it.</p>
+<code>credential</code> is refused. A call refused here uses none of the
+grant's calls, and one refused before the guard marks its credential
+used can be sent again.</p>
 </div>
 
 
@@ -1881,7 +1886,7 @@ input by this value (its <code>ref</code>).</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">end_worker_authority</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">governor_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">worker_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">after_epoch</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">300</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">end_worker_authority</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">governor_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">worker_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">after_epoch</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">300</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -1890,7 +1895,8 @@ input by this value (its <code>ref</code>).</p>
             <div class="docstring"><p>The worker's next AuthorityState, at epoch <code>after_epoch + 1</code>,
 signed by the governor. Publish it to every tool's
 <code><a href="#AuthorityEpochs">AuthorityEpochs</a></code>; a live pass the worker holds from an earlier epoch
-is then refused on every tier that checks the epoch.</p>
+is then refused on every tier that checks the epoch. <code>post_quantum=False</code>
+signs the state with the Ed25519 key alone.</p>
 
 <h6 id="raises">Raises:</h6>
 
@@ -1958,6 +1964,8 @@ chain.</p>
 <p><code>tools</code> is the task policy (see the module docs). Each grant carries
 the standing grant's policy forward unchanged and adds the task's keys,
 and allows the tool's count of calls as its <code>rate</code>.
+<code>worker_did</code> is the worker's DID or its line (<code>AgentIdentity.agent_line</code>),
+which also names its post-quantum keys, so the tools need no pin for it.
 With <code>worker_epoch</code> (the worker's current authority epoch, as the
 governor last published it), each grant records it as
 <code>intent.delegateeEpoch</code>, so a tool that checks grant epochs (a guard
@@ -2057,19 +2065,20 @@ the vitals service, and return what the tools answered.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">sign_decision_record</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">record</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>, </span><span class="param"><span class="n">signer</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">sign_decision_record</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">record</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#sign_decision_record"></a>
     
-            <div class="docstring"><p>The record with the governor's <code>eddsa-jcs-2022</code> proof.</p>
+            <div class="docstring"><p>The record with the governor's <code>eddsa-jcs-2022</code> proof, and with
+<code>post_quantum=False</code> the Ed25519 proof alone.</p>
 
 <h6 id="raises">Raises:</h6>
 
 <ul>
 <li><strong>ValueError:</strong>  the record is malformed or signed already, the signer is
-not the record's governor, or holds no local Ed25519 key.</li>
+not the record's governor, or holds no key it needs.</li>
 </ul>
 </div>
 
@@ -2245,16 +2254,28 @@ number of zero or more.</li>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_decision_record</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">record</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">governor_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>:</span></span>
+        <span class="name">verify_decision_record</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">record</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">governor_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#verify_decision_record"></a>
     
             <div class="docstring"><p><code>(True, None)</code> when <code>record</code> is a well-formed decision record by
-<code>governor_did</code> with one valid <code>eddsa-jcs-2022</code> proof, else
+<code>governor_did</code> with a valid <code>eddsa-jcs-2022</code> proof, else
 <code>(False, reason)</code>. The key is <code>public_key</code>, or the one a did:key
-governor names. Never raises.</p>
+governor names. Whatever the record holds never raises.</p>
+
+<p>With the governor's ML-DSA key in <code>mldsa_public_key</code> (raw bytes or a "u"
+Multikey), both proofs must be good. <code>public_key</code> may also be the governor's
+own identity, which holds both keys. <code>require_post_quantum=False</code> checks the
+Ed25519 proof alone, for a record made with an older version.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  <code>mldsa_public_key</code> is not an ML-DSA public key, or
+<code>require_post_quantum</code> is not True or False.</li>
+</ul>
 </div>
 
 

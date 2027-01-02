@@ -89,7 +89,10 @@ deterministic path, then show lower-level APIs only if they ask:
   grants from your company (an agent holding one may call, within its grant), and
   `vouch policy check` validates it. A did:web agent needs nothing more. A did:key
   agent signs with two keys, and its name holds only one, so also add both under
-  `trust.keys` (`vouch whoami --mldsa-key` prints the second). Every guard reads that file: `Guard()`
+  `trust.keys` (`vouch whoami --mldsa-key` prints the second). From 5.1.0 on, pin the
+  owner alone when its grants name the agents' keys: the agent sends the owner
+  the output of `vouch whoami --keys`, and the owner runs
+  `vouch delegate --to agent.txt ...`. Every guard reads that file: `Guard()`
   and `guard.check(credential, Call(action=..., resource=...))` in plain code,
   `vouch.guard.require(guard, action=..., resource=..., amount=...)` as a decorator,
   `RouteGuard` for FastAPI (`Depends(route_guard(action="charge"))`, needs the
@@ -111,7 +114,8 @@ deterministic path, then show lower-level APIs only if they ask:
   body (`POST <url>#sha256:<hex>`). A refusal maps to HTTP 401 (caller not
   established), 403 (not allowed), 503 (the guard could not answer) or 413
   (too large). Over HTTP the credential travels in the `Vouch-Credential`
-  header.
+  header, or in a JSON body as `vouchProtocol.credential` (new in 5.1.0), which
+  no header limit stops.
 - A refusal has a fixed `reason`, and often a `help` sentence that says what to
   do next. When a chain of grants is the problem, a credential was already
   used, or a job card refuses it, it also has a fixed `code`, such as
@@ -403,7 +407,7 @@ Approve the job once. Every helper stays inside it. Give the prompt and the agen
 vouch job "Look up 20 customers and email Asha when done" --tools tools.json --contacts contacts.json --target acme-dev -- python agent.py
 ```
 
-It shows a job card (free to do, limited, ask me first), and only your yes signs it, with your key. The agent gets a fresh key of its own and the card, and `sign_tools` signs each call under it. Each helper gets its own identity and a grant under the card, so the whole family shares one set of limits: "Stopped: 20 of 20 customers used. Ask the owner for more." `vouch job` shows the counts and waiting requests, `vouch job approve 3` says yes to one call, and `vouch revoke` with the card's file stops the job. On the tool side, every guard in all eight languages checks and counts job calls (`rules.allow("crm_lookup", resource="job:*/*")` in Python). A call that leaves out an argument a line rules on is refused. Owners who run a service sign cards with `job_card` (Python and C++), `jobCard` (TypeScript, Java and Swift), `JobCard` (Go and .NET) or `job::issue` (Rust). Where the agent cannot be fenced (anything but Linux with Landlock), the owner key needs a passphrase; a key locked by the OS vault, the `vouch init` default, is refused, so make one with `VOUCH_VAULT=none VOUCH_DIR=<a new folder> vouch init`. See `reference/swarms.md`.
+It shows a job card (free to do, limited, ask me first), and only your yes signs it, with your key. The agent gets a fresh key of its own and the card, and `sign_tools` signs each call under it. Each helper gets its own identity and a grant under the card, so the whole family shares one set of limits: "Stopped: 20 of 20 customers used. Ask the owner for more." `vouch job` shows the counts and waiting requests, `vouch job approve 3` says yes to one call, and `vouch revoke` with the card's file, or `vouch revoke st_...` with the id `vouch job` printed, stops the job. On the tool side, every guard in all eight languages checks and counts job calls (`rules.allow("crm_lookup", resource="job:*/*")` in Python). A call that leaves out an argument a line rules on is refused. Owners who run a service sign cards with `job_card` (Python and C++), `jobCard` (TypeScript, Java and Swift), `JobCard` (Go and .NET) or `job::issue` (Rust). Where the agent cannot be fenced (anything but Linux with Landlock), the owner key needs a passphrase; a key locked by the OS vault, the `vouch init` default, is refused, so make one with `VOUCH_VAULT=none VOUCH_DIR=<a new folder> vouch init`. See `reference/swarms.md`.
 
 ### "How do I stop an agent, or take back a grant?"
 
@@ -521,7 +525,9 @@ authorities = {authority.did: {
     "ed25519": authority.get_public_key_multikey(),
     "mldsa": authority.public_key_mldsa_multikey(),
 }}
-vitals = HeartbeatVitals(vitals_did=vitals_key.did, trusted_authorities=authorities)
+vitals = HeartbeatVitals(
+    vitals_did=vitals_key.did, agent_keys=[agent], trusted_authorities=authorities
+)
 session = HeartbeatSession(
     subject_did=agent.did, signer=agent.signer, audience=vitals_key.did, authority_state=state5
 )
@@ -538,9 +544,11 @@ policy = {
     "target": "invoice:42",
     "trust": {
         "issuers": [agent.did],
-        # A did:key name holds one key of the two, so pin both.
+        # A did:key name holds one key of the two, so pin both, for the vitals service too.
         "keys": {agent.did: {"ed25519": agent.signer.get_public_key_multikey(),
-                             "mldsa": agent.signer.public_key_mldsa_multikey()}},
+                             "mldsa": agent.signer.public_key_mldsa_multikey()},
+                 vitals_key.did: {"ed25519": vitals_key.get_public_key_multikey(),
+                                  "mldsa": vitals_key.public_key_mldsa_multikey()}},
     },
     "rules": [{"did": agent.did, "allow": [{"action": "transfer", "resource": RESOURCE}]}],
     "heartbeat": {"vitals": [vitals_key.did]},

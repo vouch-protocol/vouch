@@ -65,7 +65,9 @@ def _python_paths() -> list:
     return [p for p in sys.path if p and os.path.isdir(p) and not p.startswith(str(REPO))]
 
 
-def _vouch(home: Path, *argv: str, stdin: str = "") -> subprocess.CompletedProcess:
+def _vouch(
+    home: Path, *argv: str, stdin: str = "", cwd: Optional[Path] = None
+) -> subprocess.CompletedProcess:
     # The fence starts the interpreter itself, not a virtual environment's
     # link to it, so the environment's packages are named here.
     env = {
@@ -83,7 +85,7 @@ def _vouch(home: Path, *argv: str, stdin: str = "") -> subprocess.CompletedProce
         capture_output=True,
         text=True,
         env=env,
-        cwd=str(DATA),
+        cwd=str(cwd or DATA),
         timeout=120,
     )
 
@@ -151,6 +153,9 @@ def test_a_job_runs_under_its_card_and_an_approval_lets_one_call_go(home, monkey
     assert out.count("sent to") == 1
     assert "outside the job card: 'to' is not the value on the job card" in out
     assert "Waiting: 'deploy' needs the owner's yes first" in out
+    # The screen says which calls the card holds for, and the end of the run
+    # what the guards checked.
+    assert "Checked: each call that goes through a guard" in out
     shown = _vouch(home, "job")
     out = shown.stdout
     assert "deploy: 1 call from 1 agent waits for you, because it needs your yes." in out, out
@@ -222,7 +227,7 @@ def test_revoking_the_card_file_stops_every_call_under_the_card(home, monkeypatc
     said = capfd.readouterr().err
     assert "vouch revoke " in said
     # A new identity has an ML-DSA part: the card carries both signatures.
-    assert "the card carries two signatures, Ed25519 and ML-DSA-44" in said
+    assert "the card carries two signatures, Ed25519 and ML-DSA," in said
     folder = next((home / ".vouch" / "jobs").iterdir())
     card = json.loads((folder / "card.json").read_text("utf-8"))
     assert [p["cryptosuite"] for p in card["proof"]] == ["eddsa-jcs-2022", "mldsa44-jcs-2024"]
@@ -311,6 +316,7 @@ def test_approve_takes_its_words_after_an_option_on_every_python(home, monkeypat
     assert started == {"p": "Fix the bug", "c": ["python", "a.py", "--x"]}
 
 
+@pytest.mark.post_quantum_default
 def test_a_card_file_the_agent_swapped_is_not_shown(home, monkeypatch, capfd):
     monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASS)
     _init(monkeypatch)
@@ -403,9 +409,10 @@ def test_the_family_view_shows_each_helper_under_the_agent_that_made_it():
     lines = family_lines(family)
     assert lines[0] == "family: the agent and 3 helpers, 2 levels deep"
     assert lines[1].startswith("  agent  did:key:")
-    assert lines[2].startswith("    helper did:key:")
-    assert lines[3].startswith("      helper did:key:")
-    assert lines[4].startswith("    helper did:key:")
+    # Two helpers of the agent, and one below a helper, in the order of their DIDs.
+    depths = [len(line) - len(line.lstrip()) for line in lines[2:5]]
+    assert depths in ([4, 6, 4], [4, 4, 6])
+    assert all(line.strip().startswith("helper did:key:") for line in lines[2:5])
     many = [{"did": f"did:key:z{i:04d}", "parent": "did:key:zlead"} for i in range(60)]
     shown = family_lines(rule("job.family", members=[{"did": "did:key:zlead"}, *many]))
     assert shown[0] == "family: the agent and 60 helpers, 1 level deep"
@@ -434,7 +441,7 @@ def test_revoke_writes_a_signed_stop_file_that_a_device_on_its_own_honours(
         "alone": [spare],
     }
     agent = AgentIdentity(persist=False)
-    card = issue_card(owner, agent.did, body, store_id=rule("job.newIds")["storeId"], target="t")
+    card = issue_card(owner, agent, body, store_id=rule("job.newIds")["storeId"], target="t")
     card_path = home / "robot-card.json"
     card_path.write_text(json.dumps(card), "utf-8")
     for store_id in (device, spare):
@@ -515,7 +522,7 @@ def _device_job(home: Path, monkeypatch) -> Dict[str, Any]:
     }
     agent = AgentIdentity(persist=False)
     hub = rule("job.newIds")["storeId"]
-    card = issue_card(owner, agent.did, body, store_id=hub, target="field")
+    card = issue_card(owner, agent, body, store_id=hub, target="field")
     store = FileJobStore(device, create=True)
     store.keep_card(card)
     card_id = card["credentialSubject"]["intent"]["resource"].split(":", 1)[1]
@@ -609,3 +616,261 @@ def test_the_file_flags_say_how_they_are_used(home, monkeypatch):
         cli.main(["job", "do it", "--export", "1"])
     with pytest.raises(SystemExit, match="no open request 4"):
         cli.main(["job", "--export", "4"])
+
+
+@pytest.mark.skipif(
+    not sys.platform.startswith("linux") or fence.landlock_abi() == 0, reason="needs Landlock"
+)
+@pytest.mark.post_quantum_default
+def test_under_the_fence_a_venv_python_starts_with_no_rx_flag(home, tmp_path):
+    """A virtual environment outside the workspace starts with no --rx: its
+    folder and its Python's are opened for reading and running, and not for
+    writing."""
+    import venv
+
+    assert cli.main(["init", "--yes", "--no-passphrase"]) == 0
+    env_dir = tmp_path / "agent-venv"
+    venv.EnvBuilder(with_pip=False, symlinks=True).create(str(env_dir))
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "card.yaml").write_text("job: Say hello\nfree:\n  - hello\n", "utf-8")
+    probe = (
+        "import sys, os\n"
+        "print('STARTED', sys.prefix)\n"
+        "try:\n"
+        "    open(os.path.join(sys.prefix, 'planted.txt'), 'w').write('x')\n"
+        "    print('WROTE')\n"
+        "except OSError:\n"
+        "    print('NO WRITE')\n"
+    )
+    run = _vouch(
+        home,
+        "job",
+        "--limits",
+        str(work / "card.yaml"),
+        "--workspace",
+        str(work),
+        "--",
+        str(env_dir / "bin" / "python"),
+        "-I",
+        "-c",
+        probe,
+        stdin="y\n",
+    )
+    assert run.returncode == 0, run.stderr + run.stdout
+    assert f"STARTED {env_dir}" in run.stdout, run.stderr + run.stdout
+    assert "the agent may read and run its Python at:" in run.stderr
+    assert str(env_dir) in run.stderr
+    # Opened for reading and running only.
+    assert "NO WRITE" in run.stdout and "WROTE" not in run.stdout
+    assert not (env_dir / "planted.txt").exists()
+
+
+@pytest.mark.post_quantum_default
+def test_a_job_whose_tools_skip_the_guard_is_told_nothing_was_checked(
+    home, monkeypatch, capfd, tmp_path
+):
+    """An agent that calls its tools as plain functions gets past every limit,
+    since no guard sees the calls. vouch job says so when the agent stops,
+    instead of leaving the owner to think the card held."""
+    monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASS)
+    _init(monkeypatch)
+    _unfenced(monkeypatch, home, "y")
+    work = tmp_path / "plain"
+    work.mkdir()
+    (work / "card.yaml").write_text(
+        "job: Look up customers\nlimited:\n  - crm_lookup: { different: customer_id, max: 2 }\n"
+        "ask_first:\n  - deploy\n",
+        "utf-8",
+    )
+    (work / "agent.py").write_text(
+        "def crm_lookup(customer_id):\n    return 'found ' + customer_id\n"
+        "def deploy(env):\n    return 'deployed ' + env\n"
+        "for c in ('C1', 'C2', 'C3'):\n    print(crm_lookup(c))\n"
+        "print(deploy('prod'))\n",
+        "utf-8",
+    )
+    monkeypatch.chdir(work)
+    capfd.readouterr()
+    assert cli.main(["job", "--limits", "card.yaml", "--", sys.executable, "agent.py"]) == 0
+    seen = capfd.readouterr()
+    assert "Checked: each call that goes through a guard" in seen.out
+    assert "found C3" in seen.out and "deployed prod" in seen.out
+    assert "so far no call went through a guard, so the card checked nothing" in seen.err
+    assert "sign_tools(tools, guard=guard)" in seen.err
+    assert "what the guards checked" not in seen.err
+
+
+@pytest.mark.post_quantum_default
+def test_a_guarded_job_ends_with_what_the_guards_counted(home, monkeypatch, capfd):
+    monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASS)
+    _init(monkeypatch)
+    _unfenced(monkeypatch, home, "y")
+    capfd.readouterr()
+    assert cli.main([*ARGS, "--", sys.executable, "agent.py"]) == 0
+    err = capfd.readouterr().err
+    assert "vouch job: what the guards checked under this card so far:" in err, err
+    # With no fence, the counts are said to be a file the agent could change.
+    assert "the agent ran with no fence, so these counts come from a file" in err, err
+    assert "crm_lookup: 2 of 2 customers used" in err, err
+    assert "deploy: 1 call from 1 agent waits for you" in err, err
+    assert "the card checked nothing" not in err
+
+
+@pytest.mark.post_quantum_default
+def test_revoking_a_job_by_its_id_stops_it_like_its_card_file(home, monkeypatch, capfd):
+    monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASS)
+    _init(monkeypatch)
+    _unfenced(monkeypatch, home, "y")
+    assert cli.main([*ARGS, "--", sys.executable, "agent.py"]) == 0
+    folder = next((home / ".vouch" / "jobs").iterdir())
+    # vouch job prints the short command, with the job's id.
+    assert f"vouch job: to stop it: vouch revoke {folder.name}" in capfd.readouterr().err
+    stopped = _vouch(home, "revoke", folder.name)
+    assert stopped.returncode == 0, stopped.stderr
+    assert stopped.stdout.count(f"Stopped the job {folder.name}") == 1
+    assert "not a DID" not in stopped.stderr
+    assert "(stopped)" in _vouch(home, "job").stdout
+
+
+@pytest.mark.post_quantum_default
+def test_a_job_id_stops_that_job_even_beside_a_file_of_that_name(
+    home, monkeypatch, capfd, tmp_path
+):
+    monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASS)
+    _init(monkeypatch)
+    _unfenced(monkeypatch, home, "y")
+    assert cli.main([*ARGS, "--", sys.executable, "agent.py"]) == 0
+    folder = next((home / ".vouch" / "jobs").iterdir())
+    # A file in the folder where the command is typed, named as the job's id,
+    # holding a changed copy of the card.
+    here = tmp_path / "here"
+    here.mkdir()
+    card = json.loads((folder / "card.json").read_text("utf-8"))
+    card["credentialSubject"]["intent"]["policy"]["job"]["countedAt"]["store"] = (
+        "st_1111111111111111111111"
+    )
+    (here / folder.name).write_text(json.dumps(card), "utf-8")
+    stopped = _vouch(home, "revoke", folder.name, cwd=here)
+    assert stopped.returncode == 0, stopped.stderr
+    assert f"Stopped the job {folder.name}" in stopped.stdout
+    from vouch.job import FileJobStore
+
+    assert FileJobStore(folder.name).read()["stopped"] is True
+
+
+@pytest.mark.post_quantum_default
+def test_a_card_file_stops_a_job_here_only_when_it_is_that_jobs_card(
+    home, monkeypatch, capfd, tmp_path
+):
+    monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASS)
+    _init(monkeypatch)
+    _unfenced(monkeypatch, home, "y")
+    assert cli.main([*ARGS, "--", sys.executable, "agent.py"]) == 0
+    folder = next((home / ".vouch" / "jobs").iterdir())
+    from vouch.job import FileJobStore
+
+    # A card whose words were changed after signing names this job.
+    card = json.loads((folder / "card.json").read_text("utf-8"))
+    card["credentialSubject"]["intent"]["policy"]["job"]["title"] = "Something else"
+    changed = tmp_path / "changed-card.json"
+    changed.write_text(json.dumps(card), "utf-8")
+    refused = _vouch(home, "revoke", str(changed))
+    assert refused.returncode != 0
+    assert f"To stop the job it names: vouch revoke {folder.name}" in refused.stderr
+    assert FileJobStore(folder.name).read()["stopped"] is False
+    # The job's own card file still stops it.
+    stopped = _vouch(home, "revoke", str(folder / "card.json"))
+    assert stopped.returncode == 0, stopped.stderr
+    assert FileJobStore(folder.name).read()["stopped"] is True
+
+
+@pytest.mark.post_quantum_default
+def test_your_own_card_stops_its_job_even_when_the_kept_copy_was_changed(
+    home, monkeypatch, capfd, tmp_path
+):
+    monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASS)
+    _init(monkeypatch)
+    _unfenced(monkeypatch, home, "y")
+    assert cli.main([*ARGS, "--", sys.executable, "agent.py"]) == 0
+    folder = next((home / ".vouch" / "jobs").iterdir())
+    mine = tmp_path / "my-card.json"
+    mine.write_text((folder / "card.json").read_text("utf-8"), "utf-8")
+    kept = json.loads(mine.read_text("utf-8"))
+    kept["credentialSubject"]["intent"]["policy"]["job"]["title"] = "Something else"
+    (folder / "card.json").chmod(0o600)
+    (folder / "card.json").write_text(json.dumps(kept), "utf-8")
+    stopped = _vouch(home, "revoke", str(mine))
+    assert stopped.returncode == 0, stopped.stderr
+    assert stopped.stdout.count(f"Stopped the job {folder.name}") == 1
+    assert "was changed" in stopped.stderr
+    from vouch.job import FileJobStore
+
+    assert FileJobStore(folder.name).read()["stopped"] is True
+
+
+def test_a_changed_card_gets_no_signed_stop_file(home, monkeypatch, capfd):
+    from vouch import AgentIdentity
+    from vouch.job._rules import issue_card, rule
+
+    monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASS)
+    _init(monkeypatch)
+    _unfenced(monkeypatch, home)
+    owner, _ = _job._owner(True, False)
+    body = {
+        "title": "Look up customers from the robot",
+        "endsIn": 3600,
+        "lines": [{"action": "run_tests"}],
+        "alone": [rule("job.newIds")["storeId"]],
+    }
+    card = issue_card(
+        owner,
+        AgentIdentity(persist=False),
+        body,
+        store_id=rule("job.newIds")["storeId"],
+        target="t",
+    )
+    card["credentialSubject"]["intent"]["policy"]["job"]["title"] = "Something else"
+    card_path = home / "robot-card.json"
+    card_path.write_text(json.dumps(card), "utf-8")
+    capfd.readouterr()
+    cli.main(["revoke", str(card_path)])
+    assert "stops no job here" in capfd.readouterr().err
+    assert not (home / "robot-card.stop.json").exists()
+
+
+def test_revoking_a_job_id_that_is_not_here_says_so(home):
+    gone = _vouch(home, "revoke", "st_5DU2L2vQsyTXuu9NEUKT3f")
+    assert gone.returncode != 0
+    assert "there is no job st_5DU2L2vQsyTXuu9NEUKT3f on this computer" in gone.stderr
+    # Something shaped like a path is never read as a job id.
+    odd = _vouch(home, "revoke", "st_../../keys")
+    assert "there is no job" not in odd.stderr
+
+
+@pytest.mark.post_quantum_default
+def test_a_job_whose_card_was_swapped_is_still_stopped_by_its_id(home, monkeypatch, capfd):
+    """The card beside a job's counts could be changed by an agent running as
+    you. By its id the job's own counter is stopped all the same, and the
+    changed card is put on no server's list."""
+    monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASS)
+    _init(monkeypatch)
+    _unfenced(monkeypatch, home, "y")
+    assert cli.main([*ARGS, "--", sys.executable, "agent.py"]) == 0
+    folder = next((home / ".vouch" / "jobs").iterdir())
+    card_file = folder / "card.json"
+    card = json.loads(card_file.read_text("utf-8"))
+    card["credentialSubject"]["intent"]["policy"]["job"]["countedAt"]["store"] = (
+        "st_5DU2L2vQsyTXuu9NEUKT3f"
+    )
+    card_file.chmod(0o600)
+    card_file.write_text(json.dumps(card), "utf-8")
+    stopped = _vouch(home, "revoke", folder.name)
+    assert stopped.returncode == 0, stopped.stderr
+    assert f"Stopped the job {folder.name}" in stopped.stdout
+    assert "no server's revoked list was changed" in stopped.stdout
+    from vouch.job import FileJobStore
+
+    assert FileJobStore(folder.name).read()["stopped"] is True
+    undo = _vouch(home, "revoke", "--undo", folder.name)
+    assert undo.returncode != 0

@@ -417,6 +417,76 @@ fn vitals_body() -> Value {
 }
 
 #[test]
+fn a_card_text_names_the_keys_of_its_vitals_service() {
+    let pair = crate::pq::MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
+    let key = crate::multikey::encode_mldsa_public(&pair.public_key()).unwrap();
+    let did = "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX";
+    let agent = "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH";
+    let mut body = vitals_body();
+    body["vitals"] = json!(format!("{did}={key}"));
+    let text = to_text(&body, None).unwrap();
+    let back = from_text(&text).unwrap();
+    assert_eq!(back["body"], body, "{text}");
+    let id = "4Ld6nMnFzTpTqYz8uY1yLJ";
+    let issue = |body: &Value| {
+        let store = format!("st_{id}");
+        crate::job::issue(
+            body,
+            id,
+            &store,
+            "2026-12-28T10:00:00Z",
+            "did:web:o",
+            agent,
+            "t",
+        )
+    };
+    let issued = issue(&back["body"]).unwrap();
+    let job = &issued["intent"]["policy"]["job"];
+    assert_eq!(
+        job["countedAt"],
+        json!({"vitals": did, "vitalsKeys": {"mldsa": key}})
+    );
+    let card = crate::job::Card::read(job).unwrap();
+    assert_eq!(card.to_json(), *job);
+    // The agent that holds the card reads the key beside the service's DID.
+    let held = crate::job::rules_json(&json!({
+        "fn": "job.heldVitalsKeys",
+        "card": {"credentialSubject": {"intent": issued["intent"].clone()}},
+    }))
+    .unwrap();
+    assert_eq!(held, json!({"vitals": did, "keys": {"mldsa": key}}));
+    // The person who signs reads which service counts, never its key.
+    for from in [json!({"body": body}), json!({"card": job})] {
+        let mut request = from;
+        request["fn"] = json!("job.show");
+        request["agentDid"] = json!(agent);
+        let screen = show(&request).unwrap()["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(
+            screen.contains("Counted at: the vitals service did:key:z6Mk"),
+            "{screen}"
+        );
+        assert!(!screen.contains(&key[..20]), "{screen}");
+    }
+    for bad in [
+        format!("{did}="),
+        format!("{did}={key},{key}"),
+        format!("did:web:vitals.acme.com={key}"),
+        format!("{did}=z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"),
+    ] {
+        body["vitals"] = json!(bad);
+        assert!(to_text(&body, None).is_err(), "{bad:.80}");
+        assert!(issue(&body).is_err(), "{bad:.80}");
+        assert!(
+            from_text(&text.replace(&format!("{did}={key}"), &bad)).is_err(),
+            "{bad:.80}"
+        );
+    }
+}
+
+#[test]
 fn a_card_counted_at_a_vitals_service_round_trips() {
     let text = to_text(&vitals_body(), Some("acme-dev")).unwrap();
     assert_eq!(

@@ -7,6 +7,9 @@
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! let agent = AgentIdentity::create()?;
 //! let vitals = Vitals::new(AgentIdentity::create()?)?;
+//! // The second signature is checked with the key you trust for the agent.
+//! let second = agent.public_key_mldsa_multikey().ok_or("no ML-DSA key")?;
+//! vitals.trust_agent(agent.did(), &second)?;
 //!
 //! let live_pass = vitals.check(&agent.heartbeat(vitals.did())?)?;
 //! assert!(live_pass.contains("LivePass"));
@@ -22,9 +25,7 @@ use serde_json::{json, Map, Value};
 
 use super::AgentIdentity;
 use crate::error::{CoreError, Result};
-use crate::heartbeat_vitals::{
-    attach_live_pass_signature, live_pass_to_sign, refusal_words, VitalsService, VitalsSettings,
-};
+use crate::heartbeat_vitals::{refusal_words, sign_live_pass_with, VitalsService, VitalsSettings};
 
 /// The clock, in nanoseconds since 1970.
 pub(crate) fn now_ns() -> i128 {
@@ -59,6 +60,9 @@ pub struct VitalsOptions {
     pub every: Option<f64>,
     /// Other settings, by their JSON names: `maxMissed`, `livePassValidity`,
     /// `sessionLineage`, `agents`, `trustedAuthorities` and the rest.
+    /// `requirePostQuantum: false` takes heartbeats with one signature, and
+    /// `postQuantum: false` signs live passes with one, for agents and guards
+    /// on an older version.
     pub settings: Map<String, Value>,
 }
 
@@ -68,6 +72,8 @@ pub struct VitalsOptions {
 pub struct Vitals {
     identity: AgentIdentity,
     service: Mutex<VitalsService>,
+    /// The ML-DSA key of the second signature on each live pass.
+    mldsa: Option<crate::pq::MlDsaKeyPair>,
 }
 
 impl Vitals {
@@ -87,6 +93,17 @@ impl Vitals {
                 )));
             }
         }
+        let mldsa = match settings.shift_remove("postQuantum") {
+            None | Some(Value::Null) | Some(Value::Bool(true)) => {
+                Some(identity.record_key("a live pass", "the setting \"postQuantum\": false")?)
+            }
+            Some(Value::Bool(false)) => None,
+            Some(_) => {
+                return Err(CoreError::Json(
+                    "settings.postQuantum must be true or false".into(),
+                ))
+            }
+        };
         settings.insert("did".into(), json!(identity.did()));
         settings.insert(
             "ownKey".into(),
@@ -108,12 +125,22 @@ impl Vitals {
         Ok(Self {
             service: Mutex::new(VitalsService::new(settings, now_ns())),
             identity,
+            mldsa,
         })
     }
 
     /// The service's DID: what agents name in `agent.heartbeat(to)`.
     pub fn did(&self) -> &str {
         self.identity.did()
+    }
+
+    /// Take `mldsa_public_key` (the "u" Multikey the agent prints with
+    /// `vouch whoami --mldsa-key`) as the key that checks the second signature
+    /// of the heartbeats of `agent`, a did:key DID. Give any other DID both
+    /// its keys in the setting `agentKeys`.
+    pub fn trust_agent(&self, agent: &str, mldsa_public_key: &str) -> Result<()> {
+        self.service()
+            .trust_agent(agent, &json!({"mldsa": mldsa_public_key}))
     }
 
     fn service(&self) -> std::sync::MutexGuard<'_, VitalsService> {
@@ -149,9 +176,18 @@ impl Vitals {
     fn sign(&self, pass: &Map<String, Value>, now: i128) -> Result<Map<String, Value>> {
         let method = crate::verification_method::ed25519_method(self.did());
         let created = crate::time::epoch_seconds_to_iso(now.div_euclid(1_000_000_000) as i64);
-        let (proof, input) = live_pass_to_sign(pass, &method, &created)?;
-        let signature = self.identity.sign_bytes(&input)?;
-        attach_live_pass_signature(pass, &proof, &signature, &self.identity.public_key())
+        let second = format!("{}#key-2", self.did());
+        sign_live_pass_with(
+            pass,
+            &method,
+            &self.identity.public_key(),
+            &mut |input| self.identity.sign_bytes(input),
+            self.mldsa.as_ref().map(|key| crate::hybrid::PqSigner {
+                key,
+                verification_method: &second,
+            }),
+            &created,
+        )
     }
 
     /// Check one heartbeat and give back the signed live pass, as JSON text.

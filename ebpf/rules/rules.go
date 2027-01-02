@@ -21,7 +21,8 @@
 // The procedure:
 //
 //  1. Every entry is checked. Unknown fields, wrong types, relative paths,
-//     "." or ".." path parts, and malformed hosts or ports are refused.
+//     "." or ".." path parts, malformed hosts or ports, and host names that
+//     are really IPv4 addresses written another way (0x7f000001) are refused.
 //  2. Paths lose repeated slashes and any trailing slash. Host names go to
 //     lower case. IP addresses are written in their standard short form.
 //  3. Entries with the same kind and the same path (or host and port, or
@@ -39,6 +40,7 @@ import (
 	"fmt"
 	"net/netip"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -400,7 +402,55 @@ func normalizeHost(raw any, i int) (string, error) {
 	if strings.Trim(last, "0123456789") == "" {
 		return "", refuse("kernelScope entry %d: %q is neither an address nor a host name", i+1, s)
 	}
+	if isInetAtonAddress(host) {
+		return "", refuse("kernelScope entry %d: %q is an IP address written another way; write it as a plain address such as 127.0.0.1", i+1, s)
+	}
 	return host, nil
+}
+
+// cNumber reads part the way C's strtoul(.., 0) does inside inet_aton: "0x"
+// hex, a leading "0" octal, else decimal. ok is false when it is not a number.
+// It mirrors c_number in core/vouch-core/src/did_web.rs.
+func cNumber(part string) (uint64, bool) {
+	digits, base := part, 10
+	if strings.HasPrefix(part, "0x") || strings.HasPrefix(part, "0X") {
+		digits, base = part[2:], 16
+	} else if len(part) > 1 && part[0] == '0' {
+		digits, base = part[1:], 8
+	}
+	if digits == "" {
+		return 0, false
+	}
+	v, err := strconv.ParseUint(digits, base, 64)
+	if err != nil {
+		return 0, false
+	}
+	return v, true
+}
+
+// isInetAtonAddress reports whether host is an IPv4 address in any form
+// inet_aton accepts ("127.0.0.1", "127.1", "0x7f000001", "017700000001", ...).
+// It mirrors is_inet_aton_address in core/vouch-core/src/did_web.rs.
+func isInetAtonAddress(host string) bool {
+	parts := strings.Split(host, ".")
+	if len(parts) > 4 {
+		return false
+	}
+	values := make([]uint64, 0, len(parts))
+	for _, p := range parts {
+		v, ok := cNumber(p)
+		if !ok {
+			return false
+		}
+		values = append(values, v)
+	}
+	for _, v := range values[:len(values)-1] {
+		if v > 255 {
+			return false
+		}
+	}
+	bits := uint(8 * (5 - len(parts)))
+	return values[len(values)-1] < (uint64(1) << bits)
 }
 
 func portOf(raw any, i int) (int, error) {

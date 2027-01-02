@@ -85,10 +85,10 @@ public enum LiveCosign {
         let malformed = Result(ok: false, reason: "cosign_malformed", authorityEpoch: nil, status: nil)
         // The co-sign goes to the core as the caller's own text, so the core
         // reads it strictly: a member named twice, or an epoch written 7.0,
-        // is a no there. Reading it here first only checks it is one JSON
-        // value, so nothing after it can join the request.
-        guard (try? JSONSerialization.jsonObject(
-            with: Data(cosignJson.utf8), options: [.fragmentsAllowed])) != nil,
+        // is a no there. Reading it here first, strictly, checks it is one
+        // JSON value, so nothing after it can join the request.
+        guard !cosignJson.unicodeScalars.contains("\u{0}"),
+            (try? VouchCore.checkJsonNoDuplicates(text: cosignJson)) != nil,
             let rest = try? AgentIdentity.jsonText([
                 "fn": "verifyLiveCosign",
                 "groupPublicKey": groupPublicKey.base64EncodedString(),

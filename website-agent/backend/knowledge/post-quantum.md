@@ -544,25 +544,31 @@ The JSON rules that check a card, a yes or a stop on their own take
 
 ### Helper calls
 
-Helpers work under the default policy. `helper` and `sign_call` (TypeScript
-`helper` and `signCall`) sign with Ed25519 alone by default, because a helper
-is made while the job runs and no guard can pin its ML-DSA key.
+Helper calls carry both signatures. `helper` (the same name in TypeScript)
+gives a new helper both keys, and its grant names them. `sign_call`
+(TypeScript `signCall`) signs with both. The job card names the lead's keys
+in the same way when it is made for the agent itself, `to=agent`, or for the
+line `vouch whoami --keys` prints.
 
-The only setup is the owner's pin, with both keys, as above. A guard then
-takes a call with the Ed25519 signature alone only under a card whose owner
-is pinned this way, and only when the card names that same ML-DSA key. The
-card itself still needs both signatures. Every other call follows
-`requirePostQuantum`, which stays on.
+The only setup is the owner's pin, with both keys, as above. A guard reads
+every other key from the card and from the grants under it.
 
-An agent whose own ML-DSA key the guard pins passes `post_quantum=True` to
-`sign_call`. A pinned key always needs its signature.
+A helper made with 5.0.0, or a card for a DID alone, names no second key. A
+guard refuses such calls, and its log says whose key is missing and what to
+make again. It never takes one signature in place of two on its own.
 
-From 5.1.0 (TypeScript SDK 6.1.0), a lead's tools, `call` and `delegate` sign
-with both keys. When any agent under the card, a lead or a helper, signs with
-both and the guard does not know its ML-DSA key, the guard checks its Ed25519
-signature, and the log and the answer (`one_signature`, `oneSignature` in
-TypeScript) name that agent. Pin its ML-DSA key too, and both are checked. The card limits what those calls can do, and the card itself
-has both signatures.
+An agent with a `did:web` or `did:webvh` name publishes its keys in a DID
+document: when your server cannot get that document, the call is refused,
+unless you pin both of the agent's keys. An answer that is not the agent's own
+document is always refused, also when both keys are pinned. A `did:webvh` log
+that fails its checks, or that says the DID is deactivated, is refused in the
+same way.
+
+An owner who wants one signature says so in the policy, with
+`"credential": {"requirePostQuantum": false}`. The card is then made for the
+agent's DID alone, and `helper` and `sign_call` get `post_quantum=False`
+(TypeScript `postQuantum: false`). The log says each time that such a call has
+one signature.
 
 `requirePostQuantumJobCards` is for a guard that turns
 `requirePostQuantum` off and still wants card owners pinned.
@@ -650,14 +656,17 @@ them and signs them again with both. If the service's key has no ML-DSA key
 beside it, run `vouch init --add-post-quantum-key`, or start it with
 `--no-post-quantum-logs`.
 
+### Heartbeats, live passes and job counts
+
+These carry both signatures too: heartbeats and the requests for job passes,
+live passes, session proofs, the answers of a vitals service that counts job
+cards, and reports of refused tries. Each side checks the second signature with
+a key it already knows, never with one the message brings.
+`state-verifiability.md` has the lines to use.
+
 ### What stays Ed25519
 
-Count answers, live passes, vitals answers and sidecar heartbeats
-stay Ed25519. They last seconds and are checked within seconds.
-Post-quantum signatures protect records that must stay trustworthy for
-years.
-
-The entries of a did:webvh log carry one signature too. The did:webvh standard
+The entries of a did:webvh log carry one signature. The did:webvh standard
 allows nothing else there, so other tools would refuse a log with a second one.
 The [v1.0 spec](https://identity.foundation/didwebvh/v1.0/) says the
 allowed cryptosuites for log entries are "exactly `eddsa-jcs-2022`", and
@@ -720,13 +729,17 @@ A credential carrying the proof set is about 4.5 KB, and a delegation chain adds
 the grants it carries.
 
 - Send it in the `Vouch-Credential` header, as for any credential.
+- A call under a job card is about 13.5 KB, a helper's 20.5 KB and its
+  helper's 27.4 KB. With one signature the first is still 8.2 KB.
 - A guard accepts a header up to the policy's `credential.maxBytes` (256 KiB by
   default).
 - Many HTTP servers and proxies limit one header to 8 KiB or 16 KiB. Raise that
   limit on every server and proxy on the path, to fit the largest credential
   you accept.
-- The guards read the credential from the header only, not from the request
-  body.
+- Or send it in a JSON body, where no header limit applies: put it in
+  `vouchProtocol.credential`, and give `http_resource` the body as a dict (new
+  in 5.1.0). A GET, or a body that is no JSON, needs the header. So does a route
+  with `resource=` or `bind_body=False`, unless it has `body_credential=True`.
 
 ## Common errors
 

@@ -70,6 +70,10 @@ pub struct Call {
     /// credential signs their hash as the resource. [`Guard::check_call`]
     /// fills them in from the signed call.
     pub arguments: Option<Value>,
+    /// The DIDs your own code gives something to, outside the policy (a role
+    /// for one DID, say). The guard checks a call by one of them as it does
+    /// one by a DID its policy names.
+    pub callers_by_name: Vec<String>,
 }
 
 impl Call {
@@ -87,6 +91,7 @@ impl Call {
             spiffe_binding: None,
             peer_certificate: None,
             arguments: None,
+            callers_by_name: Vec::new(),
         }
     }
 
@@ -115,6 +120,9 @@ impl Call {
         }
         if let Some(binding) = &self.spiffe_binding {
             call["spiffeBinding"] = binding.clone();
+        }
+        if !self.callers_by_name.is_empty() {
+            call["callersByName"] = json!(self.callers_by_name);
         }
         call
     }
@@ -179,6 +187,10 @@ type SpanHook = Box<dyn Fn(&Value) + Send + Sync>;
 /// A check of this program's own that runs after every other check passed and
 /// before the credential is marked used. `Some` refuses.
 type LastCheck<'a> = &'a dyn Fn(&Decision) -> Option<Decision>;
+/// What a call uses up, such as one of a task grant's calls, taken as the
+/// very last step of a call every other check let through: after the mark
+/// and every late check. A call refused earlier takes nothing. `Some` refuses.
+pub(super) type TakeLast<'a> = &'a dyn Fn() -> Option<Decision>;
 
 /// A credential is used up unless the call says `"consume": false`.
 fn true_unless_false(call: &Value) -> bool {
@@ -1161,14 +1173,45 @@ impl Guard {
     /// [`Self::check`] with one more check, run after every other one passed
     /// and before the credential is marked used. It can refuse and never
     /// allow.
-    pub(super) fn check_hooked(&self, credential: &str, call: &Call, last: LastCheck) -> Decision {
+    ///
+    /// `take`, when given, runs after that: see [`TakeLast`].
+    pub(super) fn check_hooked(
+        &self,
+        credential: &str,
+        call: &Call,
+        last: LastCheck,
+        take: Option<TakeLast>,
+    ) -> Decision {
         let arguments = call.arguments.clone();
         let call = self.call_json(call);
         self.spanned("function", &call, || {
             let input = json!({"credential": credential, "call": call});
             let input = self.with_job(input, arguments.as_ref());
-            self.decide_with(input, true, None, Some(last), Before::default())
+            let answer = self.decide_with(input, true, None, Some(last), Before::default())?;
+            self.take_last(answer, take)
         })
+    }
+
+    /// Run `take` on a call that is allowed, as the last step before the
+    /// yes. A trail that cannot take the entry refuses first, so it takes
+    /// nothing.
+    fn take_last(&self, answer: (Decision, Option<String>), take: Option<TakeLast>) -> Answer {
+        let Some(take) = take.filter(|_| answer.0.allowed) else {
+            return Ok(answer);
+        };
+        if !self.audit_ready() {
+            return Self::audit_not_ready();
+        }
+        match take() {
+            None => Ok(answer),
+            Some(mut refusal) => {
+                refusal.allowed = false;
+                refusal.issuer = answer.0.issuer.clone();
+                refusal.passport = answer.0.passport.clone();
+                let line = refusal.log_line();
+                Ok((refusal, Some(line)))
+            }
+        }
     }
 
     /// Record and log a call that was refused before it could be checked.
@@ -1398,6 +1441,17 @@ impl Guard {
                     return Err("the core asked for the same thing again");
                 }
                 let got = in_time().then(|| guarded(|| fetch(name))).flatten();
+                // An answer that came and is no document goes to the core as
+                // an empty one. Only a fetch that failed is null.
+                let got = match got {
+                    Some(Err(e))
+                        if matches!(kind.as_str(), "documents" | "logs")
+                            && e.is::<super::fetch::UnusableAnswer>() =>
+                    {
+                        Some(Ok(json!("")))
+                    }
+                    got => got,
+                };
                 found[name] = match got {
                     Some(Ok(text)) if in_time() && kind == "logs" => {
                         json!({"text": text, "seen": self.seen.get(name)?})

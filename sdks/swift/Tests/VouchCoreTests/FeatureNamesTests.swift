@@ -9,6 +9,7 @@ final class FeatureNamesTests: XCTestCase {
     func testEveryNameInTheFeatureListExists() {
         _ = Accountability.commitOutcome(_:)
         _ = AgentIdentity.self
+        _ = AgentIdentity.agentLine
         _ = AgentIdentity.call(_:_:arguments:target:parentCredential:)
         _ = AgentIdentity.checkStructureOnly(_:expectedResource:clockSkewSeconds:)
         _ = AgentIdentity.delegate(to:action:target:resource:options:)
@@ -43,7 +44,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = HeartbeatSession.self
         _ = HttpGuard.check(_:_:)
         _ = LiveCosign.build(authority:epoch:status:nonce:created:sign:)
-        _ = LivePass.verify(_:vitalsKey:at:clockSkewSeconds:allowSelfIssued:subjectPublicKey:)
+        _ = LivePass.verify(_:vitalsKey:at:clockSkewSeconds:allowSelfIssued:subjectPublicKey:mldsaPublicKey:requirePostQuantum:)
         _ = MemoryReplayStore.self
         _ = Multikey.encodeEd25519Public(_:)
         _ = Pacing.buildCensus(_:enrollments:publicKeys:)

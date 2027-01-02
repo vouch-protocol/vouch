@@ -1,5 +1,5 @@
-2:I[2972,["2972","static/chunks/2972-b8e77a652a7ea2a1.js","3569","static/chunks/app/help/page-edc3c96ac86035ae.js"],""]
-3:I[2508,["2972","static/chunks/2972-b8e77a652a7ea2a1.js","3569","static/chunks/app/help/page-edc3c96ac86035ae.js"],"default"]
+2:I[2972,["2972","static/chunks/2972-b8e77a652a7ea2a1.js","3569","static/chunks/app/help/page-b06bf7c7035a8c22.js"],""]
+3:I[2508,["2972","static/chunks/2972-b8e77a652a7ea2a1.js","3569","static/chunks/app/help/page-b06bf7c7035a8c22.js"],"default"]
 49:I[4707,[],""]
 4a:I[6423,[],""]
 4b:I[6938,["2972","static/chunks/2972-b8e77a652a7ea2a1.js","4234","static/chunks/4234-7b31c0d5f3a72547.js","151","static/chunks/151-3900fad9ad9d69b0.js","3185","static/chunks/app/layout-1ef64f34671140ff.js"],"default"]
@@ -7,7 +7,7 @@
 4d:I[9177,["2972","static/chunks/2972-b8e77a652a7ea2a1.js","4234","static/chunks/4234-7b31c0d5f3a72547.js","151","static/chunks/151-3900fad9ad9d69b0.js","3185","static/chunks/app/layout-1ef64f34671140ff.js"],"default"]
 4e:I[7167,["2972","static/chunks/2972-b8e77a652a7ea2a1.js","4234","static/chunks/4234-7b31c0d5f3a72547.js","151","static/chunks/151-3900fad9ad9d69b0.js","3185","static/chunks/app/layout-1ef64f34671140ff.js"],"default"]
 4f:I[8003,["2972","static/chunks/2972-b8e77a652a7ea2a1.js","4234","static/chunks/4234-7b31c0d5f3a72547.js","151","static/chunks/151-3900fad9ad9d69b0.js","3185","static/chunks/app/layout-1ef64f34671140ff.js"],""]
-4:T21ec,
+4:T2262,
 In 5 minutes you go from nothing to a working result. You make an identity, sign a credential, and check it. Then you give a helper a job card from one prompt, and watch a guard refuse a call the card does not allow.
 
 Everything runs on your own computer. You need no domain and no server. It needs Vouch Protocol 5.0.0 or newer (the TypeScript SDK 6.0.0 or newer).
@@ -37,7 +37,7 @@ DID: did:key:z6MknVDoE9wyyV6CmQg9RKSHP8fCzRgEVNyGeLp8EkJ1iShQ
 
 Your identity holds two keys. One is Ed25519, the signature in wide use today. The other is ML-DSA, which is built to hold up against quantum computers. Your computer's own vault keeps the lock (the macOS Keychain, Windows, or the keyring or TPM on Linux), so there is nothing to type.
 
-No vault on this computer, such as a server or a container? Then `vouch init` stops and says so. To try things out there, run `vouch init --no-passphrase`. It saves the identity in a file only you can read.
+No vault on this computer, such as a server or a container? Then `vouch init` asks you for a passphrase to lock the key with, even with `--yes`. In a script, with no terminal, it stops and prints the command to run. To try things out with no lock, run `vouch init --no-passphrase`. It saves the identity in a file only you can read.
 
 ## Step 3: sign a credential
 
@@ -88,7 +88,7 @@ def say_yes(screen, body):
 
 card = me.job_card(
     "Look up 3 customers",
-    to=helper.did,
+    to=helper,
     tools=tools,
     target="crm",
     store=store,
@@ -181,7 +181,7 @@ const tools = [
 ];
 const store = new MemoryJobStore();
 const card = await me.jobCard('Look up 3 customers', {
-  to: helper.did,
+  to: helper,
   tools,
   target: 'crm',
   store,
@@ -516,7 +516,7 @@ A LivePass is a signed note from a heartbeat vitals service saying an agent's se
 2. Call `evaluateTrust(live_pass, threshold)` to get its decayed trust, a score that fades over time.
 
 The guard runs both for every tier that asks for a session.
-7:T1247,
+7:T12b5,
 This guide gets the sidecar running on your own machine. The sidecar is a small program that holds the signing key and signs on request. Use it when your agent is written in a language with no Vouch Protocol SDK, or when you want the key kept outside the agent's process.
 
 ## Step 1 - Build and run on localhost
@@ -530,7 +530,7 @@ bash build-native.sh
 go build ./cmd/vouch-sidecar
 ```
 
-Building needs Rust, Go and a C compiler, because the sidecar runs its rules on the Rust core.
+Building needs Rust, Go and a C compiler, because the sidecar runs its rules on the Rust core. Run `bash build-native.sh` before `go build`: a `go build` before it stops with an error that says to run it.
 
 Or skip the build:
 
@@ -650,12 +650,12 @@ Pick your platform. Each section installs a package, puts some JSON in canonical
 
 ### Install
 
-VouchCore comes through Swift Package Manager, from its own repository, `vouch-protocol/vouch-swift`. The native code comes ready-built (an XCFramework on the `swift-v5.0.0` release), so you don't build the Rust core yourself.
+VouchCore comes through Swift Package Manager, from its own repository, `vouch-protocol/vouch-swift`. The native code comes ready-built (an XCFramework on the `swift-v5.1.0` release), so you don't build the Rust core yourself.
 
 In Xcode, choose File, then Add Package Dependencies, and paste `https://github.com/vouch-protocol/vouch-swift.git`. Or add it to your `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/vouch-protocol/vouch-swift", from: "5.0.0"),
+.package(url: "https://github.com/vouch-protocol/vouch-swift", from: "5.1.0"),
 // then depend on the product:
 .product(name: "VouchCore", package: "vouch-swift"),
 ```
@@ -871,14 +871,14 @@ A few things to know:
 - Give the main stack about 48 KiB.
 
 Some parts stay in the full build and return an error on a board: random numbers, the system clock and reading gzip status lists. From 5.1.0, the maths behind fading trust, orbit positions and radio beam checks runs on a board too, with the same answer as on every other platform. Writing a status list works on a board too. The [microcontroller guide](https://github.com/vouch-protocol/vouch/blob/main/docs/microcontrollers.md) has the full list, the measured stack and flash sizes, and a small example that builds for both chips.
-9:T1ead,
+9:T201c,
 Every Vouch Protocol SDK now uses one name for one thing. If you know the name in Python, you can find it in TypeScript, Go, C++, .NET, Java and Swift. Each language spells it its own way (`trusted_root` in Python, `trustedRoot` in TypeScript), but it is the same word.
 
 ## Trusted roots {#shared-names-rules}
 
 An empty list trusts nobody. `trusted_root=[]` names no trusted root, so a credential with a chain of grants is refused. With no trusted root at all, such a credential is refused too.
 
-The identity chain check (`verify_identity_chain`) takes both: `trusted_root` is the one root you trust, and `pinned_keys` is a map of keys you already hold. They are two different things, so you can give both.
+The identity chain check (`verify_identity_chain`) takes both: `trusted_root` is the one root you trust, and `pinned_keys` is a map of keys you already hold. They are two different things, so you can give both. A pinned key only tells the check which key goes with a DID. It never makes that DID trusted. So a did:web agent whose key you pinned is found, and a chain of grants on its action must still start at `trusted_root`. Every SDK gives the same answer here. This is separate from `trust.keys` in a guard policy. There, a key you keep does make that DID a trusted caller.
 
 ## The names {#shared-names-table}
 
@@ -958,7 +958,7 @@ Some names look the same but do different things, so each keeps its own name:
 - `vouch.verify` is the full check. `Vouch.Verify` in .NET, Java and Swift checks one key you give, with no status check and no memory of used credentials.
 - `agent.trust(did, key)` accepts an issuer. A trusted root may start a chain of grants.
 - `Passport` belongs to the old token format. `CredentialPassport` is what verify returns.
-a:T2d7d,
+a:T2df2,
 This guide helps you choose how your agent is named and where its keys live. Use it when you set up an agent, move it to a server, or change its keys.
 
 A DID is the agent's name, a string like `did:web:agent.example.com`. Behind it sits a public key that anyone can use to check what the agent signs.
@@ -1084,7 +1084,7 @@ A wrong DID, a locked identity file or a post-quantum key from another identity 
 
 An identity whose lock is in the OS vault, or that is locked with a passphrase, has no key file. Its file is the one `vouch init` printed after `Identity saved to:`, in `~/.vouch/keys`. Open it by its path: `from vouch.keys import load_identity_file`, then `Signer.from_keypair(load_identity_file(path))`, adding the passphrase for one saved with a passphrase. `path` is that file's full path.
 
-Giving `Signer` a key file is Python only for now. In TypeScript, `readKeyFile` reads a key file's text. The other SDKs read key files through `VOUCH_KEY` or the saved identity.
+Giving `Signer` a key file is Python only for now. In TypeScript, `readKeyFile` reads a key file's text. The other SDKs read key files through `VOUCH_KEY`, which takes the file's path or its text, or the saved identity. Every key in the file comes along, so the agent goes on signing with both.
 
 ## Key rotation
 
@@ -1543,7 +1543,7 @@ Vouch Protocol reads `did:webvh:1.0` logs that:
 Any other log gets the code `unsupported`.
 
 See also: [Issuing as a did:webvh DID](/help/#issue-did-webvh) and [What is did:webvh and when should I use it?](/faq/#concepts)
-d:T31ff,
+d:T4485,
 This guide helps you add a post-quantum proof to your credentials. Use it when your credentials need to stay trustworthy for years, past the day a quantum computer could forge today's signatures.
 
 Here's how it works. Each credential carries two separate proofs: the everyday Ed25519 one, and an ML-DSA-44 one that quantum computers can't break. Think of a door with two locks. Both must open for the credential to be accepted.
@@ -1734,19 +1734,96 @@ The pin is the key. A card that names another key is refused with `job_no_card`,
 
 ### Helper calls
 
-Helpers work under the default policy. `helper` and `sign_call` (`helper` and `signCall` in TypeScript) sign with Ed25519 alone by default, because a helper is made while the job runs and no guard can pin its ML-DSA key.
+Helper calls carry both signatures. `helper` gives a new helper both keys, and its grant names them. `sign_call` (`signCall` in TypeScript) signs with both. The job card names the lead agent's keys in the same way when you make it for the agent itself, `to=agent`, or for the line that `vouch whoami --keys` prints.
 
-The only setup is your own pin, with both keys, as shown above. A guard then takes a call with the Ed25519 signature alone only under a card whose owner is pinned this way, and only when the card names that same ML-DSA key. Your card is still checked with both signatures. Every call outside such a card still needs both.
+The only setup is your own pin, with both keys, as shown above. The guard reads every other key from the card and from the grants under it.
 
-If the guard pins an agent's own ML-DSA key, that agent passes `post_quantum=True` to `sign_call`. A pinned key always needs its signature.
+A helper made with 5.0.0, or a card for a DID alone, names no second key. Under a card whose owner is pinned with both keys, the guard then checks that agent's Ed25519 signature. The log and the answer (`one_signature`, `oneSignature` in TypeScript) name the agent. Make the helper or the card again, or pin the agent's ML-DSA key, and both signatures are checked. When the owner is not pinned this way, the guard refuses the call, and its log says which key to add.
 
-From 5.1.0 (TypeScript SDK 6.1.0), a lead's tools, `call` and `delegate` sign with both keys. When any agent under the card, a lead or a helper, signs with both and the guard does not know its ML-DSA key, the guard checks its Ed25519 signature, and the log and the answer (`one_signature`, `oneSignature` in TypeScript) name that agent. Pin its ML-DSA key too, and both are checked. The card limits what those calls can do, and the card itself has both signatures.
+A key that a grant does name always needs its signature, also when the card above it names none. An agent with a `did:web` or `did:webvh` name publishes its keys in a DID document: when your server cannot get that document, the call is refused, unless you pin both of the agent's keys. An answer that is not the agent's own document is always refused, also when both keys are pinned. A `did:webvh` log that fails its checks, or that says the DID is deactivated, is refused in the same way.
+
+To take one signature for every call, set `"credential": {"requirePostQuantum": false}` in the policy, make the card for the agent's DID alone, and pass `post_quantum=False` to `helper` and `sign_call`.
 
 A call can also fail because the policy has no ML-DSA key for a `did:key` it trusts. The guard's log line then says so and shows the `trust.keys` entry to add. The caller is not told.
+
+### Records: two signatures, by default
+
+These records carry two separate signatures, Ed25519 and ML-DSA, and a check
+needs both: audit exports, heads and human oversight records, outcome records,
+log tree heads, budgets, reputation records, capability grants, announced
+intents, executions and vetoes, decision records, inference provenance, code
+attribution, authority states, tool descriptors, conformance receipts,
+integration answers, Amnesia attestations and the record beside a signed
+picture (its `.vouch` file). This is in every language.
+
+```python
+from vouch import Signer, generate_identity
+from vouch.accountability.audit_trail import AuditTrail, signed_export, verify_export
+
+signer = Signer.from_keypair(generate_identity(domain="agent.example.com"))
+trail = AuditTrail()
+trail.append("read", actor=signer.get_did(), resource="customers/7", decision="allow")
+
+export = signed_export(trail, signer)
+ok, reasons = verify_export(export, signer)
+print(ok)  # True
+
+# Someone else has only the two public keys. "vouch whoami" prints both.
+ed_key, ml_key = signer.get_public_key_multikey(), signer.public_key_mldsa_multikey()
+print(verify_export(export, ed_key, mldsa_public_key=ml_key)[0])  # True
+```
+
+In Python, a check takes the signer, its identity or its DID document in place
+of a key, and reads both keys from it. A `did:key` name and a bare Ed25519 key
+hold no ML-DSA key, so give that key too.
+
+- **Your signer has no ML-DSA key?** Signing stops and says so. Add one with
+  `vouch init --add-post-quantum-key`, or sign with `post_quantum=False`. A
+  signer whose key is held elsewhere, such as in a cloud key service, signs with
+  `post_quantum=False`.
+- **The record was made with an older version?** It has one signature, so the check says
+  `post_quantum_required`. Read it with `require_post_quantum=False`. That
+  checks the Ed25519 signature alone. On the command line it is
+  `vouch history --no-require-post-quantum`,
+  `vouch attribute verify --no-require-post-quantum`,
+  `vouch media verify PICTURE --no-require-post-quantum`, and for a vitals service
+  `vouch vitals --no-require-post-quantum-states`.
+- **The check says `mldsa_key_missing`?** The record has two signatures and you
+  gave one key. The signer prints the other with `vouch whoami --mldsa-key`.
+
+An ML-DSA key that only the record names never counts. If a key lookup fails,
+the record is refused.
+
+Every language signs and checks this way (new in 5.1.0, npm SDK 6.1.0). The
+setting has each language's own spelling:
+
+| Language | Give the second key | Read a record with one signature | Sign with one |
+|---|---|---|---|
+| Python | `mldsa_public_key=` | `require_post_quantum=False` | `post_quantum=False` |
+| TypeScript | `mldsaPublicKey` | `requirePostQuantum: false` | `postQuantum: false` |
+| Go | `signer.RecordChecking{MLDSAPublicKey: key}` | `signer.RecordChecking{RequirePostQuantum: signer.Bool(false)}` | `signer.RecordSigning{PostQuantum: signer.Bool(false)}` |
+| Rust | `SecondSignature::with_key(key)` | `SecondSignature::ed25519_alone()` | `OneSignature(&signer)` |
+| C++ | `mldsa_public_key` | `require_post_quantum = false` | `post_quantum = false` |
+| .NET | `mldsaPublicKey` | `requirePostQuantum: false` | `postQuantum: false` |
+| Java | `new RecordChecking().mldsaPublicKey(key)` | `new RecordChecking().requirePostQuantum(false)` | `false` for `postQuantum` |
+| Swift | `mldsaPublicKey` | `requirePostQuantum: false` | `postQuantum: false` |
+
+Functions that take JSON use `mldsaSecretKey` and `mldsaPublicKey` to sign,
+`mldsaPublicKey` to check, and `"postQuantum": false` or
+`"requirePostQuantum": false` to choose one.
 
 ### What stays Ed25519
 
 Count answers, freezes, live passes, vitals answers and sidecar heartbeats stay Ed25519. They last seconds and are checked within seconds. Post-quantum signatures protect records that must stay trustworthy for years.
+
+The entries of a did:webvh log carry one signature too. The did:webvh standard
+allows nothing else there, so other tools would refuse a log with a second one.
+The [v1.0 spec](https://identity.foundation/didwebvh/v1.0/) says the
+allowed cryptosuites for log entries are "exactly `eddsa-jcs-2022`", and
+that any other "MUST cause the entry to be rejected". The DID document inside the log can still list your ML-DSA
+key, and your credentials are then checked with both. To protect the log itself,
+announce your next keys ahead of time as hashes (`nextKeyHashes`): then a broken
+key alone can't add an entry. Vouch Protocol checks this.
 
 ### The vitals counter
 
@@ -2133,7 +2210,7 @@ In code, `build_identity_bundle` packs the pieces and `verify_bundle` checks the
 The [root of trust demo](/demos/root-of-trust/) shows this step by step in your browser. To do the same on your own machine, install with `pip install vouch-protocol`, then run these commands in a terminal. It's [examples/demos/root-of-trust.sh](https://github.com/vouch-protocol/vouch/blob/main/examples/demos/root-of-trust.sh), which runs on every change to the repo.
 
 {{demo-snippet:root-of-trust}}
-10:T4b38,
+10:T4bb6,
 This guide helps you hand permission down a line: from a person or company, to an agent, to a helper agent. Use it when one agent needs to give another a smaller piece of what it's allowed to do.
 
 ## Why chains
@@ -2462,7 +2539,11 @@ A grant can carry a number, `intent.delegateeEpoch`. It is the number the agent 
 from vouch.guard import Guard
 from vouch.status.authority import AuthorityEpochs, sign_authority_state
 
-epochs = AuthorityEpochs({authority.did: authority.get_public_key_multikey()})
+# Pin both keys of the authority: Ed25519 and ML-DSA.
+epochs = AuthorityEpochs({authority.did: {
+    "ed25519": authority.get_public_key_multikey(),
+    "mldsa": authority.public_key_mldsa_multikey(),
+}})
 epochs.publish(sign_authority_state(authority, 0, subject_did=worker.did))
 guard = Guard(policy, authority_source=epochs)
 
@@ -2498,13 +2579,13 @@ If something that used to work is refused after an upgrade, sign it again with a
 The [delegation chain demo](/demos/delegation/) shows this step by step in your browser. To do the same on your own machine, install with `pip install vouch-protocol`, then run these commands in a terminal. It's [examples/demos/delegation.sh](https://github.com/vouch-protocol/vouch/blob/main/examples/demos/delegation.sh), which runs on every change to the repo.
 
 {{demo-snippet:delegation}}
-11:Tdef,
+11:Te47,
 
 This guide helps you give an agent one job card for a whole job. Use it when one prompt starts a lot of work, and you want to say up front what the agent and its helpers may do.
 
 ## Vouch Protocol checks actions, not thoughts
 
-A job card lists what the agent may do: free, only so many times, or only after asking you. Every guarded action is checked against it before it runs, and an action past it is refused. Vouch Protocol cannot see why the agent does something. A mistake your limits allow still gets through, such as reading April's sales when you meant March. So write the card as narrow as the job.
+A job card lists what the agent may do: free, only so many times, or only after asking you. Every call that goes through a guard is checked against it before it runs, and a call past it is refused. A tool the agent calls as a plain function, with no guard, is not checked. Vouch Protocol cannot see why the agent does something. A mistake your limits allow still gets through, such as reading April's sales when you meant March. So write the card as narrow as the job.
 
 ## Write the limits yourself (the main way)
 
@@ -2826,7 +2907,7 @@ Vouch Protocol checks each call that reaches a guard against the limits you set.
 - **Harm built from small allowed steps.** Each call is checked on its own, so steps that are each allowed can still add up to something you did not want.
 - **Whatever happened before the stop.** A stop refuses every call from then on. It does not undo calls that already ran.
 - **An agent on the same computer when the fence is off.** Without the fence, an agent running as you can reach the counter's files and your key, and so do what you can. Turn the fence on, or keep the counter and your key on another computer.
-14:T248b,
+14:T27c8,
 This guide helps you give an agent one job and keep it, and every helper it makes, inside that job. Use it when an agent works on its own for a while and may start helpers.
 
 Approve the job once. Every helper stays inside it. You write one job card, or check a draft made from your prompt, and read it in ten seconds: what the agent is free to do, what it may do only so many times, and what it must ask you about first. Job cards are new in release 5.0.0.
@@ -2841,7 +2922,7 @@ The [job card demo](/demos/job-card/) runs the whole story in your browser. For 
 - **Limited:** allowed up to a number, for the whole family of agents. For example, 20 different customers, or 1 email, only to asha@acme.com.
 - **Ask me first:** each call waits for your yes. For example, deploy, delete or pay.
 
-Anything that is not on the card is refused.
+A guard refuses anything that is not on the card.
 
 A call that leaves out an argument a line rules on is refused too. The tool would run with its own default for it, which nobody checked. A call with two arguments whose names differ only in letter case is refused as well.
 
@@ -2884,13 +2965,15 @@ Note: test code the agent writes runs as you. Vouch Protocol checks tool calls, 
 
 Say Yes, Change or No. Change opens the card's text in your editor. Only a yes signs the card, with your key. Then `vouch job` makes a fresh identity for the agent and starts your command with it and the card, in `VOUCH_KEY`, `VOUCH_DID` and `VOUCH_GRANT`.
 
-The agent's code stays as it is. `sign_tools` signs each call under the card by itself.
+`sign_tools` signs each call under the card by itself, so the agent passes no grant.
+
+The card holds only for calls that reach a guard: a tool wrapped with `sign_tools(tools, guard=guard)`, or a tool on a server with a guard (see The tool side below). A tool the agent calls as a plain function, with no guard, is not checked or counted. When the agent stops, `vouch job` says what the guards checked, or that no call reached one.
 
 ## Your key is never the agent's key
 
 You and the agent are two programs, so the agent can never sign as you.
 
-- **On Linux** (with Landlock), the agent runs inside a fence that can't reach your key or the counts.
+- **On Linux** (with Landlock), the agent runs inside a fence that can't reach your key or the counts. A Python agent's own Python and virtual environment are opened for it to read and run, with no flag: their bin, lib and include folders, and only for a real Python install. They are never opened for writing. A virtual environment in the workspace is the agent's to change, so nothing more is opened for it: add a folder it needs outside with `--rx`.
 - **On other systems**, your key needs a passphrase, and you type it each time `vouch job` signs. A key saved without one is refused. So is a key whose lock is kept in your computer's own vault, which is what `vouch init` does by default: the agent runs as you, so it could open the vault too.
 
 To make a key locked with a passphrase, run this in a terminal and choose a passphrase when asked:
@@ -2913,7 +2996,7 @@ from vouch.policy import Rules
 rules = Rules(target="acme-dev", roots=[owner.did])  # owner.did is your DID
 for action in ("crm_lookup", "send_email", "deploy"):
     rules = rules.allow(action, resource="job:*/*")
-guard = Guard(rules)
+guard = Guard(rules.trust_key(owner))  # a did:key owner: pin both its keys
 
 
 @require(guard, action="crm_lookup")
@@ -2931,7 +3014,7 @@ A helper is two lines the agent already has: a fresh identity, and a grant with 
 
 ```python
 helper = AgentIdentity(persist=False)
-grant = agent.delegate(to=helper.did, action=["crm_lookup"], parent_credential=[card])
+grant = agent.delegate(to=helper, action=["crm_lookup"], parent_credential=[card])
 ```
 
 The helper signs with its own key, so you can see which one did what. Its grant comes from the card, so it shares the card's limits. Twenty helpers get 20 customer look-ups between them, never 20 each. There is no cap on how many helpers an agent makes.
@@ -2964,8 +3047,10 @@ It shows you the exact call first, and always asks. Your yes covers that one cal
 
 ## Stop the job
 
+Use the job's id, which `vouch job` prints (`st_...`), or its card file, `~/.vouch/jobs/<job>/card.json`:
+
 ```bash
-vouch revoke ~/.vouch/jobs/<job>/card.json
+vouch revoke st_...
 ```
 
 Every call under the card is refused from then on, free ones too. Where a server policy is present, the card's grant also goes on that server's revoked list. Work done before the stop stays done.
@@ -3003,7 +3088,7 @@ When the person taps Yes on your own page, sign the card in your code. In Python
 ```python
 card = owner.job_card(
     "Look up 20 customers and email Asha",
-    to=agent.did, tools=[crm_lookup, send_email], target="acme-dev",
+    to=agent, tools=[crm_lookup, send_email], target="acme-dev",
     approve=lambda screen, body: show_and_ask(screen),
 )
 ```
@@ -3025,7 +3110,7 @@ Job cards work in all eight languages. Owners sign cards with the `vouch job` co
 - Code the agent writes and runs, such as tests. It runs as you.
 - One signed call shown at two devices that count on their own runs at both. Each device counts it in its own share, so the card's limit still holds.
 - An agent running unfenced as you can, in the end, do what you can. That includes changing the counts on your computer. Use the fence, or keep your key on another device.
-15:T801,
+15:T8b1,
 This guide helps you read and check a permission someone gave you. Use it before you sign under it.
 
 ## Read a grant {#read-grant}
@@ -3061,7 +3146,8 @@ A grant can record a number for the agent it is given to, as `intent.delegateeEp
 from vouch.guard import Guard
 from vouch.status.authority import AuthorityEpochs
 
-epochs = AuthorityEpochs({authority_did: authority_key})
+# Pin both keys of the authority: Ed25519 and ML-DSA.
+epochs = AuthorityEpochs({authority_did: {"ed25519": authority_key, "mldsa": authority_mldsa_key}})
 guard = Guard(rules, epochs=epochs)
 epochs.publish(signed_state)   # the authority's newest state
 ```
@@ -3069,12 +3155,13 @@ epochs.publish(signed_state)   # the authority's newest state
 ```typescript
 import { AuthorityEpochs, Guard } from '@vouch-protocol-official/sdk';
 
-const epochs = new AuthorityEpochs({ [authorityDid]: authorityKey });
+// Both keys of the authority here too.
+const epochs = new AuthorityEpochs({ [authorityDid]: { ed25519: authorityKey, mldsa: authorityMldsaKey } });
 const guard = new Guard(rules, { epochs });
 ```
 
 Go has `WithGuardEpochs`. Publish the new number to every guard first, and only then give grants with it.
-16:T2f4e,
+16:T3389,
 This guide helps you write and check `vouch-policy.json`, the one file that sets your rules. Use it when you set up any Vouch Protocol service, or when you want to change who may do what.
 
 ## What it is
@@ -3110,6 +3197,20 @@ vouch trust --mldsa-key DID=KEY
 ```
 
 Do this for each did:key agent that calls. Do it for a did:key owner who gives grants too.
+
+### Pin only the company (new in 5.1.0)
+
+A grant can name the keys of the agent it is for. Your server then needs the company's keys and no others. Say Acme has fifty agents. Your server is told Acme's two keys, once, and it checks both signatures of all fifty, and of the next agent Acme adds. The [keys in grants demo](/demos/named-keys/) shows it in your browser, with a forged call that is refused.
+
+```bash
+vouch whoami --keys > agent.txt          # on the agent's machine; nothing in it is secret
+vouch delegate --to agent.txt --action read --target acme --resource docs --out grant.json   # at Acme
+vouch policy init --root owner.txt --target acme   # on the server; owner.txt is Acme's own file
+```
+
+In Python: `owner.delegate(to=agent.agent_line, action="read", resource="docs")`. Every SDK has the same line of text: `agentLine` in TypeScript, `agentLine()` in Java and Swift, `AgentLine()` in Go and .NET, `agent_line()` in Rust and C++.
+
+If your policy names an agent itself, in a rule or a role, pin that agent's key too, unless the company gave it its grant directly.
 
 In code, `Rules(...).trust_key(owner).trust_key(agent)` pins both keys of each. With `vouch.verify`, pass `public_key=` and `mldsa_public_key=`. For a chain of grants, pass `mldsa_key_resolver=`, a function from a DID to that second key.
 
@@ -3265,7 +3366,7 @@ const amount = '100000000000000000001';
 ```
 
 Tool-call arguments follow the same rule: an argument such as `1e21` is refused before anything is sent. In TypeScript and Go, `JSON.parse` and `json.Unmarshal` round numbers above 2^53, so keep the text: `verify` takes the text in TypeScript, and `WithCredentialText` gives it in Go.
-17:T77e3,
+17:T7ada,
 This guide helps you put a guard in front of your functions, tools and APIs, and write the rules it enforces. Use it when you want every call to carry a credential that's checked before the call runs.
 
 A guard is a bouncer for your code. It looks at the credential that comes with a call, checks it against your rules, and lets the call through or turns it away.
@@ -3292,6 +3393,7 @@ Because they share the engine, they share the same safe defaults. There's nothin
 - **HTTP bodies are covered.** The resource is `METHOD <url>`, with the method in capitals. A POST, PUT or PATCH credential also covers the body (`POST <url>#sha256:<hex>`; an empty body hashes zero bytes). So does a DELETE that has a body. `bindBody: false` (`bind_body=False` in Python) leaves it as `METHOD <url>`.
 - **Roots and chains.** With `trust.roots` set, an issuer you didn't list is accepted if it holds a permission chain from a root and stays within its grant (`acceptDelegates`). A credential with no chain is accepted only from a root itself.
 - **One header.** A credential travels in the `Vouch-Credential` header, sent once (a LivePass in `Vouch-Live-Pass`). A request that sends two credentials is refused.
+- **Or in the body.** Many servers stop a header at 8 KB. So a request with a JSON body can carry the credential there, in `vouchProtocol.credential`. Give `http_resource` the body as a dict, and it signs the rest of the body. Use one place: a request with both is refused. A route with its own `resource`, or with `bind_body=False`, does not look in the body, and `looked_in_body` in its answer is False. Write `body_credential=True` to take a credential there too (`bodyCredential` in TypeScript). (New in 5.1.0.)
 - **Blocking a DID is revocation.** Give the guard a revocation registry (`Guard(policy, revocation_registry=registry)`) to refuse a DID wherever it appears in a chain.
 
 ## Ask it in Python
@@ -3455,7 +3557,7 @@ For the same call, `vouch verify --json` gives the reason `scope_exceeds_parent:
 | `job_paused` | The owner paused this agent and any helper it made, or a rule paused this agent and any helper it made after that, or the whole job after agents kept trying. The rest of the job keeps working. |
 | `job_frozen` | A second copy of this agent's key opened a session of its own, so the vitals service gives it no job pass and counts none of its calls. Only the owner can lift it. |
 
-**Job passes: a copied key alone cannot work.** A job card can name a vitals service as its counter: `countedAt: {"vitals": "<DID>"}`. Each call under it then needs a job pass from that vitals service, good for 30 seconds, and a second signature over this very call by a session key the running agent made in memory and never saved. Someone who copies the agent's key file has neither, so every guard refuses their calls. The vitals service gives a job pass only for a card it counts itself, signed by an owner it trusts.
+**Job passes: a copied key alone cannot work.** A job card can name a vitals service as its counter: `countedAt: {"vitals": "<DID>"}`. Each call under it then needs a job pass from that vitals service, good for 30 seconds, and a second signature over this very call by a session key the running agent made in memory and never saved. Someone who copies the agent's key file has neither, so every guard refuses their calls. The vitals service gives a job pass only for a card it counts itself, signed by an owner it trusts. The card can name the service's second key too, so that its passes can be checked with both signatures: give the service's line (its DID, `=` and its ML-DSA key) as `vitals_did`, and the card holds it in `countedAt.vitalsKeys` (new in 5.1.0).
 
 **After the owner stops the job, every refusal says so.** A call that comes after the stop with no job pass, or with one that has run out, is refused as `job_stopped`, the same as a call the counter refused. The guard asks the counter for its signed answer first, so a missing pass never hides the stop.
 
@@ -3664,7 +3766,7 @@ When in doubt, the answer is no.
 That tidying works on the text only and can't see a symlink. So a server that maps a resource onto a real file path must also keep that path inside its own folder.
 
 Every language is tested against the same shared set of decisions, so a rule means the same thing everywhere.
-18:Tc3b,
+18:Tc56,
 New in 5.0.0. These four began in Python. Now TypeScript, Go, Rust,
 C++, .NET, Java and Swift have them too, with the same names (in each
 language's own style) and the same refusal words.
@@ -3687,12 +3789,13 @@ import {
 } from '@vouch-protocol-official/sdk';
 
 const owner = await generateDidKeyIdentity();
-const boss = new Signer({ privateKey: owner.privateKeyJwk, did: owner.did });
+const boss = Signer.fromKeypair(owner);
 const agentDid = (await generateDidKeyIdentity()).did;
 
 const credential = await buildBudgetCredential(boss, { subjectDid: agentDid, currency: 'USD', daily: '120' });
 const budget = new BudgetVerifier(credential, {
   publicKey: await boss.getPublicKeyMultikey(),
+  mldsaPublicKey: boss.publicKeyMLDSA(), // the second signature
   agentDid,
   store: new FileLimitStore('/var/lib/myapp/limits.json'),
 });
@@ -3726,7 +3829,7 @@ What to know:
   bound, two-sided disclosure, sealed concerns and the sequential delay) are in
   every language too, for example `provePosition`, `collectDisclosureRound`,
   `admitWorkload` and `attestRestraint`. The domain grade is used from Python.
-19:T3cc1,
+19:T3c72,
 This guide helps you limit what an agent can spend and how often it can call you. Use it when an agent pays for things, or when you want to stop one caller from flooding a service.
 
 It works like a prepaid card with limits. The person or company in charge (the principal) signs a budget credential for an agent. It sets limits per payment, per day, per month and per counterparty (who gets paid). A `BudgetVerifier` keeps the running total and says yes or no to each payment.
@@ -3752,8 +3855,8 @@ credential = build_budget_credential(
 
 budget = BudgetVerifier(
     credential,
-    public_key=principal.get_public_key_multikey(),   # the principal's key
-    agent_did=agent.did,                              # the agent that pays
+    public_key=principal,   # who set the limits
+    agent_did=agent.did,    # the agent that pays
 )
 
 budget.check_and_record("40", counterparty="vendor-a", currency="USD").to_dict()
@@ -3787,7 +3890,7 @@ from vouch.limit_store import FileLimitStore
 
 budget = BudgetVerifier(
     credential,
-    public_key=principal.get_public_key_multikey(),
+    public_key=principal,
     agent_did=agent.did,
     store=FileLimitStore("/var/lib/myapp/limits.json"),
 )
@@ -3885,7 +3988,7 @@ What to know:
 - **Settings:** `max_requests` is a whole number of 1 or more, and `window_seconds` is above zero. Anything else raises `ValueError`.
 - **Peek and reset:** `peek_limit` reads the state without counting a request. `reset(key)` clears a key.
 - **Several limits at once:** `CompositeRateLimiter(base)` applies several named limits together, say one per DID and one per address. `check_all` takes a key for every named limit, and a missing key is a no. A request is counted only when every limit has room: under every key, or under none.
-1a:T8b2,
+1a:T898,
 An agent that pays for things gets a request: an AP2 payment mandate, or an x402 payment requirement. Before any money moves, you want to know one thing. Does this payment fit inside the limits I gave this agent?
 
 Vouch Protocol answers that. You sign a budget for the agent once. For each payment, you pass the amount, the currency and who gets paid. It says yes, or says why not.
@@ -3916,7 +4019,7 @@ budget = build_budget_credential(
 def check(amount, payee):
     mandate = {"amount": amount, "currency": "USD", "payee": payee}
     verdict = verify_mandate_within_budget(
-        budget, mandate, budget_public_key=principal.get_public_key_multikey(), agent_did=agent.did
+        budget, mandate, budget_public_key=principal, agent_did=agent.did
     )
     print(amount, "->", "pay" if verdict.allowed else verdict.reasons)
 
@@ -4997,7 +5100,7 @@ The line carries your own settings, such as the grant or the key file. It never 
 If someone gave this agent a grant, start the server with `VOUCH_GRANT=grant.json`. It then signs only what the grant covers, and a request that brings a grant of its own is refused.
 
 To let an AI assistant call a server that already guards its tools, use [Connect Codex or Claude Code](/help/#connect-an-assistant) instead.
-25:T3d31,
+25:T3ebd,
 This guide helps you protect a web API, so only callers with a credential from someone you trust get through. Use it for a FastAPI or Starlette app, a server in another language, a Hasura GraphQL endpoint, or to see what Vouch Protocol checks for models, media and agent cards.
 
 A route guard sits in front of your handler. Before your code runs, it:
@@ -5145,7 +5248,7 @@ So give a credential enough time for the check, and sign a new one if it ran out
 
 `HasuraWebhook` takes the URL of your GraphQL endpoint, and reads the policy file by itself.
 
-1. The credential comes in the `Vouch-Credential` header. Its action is `hasura.request`, and its resource is that URL.
+1. The credential comes in the `Vouch-Credential` header. Its action is `hasura.request`, and its resource is that URL. Hasura takes headers up to 1 MB, but a proxy in front of it may stop at 8 KB. In nginx, set `large_client_header_buffers 4 64k;`.
 2. The webhook checks it, then maps the issuer to a Hasura role.
 
 Who may call goes in the policy file, as for any guard. To refuse a revoked DID, pass your own guard with a revocation registry: `HasuraWebhook(Guard(revocation_registry=registry), ...)`.
@@ -5170,7 +5273,7 @@ How roles are given:
 - `did_roles` maps one exact DID.
 - An issuer acting through a permission chain gets `delegated_role`.
 
-Success returns `(True, session variables)`, and a refusal returns `(False, {"error": reason})`. `create_webhook_app(guard, resource=...)` serves it as a small Flask app (needs the `hasura` extra).
+Success returns `(True, session variables)`, and a refusal returns `(False, {"error": reason})`. `create_webhook_app(guard, resource=...)` serves it as a small Flask app (needs the `hasura` extra). It takes both of Hasura's webhook modes. With `HASURA_GRAPHQL_AUTH_HOOK_MODE=POST` Hasura sends the client's headers in a JSON body, so the webhook server's own header limit does not matter.
 
 ## Models, media, transports and agent cards {#what-each-check-covers}
 
@@ -5180,7 +5283,7 @@ Each of these checks something specific. Say whom you trust, and the verifier do
 |---|---|
 | Model files (`vouch.integrations.safetensors`, `vouch.integrations.mlflow`) | The credential is bound to a SHA-256 over the whole artifact: for safetensors, the whole file except the credential (header, tensor names, dtypes, shapes, offsets and the weights); for MLflow, the whole file tree. Verifying needs `expected_issuer=`, `public_key=` or `trusted_root=`. Files signed by the first versions are refused, with a reason that asks you to sign them again. |
 | C2PA media | C2PA is a standard for labelling where a picture or sound came from. A manifest counts as valid only when its own state is Valid or Trusted and it reports no failures. A name written into a manifest isn't an identity: identity comes from a Vouch Protocol credential tied to it. A version 2 identity covers the DID, name, email, dates, what the image shows, the signing certificate, the title and the claim generator. So an identity copied into another manifest reads as unverified. The result lists `unverified_fields` for anything no identity covers. Only manifests inside the file are read, and nothing is fetched. Audio signing needs a certificate chain and an Ed25519 key. With c2pa-python 0.29 and later, a manifest whose signing CA isn't in `trust_anchors` is reported invalid (`signingCredential.untrusted`), even when a real CA issued the certificate. To check files from real cameras and editing tools, pass the PEM file of the C2PA trust list as `trust_anchors` (plus the test CA when you check your own test files). |
-| Native media signatures | The signer's key is checked against the DID the record names, and every field the verifier shows is signed. Record version 3.2 is current: it covers the whole file. Versions 3.1 and 3.0 still verify, with a warning, and `vouch media verify IMAGE --min-version 3.2` accepts only records that cover the whole file. |
+| Native media signatures | The signer's key is checked against the DID the record names, and every field the verifier shows is signed. The record has two signatures, Ed25519 and ML-DSA, and a check needs both. Record version 3.2 is current: it covers the whole file. Versions 3.1 and 3.0 still verify, with a warning, and `vouch media verify IMAGE --min-version 3.2` accepts only records that cover the whole file. |
 | Media server | `vouch media serve` (`vouch.servers.media`) listens on `127.0.0.1:21001`. Change that with `VOUCH_MEDIA_HOST` and `VOUCH_MEDIA_PORT` (or `--host` and `--port`). Every request except the health checks sends `Authorization: Bearer <token>`. The token is `VOUCH_MEDIA_TOKEN`, or the one the server keeps in `$VOUCH_DIR/media-token`, which also limits it to this machine. Any other address needs a token. It signs with the key `VOUCH_KEY` names. The policy file's `network.allowedOrigins` and `network.allowedHosts` say which web origins and host names it serves. Pass `--trust-anchors` the PEM file of the C2PA trust list (and your own CA): with c2pa-python 0.29 and later, `/verify` reports every manifest whose CA is not in it as invalid, including images the server signed itself. A PEM file with text around the certificates is accepted. |
 | Signing sidecar | The SDK clients talk to the one Go sidecar (port 8877). A browser origin must be listed in the policy's `network.allowedOrigins`, and then every call carries a token (the sidecar makes one in `~/.vouch/sidecar-token` if you set none). With `signing.consent` set to `first-use` or `always`, the sidecar asks the person at the machine before it signs. `POST /sign/content` signs text for a web page or a browser extension. |
 | Browser extension | It signs with its own key, kept in your browser. A signer you haven't trusted shows as "Not verified", with a "Trust this key" button. Trusting a key takes a click and a confirmation. If a later block for the same email is signed by a different key, it shows "Identity Changed!". |
@@ -5190,7 +5293,7 @@ Each of these checks something specific. Say whom you trust, and the verifier do
 | Claude Code attribution | The hooks sign each edit with an AI-session key kept in `~/.vouch/attribution-keys/`. `vouch attribute verify --ai-key did:key:...` pins the AI key you expect. |
 
 The agent card, OpenAI and Hasura checks are also in the TypeScript, Go, Rust, C++, .NET, Java and Swift SDKs, under each language's own spelling of the same names.
-26:T1272,
+26:T15d2,
 This guide helps you sign a picture or a sound and check who made it. Use it when your agent or your app publishes media. It works in Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in 5.0.0 outside Python).
 
 Signing gives you a signed record, a short text you keep beside the file. Anyone with the file and the record can check them. Your own code opens the pictures and sound, and Vouch Protocol signs and checks the bytes you give it.
@@ -5199,14 +5302,20 @@ Signing gives you a signed record, a short text you keep beside the file. Anyone
 
 Pass `publicKey` when you check, to name the signer you expect.
 
+In every language, the record has two signatures, Ed25519 and ML-DSA, and a check needs both. A `did:key` names the Ed25519 key alone, so give the ML-DSA key too. A `did:web` document lists both, and the check reads them there. If the check says `post_quantum_required`, the record was made with an older version: read it with `require_post_quantum=False`, or `vouch media verify photo.jpg --no-require-post-quantum`. A signer with no ML-DSA key is refused: run `vouch init --add-post-quantum-key`, or sign with `post_quantum=False`.
+
 ### Python
 
 ```python
 # pip install "vouch-protocol[media]"
 from vouch.profiles.media.native import sign_image_native, verify_image_native
 
-signed = sign_image_native("photo.jpg", private_key, did, "Ana")   # private_key: Ed25519PrivateKey
-print(verify_image_native(signed.output_path).is_valid)
+signed = sign_image_native("photo.jpg", signer, signer.get_did(), "Ana")   # signer: a vouch.Signer
+print(verify_image_native(signed.output_path, public_key=signer).is_valid)
+
+# Someone else has your DID and your ML-DSA key ("vouch whoami --mldsa-key" prints it).
+ml_key = signer.public_key_mldsa_multikey()
+print(verify_image_native(signed.output_path, mldsa_public_key=ml_key).is_valid)
 ```
 
 ### TypeScript
@@ -5231,12 +5340,13 @@ answer, err := media.VerifyImageNative(data, signed["record"].(string), nil, med
 
 ```rust
 // vouch-core with features = ["sdk"]
-use vouch_core::sdk::{sign_image_native, verify_image_native, MediaHost};
+use vouch_core::sdk::{sign_image_native_with, verify_image_native, MediaHost};
 use vouch_core::serde_json::json;
 
-let signed = sign_image_native(&data, &seed, json!({"did": did, "displayName": "Ana"}))?;
+let signed = sign_image_native_with(&data, &agent, json!({"displayName": "Ana"}))?;   // agent: an AgentIdentity
 let record = signed["record"].as_str().unwrap_or_default();
-let answer = verify_image_native(&data, record, json!({}), &MediaHost::default())?;
+let keys = json!({"mldsaPublicKey": agent.public_key_mldsa_multikey()});
+let answer = verify_image_native(&data, record, keys, &MediaHost::default())?;
 // answer["valid"]
 ```
 
@@ -5308,7 +5418,7 @@ const signed = signImageNative(data, seed, { did, displayName: 'Ana' });
 The same languages can send a credential in a sealed envelope (`buildEnvelope`, `openEnvelope`), sign where an agent can be reached (`buildRouteRecord`, `verifyRouteRecord`), and check a signed tool before calling it (`signTool`, `checkTool`).
 
 New in 5.0.0: these outside Python.
-27:T1848,
+27:T184b,
 This guide helps you send a credential to another agent and check a tool before you call it. Use it when your agents talk to other people's agents or tools. It works in Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in 5.0.0 outside Python).
 
 - A **sealed envelope** carries a credential with a seal that shows it arrived whole. The proof inside the credential says who sent it, so check it with your usual verify call.
@@ -5335,7 +5445,7 @@ route = build_route_record(did=did, endpoint="https://a.example/inbox", private_
 print(route.verify())
 
 tool = sign_tool(signer, {"name": "read", "description": "Reads."})
-print(verify_tool(tool, did))
+print(verify_tool(tool, signer))
 ```
 
 ### TypeScript
@@ -6806,7 +6916,7 @@ If either can't answer, it raises `RevocationUnavailable` and caches nothing. In
 Hand the registry to a guard and it runs the same check on every incoming call: `Guard(policy, revocation_registry=registry)`. It refuses with `credential revoked`, or with `revocation status unavailable` when the registry can't answer. A guard asks in plain blocking calls, so it needs a `redis.Redis` client with a `socket_timeout`. With any other client it doesn't start, and the message has the line to write.
 
 To block a DID in a guard, revoke it. That's the way to do it. The vitals service refuses the same way.
-32:Tc27b,
+32:Tc280,
 This guide helps you keep trust in an agent live while it works. Use it when a credential signed this morning isn't enough, and you want proof the agent is still running, in order, right now.
 
 A **heartbeat** is a short signed report the agent sends every minute or so. It says "I'm still here, and here's what I did since last time." A **vitals service** checks each heartbeat and hands back a **live pass**: a signed note that the agent checked out a moment ago. Trust in the live pass fades over time, so the agent has to keep sending heartbeats to keep acting. This applies where the guard requires a live pass.
@@ -7154,7 +7264,7 @@ An agent's authority is whoever stands behind it, say the company that runs it. 
 
 A live pass records authority state only from a signed AuthorityState the vitals service checked itself. The agent carries the state beside each heartbeat (`HeartbeatSession(authority_state=...)`). The heartbeat signs a fingerprint of it, so the state can't be swapped on the way.
 
-The vitals service trusts a list of authorities, each a DID tied to one key (`trusted_authorities=` in Python, `--trusted-authority DID=KEY` on `vouch vitals`). A state counts only when it verifies under the key of the DID it names as its issuer. Then the live pass carries all four of `authorityStateDigest`, `authorityEpoch`, `authorityStatus` and `authorityIssuer`, and it ends no later than the state does.
+The vitals service trusts a list of authorities, each a DID tied to its two keys (`trusted_authorities=` in Python, `--trusted-authority DID=KEY` on `vouch vitals`). A state counts only when it verifies under the key of the DID it names as its issuer. Then the live pass carries all four of `authorityStateDigest`, `authorityEpoch`, `authorityStatus` and `authorityIssuer`, and it ends no later than the state does.
 
 The vitals service remembers the highest epoch it verified for each issuer and agent, even while the agent is quiet.
 
@@ -7596,7 +7706,7 @@ Each secret is a fresh random value, and the commitment is its hash. A vitals se
 - The `heartbeat` section of the policy file also sets how a client sends heartbeats (`heartbeat.client.vitals`, `interval`).
 
 For the full design, see [PAD-016](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-016-dynamic-credential-renewal.md) for the Heartbeat Protocol and [PAD-022](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-022-swarm-limits-protocol.md) for the rate-limiting companion.
-33:T394b,
+33:T3a28,
 This guide helps you stop an agent the instant whoever stands behind it suspends it. Use it for actions where a few seconds of delay could cost real money or cause real harm. This applies to sensitive and critical actions, where the guard requires a live pass and has the new counter from the authority.
 
 Fading trust answers one question: how long ago was this live pass issued? Authority Freshness adds two more:
@@ -7644,12 +7754,15 @@ The state is a plain VC Data Model 2.0 credential signed with `eddsa-jcs-2022`. 
 
 The live pass records the state the vitals service checked (see Authority state in a live pass). The verifier gets the authority's current counter and status from a signed state it has checked itself. It keeps the highest counter it has seen per authority.
 
-Name the authorities you trust, each a DID tied to one key. A state counts only when it verifies under the key of the DID it names as its issuer, for the assertion purpose:
+Name the authorities you trust, each a DID tied to its two keys. A state counts only when it verifies under the key of the DID it names as its issuer, for the assertion purpose:
 
 ```python
 from vouch.status.authority import verify_authority_state
 
-ok, passport = verify_authority_state(state, trusted_authorities={authority.did: authority.get_public_key_multikey()})
+ok, passport = verify_authority_state(state, trusted_authorities={authority.did: {
+    "ed25519": authority.get_public_key_multikey(),
+    "mldsa": authority.public_key_mldsa_multikey(),
+}})
 if ok:
     last_seen_epoch = passport.authority_epoch   # 6
     current_status = passport.status             # "suspended"
@@ -7689,8 +7802,12 @@ authority = Signer.from_keypair(generate_identity())
 # The authority issues the agent's state at epoch 5. The agent carries it in its
 # heartbeats; the vitals service trusts the authority and records it in the live pass.
 state5 = sign_authority_state(authority, authority_epoch=5, subject_did=agent.did)
-vitals = HeartbeatVitals(vitals_did=vitals_key.did,
-                               trusted_authorities=[authority.did])
+# Pin both keys of the authority you trust.
+authorities = {authority.did: {
+    "ed25519": authority.get_public_key_multikey(),
+    "mldsa": authority.public_key_mldsa_multikey(),
+}}
+vitals = HeartbeatVitals(vitals_did=vitals_key.did, trusted_authorities=authorities)
 session = HeartbeatSession(
     subject_did=agent.did, signer=agent.signer, audience=vitals_key.did, authority_state=state5
 )
@@ -7730,7 +7847,7 @@ When the checked status isn't `active`, the check fails with `authority_status_n
 
 Whenever you rely on authority freshness, give the guard `current_status` and `last_seen_epoch` from the checked state.
 
-To work from the state attached to the call instead, return `AuthorityFacts(state=state, trusted_authorities=[authority.did])`. The state must verify under a trusted authority, and its fingerprint must match the live pass's `authorityStateDigest`.
+To work from the state attached to the call instead, return `AuthorityFacts(state=state, trusted_authorities=authorities)`. The state must verify under a trusted authority, and its fingerprint must match the live pass's `authorityStateDigest`.
 
 The same credential passes a guard once. A second check of it is refused with `credential already used`. Sign a fresh credential for each call.
 
@@ -7977,7 +8094,7 @@ When your verifier has checked a co-sign, pass the answer to the guard in your a
 | `cosign_malformed` | It is not a complete co-sign. |
 
 See [Authority freshness](/help/#authority-freshness) for the counter and the tiers.
-35:T2ad4,
+35:T2aad,
 ## Every guard records by itself (new in 5.0.0)
 
 Yes, it is automatic. Each guard writes one entry for each decision, allowed or
@@ -8070,7 +8187,6 @@ from vouch.accountability.audit_trail import (
 )
 
 signer = Signer.from_keypair(generate_did_key_identity())
-key = signer.get_public_key_multikey()
 path = os.path.join(tempfile.mkdtemp(), "audit.jsonl")
 
 trail = AuditTrail(path)
@@ -8083,14 +8199,14 @@ print(len(trail), trail.verify())         # 3 (True, None)
 
 head = signed_head(trail, signer)         # store this where the writer cannot edit it
 export = signed_export(trail, signer)
-print(verify_export(export, key))         # (True, [])
+print(verify_export(export, signer))      # (True, [])
 
 # Someone cuts the last entry off the file.
 lines = open(path).read().splitlines()
 open(path, "w").write("\n".join(lines[:-1]) + "\n")
 
 print(load_trail(path).verify())                                            # (True, None)
-print(verify_against_head(load_trail(path).entries, head, key))             # (False, ['truncated'])
+print(verify_against_head(load_trail(path).entries, head, signer))          # (False, ['truncated'])
 ```
 
 What to know:
@@ -8152,7 +8268,7 @@ trail.append({ action: 'payment.approved', actor: did, resource: 'invoice:42', d
 Writers in every language take turns through a lock file next to the trail, so a TypeScript writer and a Python writer can share one file. The details are in [Audit trails](/help/#audit-trails).
 
 New in 5.0.0: these records outside Python.
-37:T123d,
+37:T1320,
 This guide helps you piece together what one agent did. Use it when something went wrong and you need the full story.
 
 The records are there, but they're spread out:
@@ -8185,7 +8301,8 @@ Why? Anyone can make a did:key and sign with it, and anyone can write a fresh ha
 
 - **Signers you trust.** Pass the key of each grant issuer, vitals service or other signer you trust with `--key DID=KEY` (a Multikey or a JWK). A grant or live pass from a signer you didn't name is shown as unchecked.
 - **The agent itself.** The agent's own did:key is checked from the DID itself, because only the agent holds that key.
-- **Post-quantum signers.** For a signer that signs with a post-quantum proof set, also pass its ML-DSA-44 key with `--key DID=mldsa:MULTIKEY` (the `publicKeyMultibase` of that key in its DID document). Without it, history can't know a post-quantum proof was expected. A proof set is then shown as unchecked, and one cut down to its Ed25519 proof looks like an ordinary signed record. With the key, the whole proof set is checked. A grant, log entry or session opening from that signer with no ML-DSA-44 proof fails with `post_quantum_proof_missing`.
+- **Two signatures.** An audit head and a log's tree head need both. For ones made with an older version, add `--no-require-post-quantum`.
+- **Post-quantum signers.** For a signer of grants, log entries or sessions that signs with a post-quantum proof set, also pass its ML-DSA-44 key with `--key DID=mldsa:MULTIKEY` (the `publicKeyMultibase` of that key in its DID document). Without it, history can't know a post-quantum proof was expected. A proof set is then shown as unchecked, and one cut down to its Ed25519 proof looks like an ordinary signed record. With the key, the whole proof set is checked. A grant, log entry or session opening from that signer with no ML-DSA-44 proof fails with `post_quantum_proof_missing`.
 - **Audit trails.** Pass the signed head its keeper made with `--audit-head`, and the keeper's key with `--audit-head-key` (or the keeper's DID with `--audit-head-signer` and its key with `--key`). The n-th `--audit-head` goes with the n-th `--audit-trail`. A head the agent signed itself never counts.
 - **Transparency logs.** Pass the log's key with `--log-key`.
 
@@ -8222,6 +8339,7 @@ records = build_history(
     audit_head_key="z6Mk...",
     vitals_dirs=["/data/vitals"],  # from 5.0.0
     keys={"did:web:boss.example.com": "z6Mk..."},
+    mldsa_keys={"did:web:boss.example.com": "u..."},
 )
 print(render_table(did, records))
 ```
@@ -8231,7 +8349,7 @@ print(render_table(did, records))
 A source on its own can't prove it's complete, or who wrote it. That's what the signed head of an audit trail is for: keep it somewhere the trail's writer can't change.
 
 Vitals service journals and revocation lists are the vitals service's own files, with no signature. Trust them as far as you trust the machine they came from.
-38:T1581,
+38:T1533,
 This guide helps an agent build a track record people can trust. Use it when your agent makes calls (predictions, verdicts, recommendations) and you want to prove later that it got them right, without anyone having to take your word for it.
 
 ## What it is
@@ -8270,7 +8388,7 @@ commitment, secret = commit_outcome(
     private=True,  # publish only the digest; keep `secret` to settle later
 )
 
-ok, subject, reasons = verify_commitment_reasons(commitment, agent.get_public_key_multikey())
+ok, subject, reasons = verify_commitment_reasons(commitment, agent)
 # ok is True and reasons is []
 ```
 
@@ -8295,9 +8413,9 @@ attestation = attest_outcome(
 
 ok, subject, reasons = verify_attestation_reasons(
     attestation,
-    settler.get_public_key_multikey(),
+    settler,
     commitment=commitment,                                    # always pass it as a third party
-    committer_public_key=agent.get_public_key_multikey(),
+    committer_public_key=agent,
 )
 # ok is True and reasons is []
 ```
@@ -8327,7 +8445,7 @@ The proof on each record must name a key of the party in its `issuer`. Check eac
 This is the evidence for each single call, underneath reputation. Vouch Protocol reputation adds up settled attestations and other signed receipts into a score anyone can recompute (see Evidence-Backed Reputation below).
 
 Full demo: `python examples/accountability_demo.py`. Defensive disclosure: PAD-071.
-39:T18e9,
+39:T198d,
 This guide helps you keep a reputation score for each agent and decide how much to trust it. Use it when many agents call your service and you want the ones with a good record to get more room.
 
 ## What the engine does
@@ -8437,19 +8555,21 @@ Both checks take two new options:
 
 `evaluate_reputation` gives a snapshot the same 30 seconds, so the two checks agree.
 
+`registry_signer` stands for both keys of the registry. To check from outside, give its two public keys: `registry_pub, mldsa_public_key=registry_mldsa`.
+
 ```python
 from vouch.profiles.reputation.ledger import verify_reputation_credential
 from vouch.profiles.reputation.portability import verify_reputation_proof
 
-ok, assertions = verify_reputation_proof(proof, registry_pub, audience=verifier_did)
-ok, subject = verify_reputation_credential(snapshot, registry_pub)
-ok, subject = verify_reputation_credential(snapshot, registry_pub, at=received_at)  # at= from 5.0.0
+ok, assertions = verify_reputation_proof(proof, registry_signer, audience=verifier_did)
+ok, subject = verify_reputation_credential(snapshot, registry_signer)
+ok, subject = verify_reputation_credential(snapshot, registry_signer, at=received_at)  # at= from 5.0.0
 ```
 
 ### Demo
 
 Run `python examples/reputation_demo.py` for the full path: receipts, then ledger, signed snapshot, policy check, threshold proof and dispute. The formats and the scoring formula are open.
-3a:T3bed,
+3a:T3c7a,
 This guide helps you prove you kept a promise about how fast you build autonomous systems. Use it when you've agreed a pace with someone else (a regulator, a partner, a rival) and they can't see inside your systems to check.
 
 Think of a speed limit with a sealed tachograph in the truck. The inspector doesn't ride along, but the record shows how fast you went.
@@ -8490,7 +8610,7 @@ A signer can write any number into its own record, so a log position it writes i
 
 ### Naming the trusted log
 
-The verifier names the log by its public key and its log identifier, and holds a current Signed Tree Head of its own (`TrustedLog(public_key=..., log_id=..., head=...)`). A Signed Tree Head is the log's signed summary of everything in it so far.
+The verifier names the log by its two public keys and its log identifier, and holds a current Signed Tree Head of its own (`TrustedLog(public_key=..., mldsa_public_key=..., log_id=..., head=...)`). A Signed Tree Head is the log's signed summary of everything in it so far.
 
 - **The identifier is required.** One key can sign heads for several logs, and a position in one log says nothing about order in another. So `sign_tree_head(log_signer, log, log_id=...)` needs it too.
 - **The head is required.** Without it, a check refuses with `trusted_head_missing`. A head of size 0 pins nothing, so a check against it refuses with `trusted_head_empty`.
@@ -8566,7 +8686,12 @@ result = measurement_record(
 append(result)                                      # the evaluator logs the result later
 
 head = sign_tree_head(log_signer, log, log_id=LOG_ID)   # the log signs its current state
-trusted = TrustedLog(public_key=log_kp.public_key_jwk, log_id=LOG_ID, head=head)
+trusted = TrustedLog(
+    public_key=log_kp.public_key_jwk,
+    mldsa_public_key=log_signer.public_key_mldsa_multikey(),  # a tree head carries two signatures
+    log_id=LOG_ID,
+    head=head,
+)
 
 reveal = open_threshold(policy, "cyber")
 print(verify_open(reveal, published, operator_kp.public_key_jwk))   # [] means it verifies
@@ -8666,7 +8791,7 @@ Saved state of the wrong shape, or totals that do not add up, are refused with a
 ## Where to read more
 
 See [the Pacing Profile design document](https://github.com/vouch-protocol/vouch/blob/main/docs/pacing-profile.md) and PAD-125 to PAD-135 in `docs/disclosures/`. For laws and audits, see the [compliance page](/compliance/). For vehicles, see the [autonomous vehicles guides](https://github.com/vouch-protocol/vouch/blob/main/docs/guides/autonomous-vehicles/README.md).
-3b:T6b2f,
+3b:T6c8c,
 This guide lists every `vouch` command and its flags. Use it when you know what you want to do and need the exact command.
 
 The `vouch` command comes with the `vouch-protocol` Python package. It's grouped into five areas: identity, git, media, scan, and attribution. A global `-v` / `--verbose` flag works on any command.
@@ -8955,12 +9080,14 @@ Sign an image. By default it uses native Vouch Protocol signing (no certificates
 - `-o, --output <path>`, `-n, --name <name>`, `-e, --email <email>`, `--did <DID>`, `--key <JWK>`, `--title <title>`
 - `--pro` set the credential's type label to `PRO` (it is `FREE` otherwise); the label is a plain marker and changes nothing else
 - `--c2pa` use the C2PA industry standard instead of native signing
+- `--no-post-quantum` sign with the Ed25519 key alone; the default is both keys
 
 ### vouch media verify <image>
 
 Check an image's signature. `--json` for JSON, `--c2pa` to check a C2PA manifest instead.
 
 - A native signature is checked against the key of the DID it names.
+- A native record needs both signatures. A `did:key` names the Ed25519 key alone, so give the signer's other key with `--mldsa-key DID=KEY`. The signer prints it with `vouch whoami --mldsa-key`. For a record made with an older version, add `--no-require-post-quantum`.
 - A C2PA manifest counts as valid only when its own validation state is Valid or Trusted, with no failures.
 
 Native records signed in the older formats 3.1 and 3.0 still verify, with a warning. Their fingerprint covers the pixels (and, in 3.1, a listed set of display settings), not the whole file. So an old sidecar also verifies a copy whose other display settings were edited. In Python, `verify_image_native(path, min_version="3.2")` accepts only records that cover the whole file, and fails older ones with a reason.
@@ -10800,6 +10927,6 @@ Real hardware plugs in through `vouch.profiles.robotics.hardware`. It has:
 See `examples/hardware_seam_demo.py` and the driver skeleton in `examples/hardware_drivers/`.
 
 The movement check works out real orbits (two-body orbit propagation, in `vouch.profiles.robotics.orbital`). The carried proof of validity uses a sparse Merkle accumulator (`vouch.profiles.robotics.accumulator`).
-0:["HG_a_a2C1wObOlNrFQUPQ",[[["",{"children":["help",{"children":["__PAGE__",{}]}]},"$undefined","$undefined",true],["",{"children":["help",{"children":["__PAGE__",{},[["$L1",[["$","section",null,{"className":"border-b border-rule","children":["$","div",null,{"className":"container-wide py-16 md:py-20","children":[["$","div",null,{"className":"eyebrow mb-5","children":"Help & Guides"}],["$","h1",null,{"className":"font-serif font-semibold text-ink leading-[1.1] tracking-tight mb-5 text-[clamp(2rem,4.2vw,3rem)]","children":"Step-by-step guides, from your first credential to production."}],["$","p",null,{"className":"text-ink-soft text-[1.05rem] leading-relaxed max-w-prose mb-5","children":[9," parts, ",71," guides. Start with the quickstart for your language. Then open the part you need: identity and keys, permissions, protecting your tools, running in production, revocation, records, or robots. The list on the left jumps to any guide, and the search box looks through all of them."]}],["$","p",null,{"className":"text-ink-soft text-[1.05rem] leading-relaxed max-w-prose","children":["New to Vouch Protocol? The six-step"," ",["$","$L2",null,{"href":"/onboard/","className":"text-burgundy underline-offset-4 hover:underline","children":"onboarding wizard"}]," ","walks you to a working setup one step at a time. Looking for one setting, flag, route or refusal? The"," ",["$","$L2",null,{"href":"/reference/","className":"text-burgundy underline-offset-4 hover:underline","children":"developer reference"}]," ","lists every one, generated from the code."]}]]}]}],["$","section",null,{"children":["$","div",null,{"className":"container-wide py-12 md:py-16","children":["$","$L3",null,{"sections":[{"id":"getting-started","title":"Getting started","description":"Install Vouch Protocol in your language and sign your first credential on your own laptop. You need no domain and no hosting. Each quickstart ends with the small change that takes it live.","articles":[{"id":"quickstart-5-minutes","title":"5-minute quickstart","summary":"From nothing to a working result in 5 minutes, in Python or TypeScript: sign with two signatures, check it, give a helper a job card from one prompt, and see a call outside the card refused.","body":"$4"},{"id":"quickstart-python","title":"Python quickstart","summary":"Install with pip, then sign and check a credential on your own machine in about five minutes.","body":"$5"},{"id":"quickstart-typescript","title":"TypeScript quickstart","summary":"Sign and check a credential in Node, with no domain and no hosting.","body":"$6"},{"id":"quickstart-go","title":"Go and sidecar quickstart","summary":"Run the signing sidecar on your laptop and sign from any language over local HTTP.","body":"$7"},{"id":"other-languages","title":"Swift, JVM, .NET, C and the browser","summary":"Use Vouch Protocol from Swift, Java, Kotlin, C#, C, C++, WebAssembly or a microcontroller.","body":"$8"},{"id":"shared-names","title":"One name in every language","summary":"The name of each thing in every SDK, and which signatures each signing call makes.","body":"$9"}]},{"id":"identity-and-signing","title":"Identity and keys","description":"Give an agent its own name, keep its keys safe, add a post-quantum key, use one identity on all your devices, and tie your agents to a root a verifier already trusts.","articles":[{"id":"did-management","title":"DIDs and keys","summary":"Pick a kind of DID, store its keys, choose which one signs, and rotate keys.","body":"$a"},{"id":"open-saved-identity","title":"Open a saved identity","summary":"Open the identity vouch init saved, or sign with a key held somewhere else.","body":"$b"},{"id":"issue-did-webvh","title":"did:webvh: issue and verify","summary":"Make a did:webvh identity, host its log, sign with it, and check its credentials.","body":"$c"},{"id":"hybrid-pq","title":"Post-quantum signing","summary":"Sign with two proofs so your credentials stay safe once quantum computers can break Ed25519.","body":"$d"},{"id":"cross-device-identity","title":"One identity on many devices","summary":"Give each device its own key and a grant from your main identity, and recover from shares if you lose them.","body":"$e"},{"id":"root-of-trust","title":"A root of trust for agents","summary":"Trust one root, let it recognise issuers, and check any agent by following a short chain back to it.","body":"$f"}]},{"id":"permissions","title":"Permissions and policy","aliases":["accountable-autonomy"],"description":"Say what each agent may do, pass part of that to another agent, and cap spending and call rates. One policy file drives every check.","articles":[{"id":"delegation-chains","title":"Permission chains","summary":"Pass permission from a person to an agent to a helper agent, with every step signed and checked.","body":"$10"},{"id":"job-card-limits","title":"Write a job card","summary":"Write the limits for a whole job yourself, or check a draft made from your prompt.","body":"$11"},{"id":"replica-identities","title":"Copies of an agent","summary":"Give each running copy of an agent its own identity, with permission it cannot pass on.","body":"$12"},{"id":"watch-a-swarm","title":"Watch a swarm grow","summary":"See your agent, its helpers and its copies live, and what each one has used.","body":"$13"},{"id":"job-cards","title":"Job cards for swarms of agents","summary":"Approve the job once. Your agent and every helper it makes share one set of limits.","body":"$14"},{"id":"grant-checks","title":"Check grants","summary":"Look at a grant before you use it, and end grants all at once.","body":"$15"},{"id":"policy-file","title":"The policy file","summary":"Write vouch-policy.json once, and every Vouch Protocol service reads it.","body":"$16"},{"id":"guard-engine","title":"Guards and policy rules","summary":"One guard checks every call the same way, and your rules say which DID may do what, where.","body":"$17"},{"id":"limits-every-language","title":"Limits in every language","summary":"Budgets, training pace, reputation scores and per-task tool limits in all eight SDKs.","body":"$18"},{"id":"budgets","title":"Budgets and rate limits","summary":"Set signed spending limits for an agent, and cap how many calls one DID can make.","body":"$19"},{"id":"agent-payments","title":"Check an AP2 or x402 payment","summary":"Before money moves, check that an agent payment fits inside the signed budget you gave the agent.","body":"$1a"},{"id":"dangerous-mix","title":"Spot a dangerous mix of tools","summary":"Find out when one agent can read private data, read untrusted text and send data out, all at once.","body":"$1b"},{"id":"limits-survive-restart","title":"Limits that survive a restart","summary":"Keep spending totals and worker cancels when a program restarts.","body":"$1c"},{"id":"accountable-autonomy-overview","title":"Accountable autonomy","summary":"Make an agent give its reason, wait for a veto, stay in limits, prove its output and log what it did.","body":"$1d"}]},{"id":"frameworks","title":"Protecting tools and APIs","description":"Sign your agent's calls from the framework you already use, and turn away calls with no credential at your MCP server, web API or GitHub repository.","articles":[{"id":"integrations","title":"Framework integrations","summary":"Sign every tool call from LangChain, CrewAI, the Claude Agent SDK, the Vercel AI SDK and many more.","body":"$1e"},{"id":"why-refused","title":"Why was a call refused","summary":"Read the help line, the code and the signed time of a refusal.","body":"$1f"},{"id":"mcp-call","title":"Call a guarded tool and write rules in code","summary":"Sign and send an MCP tool call in one line, and write the policy in code.","body":"$20"},{"id":"guards-every-language","title":"Guards in every language","summary":"Put a guard in front of your own code in any of eight languages.","body":"$21"},{"id":"protected-mcp-server","title":"A protected MCP server","summary":"Change one import, and every tool on your MCP server needs a credential before it runs.","body":"$22"},{"id":"connect-an-assistant","title":"Connect Codex or Claude Code to a protected server","summary":"One command stands between your AI assistant and a protected MCP server (such as one for your files or GitHub), and signs every tool call for it.","body":"$23"},{"id":"mcp-signer-setup","title":"Set up the MCP signer","summary":"Let your AI assistant sign, inside limits you choose.","body":"$24"},{"id":"protect-an-endpoint","title":"A protected web endpoint","summary":"Add one dependency so your API turns away callers with no trusted credential, and see what each other check covers.","body":"$25"},{"id":"signed-media","title":"Sign pictures and sound","summary":"Sign a picture or a sound and check who made it, in any of eight languages.","body":"$26"},{"id":"envelopes-routes-tools","title":"Envelopes, routes and signed tools","summary":"Send a credential in a sealed envelope, sign where an agent can be reached, and check a tool before you call it.","body":"$27"},{"id":"github-app","title":"The Gatekeeper GitHub App","summary":"Block unsigned commits and apply your team policy on every pull request. One click to install.","body":"$28"},{"id":"leak-check","title":"Stop a leaked key in a pull request","summary":"A GitHub Action that fails a pull request when a private Vouch Protocol key is in it.","body":"\nA private key pasted into code is easy to miss in review. This check reads the repository on every pull request and turns red when it finds one.\n\n## Add it\n\nSave this as `.github/workflows/vouch-leak-check.yml`:\n\n```yaml\nname: Vouch Protocol leak check\non: [pull_request]\n\njobs:\n  leak-check:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: vouch-protocol/vouch/actions/vouch-scan@main\n```\n\nThat is the whole setup.\n\n## Settings\n\n| Input | What it does | Default |\n|---|---|---|\n| `path` | The folder to scan | `.` |\n| `severity` | Fail at this level or above: `critical`, `high`, `medium`, `low` | `critical` |\n| `version` | Use one version of `vouch-protocol` | the newest |\n\nTo run the same check on your own computer: `vouch scan .`\n\nFor a whole organisation, the [Gatekeeper GitHub App](/help/#github-app) does this with no file to add.\n"}]},{"id":"deployment","title":"Running in production","description":"Run the sidecar that holds your agent's key, keep the key in a cloud KMS, fence the agent off from your files, and watch it all with metrics.","articles":[{"id":"sidecar-deployment","title":"Deploying the sidecar","summary":"Run the signing sidecar in production: get it, configure it, check its health and scale it.","body":"$29"},{"id":"kms-integration","title":"Keys in a cloud KMS","summary":"Keep production signing keys in AWS KMS, Google Cloud KMS or a passphrase-locked file.","body":"$2a"},{"id":"spiffe-bridge","title":"The SPIFFE bridge","summary":"Already run SPIFFE or SPIRE? Tie each agent to its workload, so a credential sent from anywhere else is refused.","body":"$2b"},{"id":"fenced-run","title":"Fencing an agent with vouch run","summary":"Run an agent inside a fence the Linux kernel enforces, so it reaches its workspace and never your keys.","body":"$2c"},{"id":"metrics-and-observability","title":"Metrics and observability","summary":"See what Vouch Protocol sends to Prometheus and OpenTelemetry, and what to set alerts on.","body":"$2d"},{"id":"versions-and-upgrades","title":"Versions and upgrades","summary":"What the three version numbers mean, and how to upgrade safely.","aliases":["versions","semver","upgrading"],"body":"$2e"}]},{"id":"revocation-and-live-trust","title":"Revocation and live trust","aliases":["state-verifiability"],"description":"Take back one credential or a whole agent, and try it on a live test registry. Then keep trust fresh with heartbeats, which stop working when an agent goes quiet or loses its authority. This applies where your guard requires a live pass.","articles":[{"id":"stop-an-agent","title":"Stopping an agent or a grant","summary":"One command stops an agent at your server from its next call on, or takes back a grant everywhere.","body":"$2f"},{"id":"credential-status","title":"Revoking one credential","summary":"Cancel or pause one credential and leave the rest alone, then try it on a live test registry.","body":"$30"},{"id":"revocation","title":"Revoking a whole agent","summary":"Cancel everything an agent ever signed in one step, when its key leaks or it is retired.","body":"$31"},{"id":"state-verifiability-quickstart","title":"Heartbeat quickstart","summary":"Prove an agent is still alive and checking in, and only let it act while that proof is fresh.","body":"$32"},{"id":"authority-freshness","title":"Authority freshness","summary":"Refuse an action the moment the authority behind an agent changes its mind, even if the live pass is still fresh.","body":"$33"},{"id":"live-cosign","title":"Live co-sign for serious actions","summary":"Have the authority sign its current state at the moment of one action, and check it anywhere.","body":"$34"}]},{"id":"records","title":"Records and reputation","aliases":["budgets-limits-audit","pacing-profile"],"description":"Keep a log nobody can quietly edit. Prove a track record that was locked in before the results came in. Score reputation from signed receipts anyone can check.","articles":[{"id":"audit-trails","title":"Audit trails","summary":"Every guard keeps a log of its decisions. See where it is, read it, change it, and spot it when someone edits it.","body":"$35"},{"id":"accountability-languages","title":"Records in every language","summary":"Audit trails, outcome commits, history and waiting, in eight languages.","body":"$36"},{"id":"agent-history","title":"One agent's history","summary":"See everything one agent did in a single timeline, with every record checked.","body":"$37"},{"id":"outcome-evidence","title":"Proving a track record","summary":"Lock in a prediction before the result is known, settle it later, and prove you never changed it.","body":"$38"},{"id":"reputation","title":"Reputation","summary":"Keep a score for each agent, and compute it from signed receipts so anyone can check it.","body":"$39"},{"id":"pacing-profile-overview","title":"The Pacing Profile","summary":"Prove you kept to an agreed pace of AI development, to someone who can't see inside.","body":"$3a"}]},{"id":"tools","title":"Tools and community","aliases":["cli","ai-assistants","conformance","community"],"description":"The vouch command and AI assistants that already know Vouch Protocol. A test for your own implementation, the Agent Trust Index, and the Verified Contributor badge.","articles":[{"id":"cli-reference","title":"The vouch command","summary":"Every vouch command, what it does, and an example you can copy.","body":"$3b"},{"id":"vscode-extension","title":"The VS Code extension","summary":"Add a sign and verify starter, make a did:web identity and open the AI assistant from inside your editor.","body":"\nThis is for you if you write agents in VS Code.\n\n## What it does\n\n- **Insert a starter.** Open the command palette (Ctrl or Cmd, Shift, P) and run **Vouch: Insert local-first quickstart at cursor**. Pick Python, TypeScript or Go.\n- **Make an identity for your domain.** Run **Vouch: Generate a did:web identity**. It asks for the domain and runs `vouch init --domain` in a terminal. This needs `pip install vouch-protocol`.\n- **Ask a question.** Run **Vouch: Ask the AI Assistant**. It opens the [Vouch Protocol AI Assistant](/ask/) in your browser.\n- **Type a short word.** `vouch-quickstart`, `vouch-hybrid-pq` and `vouch-middleware` fill in code as you type.\n\n## Get it\n\nThe extension and its setup steps are in the [vscode-vouch folder](https://github.com/vouch-protocol/vouch/tree/main/vscode-vouch) on GitHub. It needs VS Code 1.85 or newer.\n"},{"id":"http-api-clients","title":"HTTP API clients","summary":"Sign, verify and handle audio over HTTP, with ready-made TypeScript and Python clients.","body":"$3c"},{"id":"assistants","title":"AI assistants","summary":"Get help with Vouch Protocol from Claude, ChatGPT, Gemini or the chat on this site.","body":"$3d"},{"id":"test-your-implementation","title":"Testing conformance","summary":"Run the conformance test and see which level your implementation reaches.","body":"$3e"},{"id":"agent-trust-index","title":"The Agent Trust Index","summary":"A public score of which AI agents can prove who they are. In the first scan, 98.7 percent could not.","body":"$3f"},{"id":"verified-contributor","title":"The Verified Contributor badge","summary":"Get a pull request merged and receive a real, signed credential that says you contributed.","body":"$40"}]},{"id":"robotics","title":"Robotics","domain":"robotics","aliases":["robotics-capabilities"],"description":"Robots are AI agents with bodies. Give a robot an identity tied to its hardware, and put real numbers on what it may do. Keep evidence nobody can edit, work across fleets, and keep trust working with no connection home.","articles":[{"id":"robotics-getting-started","title":"Getting started with robots","summary":"What Vouch Protocol does for a robot, and how to give your first robot an identity.","body":"$41"},{"id":"robotics-identity-and-bodies","title":"Identity, bodies and ownership","summary":"Prove which robot this is, what software it ran, and who owns it, from the factory to the scrapyard.","body":"$42"},{"id":"robotics-safe-actions","title":"Limits, stops and live trust","summary":"Put real numbers on how hard and how fast a robot may move, and stop it when you need to.","body":"$43"},{"id":"robotics-ros2","title":"The ROS 2 action gate","summary":"A ROS 2 node that lets only signed actions inside the robot's limits reach the motors, and records every decision.","body":"$44"},{"id":"robotics-gemini","title":"Gemini Robotics-ER 2","summary":"Check every tool call from Gemini Robotics-ER 2 before the robot moves, and keep a record of each decision.","body":"$45"},{"id":"robotics-evidence","title":"Evidence, logs and regulations","summary":"Keep records of what a robot did and saw that nobody can quietly edit, and check them against safety rules.","body":"$46"},{"id":"robotics-fleets","title":"Fleets, partners and buildings","summary":"Let robots from different companies work together, open doors, hand off work, and be switched off when needed.","body":"$47"},{"id":"robotics-disconnected-ops","title":"Working without a connection","summary":"Let a robot check its authority with no network at all, from a warehouse aisle to orbit.","body":"$48"}]}]}]}]}]],null],null],null]},[null,["$","$L49",null,{"parallelRouterKey":"children","segmentPath":["children","help","children"],"error":"$undefined","errorStyles":"$undefined","errorScripts":"$undefined","template":["$","$L4a",null,{}],"templateStyles":"$undefined","templateScripts":"$undefined","notFound":"$undefined","notFoundStyles":"$undefined"}]],null]},[[[["$","link","0",{"rel":"stylesheet","href":"/_next/static/css/7608347e50a2babd.css","precedence":"next","crossOrigin":"$undefined"}]],["$","html",null,{"lang":"en","children":[["$","head",null,{"children":["$","script",null,{"dangerouslySetInnerHTML":{"__html":"(function(){try{var s=localStorage.getItem('vouch-theme');var d=s==='dark'?'dark':'light';document.documentElement.setAttribute('data-theme',d);}catch(e){document.documentElement.setAttribute('data-theme','light');}})();"}}]}],["$","body",null,{"children":[["$","$L4b",null,{}],["$","main",null,{"children":["$","$L49",null,{"parallelRouterKey":"children","segmentPath":["children"],"error":"$undefined","errorStyles":"$undefined","errorScripts":"$undefined","template":["$","$L4a",null,{}],"templateStyles":"$undefined","templateScripts":"$undefined","notFound":[["$","title",null,{"children":"404: This page could not be found."}],["$","div",null,{"style":{"fontFamily":"system-ui,\"Segoe UI\",Roboto,Helvetica,Arial,sans-serif,\"Apple Color Emoji\",\"Segoe UI Emoji\"","height":"100vh","textAlign":"center","display":"flex","flexDirection":"column","alignItems":"center","justifyContent":"center"},"children":["$","div",null,{"children":[["$","style",null,{"dangerouslySetInnerHTML":{"__html":"body{color:#000;background:#fff;margin:0}.next-error-h1{border-right:1px solid rgba(0,0,0,.3)}@media (prefers-color-scheme:dark){body{color:#fff;background:#000}.next-error-h1{border-right:1px solid rgba(255,255,255,.3)}}"}}],["$","h1",null,{"className":"next-error-h1","style":{"display":"inline-block","margin":"0 20px 0 0","padding":"0 23px 0 0","fontSize":24,"fontWeight":500,"verticalAlign":"top","lineHeight":"49px"},"children":"404"}],["$","div",null,{"style":{"display":"inline-block"},"children":["$","h2",null,{"style":{"fontSize":14,"fontWeight":400,"lineHeight":"49px","margin":0},"children":"This page could not be found."}]}]]}]}]],"notFoundStyles":[]}]}],["$","footer",null,{"className":"mt-24 pb-12","children":["$","div",null,{"className":"container-wide","children":["$","div",null,{"className":"double-rule pt-12","children":[["$","div",null,{"className":"grid grid-cols-2 md:grid-cols-5 gap-8 md:gap-12","children":[["$","div",null,{"className":"col-span-2 md:col-span-1","children":[["$","$L2",null,{"href":"/","aria-label":"Vouch Protocol home","className":"block mb-4 no-underline","children":["$","$L4c",null,{"src":"/assets/vouch-wordmark.png","alt":"Vouch Protocol","width":1600,"height":629,"priority":false,"className":"h-12 md:h-14 w-auto max-w-full vouch-footer-wordmark"}]}],["$","p",null,{"className":"font-serif italic text-ink-faint text-[0.9rem] max-w-[280px]","children":"Cryptographic identity, intent attestation, and continuous trust verification for autonomous AI agents."}],["$","p",null,{"className":"font-mono text-[0.62rem] tracking-[0.14em] uppercase text-ink-faint mt-3 max-w-[280px]","children":"Vouch Protocol™ · common-law trademark"}]]}],[["$","div","Product",{"children":[["$","h4",null,{"className":"eyebrow mb-4","children":"Product"}],["$","ul",null,{"className":"space-y-2.5 list-none","children":[["$","li","Start here",{"children":["$","$L2",null,{"href":"/start/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Start here"}]}],["$","li","Demos",{"children":["$","$L2",null,{"href":"/demos/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Demos"}]}],["$","li","Docs",{"children":["$","$L2",null,{"href":"/docs/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Docs"}]}],["$","li","Tools",{"children":["$","$L2",null,{"href":"/tools/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Tools"}]}],["$","li","Capabilities",{"children":["$","$L2",null,{"href":"/capabilities/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Capabilities"}]}],["$","li","Robotics",{"children":["$","$L2",null,{"href":"/robotics/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Robotics"}]}],["$","li","FAQ",{"children":["$","$L2",null,{"href":"/faq/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"FAQ"}]}],["$","li","Help & Guides",{"children":["$","$L2",null,{"href":"/help/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Help & Guides"}]}],["$","li","Developer reference",{"children":["$","$L2",null,{"href":"/reference/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Developer reference"}]}],["$","li","Agent Trust Index",{"children":["$","$L2",null,{"href":"/agent-trust-index/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Agent Trust Index"}]}],["$","li","Onboard wizard",{"children":["$","$L2",null,{"href":"/onboard/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Onboard wizard"}]}],["$","li","Support",{"children":["$","$L2",null,{"href":"/support/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Support"}]}]]}]]}],["$","div","Resources",{"children":[["$","h4",null,{"className":"eyebrow mb-4","children":"Resources"}],["$","ul",null,{"className":"space-y-2.5 list-none","children":[["$","li","Blog",{"children":["$","$L2",null,{"href":"/blog/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Blog"}]}],["$","li","GitHub",{"children":["$","a",null,{"href":"https://github.com/vouch-protocol/vouch","target":"_blank","rel":"noopener noreferrer","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"GitHub"}]}],["$","li","Specification",{"children":["$","$L2",null,{"href":"/specs/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Specification"}]}],["$","li","Prior Art Disclosures",{"children":["$","$L2",null,{"href":"/disclosures/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Prior Art Disclosures"}]}],["$","li","Conformance Levels",{"children":["$","$L2",null,{"href":"/conformance/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Conformance Levels"}]}],["$","li","Regulatory Mapping",{"children":["$","$L2",null,{"href":"/compliance/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Regulatory Mapping"}]}],["$","li","Test Vectors",{"children":["$","a",null,{"href":"https://github.com/vouch-protocol/vouch/tree/main/test-vectors","target":"_blank","rel":"noopener noreferrer","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Test Vectors"}]}],["$","li","CHANGELOG",{"children":["$","a",null,{"href":"https://github.com/vouch-protocol/vouch/blob/main/CHANGELOG.md","target":"_blank","rel":"noopener noreferrer","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"CHANGELOG"}]}]]}]]}],["$","div","SDKs",{"children":[["$","h4",null,{"className":"eyebrow mb-4","children":"SDKs"}],["$","ul",null,{"className":"space-y-2.5 list-none","children":[["$","li","Python (PyPI)",{"children":["$","a",null,{"href":"https://pypi.org/project/vouch-protocol/","target":"_blank","rel":"noopener noreferrer","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Python (PyPI)"}]}],["$","li","WASM core (npm)",{"children":["$","a",null,{"href":"https://www.npmjs.com/package/@vouch-protocol-official/core-wasm","target":"_blank","rel":"noopener noreferrer","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"WASM core (npm)"}]}],["$","li","API client (PyPI)",{"children":["$","a",null,{"href":"https://pypi.org/project/vouch-api-client/","target":"_blank","rel":"noopener noreferrer","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"API client (PyPI)"}]}],["$","li","Go sidecar",{"children":["$","a",null,{"href":"https://github.com/vouch-protocol/vouch/tree/main/go-sidecar","target":"_blank","rel":"noopener noreferrer","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Go sidecar"}]}],["$","li","Swift, JVM, .NET, C",{"children":["$","a",null,{"href":"https://github.com/vouch-protocol/vouch/tree/main/sdks","target":"_blank","rel":"noopener noreferrer","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Swift, JVM, .NET, C"}]}],["$","li","Browser extension",{"children":["$","a",null,{"href":"https://github.com/vouch-protocol/vouch/tree/main/browser-extension","target":"_blank","rel":"noopener noreferrer","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Browser extension"}]}]]}]]}],["$","div","Community",{"children":[["$","h4",null,{"className":"eyebrow mb-4","children":"Community"}],["$","ul",null,{"className":"space-y-2.5 list-none","children":[["$","li","About",{"children":["$","$L2",null,{"href":"/about/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"About"}]}],["$","li","Contributors",{"children":["$","$L2",null,{"href":"/contributors/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Contributors"}]}],["$","li","Adopters",{"children":["$","$L2",null,{"href":"/adopters/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Adopters"}]}],["$","li","Discord",{"children":["$","a",null,{"href":"https://discord.gg/mMqx5cG9Y","target":"_blank","rel":"noopener noreferrer","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Discord"}]}],["$","li","GitHub issues",{"children":["$","a",null,{"href":"https://github.com/vouch-protocol/vouch/issues","target":"_blank","rel":"noopener noreferrer","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"GitHub issues"}]}],["$","li","X / Twitter",{"children":["$","a",null,{"href":"https://x.com/Vouch_Protocol","target":"_blank","rel":"noopener noreferrer","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"X / Twitter"}]}],["$","li","Bluesky",{"children":["$","a",null,{"href":"https://bsky.app/profile/vouch-protocol.com","target":"_blank","rel":"noopener noreferrer","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Bluesky"}]}],["$","li","LinkedIn",{"children":["$","a",null,{"href":"https://www.linkedin.com/company/vouch-protocol-ai/","target":"_blank","rel":"noopener noreferrer","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"LinkedIn"}]}],["$","li","Instagram",{"children":["$","a",null,{"href":"https://www.instagram.com/vouch.protocol/","target":"_blank","rel":"noopener noreferrer","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Instagram"}]}]]}]]}]]]}],["$","div",null,{"className":"mt-12 pt-6 border-t border-rule flex flex-col md:flex-row gap-3 items-start md:items-center justify-between font-mono text-[0.7rem] tracking-[0.1em] text-ink-faint","children":[["$","span",null,{"children":"© 2025-2026 Ramprasad Gaddam. Licensed under Apache 2.0."}],["$","span",null,{"children":"An open standard specification."}]]}]]}]}]}],["$","$L4d",null,{}],["$","$L4e",null,{}],["$","$L4f",null,{"src":"https://www.googletagmanager.com/gtag/js?id=G-JHPT5HRW2F","strategy":"afterInteractive"}],["$","$L4f",null,{"id":"gtag-init","strategy":"afterInteractive","children":"\n            window.dataLayer = window.dataLayer || [];\n            function gtag(){dataLayer.push(arguments);}\n            gtag('js', new Date());\n            gtag('config', 'G-JHPT5HRW2F');\n          "}]]}]]}]],null],null],["$L50",null]]]]
+0:["7SMX6IzH1RawGRve_dNUM",[[["",{"children":["help",{"children":["__PAGE__",{}]}]},"$undefined","$undefined",true],["",{"children":["help",{"children":["__PAGE__",{},[["$L1",[["$","section",null,{"className":"border-b border-rule","children":["$","div",null,{"className":"container-wide py-16 md:py-20","children":[["$","div",null,{"className":"eyebrow mb-5","children":"Help & Guides"}],["$","h1",null,{"className":"font-serif font-semibold text-ink leading-[1.1] tracking-tight mb-5 text-[clamp(2rem,4.2vw,3rem)]","children":"Step-by-step guides, from your first credential to production."}],["$","p",null,{"className":"text-ink-soft text-[1.05rem] leading-relaxed max-w-prose mb-5","children":[9," parts, ",71," guides. Start with the quickstart for your language. Then open the part you need: identity and keys, permissions, protecting your tools, running in production, revocation, records, or robots. The list on the left jumps to any guide, and the search box looks through all of them."]}],["$","p",null,{"className":"text-ink-soft text-[1.05rem] leading-relaxed max-w-prose","children":["New to Vouch Protocol? The six-step"," ",["$","$L2",null,{"href":"/onboard/","className":"text-burgundy underline-offset-4 hover:underline","children":"onboarding wizard"}]," ","walks you to a working setup one step at a time. Looking for one setting, flag, route or refusal? The"," ",["$","$L2",null,{"href":"/reference/","className":"text-burgundy underline-offset-4 hover:underline","children":"developer reference"}]," ","lists every one, generated from the code."]}]]}]}],["$","section",null,{"children":["$","div",null,{"className":"container-wide py-12 md:py-16","children":["$","$L3",null,{"sections":[{"id":"getting-started","title":"Getting started","description":"Install Vouch Protocol in your language and sign your first credential on your own laptop. You need no domain and no hosting. Each quickstart ends with the small change that takes it live.","articles":[{"id":"quickstart-5-minutes","title":"5-minute quickstart","summary":"From nothing to a working result in 5 minutes, in Python or TypeScript: sign with two signatures, check it, give a helper a job card from one prompt, and see a call outside the card refused.","body":"$4"},{"id":"quickstart-python","title":"Python quickstart","summary":"Install with pip, then sign and check a credential on your own machine in about five minutes.","body":"$5"},{"id":"quickstart-typescript","title":"TypeScript quickstart","summary":"Sign and check a credential in Node, with no domain and no hosting.","body":"$6"},{"id":"quickstart-go","title":"Go and sidecar quickstart","summary":"Run the signing sidecar on your laptop and sign from any language over local HTTP.","body":"$7"},{"id":"other-languages","title":"Swift, JVM, .NET, C and the browser","summary":"Use Vouch Protocol from Swift, Java, Kotlin, C#, C, C++, WebAssembly or a microcontroller.","body":"$8"},{"id":"shared-names","title":"One name in every language","summary":"The name of each thing in every SDK, and which signatures each signing call makes.","body":"$9"}]},{"id":"identity-and-signing","title":"Identity and keys","description":"Give an agent its own name, keep its keys safe, add a post-quantum key, use one identity on all your devices, and tie your agents to a root a verifier already trusts.","articles":[{"id":"did-management","title":"DIDs and keys","summary":"Pick a kind of DID, store its keys, choose which one signs, and rotate keys.","body":"$a"},{"id":"open-saved-identity","title":"Open a saved identity","summary":"Open the identity vouch init saved, or sign with a key held somewhere else.","body":"$b"},{"id":"issue-did-webvh","title":"did:webvh: issue and verify","summary":"Make a did:webvh identity, host its log, sign with it, and check its credentials.","body":"$c"},{"id":"hybrid-pq","title":"Post-quantum signing","summary":"Sign with two proofs so your credentials stay safe once quantum computers can break Ed25519.","body":"$d"},{"id":"cross-device-identity","title":"One identity on many devices","summary":"Give each device its own key and a grant from your main identity, and recover from shares if you lose them.","body":"$e"},{"id":"root-of-trust","title":"A root of trust for agents","summary":"Trust one root, let it recognise issuers, and check any agent by following a short chain back to it.","body":"$f"}]},{"id":"permissions","title":"Permissions and policy","aliases":["accountable-autonomy"],"description":"Say what each agent may do, pass part of that to another agent, and cap spending and call rates. One policy file drives every check.","articles":[{"id":"delegation-chains","title":"Permission chains","summary":"Pass permission from a person to an agent to a helper agent, with every step signed and checked.","body":"$10"},{"id":"job-card-limits","title":"Write a job card","summary":"Write the limits for a whole job yourself, or check a draft made from your prompt.","body":"$11"},{"id":"replica-identities","title":"Copies of an agent","summary":"Give each running copy of an agent its own identity, with permission it cannot pass on.","body":"$12"},{"id":"watch-a-swarm","title":"Watch a swarm grow","summary":"See your agent, its helpers and its copies live, and what each one has used.","body":"$13"},{"id":"job-cards","title":"Job cards for swarms of agents","summary":"Approve the job once. Your agent and every helper it makes share one set of limits.","body":"$14"},{"id":"grant-checks","title":"Check grants","summary":"Look at a grant before you use it, and end grants all at once.","body":"$15"},{"id":"policy-file","title":"The policy file","summary":"Write vouch-policy.json once, and every Vouch Protocol service reads it.","body":"$16"},{"id":"guard-engine","title":"Guards and policy rules","summary":"One guard checks every call the same way, and your rules say which DID may do what, where.","body":"$17"},{"id":"limits-every-language","title":"Limits in every language","summary":"Budgets, training pace, reputation scores and per-task tool limits in all eight SDKs.","body":"$18"},{"id":"budgets","title":"Budgets and rate limits","summary":"Set signed spending limits for an agent, and cap how many calls one DID can make.","body":"$19"},{"id":"agent-payments","title":"Check an AP2 or x402 payment","summary":"Before money moves, check that an agent payment fits inside the signed budget you gave the agent.","body":"$1a"},{"id":"dangerous-mix","title":"Spot a dangerous mix of tools","summary":"Find out when one agent can read private data, read untrusted text and send data out, all at once.","body":"$1b"},{"id":"limits-survive-restart","title":"Limits that survive a restart","summary":"Keep spending totals and worker cancels when a program restarts.","body":"$1c"},{"id":"accountable-autonomy-overview","title":"Accountable autonomy","summary":"Make an agent give its reason, wait for a veto, stay in limits, prove its output and log what it did.","body":"$1d"}]},{"id":"frameworks","title":"Protecting tools and APIs","description":"Sign your agent's calls from the framework you already use, and turn away calls with no credential at your MCP server, web API or GitHub repository.","articles":[{"id":"integrations","title":"Framework integrations","summary":"Sign every tool call from LangChain, CrewAI, the Claude Agent SDK, the Vercel AI SDK and many more.","body":"$1e"},{"id":"why-refused","title":"Why was a call refused","summary":"Read the help line, the code and the signed time of a refusal.","body":"$1f"},{"id":"mcp-call","title":"Call a guarded tool and write rules in code","summary":"Sign and send an MCP tool call in one line, and write the policy in code.","body":"$20"},{"id":"guards-every-language","title":"Guards in every language","summary":"Put a guard in front of your own code in any of eight languages.","body":"$21"},{"id":"protected-mcp-server","title":"A protected MCP server","summary":"Change one import, and every tool on your MCP server needs a credential before it runs.","body":"$22"},{"id":"connect-an-assistant","title":"Connect Codex or Claude Code to a protected server","summary":"One command stands between your AI assistant and a protected MCP server (such as one for your files or GitHub), and signs every tool call for it.","body":"$23"},{"id":"mcp-signer-setup","title":"Set up the MCP signer","summary":"Let your AI assistant sign, inside limits you choose.","body":"$24"},{"id":"protect-an-endpoint","title":"A protected web endpoint","summary":"Add one dependency so your API turns away callers with no trusted credential, and see what each other check covers.","body":"$25"},{"id":"signed-media","title":"Sign pictures and sound","summary":"Sign a picture or a sound and check who made it, in any of eight languages.","body":"$26"},{"id":"envelopes-routes-tools","title":"Envelopes, routes and signed tools","summary":"Send a credential in a sealed envelope, sign where an agent can be reached, and check a tool before you call it.","body":"$27"},{"id":"github-app","title":"The Gatekeeper GitHub App","summary":"Block unsigned commits and apply your team policy on every pull request. One click to install.","body":"$28"},{"id":"leak-check","title":"Stop a leaked key in a pull request","summary":"A GitHub Action that fails a pull request when a private Vouch Protocol key is in it.","body":"\nA private key pasted into code is easy to miss in review. This check reads the repository on every pull request and turns red when it finds one.\n\n## Add it\n\nSave this as `.github/workflows/vouch-leak-check.yml`:\n\n```yaml\nname: Vouch Protocol leak check\non: [pull_request]\n\njobs:\n  leak-check:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: vouch-protocol/vouch/actions/vouch-scan@main\n```\n\nThat is the whole setup.\n\n## Settings\n\n| Input | What it does | Default |\n|---|---|---|\n| `path` | The folder to scan | `.` |\n| `severity` | Fail at this level or above: `critical`, `high`, `medium`, `low` | `critical` |\n| `version` | Use one version of `vouch-protocol` | the newest |\n\nTo run the same check on your own computer: `vouch scan .`\n\nFor a whole organisation, the [Gatekeeper GitHub App](/help/#github-app) does this with no file to add.\n"}]},{"id":"deployment","title":"Running in production","description":"Run the sidecar that holds your agent's key, keep the key in a cloud KMS, fence the agent off from your files, and watch it all with metrics.","articles":[{"id":"sidecar-deployment","title":"Deploying the sidecar","summary":"Run the signing sidecar in production: get it, configure it, check its health and scale it.","body":"$29"},{"id":"kms-integration","title":"Keys in a cloud KMS","summary":"Keep production signing keys in AWS KMS, Google Cloud KMS or a passphrase-locked file.","body":"$2a"},{"id":"spiffe-bridge","title":"The SPIFFE bridge","summary":"Already run SPIFFE or SPIRE? Tie each agent to its workload, so a credential sent from anywhere else is refused.","body":"$2b"},{"id":"fenced-run","title":"Fencing an agent with vouch run","summary":"Run an agent inside a fence the Linux kernel enforces, so it reaches its workspace and never your keys.","body":"$2c"},{"id":"metrics-and-observability","title":"Metrics and observability","summary":"See what Vouch Protocol sends to Prometheus and OpenTelemetry, and what to set alerts on.","body":"$2d"},{"id":"versions-and-upgrades","title":"Versions and upgrades","summary":"What the three version numbers mean, and how to upgrade safely.","aliases":["versions","semver","upgrading"],"body":"$2e"}]},{"id":"revocation-and-live-trust","title":"Revocation and live trust","aliases":["state-verifiability"],"description":"Take back one credential or a whole agent, and try it on a live test registry. Then keep trust fresh with heartbeats, which stop working when an agent goes quiet or loses its authority. This applies where your guard requires a live pass.","articles":[{"id":"stop-an-agent","title":"Stopping an agent or a grant","summary":"One command stops an agent at your server from its next call on, or takes back a grant everywhere.","body":"$2f"},{"id":"credential-status","title":"Revoking one credential","summary":"Cancel or pause one credential and leave the rest alone, then try it on a live test registry.","body":"$30"},{"id":"revocation","title":"Revoking a whole agent","summary":"Cancel everything an agent ever signed in one step, when its key leaks or it is retired.","body":"$31"},{"id":"state-verifiability-quickstart","title":"Heartbeat quickstart","summary":"Prove an agent is still alive and checking in, and only let it act while that proof is fresh.","body":"$32"},{"id":"authority-freshness","title":"Authority freshness","summary":"Refuse an action the moment the authority behind an agent changes its mind, even if the live pass is still fresh.","body":"$33"},{"id":"live-cosign","title":"Live co-sign for serious actions","summary":"Have the authority sign its current state at the moment of one action, and check it anywhere.","body":"$34"}]},{"id":"records","title":"Records and reputation","aliases":["budgets-limits-audit","pacing-profile"],"description":"Keep a log nobody can quietly edit. Prove a track record that was locked in before the results came in. Score reputation from signed receipts anyone can check.","articles":[{"id":"audit-trails","title":"Audit trails","summary":"Every guard keeps a log of its decisions. See where it is, read it, change it, and spot it when someone edits it.","body":"$35"},{"id":"accountability-languages","title":"Records in every language","summary":"Audit trails, outcome commits, history and waiting, in eight languages.","body":"$36"},{"id":"agent-history","title":"One agent's history","summary":"See everything one agent did in a single timeline, with every record checked.","body":"$37"},{"id":"outcome-evidence","title":"Proving a track record","summary":"Lock in a prediction before the result is known, settle it later, and prove you never changed it.","body":"$38"},{"id":"reputation","title":"Reputation","summary":"Keep a score for each agent, and compute it from signed receipts so anyone can check it.","body":"$39"},{"id":"pacing-profile-overview","title":"The Pacing Profile","summary":"Prove you kept to an agreed pace of AI development, to someone who can't see inside.","body":"$3a"}]},{"id":"tools","title":"Tools and community","aliases":["cli","ai-assistants","conformance","community"],"description":"The vouch command and AI assistants that already know Vouch Protocol. A test for your own implementation, the Agent Trust Index, and the Verified Contributor badge.","articles":[{"id":"cli-reference","title":"The vouch command","summary":"Every vouch command, what it does, and an example you can copy.","body":"$3b"},{"id":"vscode-extension","title":"The VS Code extension","summary":"Add a sign and verify starter, make a did:web identity and open the AI assistant from inside your editor.","body":"\nThis is for you if you write agents in VS Code.\n\n## What it does\n\n- **Insert a starter.** Open the command palette (Ctrl or Cmd, Shift, P) and run **Vouch: Insert local-first quickstart at cursor**. Pick Python, TypeScript or Go.\n- **Make an identity for your domain.** Run **Vouch: Generate a did:web identity**. It asks for the domain and runs `vouch init --domain` in a terminal. This needs `pip install vouch-protocol`.\n- **Ask a question.** Run **Vouch: Ask the AI Assistant**. It opens the [Vouch Protocol AI Assistant](/ask/) in your browser.\n- **Type a short word.** `vouch-quickstart`, `vouch-hybrid-pq` and `vouch-middleware` fill in code as you type.\n\n## Get it\n\nThe extension and its setup steps are in the [vscode-vouch folder](https://github.com/vouch-protocol/vouch/tree/main/vscode-vouch) on GitHub. It needs VS Code 1.85 or newer.\n"},{"id":"http-api-clients","title":"HTTP API clients","summary":"Sign, verify and handle audio over HTTP, with ready-made TypeScript and Python clients.","body":"$3c"},{"id":"assistants","title":"AI assistants","summary":"Get help with Vouch Protocol from Claude, ChatGPT, Gemini or the chat on this site.","body":"$3d"},{"id":"test-your-implementation","title":"Testing conformance","summary":"Run the conformance test and see which level your implementation reaches.","body":"$3e"},{"id":"agent-trust-index","title":"The Agent Trust Index","summary":"A public score of which AI agents can prove who they are. In the first scan, 98.7 percent could not.","body":"$3f"},{"id":"verified-contributor","title":"The Verified Contributor badge","summary":"Get a pull request merged and receive a real, signed credential that says you contributed.","body":"$40"}]},{"id":"robotics","title":"Robotics","domain":"robotics","aliases":["robotics-capabilities"],"description":"Robots are AI agents with bodies. Give a robot an identity tied to its hardware, and put real numbers on what it may do. Keep evidence nobody can edit, work across fleets, and keep trust working with no connection home.","articles":[{"id":"robotics-getting-started","title":"Getting started with robots","summary":"What Vouch Protocol does for a robot, and how to give your first robot an identity.","body":"$41"},{"id":"robotics-identity-and-bodies","title":"Identity, bodies and ownership","summary":"Prove which robot this is, what software it ran, and who owns it, from the factory to the scrapyard.","body":"$42"},{"id":"robotics-safe-actions","title":"Limits, stops and live trust","summary":"Put real numbers on how hard and how fast a robot may move, and stop it when you need to.","body":"$43"},{"id":"robotics-ros2","title":"The ROS 2 action gate","summary":"A ROS 2 node that lets only signed actions inside the robot's limits reach the motors, and records every decision.","body":"$44"},{"id":"robotics-gemini","title":"Gemini Robotics-ER 2","summary":"Check every tool call from Gemini Robotics-ER 2 before the robot moves, and keep a record of each decision.","body":"$45"},{"id":"robotics-evidence","title":"Evidence, logs and regulations","summary":"Keep records of what a robot did and saw that nobody can quietly edit, and check them against safety rules.","body":"$46"},{"id":"robotics-fleets","title":"Fleets, partners and buildings","summary":"Let robots from different companies work together, open doors, hand off work, and be switched off when needed.","body":"$47"},{"id":"robotics-disconnected-ops","title":"Working without a connection","summary":"Let a robot check its authority with no network at all, from a warehouse aisle to orbit.","body":"$48"}]}]}]}]}]],null],null],null]},[null,["$","$L49",null,{"parallelRouterKey":"children","segmentPath":["children","help","children"],"error":"$undefined","errorStyles":"$undefined","errorScripts":"$undefined","template":["$","$L4a",null,{}],"templateStyles":"$undefined","templateScripts":"$undefined","notFound":"$undefined","notFoundStyles":"$undefined"}]],null]},[[[["$","link","0",{"rel":"stylesheet","href":"/_next/static/css/7608347e50a2babd.css","precedence":"next","crossOrigin":"$undefined"}]],["$","html",null,{"lang":"en","children":[["$","head",null,{"children":["$","script",null,{"dangerouslySetInnerHTML":{"__html":"(function(){try{var s=localStorage.getItem('vouch-theme');var d=s==='dark'?'dark':'light';document.documentElement.setAttribute('data-theme',d);}catch(e){document.documentElement.setAttribute('data-theme','light');}})();"}}]}],["$","body",null,{"children":[["$","$L4b",null,{}],["$","main",null,{"children":["$","$L49",null,{"parallelRouterKey":"children","segmentPath":["children"],"error":"$undefined","errorStyles":"$undefined","errorScripts":"$undefined","template":["$","$L4a",null,{}],"templateStyles":"$undefined","templateScripts":"$undefined","notFound":[["$","title",null,{"children":"404: This page could not be found."}],["$","div",null,{"style":{"fontFamily":"system-ui,\"Segoe UI\",Roboto,Helvetica,Arial,sans-serif,\"Apple Color Emoji\",\"Segoe UI Emoji\"","height":"100vh","textAlign":"center","display":"flex","flexDirection":"column","alignItems":"center","justifyContent":"center"},"children":["$","div",null,{"children":[["$","style",null,{"dangerouslySetInnerHTML":{"__html":"body{color:#000;background:#fff;margin:0}.next-error-h1{border-right:1px solid rgba(0,0,0,.3)}@media (prefers-color-scheme:dark){body{color:#fff;background:#000}.next-error-h1{border-right:1px solid rgba(255,255,255,.3)}}"}}],["$","h1",null,{"className":"next-error-h1","style":{"display":"inline-block","margin":"0 20px 0 0","padding":"0 23px 0 0","fontSize":24,"fontWeight":500,"verticalAlign":"top","lineHeight":"49px"},"children":"404"}],["$","div",null,{"style":{"display":"inline-block"},"children":["$","h2",null,{"style":{"fontSize":14,"fontWeight":400,"lineHeight":"49px","margin":0},"children":"This page could not be found."}]}]]}]}]],"notFoundStyles":[]}]}],["$","footer",null,{"className":"mt-24 pb-12","children":["$","div",null,{"className":"container-wide","children":["$","div",null,{"className":"double-rule pt-12","children":[["$","div",null,{"className":"grid grid-cols-2 md:grid-cols-5 gap-8 md:gap-12","children":[["$","div",null,{"className":"col-span-2 md:col-span-1","children":[["$","$L2",null,{"href":"/","aria-label":"Vouch Protocol home","className":"block mb-4 no-underline","children":["$","$L4c",null,{"src":"/assets/vouch-wordmark.png","alt":"Vouch Protocol","width":1600,"height":629,"priority":false,"className":"h-12 md:h-14 w-auto max-w-full vouch-footer-wordmark"}]}],["$","p",null,{"className":"font-serif italic text-ink-faint text-[0.9rem] max-w-[280px]","children":"Cryptographic identity, intent attestation, and continuous trust verification for autonomous AI agents."}],["$","p",null,{"className":"font-mono text-[0.62rem] tracking-[0.14em] uppercase text-ink-faint mt-3 max-w-[280px]","children":"Vouch Protocol™ · common-law trademark"}]]}],[["$","div","Product",{"children":[["$","h4",null,{"className":"eyebrow mb-4","children":"Product"}],["$","ul",null,{"className":"space-y-2.5 list-none","children":[["$","li","Start here",{"children":["$","$L2",null,{"href":"/start/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Start here"}]}],["$","li","Demos",{"children":["$","$L2",null,{"href":"/demos/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Demos"}]}],["$","li","Docs",{"children":["$","$L2",null,{"href":"/docs/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Docs"}]}],["$","li","Tools",{"children":["$","$L2",null,{"href":"/tools/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Tools"}]}],["$","li","Capabilities",{"children":["$","$L2",null,{"href":"/capabilities/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Capabilities"}]}],["$","li","Robotics",{"children":["$","$L2",null,{"href":"/robotics/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Robotics"}]}],["$","li","FAQ",{"children":["$","$L2",null,{"href":"/faq/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"FAQ"}]}],["$","li","Help & Guides",{"children":["$","$L2",null,{"href":"/help/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Help & Guides"}]}],["$","li","Developer reference",{"children":["$","$L2",null,{"href":"/reference/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Developer reference"}]}],["$","li","Agent Trust Index",{"children":["$","$L2",null,{"href":"/agent-trust-index/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Agent Trust Index"}]}],["$","li","Onboard wizard",{"children":["$","$L2",null,{"href":"/onboard/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Onboard wizard"}]}],["$","li","Support",{"children":["$","$L2",null,{"href":"/support/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Support"}]}]]}]]}],["$","div","Resources",{"children":[["$","h4",null,{"className":"eyebrow mb-4","children":"Resources"}],["$","ul",null,{"className":"space-y-2.5 list-none","children":[["$","li","Blog",{"children":["$","$L2",null,{"href":"/blog/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Blog"}]}],["$","li","GitHub",{"children":["$","a",null,{"href":"https://github.com/vouch-protocol/vouch","target":"_blank","rel":"noopener noreferrer","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"GitHub"}]}],["$","li","Specification",{"children":["$","$L2",null,{"href":"/specs/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Specification"}]}],["$","li","Prior Art Disclosures",{"children":["$","$L2",null,{"href":"/disclosures/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Prior Art Disclosures"}]}],["$","li","Conformance Levels",{"children":["$","$L2",null,{"href":"/conformance/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Conformance Levels"}]}],["$","li","Regulatory Mapping",{"children":["$","$L2",null,{"href":"/compliance/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Regulatory Mapping"}]}],["$","li","Test Vectors",{"children":["$","a",null,{"href":"https://github.com/vouch-protocol/vouch/tree/main/test-vectors","target":"_blank","rel":"noopener noreferrer","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Test Vectors"}]}],["$","li","CHANGELOG",{"children":["$","a",null,{"href":"https://github.com/vouch-protocol/vouch/blob/main/CHANGELOG.md","target":"_blank","rel":"noopener noreferrer","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"CHANGELOG"}]}]]}]]}],["$","div","SDKs",{"children":[["$","h4",null,{"className":"eyebrow mb-4","children":"SDKs"}],["$","ul",null,{"className":"space-y-2.5 list-none","children":[["$","li","Python (PyPI)",{"children":["$","a",null,{"href":"https://pypi.org/project/vouch-protocol/","target":"_blank","rel":"noopener noreferrer","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Python (PyPI)"}]}],["$","li","WASM core (npm)",{"children":["$","a",null,{"href":"https://www.npmjs.com/package/@vouch-protocol-official/core-wasm","target":"_blank","rel":"noopener noreferrer","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"WASM core (npm)"}]}],["$","li","API client (PyPI)",{"children":["$","a",null,{"href":"https://pypi.org/project/vouch-api-client/","target":"_blank","rel":"noopener noreferrer","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"API client (PyPI)"}]}],["$","li","Go sidecar",{"children":["$","a",null,{"href":"https://github.com/vouch-protocol/vouch/tree/main/go-sidecar","target":"_blank","rel":"noopener noreferrer","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Go sidecar"}]}],["$","li","Swift, JVM, .NET, C",{"children":["$","a",null,{"href":"https://github.com/vouch-protocol/vouch/tree/main/sdks","target":"_blank","rel":"noopener noreferrer","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Swift, JVM, .NET, C"}]}],["$","li","Browser extension",{"children":["$","a",null,{"href":"https://github.com/vouch-protocol/vouch/tree/main/browser-extension","target":"_blank","rel":"noopener noreferrer","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Browser extension"}]}]]}]]}],["$","div","Community",{"children":[["$","h4",null,{"className":"eyebrow mb-4","children":"Community"}],["$","ul",null,{"className":"space-y-2.5 list-none","children":[["$","li","About",{"children":["$","$L2",null,{"href":"/about/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"About"}]}],["$","li","Contributors",{"children":["$","$L2",null,{"href":"/contributors/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Contributors"}]}],["$","li","Adopters",{"children":["$","$L2",null,{"href":"/adopters/","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Adopters"}]}],["$","li","Discord",{"children":["$","a",null,{"href":"https://discord.gg/mMqx5cG9Y","target":"_blank","rel":"noopener noreferrer","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Discord"}]}],["$","li","GitHub issues",{"children":["$","a",null,{"href":"https://github.com/vouch-protocol/vouch/issues","target":"_blank","rel":"noopener noreferrer","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"GitHub issues"}]}],["$","li","X / Twitter",{"children":["$","a",null,{"href":"https://x.com/Vouch_Protocol","target":"_blank","rel":"noopener noreferrer","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"X / Twitter"}]}],["$","li","Bluesky",{"children":["$","a",null,{"href":"https://bsky.app/profile/vouch-protocol.com","target":"_blank","rel":"noopener noreferrer","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Bluesky"}]}],["$","li","LinkedIn",{"children":["$","a",null,{"href":"https://www.linkedin.com/company/vouch-protocol-ai/","target":"_blank","rel":"noopener noreferrer","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"LinkedIn"}]}],["$","li","Instagram",{"children":["$","a",null,{"href":"https://www.instagram.com/vouch.protocol/","target":"_blank","rel":"noopener noreferrer","className":"text-ink-soft hover:text-burgundy text-[0.95rem] no-underline border-b border-transparent hover:border-burgundy transition-colors","children":"Instagram"}]}]]}]]}]]]}],["$","div",null,{"className":"mt-12 pt-6 border-t border-rule flex flex-col md:flex-row gap-3 items-start md:items-center justify-between font-mono text-[0.7rem] tracking-[0.1em] text-ink-faint","children":[["$","span",null,{"children":"© 2025-2026 Ramprasad Gaddam. Licensed under Apache 2.0."}],["$","span",null,{"children":"An open standard specification."}]]}]]}]}]}],["$","$L4d",null,{}],["$","$L4e",null,{}],["$","$L4f",null,{"src":"https://www.googletagmanager.com/gtag/js?id=G-JHPT5HRW2F","strategy":"afterInteractive"}],["$","$L4f",null,{"id":"gtag-init","strategy":"afterInteractive","children":"\n            window.dataLayer = window.dataLayer || [];\n            function gtag(){dataLayer.push(arguments);}\n            gtag('js', new Date());\n            gtag('config', 'G-JHPT5HRW2F');\n          "}]]}]]}]],null],null],["$L50",null]]]]
 50:[["$","meta","0",{"name":"viewport","content":"width=device-width, initial-scale=1"}],["$","meta","1",{"charSet":"utf-8"}],["$","title","2",{"children":"Help & Guides - Vouch Protocol"}],["$","meta","3",{"name":"description","content":"Step-by-step guides for Vouch Protocol: quickstarts in every language, identity and keys, permissions and the policy file, protecting your tools and APIs, running in production, revocation, records, and robots."}],["$","link","4",{"rel":"canonical","href":"https://vouch-protocol.org/help/"}],["$","meta","5",{"property":"og:title","content":"Vouch Protocol"}],["$","meta","6",{"property":"og:description","content":"Cryptographic identity, intent attestation, and continuous trust verification for autonomous AI agents."}],["$","meta","7",{"property":"og:url","content":"https://vouch-protocol.org/help/"}],["$","meta","8",{"property":"og:image","content":"https://vouch-protocol.org/assets/og-image.png"}],["$","meta","9",{"property":"og:image:width","content":"1200"}],["$","meta","10",{"property":"og:image:height","content":"630"}],["$","meta","11",{"property":"og:image:alt","content":"Vouch Protocol"}],["$","meta","12",{"property":"og:type","content":"website"}],["$","meta","13",{"name":"twitter:card","content":"summary_large_image"}],["$","meta","14",{"name":"twitter:site","content":"@Vouch_Protocol"}],["$","meta","15",{"name":"twitter:title","content":"Vouch Protocol"}],["$","meta","16",{"name":"twitter:description","content":"Cryptographic identity, intent attestation, and continuous trust verification for autonomous AI agents."}],["$","meta","17",{"name":"twitter:image","content":"https://vouch-protocol.org/assets/og-image.png"}],["$","link","18",{"rel":"icon","href":"/favicon.ico","sizes":"any"}],["$","link","19",{"rel":"icon","href":"/favicon-32x32.png","sizes":"32x32","type":"image/png"}],["$","link","20",{"rel":"icon","href":"/favicon-16x16.png","sizes":"16x16","type":"image/png"}],["$","link","21",{"rel":"apple-touch-icon","href":"/apple-touch-icon.png"}],["$","link","22",{"rel":"icon","href":"/android-chrome-192x192.png","sizes":"192x192"}],["$","link","23",{"rel":"icon","href":"/android-chrome-512x512.png","sizes":"512x512"}]]
 1:null

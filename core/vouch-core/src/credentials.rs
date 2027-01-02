@@ -106,6 +106,8 @@ pub fn is_did_text(v: &str) -> bool {
 /// * it is an object;
 /// * `action` is a non-empty string or a non-empty list of non-empty strings;
 /// * `delegatee`, when present, is a DID (null is not);
+/// * `delegateeKeys`, when present, names post-quantum keys of a `did:key`
+///   delegatee ([`crate::delegatee_keys::shape_problem`]);
 /// * `target` has the shape of `action`, and may be left out only by a grant
 ///   (an intent that names a delegatee) checked in [`SubjectRole::Grant`];
 /// * `resource` is a non-empty string.
@@ -128,6 +130,9 @@ pub fn intent_problem(intent: &Value, role: SubjectRole) -> Option<&'static str>
         Some(Value::String(d)) if is_did_text(d) => true,
         Some(_) => return Some("intent.delegatee is not a DID"),
     };
+    if let Some(problem) = crate::delegatee_keys::shape_problem(intent) {
+        return Some(problem);
+    }
     match obj.get("target") {
         None | Some(Value::Null) if grant && role == SubjectRole::Grant => {}
         None | Some(Value::Null) if grant => {
@@ -856,12 +861,25 @@ fn verify_with_selected_keys(
         _ => false,
     };
     let time_valid = verify_temporal(credential, now_iso, clock_skew_seconds)?;
-    let chain_reason = crate::delegation::verify_delegation_chain_with(
+    let mut walk = crate::delegatee_keys::ChainWalk::default();
+    let mut chain_reason = crate::delegation::walk_delegation_chain(
         credential,
         now_iso,
         clock_skew_seconds,
         opts,
+        &mut walk,
     );
+    // The keys handed over are the issuer's, whatever a grant says of them:
+    // a grant that names others is refused, and one never stands in for a key
+    // that was not handed over.
+    if let Some(named) = issuer.and_then(|did| walk.named.get(did)) {
+        let other = |given: Option<&[u8]>, named: &Option<Vec<u8>>| {
+            given.is_some_and(|g| named.as_deref().is_some_and(|n| n != g))
+        };
+        if other(mldsa_key, &named.mldsa) || other(slhdsa128_key, &named.slhdsa128) {
+            chain_reason = Some(crate::delegatee_keys::REASON_KEY_MISMATCH.into());
+        }
+    }
     Ok((
         VerifyResult {
             proof_valid,

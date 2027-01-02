@@ -222,7 +222,7 @@ def test_grants_given_at_the_same_moment_have_their_own_slots(owner, agent):
     """Eight at once: the record is read and written by one at a time."""
     signer = Signer.from_keypair(owner)
     grants, failed = [], []
-    args = type("Args", (), {"status_list": URL, "to": agent.did, "out": None})()
+    args = type("Args", (), {"status_list": URL, "to_did": agent.did, "out": None})()
     terms = {"intent": {**INTENT, "delegatee": agent.did}, "valid_seconds": 600}
 
     def one():

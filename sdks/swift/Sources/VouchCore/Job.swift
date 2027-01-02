@@ -4,9 +4,10 @@ import Foundation
 //
 // You give your agent one prompt. A job card says what the agent, and every
 // helper it makes, is free to do, may do only so many times, and must ask you
-// about first. You sign it once. Every call goes through a guard, which checks
-// it against the card and counts it in one place, so the whole family shares
-// one set of limits.
+// about first. You sign it once. Each tool sits behind a guard, which checks
+// each call against the card and counts it in one place, so the whole family
+// shares one set of limits. A tool called as a plain function, with no guard,
+// is not checked: put a guard in front of it.
 //
 // Every rule is the Rust core's (`jobRules`), so Swift decides exactly as every
 // other SDK does. This file only turns Swift values into the core's requests,
@@ -88,15 +89,63 @@ public enum Job {
         return job.text
     }
 
+    /// The post-quantum keys of the vitals service that `card` is counted at:
+    /// `{"vitals","keys","namedBy"}` as JSON, or
+    /// `{"problem":"job_vitals_key_mismatch"}` when the card names another key
+    /// than the one you gave. Then refuse the call.
+    ///
+    /// Give it a job card that you have verified, as JSON. A key you give
+    /// stands first. A key the card names counts only when its owner signed the
+    /// card with an ML-DSA key you already had. Take no key for the service from
+    /// anywhere else: not from a pass, not from its own answers.
+    ///
+    /// - Parameters:
+    ///   - card: the verified job card, as JSON.
+    ///   - ownerMldsaPublicKey: the ML-DSA key you have for the card's owner, as a Multikey.
+    ///   - given: the keys you have for the service itself, as JSON
+    ///     (`{"mldsa","slhdsa128"}`, one or both).
+    /// - Throws: ``VouchError`` when the core refused the request.
+    public static func vitalsKeys(
+        _ card: String, ownerMldsaPublicKey: String? = nil, given: String? = nil
+    ) throws -> String {
+        var members = [Json.Member("card", try object(card, "the card"))]
+        if let ownerMldsaPublicKey {
+            members.append(Json.Member("ownerMldsaPublicKey", .string(ownerMldsaPublicKey)))
+        }
+        if let given { members.append(Json.Member("given", try object(given, "the given keys"))) }
+        return try ask("job.vitalsKeys", members).text
+    }
+
     /// The session proof of `call`, the signed call credential, by the session
     /// key with this 32-byte Ed25519 seed. It travels beside the call: as
     /// `_meta` member ``sessionProofMetaKey`` in MCP, or in `Call`'s
     /// `sessionProof`. `created` is `YYYY-MM-DDTHH:MM:SSZ` (nil: now).
     ///
-    /// - Throws: ``VouchError`` when the seed is not 32 bytes, or the core
-    ///   refused the request.
-    public static func sessionProof(_ call: String, sessionSeed: Data, created: String? = nil) throws -> String {
-        let answer = try buildSessionProof(try object(call, "the call"), sessionSeed, created ?? now())
+    /// It has two signatures (new in 5.1.0), so it is a list of two proofs:
+    /// give the session's own ML-DSA key pair (``Vouch/generateMldsa(level:)``),
+    /// made with each session key, kept in memory and never written down.
+    /// `postQuantum` false signs with the Ed25519 session key alone, for a
+    /// guard on an older version, and gives one proof.
+    ///
+    /// - Throws: ``VouchError`` when the seed is not 32 bytes, two signatures
+    ///   are wanted and there is no ML-DSA key, or the core refused the request.
+    public static func sessionProof(
+        _ call: String, sessionSeed: Data, created: String? = nil, mldsaKey: MlDsaKeyPair? = nil,
+        postQuantum: Bool = true
+    ) throws -> String {
+        var second = [Json.Member("postQuantum", .bool(false))]
+        if postQuantum {
+            guard let pair = mldsaKey else {
+                throw VouchError.Core(
+                    message: "a session proof has two signatures: give mldsaKey, the session's ML-DSA key pair "
+                        + "(Vouch.generateMldsa()), or postQuantum: false to sign with the Ed25519 key alone")
+            }
+            second = [
+                Json.Member("mldsaSecretKey", .string(pair.secretKey.base64EncodedString())),
+                Json.Member("mldsaPublicKey", .string(pair.publicKey.base64EncodedString())),
+            ]
+        }
+        let answer = try buildSessionProof(try object(call, "the call"), sessionSeed, created ?? now(), second)
         guard let proof = answer["sessionProof"] else { throw VouchError.Core(message: "the core gave no session proof") }
         return proof.text
     }
@@ -106,7 +155,8 @@ public enum Job {
     ///
     /// - Throws: ``VouchError`` when the seed is not 32 bytes.
     public static func sessionKeyOf(_ sessionSeed: Data) throws -> String {
-        let answer = try buildSessionProof(.object([]), sessionSeed, "1970-01-01T00:00:00Z")
+        let answer = try buildSessionProof(
+            .object([]), sessionSeed, "1970-01-01T00:00:00Z", [Json.Member("postQuantum", .bool(false))])
         guard let key = answer["sessionKey"]?.string else { throw VouchError.Core(message: "the core gave no session key") }
         return key
     }
@@ -114,21 +164,33 @@ public enum Job {
     /// Why `proof` is not the session key's proof of `call` at `now` (nil: now),
     /// or nil when it holds.
     ///
+    /// Both signatures are asked for (new in 5.1.0): `sessionMldsaKey` is the
+    /// one the verified job pass names. `requirePostQuantum` false checks the
+    /// Ed25519 signature alone.
+    ///
     /// - Throws: ``VouchError`` when the core refused the request.
     public static func sessionProofProblem(
-        _ proof: String, call: String, sessionKey: String, now: String? = nil
+        _ proof: String, call: String, sessionKey: String, now: String? = nil, sessionMldsaKey: String? = nil,
+        requirePostQuantum: Bool = true
     ) throws -> String? {
+        guard let read = try? JsonReader.read(proof), read.members != nil || read.isList else {
+            throw VouchError.Core(message: "the session proof is not a JSON object or a list of two")
+        }
         let answer = try ask(
             "job.sessionProofVerify",
             [
-                Json.Member("sessionProof", try object(proof, "the session proof")),
+                Json.Member("sessionProof", read),
                 Json.Member("call", try object(call, "the call")), Json.Member("sessionKey", .string(sessionKey)),
                 Json.Member("now", .string(now ?? Job.now())),
+                Json.Member("sessionMldsaKey", .text(sessionMldsaKey)),
+                Json.Member("requirePostQuantum", .bool(requirePostQuantum)),
             ])
         return answer["problem"]?.string
     }
 
-    private static func buildSessionProof(_ call: Json, _ seed: Data, _ created: String) throws -> Json {
+    private static func buildSessionProof(
+        _ call: Json, _ seed: Data, _ created: String, _ second: [Json.Member]
+    ) throws -> Json {
         guard seed.count == 32 else { throw VouchError.Core(message: "the session seed must be 32 bytes") }
         let hex = seed.map { String(format: "%02x", $0) }.joined()
         return try ask(
@@ -136,7 +198,7 @@ public enum Job {
             [
                 Json.Member("call", call), Json.Member("sessionSeed", .string(hex)),
                 Json.Member("created", .string(created)),
-            ])
+            ] + second)
     }
 
     /// One call of the core's job rules. A refusal is thrown in the core's words.
@@ -624,7 +686,9 @@ public struct JobCardOptions {
 }
 
 public extension AgentIdentity {
-    /// Sign a job card for the agent `to`, with this identity as the owner: one
+    /// Sign a job card for the agent `to`, given by its line (``agentLine()``),
+    /// so that the card names its ML-DSA key and no guard has to pin it. With a
+    /// DID alone, a guard must have that key. This identity is the owner: one
     /// grant for a whole job, which the agent and every helper it makes work
     /// under, with one set of limits counted in one place. For owners who run a
     /// service; from a terminal, `vouch job` does this.
@@ -639,7 +703,7 @@ public extension AgentIdentity {
     /// ```swift
     /// let store = try MemoryJobStore()
     /// let card = try owner.jobCard(
-    ///     "Look up 20 customers", to: agent.did, tools: #"[{"name":"crm_lookup"}]"#,
+    ///     "Look up 20 customers", to: try agent.agentLine(), tools: #"[{"name":"crm_lookup"}]"#,
     ///     target: "acme-dev",
     ///     options: JobCardOptions(store: store, approve: { screen, _ in print(screen); return true }))
     /// ```

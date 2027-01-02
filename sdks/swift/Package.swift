@@ -24,8 +24,8 @@ let package = Package(
         // no local Mac. To rebuild locally, swap back to a `path:` binaryTarget.
         .binaryTarget(
             name: "vouch_coreFFI",
-            url: "https://github.com/vouch-protocol/vouch/releases/download/swift-v5.0.0/vouch_coreFFI.xcframework.zip",
-            checksum: "53d4c7557a334dd1630bd40d222616f6a4c62f13b38b870b42f36cdf8970aaf4"
+            url: "https://github.com/vouch-protocol/vouch/releases/download/swift-v5.1.0/vouch_coreFFI.xcframework.zip",
+            checksum: "7a097a8a55934f9412108967e374df4d477e4cd968a9cbabbb94b1dd170154e5"
         ),
         .target(
             name: "VouchCore",
@@ -53,14 +53,17 @@ let package = Package(
             // proof-set-issuer.json links test-vectors/proof-set/issuer.json,
             // exact-numbers.json links test-vectors/exact-numbers/vector.json,
             // names.json links test-vectors/names/names.json,
+            // identity-chain-pins.json links test-vectors/identity-chain-pins/vector.json,
             // agent-verify.json links test-vectors/agent-verify/vector.json,
             // revoked-list-edit.json links test-vectors/revoked-list-edit/vector.json,
             // replica-identity.json links test-vectors/replica-identity/vector.json,
             // live-cosign.json links test-vectors/live-cosign/vector.json,
+            // delegatee-keys.json links test-vectors/delegatee-keys/vector.json,
             // did-webvh.json links test-vectors/did-webvh/vector.json,
             // guard-audit.json links test-vectors/guard-audit/vector.json,
-            // heartbeat-vitals.json and heartbeat-vitals-random.json link
-            // vector.json and random.json in test-vectors/heartbeat-vitals,
+            // heartbeat-vitals.json, heartbeat-vitals-random.json and
+            // heartbeat-vitals-both-signatures.json link vector.json,
+            // random.json and both-signatures.json in test-vectors/heartbeat-vitals,
             // heartbeat-agent.json links test-vectors/heartbeat-agent/vector.json,
             // budget.json links test-vectors/limits/budget.json,
             // reputation.json links test-vectors/reputation/vector.json,
@@ -90,14 +93,17 @@ let package = Package(
                 .process("Resources/time.json"),
                 .process("Resources/attenuation.json"),
                 .process("Resources/root-of-trust.json"),
+                .process("Resources/identity-chain-pins.json"),
                 .process("Resources/status-list.json"),
                 .process("Resources/replica-identity.json"),
                 .process("Resources/live-cosign.json"),
+                .process("Resources/delegatee-keys.json"),
                 .process("Resources/did-webvh.json"),
                 .process("Resources/mt-vec1.json"),
                 .process("Resources/mt-vec2.json"),
                 .process("Resources/heartbeat-vitals.json"),
                 .process("Resources/heartbeat-vitals-random.json"),
+                .process("Resources/heartbeat-vitals-both-signatures.json"),
                 .process("Resources/heartbeat-agent.json"),
                 .process("Resources/budget.json"),
                 .process("Resources/reputation.json"),

@@ -300,6 +300,7 @@ def test_no_pass_is_minted_after_the_stop_and_a_pass_from_before_is_no_good():
         beats = _beats._beats[w.lead.did]
         request = rule(
             "job.passRequestBuild",
+            postQuantum=False,
             agent=w.lead.did,
             agentSeed=_beats._agent_seed(w.lead).hex(),
             sessionId=beats.session.session_id,
@@ -318,6 +319,7 @@ def _pass_request(w, agent, session_id, seed, card=None, created=None):
 
     return rule(
         "job.passRequestBuild",
+        postQuantum=False,
         agent=agent.did,
         agentSeed=_beats._agent_seed(agent).hex(),
         sessionId=session_id,

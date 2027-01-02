@@ -56,6 +56,31 @@ def test_example_runs(name, tmp_path):
     assert result.stdout.strip(), "the example printed nothing"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the shell examples are POSIX shell")
+@pytest.mark.parametrize("breaks", ["init", "policy", "sign", "verify"])
+def test_the_named_keys_example_stops_when_a_command_fails(breaks, tmp_path):
+    """Run as a reader runs it (without ``bash -e``), it says nothing went well
+    when a command failed."""
+    work, folder = tmp_path / "work", tmp_path / "fake"
+    work.mkdir()
+    folder.mkdir()
+    fake = folder / "vouch"
+    fake.write_text(f'#!/bin/sh\n[ "$1" = {breaks} ] && exit 1\necho said\n')
+    fake.chmod(0o755)
+    env = _env(tmp_path)
+    env["PATH"] = f"{folder}{os.pathsep}{env['PATH']}"
+    result = subprocess.run(
+        ["bash", str(EXAMPLES / "named-keys.sh")],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        cwd=str(work),
+        env=env,
+    )
+    assert result.returncode != 0
+    assert "accepted" not in result.stdout and ": refused" not in result.stdout
+
+
 def test_help_guides_name_real_examples():
     """Every {{demo-snippet:<slug>}} in the Help guides has an example behind it."""
     import re

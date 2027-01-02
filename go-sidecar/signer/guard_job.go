@@ -53,10 +53,8 @@ func jobResourceFor(claimed string, arguments map[string]any) string {
 }
 
 // jobStep is the core's next job step for a verified credential (job.guard).
-// A card the core cannot read is a refusal. cardPinned: the call is let
-// through on its card's pinned owner, so the owner is checked against the
-// pins.
-func (g *Guard) jobStep(text []byte, call GuardCall, target string, spend bool, done map[string]any, cardPinned bool) map[string]any {
+// A card the core cannot read is a refusal.
+func (g *Guard) jobStep(text []byte, call GuardCall, target string, spend bool, done map[string]any) map[string]any {
 	var storeID any
 	if g.jobs != nil {
 		storeID = g.jobs.StoreID()
@@ -76,10 +74,9 @@ func (g *Guard) jobStep(text []byte, call GuardCall, target string, spend bool, 
 		"consume":    spend,
 		"done":       done,
 	}
-	// credential.requirePostQuantumJobCards, or a call let through on its
-	// card's pinned owner: the owners pinned with an ML-DSA key, each with
-	// that key.
-	if g.policy.RequirePostQuantumJobCards || cardPinned {
+	// credential.requirePostQuantumJobCards: the owners pinned with an ML-DSA
+	// key, each with that key.
+	if g.policy.RequirePostQuantumJobCards {
 		pinned := map[string]any{}
 		for did, key := range g.policy.Keys {
 			if key.MLDSA != "" {
@@ -102,7 +99,7 @@ func (g *Guard) jobStep(text []byte, call GuardCall, target string, spend bool, 
 // JobsFolder(), as every SDK's guard does; a folder that is not there refuses
 // the call with nothing counted.
 func (g *Guard) jobTake(step map[string]any, call GuardCall, text []byte) map[string]any {
-	if counter, ok := g.jobs.(signedCallCounter); ok {
+	if counter := g.counterFor(cardOfText(text), true); counter != nil {
 		// A store on another server (a vitals counter) is handed the signed
 		// call, which it checks again before it counts.
 		return counter.count(json.RawMessage(text), call.Arguments, call.LivePass, call.SessionProof, jobTime(g.now()))
@@ -145,7 +142,9 @@ func jobRefusal(step map[string]any) GuardDecision {
 		reason = jobReason(code)
 	}
 	detail, _ := decision["detail"].(string)
-	return GuardDecision{Reason: reason, Detail: detail, Code: code}
+	// Why the counter gave no answer: for the owner's log alone.
+	note, _ := decision["note"].(string)
+	return GuardDecision{Reason: reason, Detail: detail, Code: code, Note: note}
 }
 
 // jobReason is the core's words for a job refusal code.
@@ -172,8 +171,8 @@ func jobReason(code string) string {
 // the yes the count took stays used, so a stopped job runs nothing more and
 // a limit is never passed. Nil when the call may run.
 func (g *Guard) jobLastLook(text []byte, checked map[string]any) *GuardDecision {
-	counter, ok := g.jobs.(signedCallCounter)
-	if !ok {
+	counter := g.counterFor(cardOfText(text), true)
+	if counter == nil {
 		return nil
 	}
 	said := counter.lastLook(json.RawMessage(text), jobTime(g.now()))

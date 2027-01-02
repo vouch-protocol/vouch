@@ -16,7 +16,7 @@ import { ed25519KeyFromDidKey } from './did-resolve';
 import type { ReplayStore } from './replay';
 import { resolveNowNs, tryParseProtocolTimeNs } from './timefmt';
 
-import { presentedChainProblem } from './grant-chain';
+import { delegateeMembers, noteNamedKeys, presentedChainProblem, type DelegateeKeys, type NamedKeys } from './grant-chain';
 import { codeFor, grantCodeFor, type RefusalCode } from './help';
 import { TrustedRootError } from './trusted-roots';
 import { Signer } from './signer';
@@ -51,6 +51,10 @@ function rootSigner(root: RootLike): Signer {
 }
 
 export interface EnrollDeviceOptions {
+  /**
+   * The device's DID. Give the line `vouch whoami --keys` prints on the device
+   * instead (`agentLine`), and the grant names its post-quantum key too.
+   */
   deviceDid: string;
   action: string;
   target: string;
@@ -75,7 +79,7 @@ export async function enrollDevice(
       action: opts.action,
       target: opts.target,
       resource: opts.resource,
-      delegatee: opts.deviceDid,
+      ...delegateeMembers(opts.deviceDid),
     },
     validSeconds: opts.validSeconds ?? 86400,
     reputationScore: opts.reputationScore,
@@ -211,7 +215,9 @@ export interface VerifyDelegatedChainOptions {
  * proof always, and the ML-DSA and SLH-DSA proofs too when the credential
  * carries them. Post-quantum by default: a credential with the Ed25519 proof
  * alone is refused unless `requirePostQuantum: false`. Each ML-DSA proof is
- * checked with the key pinned for its issuer in `mldsaKeys`.
+ * checked with the key pinned for its issuer in `mldsaKeys`. A grant may name
+ * its delegatee's key (`delegateeKeys`), and then the root's is the only one to
+ * pin: `leaf.keyNamedBy` says whose grant named the leaf's key.
  *
  * @throws TypeError `trustedRoot` is not text, a list of text or a map (a
  *   number, true or false, or a list with an entry that is not text).
@@ -275,6 +281,13 @@ export async function verifyDelegatedChain(
   // For each credential, the last moment each status list its check used
   // still counts: judged again before the mark and after the store answers.
   const listEnds: Array<Map<string, bigint>> = [];
+  // The post-quantum keys each verified grant names for the next signer. A key
+  // the caller gives for that signer stands first.
+  let namedKeys: Record<string, NamedKeys> = {};
+  const givenKeys = (did: string): DelegateeKeys => {
+    const mldsa = mldsaKeyResolver?.(did);
+    return typeof mldsa === 'string' ? { mldsa } : {};
+  };
   for (let index = 0; index < credentials.length; index++) {
     const cred = credentials[index];
     const issuer = issuerOf(cred);
@@ -311,9 +324,10 @@ export async function verifyDelegatedChain(
       requirePinnedDidKey: false,
       asGrant: isGrant,
       requirePostQuantum,
-      mldsaKeyResolver,
+      mldsaKeyResolver: (did: string) => givenKeys(did).mldsa ?? rootKey(namedKeys, did)?.mldsa ?? null,
+      slhdsa128KeyResolver: (did: string) => rootKey(namedKeys, did)?.slhdsa128 ?? null,
     };
-    const result: VerifyOutcome = await verifyOnClock(cred, key, skew, options, undefined, ends);
+    const result: VerifyOutcome = await verifyOnClock(cred, key, skew, options, [], undefined, ends);
     if (!result.valid || !result.passport) {
       const code = isGrant ? grantCodeFor(result.reason) : codeFor(result.reason);
       // The key was pinned from trustedRoot, so nothing can supply the
@@ -334,6 +348,20 @@ export async function verifyDelegatedChain(
     }
     passports.push(result.passport);
     listEnds.push(ends);
+    if (isGrant) {
+      const to = String((result.passport.intent as Record<string, unknown> | undefined)?.delegatee);
+      const noted = noteNamedKeys(namedKeys, cred as Record<string, unknown>, {
+        requirePostQuantum,
+        given: { [result.passport.issuer]: givenKeys(result.passport.issuer), [to]: givenKeys(to) },
+        // An agent the caller gives a root key for, further down than the
+        // root's own grant, needs its post-quantum key given too.
+        byName: index > 0 && requirePostQuantum && rootKey(rootKeys, to) !== undefined,
+      });
+      if (typeof noted === 'string') {
+        return refused(`credential ${index}: ${noted}`, { code: grantCodeFor(noted) });
+      }
+      namedKeys = noted;
+    }
   }
 
   // Each child is compared against its parent's effective capability
@@ -393,6 +421,14 @@ export async function verifyDelegatedChain(
     (await rememberOnce(store, leaf.rawCredential as unknown as Record<string, unknown>, leaf.issuer, skew)) ??
     ended();
   if (marked !== null) return refused(marked, { leaf });
+
+  const byGrant = rootKey(namedKeys, leaf.issuer);
+  const twoProofs = Array.isArray((leaf.rawCredential as unknown as Record<string, unknown>).proof);
+  if (byGrant !== undefined && twoProofs && givenKeys(leaf.issuer).mldsa === undefined) {
+    // As a guard's passport says it: who named the key, when the caller has it
+    // from a grant alone.
+    leaf.keyNamedBy = byGrant.by;
+  }
 
   return { ok: true, leaf, rootDid: passports[0].issuer };
 }

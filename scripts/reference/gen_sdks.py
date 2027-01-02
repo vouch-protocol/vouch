@@ -37,7 +37,8 @@ def _clean_doc(lines: List[str]) -> str:
     text = re.sub(r"<(param|returns|exception)[^>]*>.*?</\1>", "", text, flags=re.S)
     text = re.sub(r"\{@(?:link|code) ([^}]+)\}", r"`\1`", text)
     text = re.sub(r"``([^`]+)``", r"`\1`", text)
-    text = re.sub(r"^\s*@\w+.*$", "", text, flags=re.M)
+    # Javadoc block tags (@param, @return) come last, and may run over lines.
+    text = re.sub(r"^\s*@\w+.*\Z", "", text, flags=re.M | re.S)
     paragraphs = [" ".join(p.split()) for p in re.split(r"\n\s*\n", text)]
     return "\n\n".join(p for p in paragraphs if p)
 

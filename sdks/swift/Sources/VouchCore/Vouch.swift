@@ -174,6 +174,8 @@ public enum Vouch {
         if trustedRoot?.keys != nil || !mldsaKeys.isEmpty {
             // One request carries every key: the roots and their keys, the
             // grant issuers' ML-DSA keys and the post-quantum setting.
+            // Caller text goes in as one parsed JSON value.
+            _ = try AgentIdentity.objectPart(credentialJson, "credential_json")
             guard let credential = try JSONSerialization.jsonObject(
                 with: Data(credentialJson.utf8), options: [.fragmentsAllowed]) as? [String: Any]
             else { throw VouchError.Core(message: "credential must be a JSON object") }
@@ -492,6 +494,27 @@ public enum Vouch {
     public static func authorityStateRules(_ requestJson: String) throws -> String {
         try VouchCore.authorityStateRules(requestJson: requestJson)
     }
+    /// Check a heartbeat equivocation proof with both of the agent's keys (new
+    /// in 5.1.0): `publicKey` is its did:key DID or its raw key in base64, and
+    /// `mldsaPublicKey` its ML-DSA key as a "u" Multikey. `requirePostQuantum`
+    /// false checks the Ed25519 signatures alone, for heartbeats made with 5.0.0
+    /// or older. Gives JSON `{valid, reason}`.
+    public static func verifyEquivocationProof(
+        _ proofJson: String, publicKey: String, mldsaPublicKey: String? = nil, requirePostQuantum: Bool = true
+    ) throws -> String {
+        let proof = try JsonReader.read(proofJson)
+        var members = [
+            Json.Member("fn", .string("verifyEquivocationProof")), Json.Member("publicKey", .string(publicKey)),
+            Json.Member("proof", proof), Json.Member("requirePostQuantum", .bool(requirePostQuantum)),
+        ]
+        if let key = mldsaPublicKey { members.append(Json.Member("mldsaPublicKey", .string(key))) }
+        let answer = try JsonReader.read(try VouchCore.lineageRules(requestJson: Json.object(members).text))
+        guard let said = answer["ok"] else {
+            throw VouchError.Core(message: answer["error"]?.string ?? "the proof was not checked")
+        }
+        return said.text
+    }
+
     /// Authority Freshness: {"tier", "livePassEpoch", "lastSeenEpoch", "currentStatus", "liveCosignOk"}.
     public static func evaluateAuthorityFreshness(_ requestJson: String) throws -> String {
         try VouchCore.evaluateAuthorityFreshnessJson(requestJson: requestJson)

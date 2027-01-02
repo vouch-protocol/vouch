@@ -511,6 +511,20 @@ func (s *Signer) issueRequest(opts SignOptions) (map[string]any, error) {
 	}
 	if request["parentCredential"] != nil {
 		opts.GrantKeys.addTo(request)
+		if s.mldsaPublic != nil {
+			// A grant that names another key for this signer is no use to it:
+			// said here, before any server has to refuse the call.
+			own, err := s.PublicKeyMLDSAMultikey()
+			if err != nil {
+				return nil, err
+			}
+			known, _ := request["mldsaKeys"].(map[string]any)
+			if known == nil {
+				known = map[string]any{}
+				request["mldsaKeys"] = known
+			}
+			known[s.did] = own
+		}
 	}
 	if opts.CredentialID != "" {
 		request["credentialId"] = opts.CredentialID

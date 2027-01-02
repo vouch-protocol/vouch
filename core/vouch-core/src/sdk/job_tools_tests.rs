@@ -14,9 +14,9 @@ use super::calls::{
     sign_tools, CallError, CallOptions, McpSession, SignToolsOptions, SignedTool, Tool,
 };
 use super::{
-    protocol_time, AgentIdentity, CheckCallOptions, Decision, DelegateOptions, Guard, GuardOptions,
-    HelperOptions, JobStore, MemoryJobStore, MemoryReplayStore, Policy, ReplicaOptions,
-    SignCallOptions, SignOptions, SpiffeBindings, ToolOptions,
+    protocol_time, AgentCardOptions, AgentIdentity, CheckCallOptions, Decision, DelegateOptions,
+    Guard, GuardOptions, HelperOptions, JobStore, MemoryJobStore, MemoryReplayStore, Policy,
+    ReplicaOptions, SignCallOptions, SignOptions, SpiffeBindings, ToolOptions,
 };
 use crate::multikey::{encode_ed25519_public, encode_mldsa_public};
 
@@ -43,7 +43,9 @@ fn job_with(more: Value) -> Job {
     let store: Arc<dyn JobStore> = Arc::new(MemoryJobStore::new().unwrap());
     let ed25519 = encode_ed25519_public(&owner.public_key()).unwrap();
     let mldsa = encode_mldsa_public(&owner.mldsa_public_key().unwrap()).unwrap();
-    let card = issue_card(&owner, lead.did(), &store, more);
+    // The card names the lead's keys, so a guard that pins the owner alone
+    // checks both of the lead's signatures.
+    let card = issue_card(&owner, &lead.agent_line().unwrap(), &store, more);
     let policy = json!({
         "version": 1, "target": TARGET,
         "trust": {"roots": [owner.did()], "keys": {owner.did(): {"ed25519": ed25519, "mldsa": mldsa}}},
@@ -229,15 +231,17 @@ fn a_changed_argument_is_refused() {
 }
 
 #[test]
-fn both_signatures_when_asked_for_and_with_no_card() {
+fn both_signatures_unless_told_one_and_with_no_card() {
     let job = job();
     let helper = job.helper(&["look_up"]);
     let one = json!({"customer": "C1"});
-    let both = SignToolsOptions {
-        post_quantum_under_card: true,
+    let both = signed(&helper, by_default(), "look_up", &one).unwrap();
+    assert_eq!(proofs(&both), 2);
+    let alone = SignToolsOptions {
+        post_quantum: false,
         ..by_default()
     };
-    assert_eq!(proofs(&signed(&helper, both, "look_up", &one).unwrap()), 2);
+    assert_eq!(proofs(&signed(&helper, alone, "look_up", &one).unwrap()), 1);
     let ordinary = signed(&job.owner, by_default(), "look_up", &json!({"id": "r/1"})).unwrap();
     assert_eq!(proofs(&ordinary), 2);
     assert_eq!(intent(&ordinary)["target"], "agent:tool-call");
@@ -370,30 +374,37 @@ fn a_helpers_mcp_call_is_signed_under_its_card() {
     // The target comes from the card, so nobody has to say it.
     let (codes, sent) = called(&job, &helper, &plain, "look_up", &["C1", "C2", "C3"]);
     assert_eq!(codes, ["allowed", "allowed", "job_full"]);
-    assert_eq!(proofs(&sent.unwrap()[0]), 1);
-    let both = CallOptions {
-        post_quantum_under_card: true,
+    assert_eq!(proofs(&sent.unwrap()[0]), 2);
+    let alone = CallOptions {
+        post_quantum: false,
         ..Default::default()
     };
-    let (_, sent) = called(&job, &helper, &both, "look_up", &["C1"]);
-    assert_eq!(proofs(&sent.unwrap()[0]), 2);
+    let (_, sent) = called(&job, &helper, &alone, "look_up", &["C1"]);
+    assert_eq!(proofs(&sent.unwrap()[0]), 1);
     let (codes, sent) = called(&job, &helper, &plain, "send_email", &["C1"]);
     assert!(codes.is_empty());
     assert!(sent.unwrap_err().contains("was not sent"));
 }
 
 /// The HTTP server of a vitals service: it answers heartbeats and job pass
-/// requests until the test ends. Its address, and the passes it gave.
-fn vitals_server(vitals: AgentIdentity) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+/// requests until the test ends, from `agent`, whose ML-DSA key it is given.
+/// Its address, and the passes it gave.
+fn vitals_server(
+    vitals: AgentIdentity,
+    agent: &AgentIdentity,
+) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
     use std::io::{BufRead, BufReader, Read, Write};
     use std::sync::atomic::{AtomicUsize, Ordering};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let given = Arc::new(AtomicUsize::new(0));
     let count = given.clone();
+    let agent_did = agent.did().to_string();
+    let agent_key = encode_mldsa_public(&agent.mldsa_public_key().unwrap()).unwrap();
     std::thread::spawn(move || {
         let did = vitals.did().to_string();
         let service = crate::sdk::Vitals::new(vitals).unwrap();
+        service.trust_agent(&agent_did, &agent_key).unwrap();
         let rule = |request: Value| crate::job::rules_json(&request).unwrap();
         for stream in listener.incoming() {
             let mut reader = BufReader::new(stream.unwrap());
@@ -416,13 +427,15 @@ fn vitals_server(vitals: AgentIdentity) -> (String, Arc<std::sync::atomic::Atomi
                 assert_eq!(path, "/job-pass");
                 let now = protocol_time(std::time::SystemTime::now());
                 let read = rule(
-                    json!({"fn": "job.passRequestVerify", "request": body["request"], "now": now}),
+                    json!({"fn": "job.passRequestVerify", "request": body["request"], "now": now,
+                        "agentMldsaKey": agent_key}),
                 );
                 assert_eq!(read["ok"], true, "{read}");
                 count.fetch_add(1, Ordering::SeqCst);
                 rule(json!({
                     "fn": "job.passBuild", "vitals": did, "subject": read["agent"],
                     "sessionId": read["sessionId"], "sessionKey": read["sessionKey"],
+                    "sessionMldsaKey": read["sessionMldsaKey"],
                     "card": read["card"], "now": now, "validSeconds": 60, "scope": ["read"],
                     "decayLambda": 0.01, "initialTrust": 1.0, "maxTtl": 300,
                 }))
@@ -446,8 +459,8 @@ fn vitals_server(vitals: AgentIdentity) -> (String, Arc<std::sync::atomic::Atomi
 fn a_call_under_a_vitals_card_carries_its_job_pass_and_session_proof() {
     let vitals = AgentIdentity::create().unwrap();
     let job = job_with(json!({"vitals": vitals.did()}));
-    let (url, given) = vitals_server(vitals);
     let helper = job.helper(&["look_up"]);
+    let (url, given) = vitals_server(vitals, &helper);
     let metas = std::cell::RefCell::new(Vec::<Value>::new());
     let call = || {
         let mut session = McpSession::new(
@@ -490,6 +503,7 @@ fn a_call_under_a_vitals_card_carries_its_job_pass_and_session_proof() {
             "fn": "job.sessionProofVerify", "call": meta["com.vouch-protocol/credential"],
             "sessionProof": meta["com.vouch-protocol/session-proof"],
             "sessionKey": pass["credentialSubject"]["sessionKey"],
+            "sessionMldsaKey": pass["credentialSubject"]["sessionMldsaKey"],
             "now": protocol_time(std::time::SystemTime::now()),
         }));
         assert_eq!(problem.unwrap()["problem"], Value::Null, "{meta}");
@@ -749,18 +763,24 @@ fn a_replica_signs_under_a_card_or_the_grant_given() {
     signed(&replica, under, "delete", &id).unwrap_err();
 
     let job = job();
-    let options = ReplicaOptions {
-        post_quantum: false,
-        ..Default::default()
-    };
     let on_card = format!("job:{}", job.card_id());
-    let (replica, _) = job
-        .helper(&["look_up"])
-        .issue_replica("look_up", TARGET, &on_card, options)
-        .unwrap();
     let one = json!({"customer": "C1"});
+    let copy = |post_quantum: bool| {
+        let options = ReplicaOptions {
+            post_quantum,
+            ..Default::default()
+        };
+        let helper = job.helper(&["look_up"]);
+        let made = helper.issue_replica("look_up", TARGET, &on_card, options);
+        made.unwrap().0
+    };
+    let replica = copy(true);
     let call = signed(&replica, by_default(), "look_up", &one).unwrap();
     assert!(job.check("look_up", &one, &call).allowed);
+    // The helper's own grant names its second key, so a grant it signs with
+    // one signature is refused.
+    let call = signed(&copy(false), by_default(), "look_up", &one).unwrap();
+    assert!(!job.check("look_up", &one, &call).allowed);
     signed(&replica, by_default(), "deploy", &id).unwrap_err();
 }
 
@@ -801,9 +821,10 @@ fn a_part_of_a_card_is_handed_on_as_a_chain() {
     let one = json!({"customer": "C1"});
     for who in [&helper, &job.lead] {
         let worker = AgentIdentity::create().unwrap();
+        let line = worker.agent_line().unwrap();
         let give = |options| {
             let text = who
-                .delegate_with(worker.did(), "look_up", TARGET, &on_card, options)
+                .delegate_with(&line, "look_up", TARGET, &on_card, options)
                 .unwrap();
             let chain: Value = serde_json::from_str(&text).unwrap();
             assert_eq!(chain[0], serde_json::from_str::<Value>(&job.card).unwrap());
@@ -1095,6 +1116,8 @@ fn a_new_call_made_inside_a_tool_is_signed_and_counted() {
 #[derive(Clone, Copy, PartialEq)]
 enum Known {
     No,
+    /// The card names it, beside the lead's DID.
+    Named,
     Pinned,
     Published,
 }
@@ -1160,7 +1183,11 @@ fn at_workload(known: Known, both_on_binding: bool, both_on_call: bool, peer: &s
     let policy = Policy::from_json(&family.policy.to_string()).unwrap();
     let guard = Guard::with_options(policy, options).unwrap();
 
-    let card = issue_card(&family.owner, &did, &family.store, json!({}));
+    let to = match known {
+        Known::Named => lead.agent_line().unwrap(),
+        _ => did.clone(),
+    };
+    let card = issue_card(&family.owner, &to, &family.store, json!({}));
     let under = SignToolsOptions {
         parent_credential: Some(&card),
         ..Default::default()
@@ -1179,20 +1206,22 @@ fn at_workload(known: Known, both_on_binding: bool, both_on_call: bool, peer: &s
     guard.check_call(&request.to_string(), from)
 }
 
-/// The binding is held to the rule the call was checked under: both proofs
-/// once the lead's ML-DSA key is pinned, or published in its DID document.
+/// The binding is held to the rule the call was checked under: both proofs,
+/// with the lead's ML-DSA key named by the card, pinned, or published in its
+/// DID document. A lead whose ML-DSA key nothing names is refused.
 #[test]
 fn a_call_under_a_pinned_card_is_checked_against_its_workload() {
-    use Known::{No, Pinned, Published};
+    use Known::{Named, No, Pinned, Published};
     let (lead, other) = ("spiffe://example.org/lead", "spiffe://example.org/other");
     let binding = "the SPIFFE binding did not verify";
     let elsewhere = "the mTLS peer SPIFFE ID does not match the binding";
     let call = "signature, issuer binding, or validity window failed";
     for (known, both_on_binding, both_on_call, peer, detail) in [
-        (No, true, true, lead, None),
-        (No, false, true, lead, None),
-        (No, true, false, lead, None),
-        (No, true, true, other, Some(elsewhere)),
+        (No, true, true, lead, Some(call)),
+        (Named, true, true, lead, None),
+        (Named, false, true, lead, Some(binding)),
+        (Named, true, false, lead, Some(call)),
+        (Named, true, true, other, Some(elsewhere)),
         (Pinned, true, true, lead, None),
         (Pinned, false, true, lead, Some(binding)),
         (Pinned, true, false, lead, Some(call)),
@@ -1204,4 +1233,41 @@ fn a_call_under_a_pinned_card_is_checked_against_its_workload() {
         assert_eq!(decision.allowed, detail.is_none(), "{decision:?}");
         assert_eq!(decision.detail.as_deref(), detail, "{decision:?}");
     }
+}
+
+/// A card signed under a grant to the agent's own line: the guard knows the
+/// owner alone. A grant that names another key signs no card.
+#[test]
+fn an_agent_card_under_a_grant_that_names_its_key() {
+    let owner = AgentIdentity::create().unwrap();
+    let agent = AgentIdentity::create().unwrap();
+    let ed25519 = encode_ed25519_public(&owner.public_key()).unwrap();
+    let mldsa = encode_mldsa_public(&owner.mldsa_public_key().unwrap()).unwrap();
+    let policy = json!({
+        "version": 1, "target": TARGET,
+        "trust": {"roots": [owner.did()], "keys": {owner.did(): {"ed25519": ed25519, "mldsa": mldsa}}},
+        "checks": {"revocation": false},
+        "rules": [{"did": "*", "allow": [{"action": "operate", "target": "*", "resource": "a2a:agent-card"}]}],
+    });
+    let guard = Guard::new(Policy::from_json(&policy.to_string()).unwrap()).unwrap();
+    let url = "https://agents.acme.example/a2a";
+    let card = json!({ "name": "Billing", "url": url }).to_string();
+    let signed = |to: &str| {
+        let grant = owner
+            .delegate(to, "operate", url, "a2a:agent-card")
+            .unwrap();
+        let options = AgentCardOptions {
+            parent_credential: Some(&grant),
+            ..Default::default()
+        };
+        agent.sign_agent_card_with(&card, options)
+    };
+    let allowed = |signed: &str| guard.check_agent_card(signed, false).allowed;
+    assert!(allowed(&signed(&agent.agent_line().unwrap()).unwrap()));
+    assert!(!allowed(&signed(agent.did()).unwrap()));
+    assert!(!allowed(&agent.sign_agent_card(&card).unwrap()));
+    let other = owner.agent_line().unwrap();
+    let keys = other.split_once('=').unwrap().1;
+    let why = signed(&format!("{}={keys}", agent.did())).unwrap_err();
+    assert!(why.to_string().contains("key"), "{why}");
 }

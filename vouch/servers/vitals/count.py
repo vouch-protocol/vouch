@@ -35,7 +35,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from vouch.job._owner_proofs import owner_pin, pin_the_mldsa_key, proofs_hold
-from vouch.job._rules import now_text, rule
+from vouch.job._rules import now_text, rule, signer_members
 from vouch.timefmt import parse_protocol_time
 from vouch.job.store import JobStore
 
@@ -44,6 +44,9 @@ logger = logging.getLogger("vouch.vitals")
 #: The largest count request read, in bytes: a signed call with its chain of
 #: grants, its arguments, a live pass and a session proof.
 MAX_COUNT_BYTES = 256 * 1024
+#: The largest report of refused tries read, in bytes: up to eight signed calls,
+#: each with its grants, its job pass and its session proof.
+MAX_REPORT_BYTES = 1024 * 1024
 #: The most targets (guard names) one counter keeps a checker for at once.
 MAX_TARGETS = 256
 #: The action of an owner's signed read of a card's requests.
@@ -96,6 +99,9 @@ def job_pass_refusal(
     credential: Mapping[str, Any],
     vitals_did: str,
     now: str,
+    *,
+    mldsa_key: Optional[str] = None,
+    require_post_quantum: bool = True,
 ) -> Optional[Tuple[str, str]]:
     """The refusal for a count whose job pass or session proof does not
     check out, as ``(code, detail)``, or None.
@@ -104,7 +110,11 @@ def job_pass_refusal(
     ``job`` member), as at every guard: the pass must be this vitals
     service's own, for the call's card and the caller, at most 30 seconds
     old, and name the session key that made ``session_proof`` over this very
-    call. A call under a card counted at a store (``countedAt.store``) needs
+    call. Both signatures of the pass and of the proof are checked: the pass
+    under ``mldsa_key``, this vitals service's own ML-DSA key, and the proof
+    under the session key's partner that the pass names. With
+    ``require_post_quantum=False`` the first of each is enough. A call under a
+    card counted at a store (``countedAt.store``) needs
     no job pass, as at every guard.
     """
     from vouch._corecall import call as core
@@ -123,6 +133,10 @@ def job_pass_refusal(
         return "job_pass_wrong_vitals", "the call's card is counted at another vitals service"
     issuer = credential.get("issuer")
     issuer = issuer.get("id") if isinstance(issuer, Mapping) else issuer
+    pin: Dict[str, Any] = {}
+    if mldsa_key is not None:
+        keys = {"ed25519": vitals_did[len("did:key:") :], "mldsa": mldsa_key}
+        pin = {"vitals": {vitals_did: keys}, "trustThreshold": 0.0, "quorum": 1}
     try:
         answer = core(
             "guard_session_refusal",
@@ -135,6 +149,8 @@ def job_pass_refusal(
                 ),
                 "call": dict(credential),
                 "job": job,
+                "requirePostQuantum": require_post_quantum,
+                **pin,
             },
         )
     except ValueError as e:
@@ -161,6 +177,8 @@ class _Taken(JobStore):
     ) -> None:
         self._store = store
         self.store_id = store.store_id
+        self.vitals: Optional[str] = None
+        self.mldsa_key: Optional[str] = None
         self._said = threading.local()
         # The agents paused here (``JobPauses``): their calls get "paused".
         self.pauses = pauses
@@ -402,17 +420,26 @@ class VitalsCounter:
         holds them: ``{did: {"ed25519": "z...", "mldsa": "u..."}}``. An
         owner pinned with an ML-DSA key must sign its cards, yeses, stops
         and reads with that key too. Calls are counted only under the cards
-        of an owner pinned this way: see below. An owner with no pin has its
-        reads, yeses and stops checked under the ML-DSA key its card names.
+        of an owner pinned this way: see below. The word of an owner
+        with no pin is checked under the keys its DID document lists, and a
+        did:key owner with no pin is refused: an ML-DSA key its own card
+        names never counts.
 
-    A helper's calls are counted with their Ed25519 proof alone, since helpers made at run time have no ML-DSA key anyone could
-    pin. The counter's guard keeps the post-quantum default and lets such a
-    call through only under a card whose owner is pinned with both keys,
-    and only when the card names that same ML-DSA key. A call under the
-    card of an owner with no ML-DSA pin is refused: pin it with
-    ``vouch vitals --mldsa-key DID=KEY``. When an agent signs with both
-    keys and its ML-DSA key is not known, its Ed25519 proof is checked, and
-    the log names it.
+    The agents' own calls and grants carry both proofs, Ed25519 and ML-DSA.
+    Only the owner's key is pinned: the card names the ML-DSA key of the
+    agent it is for, and each grant below it the key of its helper. An agent
+    whose key is named that way needs both proofs. A call under the card of
+    an owner with no ML-DSA pin is refused: pin it with
+    ``vouch vitals --mldsa-key DID=KEY``. When an agent signs with both keys
+    and its ML-DSA key is not known, its Ed25519 proof is checked, and the log
+    names it.
+
+    ``post_quantum`` signs each answer with both of ``signer``'s keys; False
+    signs with the Ed25519 key alone, for guards on an older version.
+    ``require_post_quantum`` asks for both signatures on each reported try,
+    under the reporter's key in ``agent_keys`` (``{DID: {"mldsa": "u..."}}``, as
+    ``vouch vitals --mldsa-key`` gives them), and, while ``post_quantum`` is
+    on, on the job passes and session proofs of the calls.
 
     The logs in ``families_file`` and ``pauses_file`` are signed with both of
     ``signer``'s keys. ``post_quantum_logs=False`` uses the Ed25519 key alone.
@@ -436,7 +463,11 @@ class VitalsCounter:
         owner_keys: Optional[Mapping[str, Mapping[str, str]]] = None,
         post_quantum_logs: bool = True,
         require_post_quantum_logs: bool = True,
+        post_quantum: bool = True,
+        require_post_quantum: bool = True,
+        agent_keys: Optional[Mapping[str, Mapping[str, str]]] = None,
     ) -> None:
+        from vouch.crypto.record_proofs import check_rule, check_signer, pin_keys
         from vouch.replay import MemoryReplayStore
         from vouch.servers.vitals.pauses import JobPauses
 
@@ -445,6 +476,10 @@ class VitalsCounter:
         key = getattr(signer, "_raw_priv", None)
         if key is None:
             raise ValueError("a vitals counter needs the vitals service's Ed25519 signer")
+        check_signer(signer, post_quantum)
+        self.post_quantum = post_quantum
+        self.require_post_quantum = check_rule(require_post_quantum)
+        self.mldsa_key: Optional[str] = signer.public_key_mldsa_multikey() if post_quantum else None
         self.vitals = signer.get_did()
         self._seed = key.private_bytes_raw().hex()
         self._owners: List[str] = sorted({o for o in owners if isinstance(o, str) and o})
@@ -457,6 +492,12 @@ class VitalsCounter:
             "require_post_quantum": require_post_quantum_logs,
         }
         self._signer = signer
+        #: The ML-DSA keys of the guards and agents that report tries, by DID.
+        self.reporter_keys: Dict[str, str] = {}
+        for did, pin in {**self._owner_keys, **dict(agent_keys or {})}.items():
+            mldsa = pin_keys(dict(pin), f"agent_keys for {did}")[1]
+            if mldsa is not None:
+                self.reporter_keys[did] = mldsa
         self.pauses = JobPauses(
             store.store_id,
             pauses_file,
@@ -465,6 +506,8 @@ class VitalsCounter:
             **self.log_rule,
         )
         self._store = _Taken(store, families_file, signer, self.pauses, **self.log_rule)
+        # This service's own keys check the job passes it gave.
+        self._store.vitals, self._store.mldsa_key = self.vitals, self.mldsa_key
         if pause_after is not None and (isinstance(pause_after, bool) or pause_after < 1):
             raise ValueError("pause_after must be a whole number from 1, or None")
         self._pause_after = pause_after
@@ -516,11 +559,9 @@ class VitalsCounter:
         every action, under a card from a trusted owner.
 
         The post-quantum default stays on. The card carries both proofs,
-        checked under the owner's pinned keys. The agent's own call and
-        grants are taken with Ed25519 alone only because the guard lets
-        such a call through under a card whose owner is pinned with both
-        keys, when the card names that same ML-DSA key. A card from an
-        owner with no ML-DSA pin counts nothing."""
+        checked under the owner's pinned keys, and so do the agent's grants
+        and its call, checked under the keys the card and those grants name.
+        A card from an owner with no ML-DSA pin counts nothing."""
         from vouch.policy import Rules
 
         credential: Dict[str, Any] = {}
@@ -857,6 +898,26 @@ class VitalsCounter:
         except Exception as e:  # noqa: BLE001 - the view never decides a call
             logger.warning("vouch vitals: the family view missed a change (%s)", type(e).__name__)
 
+    def call_pass_refusal(
+        self, live_pass: Any, session_proof: Any, credential: Mapping[str, Any], now: str
+    ) -> Optional[Tuple[str, str]]:
+        """:func:`job_pass_refusal` with this service's own keys and rule."""
+        return job_pass_refusal(
+            live_pass,
+            session_proof,
+            credential,
+            self.vitals,
+            now,
+            mldsa_key=self.mldsa_key,
+            require_post_quantum=self.post_quantum and self.require_post_quantum,
+        )
+
+    def answer_keys(self) -> Dict[str, Any]:
+        """The members of ``job.countAnswer`` that say how an answer is signed."""
+        if not self.post_quantum:
+            return {"seed": self._seed, "postQuantum": False}
+        return {"seed": self._seed, **signer_members(self._signer)}
+
     def _signed(
         self,
         kind: str,
@@ -872,7 +933,7 @@ class VitalsCounter:
             signed = rule(
                 "job.countAnswer",
                 vitals=self.vitals,
-                seed=self._seed,
+                **self.answer_keys(),
                 kind=kind,
                 request=dict(body),
                 store=self.store_id,
@@ -929,8 +990,8 @@ class VitalsCounter:
             return 422, {"ok": False, "reasons": ["job_outside"], "decision": refused}
         moment = self._clock()
         now = now_text(moment)
-        problem = job_pass_refusal(
-            body.get("livePass"), body.get("sessionProof"), credential, self.vitals, now
+        problem = self.call_pass_refusal(
+            body.get("livePass"), body.get("sessionProof"), credential, now
         )
         frozen = self.job_frozen
         if problem is None and frozen is not None and body.get("livePass") is not None:

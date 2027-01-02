@@ -8,7 +8,11 @@ use std::fs;
 
 use vouch_core::authority_state::did_key_ed25519;
 use vouch_core::keys::Ed25519KeyPair;
-use vouch_core::lineage::{proof_applies_to, verify_equivocation_proof, MAX_PROOFS_CHECKED};
+use vouch_core::lineage::{
+    proof_applies_to, verify_equivocation_proof, verify_equivocation_proof_with,
+    EquivocationVerdict, MAX_PROOFS_CHECKED,
+};
+use vouch_core::record_proof::SecondProof;
 
 fn vector() -> Value {
     let path = concat!(
@@ -25,6 +29,16 @@ fn agent_key(v: &Value) -> Vec<u8> {
         .unwrap()
 }
 
+/// The heartbeats of the vector carry the Ed25519 signature alone.
+fn one_signature(proof: &Value, key: &[u8]) -> EquivocationVerdict {
+    assert_eq!(
+        verify_equivocation_proof(proof, key).valid,
+        false,
+        "both signatures are asked for by default"
+    );
+    verify_equivocation_proof_with(proof, key, SecondProof::Skipped.with_key(None))
+}
+
 #[test]
 fn every_case_matches_the_reference() {
     let v = vector();
@@ -38,7 +52,7 @@ fn every_case_matches_the_reference() {
     assert_eq!(cases.len(), 9);
     for case in cases {
         let name = case["name"].as_str().unwrap();
-        let got = verify_equivocation_proof(&case["proof"], &key);
+        let got = one_signature(&case["proof"], &key);
         assert_eq!(
             got.valid,
             case["expected_valid"].as_bool().unwrap(),
@@ -81,7 +95,7 @@ fn proven(v: &Value) -> Value {
 fn adversarial_proofs_are_refused() {
     let v = vector();
     let key = agent_key(&v);
-    let reason = |p: &Value, k: &[u8]| verify_equivocation_proof(p, k).reason;
+    let reason = |p: &Value, k: &[u8]| one_signature(p, k).reason;
     let p = proven(&v);
     assert_eq!(reason(&p, &key), "equivocation_proven");
     // Another key.

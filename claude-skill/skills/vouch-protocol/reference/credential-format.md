@@ -76,7 +76,7 @@ A guard (the check on the receiving side) accepts a credential whose lifetime is
 
 A guard ties the credential to the exact call it protects. The action, the target and the resource are always compared exactly. Each credential it accepts is remembered and works once.
 
-Over HTTP, the credential travels in the `Vouch-Credential` header, and a live pass in `Vouch-Live-Pass`.
+Over HTTP, the credential travels in the `Vouch-Credential` header, and a live pass in `Vouch-Live-Pass`. A request with a JSON body can carry both in the body instead, in the member `vouchProtocol` (new in 5.1.0).
 
 ## The `intent` field
 

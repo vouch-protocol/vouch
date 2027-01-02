@@ -42,6 +42,7 @@ use base64::Engine;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
+use crate::did_web::is_inet_aton_address;
 use crate::error::{CoreError, Result};
 use crate::grant_chain::py_repr_str;
 use crate::rule_request::object;
@@ -468,6 +469,16 @@ fn normalize_host(raw: Option<&Value>, i: usize) -> Checked<String> {
             ),
         ));
     }
+    if is_inet_aton_address(&host) {
+        return Err(entry_error(
+            i,
+            &format!(
+                ": {} is an IP address written another way; \
+                 write it as a plain address such as 127.0.0.1",
+                py_repr_str(raw)
+            ),
+        ));
+    }
     Ok(host)
 }
 
@@ -845,6 +856,30 @@ mod tests {
             host(&long).unwrap_err(),
             "kernelScope entry 1: the host name is too long"
         );
+    }
+
+    #[test]
+    fn ip_addresses_written_another_way_are_refused() {
+        for raw in [
+            "0x7f000001",
+            "0X7F000001",
+            "127.0x1",
+            "0177.0x1",
+            "0x7f.0x1",
+        ] {
+            assert_eq!(
+                host(raw).unwrap_err(),
+                format!(
+                    "kernelScope entry 1: {} is an IP address written another way; \
+                     write it as a plain address such as 127.0.0.1",
+                    py_repr_str(raw)
+                ),
+                "{raw}"
+            );
+        }
+        // Hex-looking names that are not addresses stay names.
+        assert_eq!(host("0xdead.example").unwrap(), "0xdead.example");
+        assert_eq!(host("0x").unwrap(), "0x");
     }
 
     #[test]

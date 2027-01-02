@@ -1,0 +1,301 @@
+{
+ "description": "Request bodies that carry their credential in the member vouchProtocol. Written by test-vectors/http-body/generate.py.",
+ "url": "https://api.example/charge",
+ "cases": [
+  {
+   "name": "a credential",
+   "body": "{\"vouchProtocol\": {\"credential\": {\"id\": \"c\"}}, \"amount\": 5}",
+   "expect": {
+    "proofs": {
+     "credential": {
+      "id": "c"
+     }
+    },
+    "rest": "{\"amount\":5}",
+    "resource": "POST https://api.example/charge#sha256:7e84cbf0f7a7c92c037058665d66152f8eb8580ab2534e52c877bccceb9cc7bf"
+   }
+  },
+  {
+   "name": "all three",
+   "body": "{\"vouchProtocol\": {\"credential\": {}, \"livePass\": {}, \"sessionProof\": {}}, \"amount\": 5}",
+   "expect": {
+    "proofs": {
+     "credential": {},
+     "livePass": {},
+     "sessionProof": {}
+    },
+    "rest": "{\"amount\":5}",
+    "resource": "POST https://api.example/charge#sha256:7e84cbf0f7a7c92c037058665d66152f8eb8580ab2534e52c877bccceb9cc7bf"
+   }
+  },
+  {
+   "name": "a session proof with two signatures",
+   "body": "{\"vouchProtocol\": {\"credential\": {}, \"livePass\": {}, \"sessionProof\": [{\"a\": 1}, {\"b\": 2}]}, \"amount\": 5}",
+   "expect": {
+    "proofs": {
+     "credential": {},
+     "livePass": {},
+     "sessionProof": [
+      {
+       "a": 1
+      },
+      {
+       "b": 2
+      }
+     ]
+    },
+    "rest": "{\"amount\":5}",
+    "resource": "POST https://api.example/charge#sha256:7e84cbf0f7a7c92c037058665d66152f8eb8580ab2534e52c877bccceb9cc7bf"
+   }
+  },
+  {
+   "name": "nothing beside it",
+   "body": "{\"vouchProtocol\": {\"credential\": {}}}",
+   "expect": {
+    "proofs": {
+     "credential": {}
+    },
+    "rest": "{}",
+    "resource": "POST https://api.example/charge#sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+   }
+  },
+  {
+   "name": "an empty member",
+   "body": "{\"amount\": 5, \"vouchProtocol\": {}}",
+   "expect": {
+    "proofs": {},
+    "rest": "{\"amount\":5}",
+    "resource": "POST https://api.example/charge#sha256:7e84cbf0f7a7c92c037058665d66152f8eb8580ab2534e52c877bccceb9cc7bf"
+   }
+  },
+  {
+   "name": "spaces, order and escapes do not count",
+   "body": "{ \"b\" : \"\\u00e9\", \"a\":\t[1, 2.50] ,\n \"vouchProtocol\": {} }",
+   "expect": {
+    "proofs": {},
+    "rest": "{\"a\":[1,2.5],\"b\":\"\u00e9\"}",
+    "resource": "POST https://api.example/charge#sha256:2071e5952e3110d79f01f374bf90abe7fc01cf116fd0a40af0ab60d3f9a99f8d"
+   }
+  },
+  {
+   "name": "the name written with an escape",
+   "body": "{\"vouch\\u0050rotocol\": {}, \"amount\": 5}",
+   "expect": {
+    "proofs": {},
+    "rest": "{\"amount\":5}",
+    "resource": "POST https://api.example/charge#sha256:7e84cbf0f7a7c92c037058665d66152f8eb8580ab2534e52c877bccceb9cc7bf"
+   }
+  },
+  {
+   "name": "a whole number past 2^53",
+   "body": "{\"vouchProtocol\": {}, \"n\": 9007199254740993, \"m\": -9223372036854775808}",
+   "expect": {
+    "proofs": {},
+    "rest": "{\"m\":-9223372036854775808,\"n\":9007199254740993}",
+    "resource": "POST https://api.example/charge#sha256:77aa9c5c4a88a0152eb9ca9161d1f2e7c70a45fdaf907d251e2c9db04ff2e173"
+   }
+  },
+  {
+   "name": "numbers with exponents",
+   "body": "{\"vouchProtocol\": {}, \"n\": 1e21, \"m\": 5E-7, \"z\": -0}",
+   "expect": {
+    "proofs": {},
+    "rest": "{\"m\":5e-7,\"n\":1e+21,\"z\":0}",
+    "resource": "POST https://api.example/charge#sha256:21c2cc6144805c8962f1bd738f565a6eeea53d42caae47758188b28adb39fd7f"
+   }
+  },
+  {
+   "name": "the name further down is signed",
+   "body": "{\"vouchProtocol\": {}, \"x\": {\"vouchProtocol\": 1}}",
+   "expect": {
+    "proofs": {},
+    "rest": "{\"x\":{\"vouchProtocol\":1}}",
+    "resource": "POST https://api.example/charge#sha256:f1bb1303b120945ada57d8ac46ba95ea46ab7047a8c5079a301ab49126d5fdc2"
+   }
+  },
+  {
+   "name": "names in order of UTF-16",
+   "body": "{\"vouchProtocol\": {}, \"\\ud83d\\ude00\": 1, \"\\ufb33\": 2}",
+   "expect": {
+    "proofs": {},
+    "rest": "{\"\ud83d\ude00\":1,\"\ufb33\":2}",
+    "resource": "POST https://api.example/charge#sha256:2aa3f5086e32bb90ce39c508a6f40fd72e792684f130d0f3b896ea191368f1e3"
+   }
+  },
+  {
+   "name": "no member",
+   "body": "{\"amount\": 5}",
+   "expect": {
+    "proofs": null
+   }
+  },
+  {
+   "name": "the name further down alone",
+   "body": "{\"x\": {\"vouchProtocol\": {}}}",
+   "expect": {
+    "proofs": null
+   }
+  },
+  {
+   "name": "the name in a text",
+   "body": "{\"note\": \"vouchProtocol\"}",
+   "expect": {
+    "proofs": null
+   }
+  },
+  {
+   "name": "a list",
+   "body": "[{\"vouchProtocol\": {}}]",
+   "expect": {
+    "proofs": null
+   }
+  },
+  {
+   "name": "a form",
+   "body": "amount=5&vouchProtocol=x",
+   "expect": {
+    "proofs": null
+   }
+  },
+  {
+   "name": "nothing",
+   "body": "",
+   "expect": {
+    "proofs": null
+   }
+  },
+  {
+   "name": "the member twice",
+   "body": "{\"vouchProtocol\": {}, \"vouchProtocol\": {}}",
+   "expect": {
+    "problem": "a body that carries vouchProtocol must be plain JSON, with each name once and each whole number within 64 bits"
+   }
+  },
+  {
+   "name": "the member twice, once with an escape",
+   "body": "{\"vouchProtocol\": {}, \"vouch\\u0050rotocol\": {}}",
+   "expect": {
+    "problem": "a body that carries vouchProtocol must be plain JSON, with each name once and each whole number within 64 bits"
+   }
+  },
+  {
+   "name": "another name twice",
+   "body": "{\"vouchProtocol\": {}, \"a\": 1, \"a\": 2}",
+   "expect": {
+    "problem": "a body that carries vouchProtocol must be plain JSON, with each name once and each whole number within 64 bits"
+   }
+  },
+  {
+   "name": "a name twice further down",
+   "body": "{\"vouchProtocol\": {}, \"x\": [{\"a\": 1, \"a\": 2}]}",
+   "expect": {
+    "problem": "a body that carries vouchProtocol must be plain JSON, with each name once and each whole number within 64 bits"
+   }
+  },
+  {
+   "name": "a name twice in the credential",
+   "body": "{\"vouchProtocol\": {\"credential\": {\"a\": 1, \"a\": 2}}}",
+   "expect": {
+    "problem": "a body that carries vouchProtocol must be plain JSON, with each name once and each whole number within 64 bits"
+   }
+  },
+  {
+   "name": "a whole number past 64 bits",
+   "body": "{\"vouchProtocol\": {}, \"n\": 18446744073709551616}",
+   "expect": {
+    "problem": "a body that carries vouchProtocol must be plain JSON, with each name once and each whole number within 64 bits"
+   }
+  },
+  {
+   "name": "a decimal that reads back as another number",
+   "body": "{\"vouchProtocol\": {}, \"n\": 1.2345678901234567e19}",
+   "expect": {
+    "problem": "a body that carries vouchProtocol must be plain JSON, with each name once and each whole number within 64 bits"
+   }
+  },
+  {
+   "name": "NaN",
+   "body": "{\"vouchProtocol\": {}, \"n\": NaN}",
+   "expect": {
+    "problem": "a body that carries vouchProtocol must be plain JSON, with each name once and each whole number within 64 bits"
+   }
+  },
+  {
+   "name": "half a character",
+   "body": "{\"vouchProtocol\": {}, \"n\": \"\\ud800\"}",
+   "expect": {
+    "problem": "a body that carries vouchProtocol must be plain JSON, with each name once and each whole number within 64 bits"
+   }
+  },
+  {
+   "name": "text after the object",
+   "body": "{\"vouchProtocol\": {}} x",
+   "expect": {
+    "problem": "a body that carries vouchProtocol must be plain JSON, with each name once and each whole number within 64 bits"
+   }
+  },
+  {
+   "name": "a byte order mark",
+   "body": "\ufeff{\"vouchProtocol\": {}}",
+   "expect": {
+    "problem": "a body that carries vouchProtocol must be plain JSON, with each name once and each whole number within 64 bits"
+   }
+  },
+  {
+   "name": "a credential as text",
+   "body": "{\"vouchProtocol\": {\"credential\": \"{}\"}}",
+   "expect": {
+    "problem": "vouchProtocol in the body holds credential, livePass and sessionProof, each a JSON object"
+   }
+  },
+  {
+   "name": "a live pass that is null",
+   "body": "{\"vouchProtocol\": {\"credential\": {}, \"livePass\": null}}",
+   "expect": {
+    "problem": "vouchProtocol in the body holds credential, livePass and sessionProof, each a JSON object"
+   }
+  },
+  {
+   "name": "a member nobody knows",
+   "body": "{\"vouchProtocol\": {\"credential\": {}, \"more\": {}}}",
+   "expect": {
+    "problem": "vouchProtocol in the body holds credential, livePass and sessionProof, each a JSON object"
+   }
+  },
+  {
+   "name": "a member that is a list",
+   "body": "{\"vouchProtocol\": []}",
+   "expect": {
+    "problem": "vouchProtocol in the body holds credential, livePass and sessionProof, each a JSON object"
+   }
+  },
+  {
+   "name": "a credential that is a list",
+   "body": "{\"vouchProtocol\": {\"credential\": [{}, {}]}}",
+   "expect": {
+    "problem": "vouchProtocol in the body holds credential, livePass and sessionProof, each a JSON object"
+   }
+  },
+  {
+   "name": "a session proof that is a list of one",
+   "body": "{\"vouchProtocol\": {\"credential\": {}, \"sessionProof\": [{}]}}",
+   "expect": {
+    "problem": "vouchProtocol in the body holds credential, livePass and sessionProof, each a JSON object"
+   }
+  },
+  {
+   "name": "a session proof that is a list of three",
+   "body": "{\"vouchProtocol\": {\"credential\": {}, \"sessionProof\": [{}, {}, {}]}}",
+   "expect": {
+    "problem": "vouchProtocol in the body holds credential, livePass and sessionProof, each a JSON object"
+   }
+  },
+  {
+   "name": "a session proof that is a list of texts",
+   "body": "{\"vouchProtocol\": {\"credential\": {}, \"sessionProof\": [\"a\", \"b\"]}}",
+   "expect": {
+    "problem": "vouchProtocol in the body holds credential, livePass and sessionProof, each a JSON object"
+   }
+  }
+ ]
+}

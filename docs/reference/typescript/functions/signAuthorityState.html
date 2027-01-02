@@ -13,18 +13,23 @@
 <section class="tsd-panel">
 <ul class="tsd-signatures">
 <li class="">
-<div class="tsd-signature tsd-anchor-link" id="signauthoritystate"><span class="tsd-kind-call-signature">signAuthorityState</span><span class="tsd-signature-symbol">(</span><br/>    <span class="tsd-kind-parameter">opts</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/BuildAuthorityStateOptions.html" class="tsd-signature-type tsd-kind-interface">BuildAuthorityStateOptions</a><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">proofOpts</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">BuildProofOptions</span><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/AuthorityStateCredential.html" class="tsd-signature-type tsd-kind-interface">AuthorityStateCredential</a><a href="#signauthoritystate" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
+<div class="tsd-signature tsd-anchor-link" id="signauthoritystate"><span class="tsd-kind-call-signature">signAuthorityState</span><span class="tsd-signature-symbol">(</span><br/>    <span class="tsd-kind-parameter">opts</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/BuildAuthorityStateOptions.html" class="tsd-signature-type tsd-kind-interface">BuildAuthorityStateOptions</a><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">proofOpts</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/AuthorityStateSigning.html" class="tsd-signature-type tsd-kind-interface">AuthorityStateSigning</a><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/AuthorityStateCredential.html" class="tsd-signature-type tsd-kind-interface">AuthorityStateCredential</a><a href="#signauthoritystate" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
-<div class="tsd-comment tsd-typography"><p>Build and sign an AuthorityState credential in one step (eddsa-jcs-2022).
-Sign with <code>proofOpts.privateKey</code> (in process) or <code>proofOpts.sign</code> (a
-callback that keeps the key outside this process).</p>
+<div class="tsd-comment tsd-typography"><p>Build and sign an AuthorityState credential in one step, with two proofs:
+Ed25519 (<code>proofOpts.privateKey</code>) and ML-DSA (<code>proofOpts.mldsaSecretKey</code>).
+<code>postQuantum: false</code> signs with the Ed25519 key alone, as
+<code>proofOpts.sign</code> (a callback that keeps the key outside this process) must.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>
 <ul class="tsd-parameter-list">
 <li><span><span class="tsd-kind-parameter">opts</span>: <a href="../interfaces/BuildAuthorityStateOptions.html" class="tsd-signature-type tsd-kind-interface">BuildAuthorityStateOptions</a></span></li>
-<li><span><span class="tsd-kind-parameter">proofOpts</span>: <span class="tsd-signature-type">BuildProofOptions</span></span></li></ul></div>
-<h4 class="tsd-returns-title">Returns <a href="../interfaces/AuthorityStateCredential.html" class="tsd-signature-type tsd-kind-interface">AuthorityStateCredential</a></h4></div></li></ul></section></div>
+<li><span><span class="tsd-kind-parameter">proofOpts</span>: <a href="../interfaces/AuthorityStateSigning.html" class="tsd-signature-type tsd-kind-interface">AuthorityStateSigning</a></span></li></ul></div>
+<h4 class="tsd-returns-title">Returns <a href="../interfaces/AuthorityStateCredential.html" class="tsd-signature-type tsd-kind-interface">AuthorityStateCredential</a></h4>
+<div class="tsd-comment tsd-typography">
+<div class="tsd-tag-throws">
+<h4 class="tsd-anchor-link" id="throws">Throws<a href="#throws" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>AuthorityStateError two proofs are asked for, and a key is missing.</p>
+</div></div></div></li></ul></section></div>
 <div class="col-sidebar">
 <div class="page-menu">
 <div class="tsd-navigation settings">

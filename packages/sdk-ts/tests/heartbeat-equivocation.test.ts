@@ -32,7 +32,8 @@ describe('equivocation vector', () => {
   for (const c of vector.cases) {
     it(c.name, () => {
       for (const key of [did, b64, new Uint8Array(Buffer.from(b64, 'base64'))]) {
-        expect(verifyEquivocationProof(c.proof, key)).toEqual({
+        // The vector's heartbeats have one signature.
+        expect(verifyEquivocationProof(c.proof, key, { requirePostQuantum: false })).toEqual({
           valid: c.expected_valid,
           reason: c.expected_reason,
         });
@@ -57,7 +58,8 @@ describe('proofAppliesTo vector', () => {
 
 describe('adversarial proofs', () => {
   const fresh = () => structuredClone(vector.cases[0].proof);
-  const reason = (p: unknown, k: crypto.KeyObject | Uint8Array | string = did) => verifyEquivocationProof(p, k).reason;
+  const reason = (p: unknown, k: crypto.KeyObject | Uint8Array | string = did) =>
+    verifyEquivocationProof(p, k, { requirePostQuantum: false }).reason;
   it('refuses other keys and tampering', () => {
     expect(reason(fresh())).toBe('equivocation_proven');
     const other = newEd25519KeyPair().publicKey;

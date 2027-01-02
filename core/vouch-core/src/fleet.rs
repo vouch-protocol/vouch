@@ -67,6 +67,7 @@ use serde_json::{json, Map, Value};
 use crate::attenuation;
 use crate::credentials;
 use crate::decision;
+use crate::delegatee_keys::{self, NamedKeys};
 use crate::delegation::{self, ChainOptions};
 use crate::grant_chain::{self, py_repr, py_repr_str, truthy};
 use crate::help;
@@ -137,6 +138,11 @@ pub struct FleetResult {
     /// when the chain verified, or when the refusal has no code. Read `ok` to
     /// decide, never the code.
     pub code: Option<&'static str>,
+    /// Who said which post-quantum key is the leaf signer's, when the caller
+    /// has it from a grant alone: the DID that signed that grant. `None` when
+    /// the caller knows the key itself, or the leaf carries no post-quantum
+    /// proof.
+    pub key_named_by: Option<String>,
 }
 
 const MALFORMED: Option<&str> = Some("malformed_delegation");
@@ -160,12 +166,14 @@ impl FleetResult {
             leaf: None,
             root_did: None,
             limit: None,
+            key_named_by: None,
         }
     }
 
     /// The result as JSON: `{"ok", "reason", "leaf", "rootDid"}`, `"limit"`
-    /// when a verifier budget was reached, and `"code"` on a refusal that has
-    /// one.
+    /// when a verifier budget was reached, `"code"` on a refusal that has
+    /// one, and `"keyNamedBy"` when a grant alone names the leaf signer's
+    /// post-quantum key.
     pub fn to_json(&self) -> Value {
         crate::nesting::deep_guard!(Value::Null; self);
         let mut out = json!({
@@ -179,6 +187,9 @@ impl FleetResult {
         }
         if let (false, Some(code)) = (self.ok, self.code) {
             out["code"] = json!(code);
+        }
+        if let Some(by) = &self.key_named_by {
+            out["keyNamedBy"] = json!(by);
         }
         out
     }
@@ -265,6 +276,7 @@ fn verification_code(
     cred: &Value,
     given: Option<&Vec<u8>>,
     role: credentials::SubjectRole,
+    named: &NamedKeys,
     opts: &FleetOptions,
 ) -> Option<&'static str> {
     let entry = |key: &Vec<u8>| decision::KeyEntry::Ed25519(key.clone());
@@ -272,6 +284,15 @@ fn verification_code(
     input.clock_skew_seconds = opts.clock_skew_seconds;
     input.require_post_quantum = opts.require_post_quantum;
     input.mldsa_keys = opts.mldsa_keys.cloned().unwrap_or_default();
+    for (did, keys) in named {
+        if let Some(key) = &keys.mldsa {
+            let kept = input.mldsa_keys.entry(did.clone());
+            kept.or_insert_with(|| key.clone());
+        }
+        if let Some(key) = &keys.slhdsa128 {
+            input.slhdsa128_keys.insert(did.clone(), key.clone());
+        }
+    }
     input.public_key = given.map(entry);
     input.trusted_root = Some(decision::TrustedRoot {
         dids: opts.trusted_root.keys().cloned().collect(),
@@ -281,6 +302,8 @@ fn verification_code(
             .map(|(did, key)| (did.clone(), entry(key)))
             .collect(),
     });
+    // The rule on names is applied where the keys are collected.
+    input.callers_by_name = Some(Vec::new());
     input.check_status = opts.check_status;
     input.status_lists = opts.status_lists.cloned().unwrap_or_default();
     input.max_depth = opts.max_depth;
@@ -459,6 +482,8 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
     // leaf's delegatee: two different principals with one key are one
     // signer under two names.
     let mut principal_keys: Vec<(String, Option<Vec<u8>>)> = Vec::new();
+    // The post-quantum keys each verified grant names for the next signer.
+    let mut named = NamedKeys::new();
 
     let mut issuers: Vec<String> = Vec::with_capacity(credentials.len());
     for (index, cred) in credentials.iter().enumerate() {
@@ -489,13 +514,17 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
             credentials::SubjectRole::Leaf
         };
         let failed = || FleetResult {
-            code: verification_code(cred, given, role, opts),
+            code: verification_code(cred, given, role, &named, opts),
             ..FleetResult::fail(format!("credential {index} failed verification"))
         };
         let Some(key) = key else {
             return failed();
         };
-        let mldsa = opts.mldsa_keys.and_then(|keys| keys.get(&issuer));
+        let by_grant = named.get(&issuer).cloned().unwrap_or_default();
+        let mldsa = opts
+            .mldsa_keys
+            .and_then(|keys| keys.get(&issuer))
+            .or(by_grant.mldsa.as_ref());
         let verdict = credentials::verify_with_keys_required(
             cred,
             &key,
@@ -505,6 +534,7 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
             opts.clock_skew_seconds,
             &ChainOptions {
                 credential_role: role,
+                slhdsa128_key: by_grant.slhdsa128.as_deref(),
                 ..chain_opts
             },
         );
@@ -555,6 +585,29 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
                     format!("credential {index} ({shown}) is revoked"),
                     REVOKED,
                 );
+            }
+        }
+        if role == credentials::SubjectRole::Grant {
+            // Every proof of a set has verified, each with a key that was
+            // here before this credential was read. An Ed25519 key given for
+            // an agent names it: further down than the root's own grant, its
+            // post-quantum key must be given too.
+            let delegatee = grant_chain::delegatee_of(cred).unwrap_or_default();
+            let by_name =
+                index > 0 && opts.require_post_quantum && opts.trusted_root.contains_key(delegatee);
+            let noted = delegatee_keys::note_verified(
+                &mut named,
+                cred,
+                opts.require_post_quantum,
+                by_name,
+                opts.mldsa_keys,
+                None,
+            );
+            if let Err(reason) = noted {
+                return FleetResult {
+                    code: code_in_chain(reason, role),
+                    ..FleetResult::fail(format!("credential {index}: {reason}"))
+                };
             }
         }
         principal_keys.push((issuer.clone(), Some(key.clone())));
@@ -635,7 +688,15 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
         }
     }
 
+    let signer = issuers.last().map(String::as_str).unwrap_or_default();
+    let given = opts
+        .mldsa_keys
+        .is_some_and(|keys| keys.contains_key(signer));
+    let by_grant = named
+        .get(signer)
+        .filter(|_| !given && post_quantum_proof(leaf));
     FleetResult {
+        key_named_by: by_grant.map(|keys| keys.by.clone()),
         ok: true,
         reason: None,
         leaf: Some(leaf.clone()),

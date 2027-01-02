@@ -142,11 +142,11 @@
             "-y"
           ],
           "positional": false,
-          "help": "Non-interactive: ask no questions. The key's lock is kept in the OS vault, else the key is encrypted with VOUCH_KEY_PASSPHRASE; with neither, nothing is saved",
+          "help": "Non-interactive: ask no questions. The key's lock is kept in the OS vault, else the key is encrypted with VOUCH_KEY_PASSPHRASE. With neither, a person at a terminal is asked for a passphrase; a script saves nothing",
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Use it when nobody is at the keyboard: a CI job, a Dockerfile, a setup script. It asks no questions. The key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved."
+          "useWhen": "Use it when nobody is at the keyboard: a CI job, a Dockerfile, a setup script. It asks no questions. The key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved. A person at a terminal is asked for a passphrase instead."
         },
         {
           "name": "--no-passphrase",
@@ -183,7 +183,7 @@
       "path": "whoami",
       "summary": "Print the DID of your saved identity, on one line",
       "description": "",
-      "usage": "vouch whoami [-h] [--did DID] [--mldsa-key]",
+      "usage": "vouch whoami [-h] [--did DID] [--keys | --mldsa-key]",
       "group": false,
       "source": "python",
       "options": [
@@ -200,22 +200,40 @@
           "useWhen": "Use it when you have saved several identities and want to confirm that one of them is really on this machine. It must be saved here, or the command fails."
         },
         {
+          "name": "--keys",
+          "flags": [
+            "--keys"
+          ],
+          "positional": false,
+          "help": "Print one line with the DID and its post-quantum public keys, to send to whoever gives this identity permission or trusts it: vouch whoami --keys > agent.txt",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it when someone gives you permission or trusts what you sign. A did:key names one of your keys alone, and this line names them all. Send it as a file: vouch whoami --keys > agent.txt. Nothing in it is secret.",
+          "newIn": "5.1.0"
+        },
+        {
           "name": "--mldsa-key",
           "flags": [
             "--mldsa-key"
           ],
           "positional": false,
-          "help": "Print the identity's ML-DSA public key instead, for a verifier to pin with --mldsa-key DID=KEY",
+          "help": "Print the identity's ML-DSA public key alone",
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Use it when someone checks what you sign and needs your post-quantum key: a did:key names the Ed25519 key alone. Send them what it prints, for --mldsa-key DID=KEY."
+          "useWhen": "Use it when a program needs your ML-DSA key alone, with no DID in front. To give your keys to a person, use --keys."
         }
       ],
       "examples": [
         {
           "command": "vouch whoami",
           "says": "Print the DID of the saved identity.",
+          "runs": true
+        },
+        {
+          "command": "vouch whoami --keys > agent.txt",
+          "says": "Write the line that names you and your keys, for whoever gives you permission.",
           "runs": true
         }
       ]
@@ -497,21 +515,22 @@
       "path": "delegate",
       "summary": "Grant another agent's DID part of what you may do",
       "description": "",
-      "usage": "vouch delegate [-h] --to DID --action ACTION --resource RESOURCE [--target TARGET] [--parent FILE | --no-parent] [--valid-for DURATION] [--max-spend AMOUNT] [--status-list URL] [--new-list] [--out FILE] [--post-quantum | --no-post-quantum] [--key KEY] [--did DID]",
+      "usage": "vouch delegate [-h] --to AGENT --action ACTION --resource RESOURCE [--target TARGET] [--parent FILE | --no-parent] [--valid-for DURATION] [--max-spend AMOUNT] [--status-list URL] [--new-list] [--out FILE] [--post-quantum | --no-post-quantum] [--key KEY] [--did DID]",
       "group": false,
       "source": "python",
       "options": [
         {
-          "name": "--to DID",
+          "name": "--to AGENT",
           "flags": [
             "--to"
           ],
           "positional": false,
-          "help": "The delegatee's DID",
+          "help": "Who gets the grant: the .txt file the agent made with vouch whoami --keys, the line in it, or a DID. The line names the agent's post-quantum key, so a server needs to know yours alone",
           "required": true,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it to name who receives the grant: the DID of the sub-agent or the tool you are handing a task to."
+          "useWhen": "Use it to name who receives the grant. Give the agent.txt the agent made with vouch whoami --keys: the grant then names its post-quantum key, and a server that knows your keys needs nothing else. A DID works too. For a did:key that is not saved on this computer, each server must then pin the agent's key.",
+          "newIn": "5.1.0"
         },
         {
           "name": "--action ACTION",
@@ -807,11 +826,11 @@
             "--trust"
           ],
           "positional": false,
-          "help": "A trusted starting point for a delegation chain (repeatable). Without it, the ones your policy trusts are used: --policy, VOUCH_POLICY, ./vouch-policy.json, else $VOUCH_DIR/policy.json (which 'vouch trust' writes)",
+          "help": "A trusted starting point for a delegation chain (repeatable): a DID, a domain, or the keys file that vouch whoami --keys > agent.txt makes, which gives a did:key's ML-DSA key too. Without it, the ones your policy trusts are used: --policy, VOUCH_POLICY, ./vouch-policy.json, else $VOUCH_DIR/policy.json (which 'vouch trust' writes)",
           "required": false,
           "repeatable": true,
           "takesValue": true,
-          "useWhen": "Use it when you check a delegated credential and need to say whose grants you accept as the starting point, for example your company's own DID. Repeat it for several. Without it, the roots in your policy are used."
+          "useWhen": "Use it when you check a delegated credential and need to say whose grants you accept as the starting point, for example your company's own DID. Repeat it for several. Without it, the roots in your policy are used. For another agent's did:key, give its keys file (agent.txt, which vouch whoami --keys > agent.txt makes where that agent is): it names the DID and both keys, so no --mldsa-key is needed."
         },
         {
           "name": "--policy FILE",
@@ -843,11 +862,11 @@
             "--mldsa-key"
           ],
           "positional": false,
-          "help": "A signer's ML-DSA public key, to check its post-quantum proof with (repeatable). A did:key names its Ed25519 key alone, so pin the other one here: the signer prints it with vouch whoami --mldsa-key",
+          "help": "A signer's ML-DSA public key, to check its post-quantum proof with (repeatable): DID=KEY, or the keys file that vouch whoami --keys > agent.txt makes. A did:key names its Ed25519 key alone, so pin the other one here",
           "required": false,
           "repeatable": true,
           "takesValue": true,
-          "useWhen": "Use it when a did:key signer's credential carries the post-quantum proof: its DID names the Ed25519 key alone. Repeat it for each signer in a chain. The signer prints KEY with vouch whoami --mldsa-key."
+          "useWhen": "Use it when a did:key signer's credential carries the post-quantum proof: its DID names the Ed25519 key alone. Repeat it for each signer in a chain. Give the keys file the signer makes with vouch whoami --keys > agent.txt, or DID=KEY."
         },
         {
           "name": "--json",
@@ -876,6 +895,11 @@
         {
           "command": "vouch verify credential.json --trust acme.com",
           "says": "Accept a delegation chain only when it starts at acme.com.",
+          "runs": false
+        },
+        {
+          "command": "vouch verify credential.json --trust agent.txt",
+          "says": "Check another agent's did:key credential with the keys file it sent you (vouch whoami --keys > agent.txt).",
           "runs": false
         }
       ]
@@ -1150,7 +1174,7 @@
           "name": "root",
           "flags": [],
           "positional": true,
-          "help": "A DID or a domain (yourcompany.com means did:web:yourcompany.com)",
+          "help": "A domain (yourcompany.com means did:web:yourcompany.com), a DID, or for a did:key the .txt file its owner made with vouch whoami --keys",
           "required": false,
           "repeatable": false,
           "takesValue": true
@@ -1161,11 +1185,11 @@
             "--mldsa-key"
           ],
           "positional": false,
-          "help": "Pin a did:key's ML-DSA public key, so its post-quantum proof can be checked (repeatable). The signer prints it with vouch whoami --mldsa-key",
+          "help": "Pin the post-quantum key of a did:key that is not a root (repeatable): the line that vouch whoami --keys prints for it, or a .txt file with it. A grant that names the key needs no pin",
           "required": false,
           "repeatable": true,
           "takesValue": true,
-          "useWhen": "Use it when your server checks did:key callers: each one's post-quantum key is pinned in the policy, so their second proof can be checked. Pin the root and everyone under it; the policy must trust a root first."
+          "useWhen": "Use it when a did:key agent holds a grant that does not name its post-quantum key, or when the policy names the agent itself. Give the line that vouch whoami --keys prints for it, or a .txt file with it. The policy must trust a root first."
         },
         {
           "name": "--policy FILE",
@@ -1199,6 +1223,11 @@
           "runs": true
         },
         {
+          "command": "vouch trust root.txt",
+          "says": "Trust the did:key identity whose owner made root.txt with vouch whoami --keys.",
+          "runs": false
+        },
+        {
           "command": "vouch trust",
           "says": "List the roots you trust.",
           "runs": true
@@ -1217,7 +1246,7 @@
           "name": "root",
           "flags": [],
           "positional": true,
-          "help": "The DID or domain to remove",
+          "help": "The DID, domain or .txt file to remove",
           "required": false,
           "repeatable": false,
           "takesValue": true
@@ -1259,7 +1288,7 @@
       "path": "revoke",
       "summary": "Stop an agent, or one grant, at this server, or list what is stopped",
       "description": "",
-      "usage": "vouch revoke [-h] [--vitals URL] [--vitals-did DID] [--undo] [--list [FILE]] [--new-list] [--refresh] [--policy FILE] [what]",
+      "usage": "vouch revoke [-h] [--vitals URL] [--vitals-did DID=KEY] [--no-require-post-quantum] [--undo] [--list [FILE]] [--new-list] [--refresh] [--policy FILE] [what]",
       "group": false,
       "source": "python",
       "options": [
@@ -1267,7 +1296,7 @@
           "name": "what",
           "flags": [],
           "positional": true,
-          "help": "The agent's DID, the file its grant is in, a job card file, or a job's stop file (a card file writes one for devices that count on their own). With nothing, show the list",
+          "help": "The agent's DID, the file its grant is in, a job card file or a job's id (st_..., as vouch job prints it), or a job's stop file (a card file writes one for devices that count on their own). With nothing, show the list",
           "required": false,
           "repeatable": false,
           "takesValue": true
@@ -1285,16 +1314,30 @@
           "useWhen": "Use it with a job card file when the job's guards run on several servers and count at one vitals service. The stop is signed with your key and sent there, and every server refuses the job's calls from the next one on."
         },
         {
-          "name": "--vitals-did DID",
+          "name": "--vitals-did DID=KEY",
           "flags": [
             "--vitals-did"
           ],
           "positional": false,
-          "help": "With --vitals, when the card does not name its vitals service: the did:key `vouch vitals` prints when it starts. Its answers must be signed by this DID",
+          "help": "With --vitals: the vitals service's did:key and its ML-DSA key, as `vouch vitals` prints them (\"keys\") when it starts. Its answers must be signed with both",
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it with --vitals when the card does not name its vitals service. Give the did:key that vouch vitals prints when it starts. Only answers signed by that DID are believed, so a program in between cannot answer for it."
+          "useWhen": "Use it with --vitals. Give the did:key and the ML-DSA key of the vitals service, which vouch vitals prints together when it starts. Only answers signed with both are believed, so a program in between cannot answer for it.",
+          "newIn": "5.1.0"
+        },
+        {
+          "name": "--no-require-post-quantum",
+          "flags": [
+            "--no-require-post-quantum"
+          ],
+          "positional": false,
+          "help": "With --vitals: take the vitals service's answers on one signature, for a service on an older version. Every answer needs two by default",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it with --vitals when the vitals service still runs an older version, which signs its answers with one key.",
+          "newIn": "5.1.0"
         },
         {
           "name": "--undo",
@@ -1442,7 +1485,7 @@
       "path": "policy init",
       "summary": "Write a vouch-policy.json, ready to use when you name a --root",
       "description": "",
-      "usage": "vouch policy init [-h] [--root DOMAIN] [--action ACTION] [--resource RESOURCE] [--except PATTERN] [--signer] [--did DID] [--target TARGET] [--force] [file]",
+      "usage": "vouch policy init [-h] [--root ROOT] [--action ACTION] [--resource RESOURCE] [--except PATTERN] [--signer] [--did DID] [--target TARGET] [--force] [file]",
       "group": false,
       "source": "python",
       "options": [
@@ -1456,16 +1499,17 @@
           "takesValue": true
         },
         {
-          "name": "--root DOMAIN",
+          "name": "--root ROOT",
           "flags": [
             "--root"
           ],
           "positional": false,
-          "help": "Whose grants count: a DID or a domain (yourcompany.com means did:web:yourcompany.com); repeatable. Enough on its own: callers may then do what their grant allows",
+          "help": "Whose grants count: a domain (yourcompany.com means did:web:yourcompany.com), a DID, or for a did:key the .txt file its owner made with vouch whoami --keys; repeatable. Enough on its own: callers may then do what their grant allows",
           "required": false,
           "repeatable": true,
           "takesValue": true,
-          "useWhen": "Use it to say whose agents may call your server. It is all most servers need: an agent with a grant from that company may then do what its grant allows, and no more."
+          "useWhen": "Use it to say whose agents may call your server. It is all most servers need: an agent with a grant from that company may then do what its grant allows, and no more. With no domain, give the root.txt the owner made with vouch whoami --keys.",
+          "newIn": "5.1.0"
         },
         {
           "name": "--action ACTION",
@@ -2133,11 +2177,11 @@
             "-y"
           ],
           "positional": false,
-          "help": "Non-interactive: ask no questions. The key's lock is kept in the OS vault, else the key is encrypted with VOUCH_KEY_PASSPHRASE; with neither, nothing is saved",
+          "help": "Non-interactive: ask no questions. The key's lock is kept in the OS vault, else the key is encrypted with VOUCH_KEY_PASSPHRASE. With neither, a person at a terminal is asked for a passphrase; a script saves nothing",
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Use it when nobody is at the keyboard: a CI job or a setup script. It asks no questions. The key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved."
+          "useWhen": "Use it when nobody is at the keyboard: a CI job or a setup script. It asks no questions. The key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved. A person at a terminal is asked for a passphrase instead."
         },
         {
           "name": "--no-passphrase",
@@ -2489,11 +2533,11 @@
             "-y"
           ],
           "positional": false,
-          "help": "Non-interactive: ask no questions. A generated agent key's lock is kept in the OS vault, else it is encrypted with VOUCH_KEY_PASSPHRASE; with neither, nothing is saved",
+          "help": "Non-interactive: ask no questions. A generated agent key's lock is kept in the OS vault, else it is encrypted with VOUCH_KEY_PASSPHRASE. With neither, a person at a terminal is asked for a passphrase; a script saves nothing",
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Use it when nobody is at the keyboard, for example a provisioning script. It asks no questions. A newly generated agent key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved."
+          "useWhen": "Use it when nobody is at the keyboard, for example a provisioning script. It asks no questions. A newly generated agent key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved. A person at a terminal is asked for a passphrase instead."
         },
         {
           "name": "--no-passphrase",
@@ -3190,8 +3234,8 @@
     {
       "path": "job",
       "summary": "Give an agent one job card: what it may do freely, so many times, or after asking you",
-      "description": "Give an agent a job card: the limits you write in a file (--limits), or a draft from your prompt's words for you to check. It is shown, signed with your key on Yes, and the agent runs under it. With no prompt, show the jobs on this computer. vouch job approve N says yes to request N. vouch job watch <card file> shows the job's family live, from the vitals service that counts it, with a link to the live page. To stop a job: vouch revoke <its card file>.",
-      "usage": "vouch job [-h] [--limits FILE] [--tools FILE] [--contacts FILE] [--workspace DIR] [--ro PATH] [--rx PATH] [--rw PATH] [--target TARGET] [--job ID] [--export N] [--import FILE] [--file FILE] [--vitals URL] [--once] [--card FILE] [--vitals-did DID] [--unlocked-owner-key] [prompt ...]",
+      "description": "Give an agent a job card: the limits you write in a file (--limits), or a draft from your prompt's words for you to check. It is shown, signed with your key on Yes, and the agent runs under it. With no prompt, show the jobs on this computer. vouch job approve N says yes to request N. vouch job watch <card file> shows the job's family live, from the vitals service that counts it, with a link to the live page. To stop a job: vouch revoke <its id or card file>.",
+      "usage": "vouch job [-h] [--limits FILE] [--tools FILE] [--contacts FILE] [--workspace DIR] [--ro PATH] [--rx PATH] [--rw PATH] [--target TARGET] [--job ID] [--export N] [--import FILE] [--file FILE] [--vitals URL] [--once] [--card FILE] [--vitals-did DID=KEY] [--no-require-post-quantum] [--unlocked-owner-key] [prompt ...]",
       "group": false,
       "source": "python",
       "options": [
@@ -3270,11 +3314,11 @@
             "--rx"
           ],
           "positional": false,
-          "help": "Extra path the agent may read and run (an interpreter or toolchain)",
+          "help": "Extra path the agent may read and run, such as a toolchain. A Python agent's own Python and virtual environment are added on their own",
           "required": false,
           "repeatable": true,
           "takesValue": true,
-          "useWhen": "Use it on Linux when the agent's interpreter or tools live outside the system folders, such as a virtual environment."
+          "useWhen": "Use it on Linux when the agent needs a toolchain outside the system folders, such as ~/.nvm. A Python agent needs no flag: its Python and its virtual environment are opened for reading and running on their own."
         },
         {
           "name": "--rw PATH",
@@ -3386,16 +3430,30 @@
           "useWhen": "Use it with approve --vitals: the card file of the job, so the request is read and your yes is signed for that card."
         },
         {
-          "name": "--vitals-did DID",
+          "name": "--vitals-did DID=KEY",
           "flags": [
             "--vitals-did"
           ],
           "positional": false,
-          "help": "With --vitals, when the card does not name its vitals service: the did:key `vouch vitals` prints when it starts. Its answers must be signed by this DID",
+          "help": "With --vitals: the vitals service's did:key and its ML-DSA key, as `vouch vitals` prints them (\"keys\") when it starts. Its answers must be signed with both",
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it with --vitals when the card does not name its vitals service. Give the did:key that vouch vitals prints when it starts. Only answers signed by that DID are believed, so a program in between cannot answer for it."
+          "useWhen": "Use it with --vitals. Give the did:key and the ML-DSA key of the vitals service, which vouch vitals prints together when it starts. Only answers signed with both are believed, so a program in between cannot answer for it.",
+          "newIn": "5.1.0"
+        },
+        {
+          "name": "--no-require-post-quantum",
+          "flags": [
+            "--no-require-post-quantum"
+          ],
+          "positional": false,
+          "help": "With --vitals: take the vitals service's answers on one signature, for a service on an older version. Every answer needs two by default",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it with --vitals when the vitals service still runs an older version, which signs its answers with one key.",
+          "newIn": "5.1.0"
         },
         {
           "name": "--unlocked-owner-key",
@@ -3427,8 +3485,8 @@
           "runs": false
         },
         {
-          "command": "vouch revoke ~/.vouch/jobs/st_.../card.json",
-          "says": "Stop a job: every call under its card is refused.",
+          "command": "vouch revoke st_...",
+          "says": "Stop a job by the id vouch job prints: every call under its card is refused.",
           "runs": false
         }
       ]
@@ -4160,7 +4218,7 @@
       "path": "vitals",
       "summary": "Run a heartbeat vitals service: it checks an agent's signed heartbeats and gives back short-lived live passes",
       "description": "Run a heartbeat vitals service: it checks an agent's signed heartbeats and gives back short-lived live passes. It speaks plain HTTP, so put a TLS proxy in front of it whenever agents reach it over a network. GET /sessions and GET /live-passes answer anyone who can reach it. Revocations made with POST /revoke are kept in --data-dir and survive a restart; each vitals service needs a data directory of its own, and replicas do not share revocations. A lapsed session or a broken canary chain stays refused until POST /reset clears it (same credential as /revoke). To run it as one member of a quorum, list the members in the policy file's heartbeat.vitalsService.quorumMembers. For a local trial: --dev --did did:web:localhost (--dev needs --did).",
-      "usage": "vouch vitals [-h] [--did DID] [--key KEY] [--dev] [--create-identity] [--no-passphrase] [--policy FILE] [--host HOST] [--port PORT] [--trusted-authority TRUSTED_AUTHORITIES] [--require-post-quantum-states | --no-require-post-quantum-states] [--post-quantum-logs | --no-post-quantum-logs] [--require-post-quantum-logs | --no-require-post-quantum-logs] [--max-authority-state-seconds MAX_AUTHORITY_STATE_SECONDS] [--session-lineage {off,report,enforce}] [--lapse-requires-reset] [--counter] [--mldsa-key DID=KEY] [--data-dir DATA_DIR]",
+      "usage": "vouch vitals [-h] [--did DID] [--key KEY] [--dev] [--create-identity] [--no-passphrase] [--policy FILE] [--host HOST] [--port PORT] [--trusted-authority TRUSTED_AUTHORITIES] [--require-post-quantum-states | --no-require-post-quantum-states] [--require-post-quantum | --no-require-post-quantum] [--post-quantum-passes | --no-post-quantum-passes] [--post-quantum-logs | --no-post-quantum-logs] [--require-post-quantum-logs | --no-require-post-quantum-logs] [--max-authority-state-seconds MAX_AUTHORITY_STATE_SECONDS] [--session-lineage {off,report,enforce}] [--lapse-requires-reset] [--counter] [--mldsa-key DID=KEY] [--data-dir DATA_DIR]",
       "group": false,
       "source": "python",
       "options": [
@@ -4289,6 +4347,34 @@
           "newIn": "5.1.0"
         },
         {
+          "name": "--require-post-quantum, --no-require-post-quantum",
+          "flags": [
+            "--require-post-quantum",
+            "--no-require-post-quantum"
+          ],
+          "positional": false,
+          "help": "Take a heartbeat or a reported try only when it carries both signatures, Ed25519 and ML-DSA (on by default; give each did:key agent's ML-DSA key with --mldsa-key). Use --no-require-post-quantum for agents on an older version, which sign with one",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "A heartbeat needs both signatures by default. Use --no-require-post-quantum while some of your agents still run an older version, which signs with one.",
+          "newIn": "5.1.0"
+        },
+        {
+          "name": "--post-quantum-passes, --no-post-quantum-passes",
+          "flags": [
+            "--post-quantum-passes",
+            "--no-post-quantum-passes"
+          ],
+          "positional": false,
+          "help": "Sign live passes and count answers with both keys, Ed25519 and ML-DSA (on by default). Use --no-post-quantum-passes for guards on an older version, or for a key with no ML-DSA key beside it, such as one in VOUCH_KEY",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Live passes and count answers carry both signatures by default. Use --no-post-quantum-passes while a guard still runs an older version, which reads one.",
+          "newIn": "5.1.0"
+        },
+        {
           "name": "--post-quantum-logs, --no-post-quantum-logs",
           "flags": [
             "--post-quantum-logs",
@@ -4377,11 +4463,11 @@
             "--mldsa-key"
           ],
           "positional": false,
-          "help": "The ML-DSA public key of a --trusted-authority (repeat for several). It checks the second signature of its AuthorityStates. With --counter it is also the key of a job card owner counted here: a did:key names its Ed25519 key alone; with this pin, that owner's cards, yeses, stops and reads must carry an ML-DSA proof under this key. The owner prints it with vouch whoami --mldsa-key. Calls under a card are counted only for an owner pinned this way, since helpers sign with Ed25519 alone",
+          "help": "The ML-DSA public key of an agent or of a --trusted-authority (repeat for several). An agent's checks the second signature of its heartbeats: a did:web agent's is read from its DID document, and a did:key agent's is given here. An authority's checks the second signature of its AuthorityStates. With --counter it is also the key of a job card owner counted here: a did:key names its Ed25519 key alone; with this pin, that owner's cards, yeses, stops and reads must carry an ML-DSA proof under this key. The owner prints it with vouch whoami --mldsa-key. Calls under a card are counted only for an owner pinned this way",
           "required": false,
           "repeatable": true,
           "takesValue": true,
-          "useWhen": "Use it with --counter when you know a card owner's ML-DSA key: then only cards, yeses and stops signed with that very key count here. Give the key vouch whoami --mldsa-key prints for the owner."
+          "useWhen": "Use it for each did:key agent, so the second signature of its heartbeats can be checked. Give the key vouch whoami --mldsa-key prints on the agent's machine. With --counter, give a card owner's key too: then only cards, yeses and stops signed with that very key count here."
         },
         {
           "name": "--data-dir DATA_DIR",

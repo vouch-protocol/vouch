@@ -117,8 +117,7 @@ public final class VouchTools {
         /**
          * Sign each call with the post-quantum keys too. Default: true. False
          * signs with the Ed25519 key alone, as an identity with no ML-DSA key,
-         * or one whose key is held elsewhere, must. Left out, so does a call
-         * under a job card by an agent {@code helper} made.
+         * or one whose key is held elsewhere, must.
          */
         public SignToolsOptions postQuantum(boolean value) {
             postQuantum = value;
@@ -193,7 +192,6 @@ public final class VouchTools {
                     grant.parent, "grantFromEnvironment", grant.fromEnvironment, "validSeconds",
                     options.validSeconds == null ? null : (long) options.validSeconds);
             ask.put("postQuantum", options.postQuantum);
-            ask.put("helper", agent.isHelper);
             ask.put("guard", options.guard != null);
             answer = AgentIdentity.coreRule(VouchCalls.splice(ask, "arguments", arguments));
         } catch (AgentIdentity.AgentIdentityException e) {

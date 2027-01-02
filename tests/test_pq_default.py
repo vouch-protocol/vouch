@@ -358,6 +358,9 @@ def test_the_suite_opt_out_names_every_post_quantum_default():
             "HeartbeatVitals.__init__",
             "require_post_quantum_authority_states",
         ),
+        ("vouch.heartbeat.vitals", "HeartbeatVitals.__init__", "require_post_quantum"),
+        ("vouch.heartbeat.scheduler", "HeartbeatScheduler.__init__", "require_post_quantum"),
+        ("vouch.heartbeat.session", "HeartbeatSession.__init__", "post_quantum"),
     }
     assert fields <= set(_classical.DEFAULTS)
     assert found == (set(_classical.DEFAULTS) - fields) | set(_classical.KEPT)

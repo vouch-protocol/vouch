@@ -147,6 +147,14 @@ fn expect_view(expect: &Value, quorum: bool) -> Value {
     want
 }
 
+/// What a session keeps for its job passes.
+const JOB_PASS_MEMBERS: [&str; 4] = [
+    "session_key",
+    "session_mldsa_key",
+    "job_restart_commitment",
+    "job_clean",
+];
+
 struct Played {
     vitals: Value,
 }
@@ -229,6 +237,13 @@ fn play(case: &Value) -> Result<(), String> {
         if event["type"] == "heartbeat" {
             want.insert("expect".into(), expect_view(&step["expect"], quorum));
         }
+        // The reference gives job passes too, and keeps what they need; the
+        // core's vitals service gives live passes alone.
+        if let Some(session) = want.get_mut("session").and_then(Value::as_object_mut) {
+            for name in JOB_PASS_MEMBERS {
+                session.remove(name);
+            }
+        }
         let (got, want) = (Value::Object(got), Value::Object(want));
         if got != want {
             return Err(format!(
@@ -265,6 +280,160 @@ fn every_scripted_case_answers_as_the_reference() {
 }
 
 #[test]
+fn every_case_with_both_signatures_answers_as_the_reference() {
+    play_file("both-signatures.json");
+}
+
+#[test]
 fn every_random_walk_answers_as_the_reference() {
     play_file("random.json");
+}
+
+/// A host that signs the live pass itself, through the JSON rules, signs it
+/// with both keys, or says that it wants one.
+#[test]
+fn a_host_signs_a_live_pass_with_both_keys() {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    let data = file("both-signatures.json");
+    let case = &data["cases"][0];
+    let keys = &data["keys"]["vitals-1"];
+    let seed: Vec<u8> = (0..32)
+        .map(|i| u8::from_str_radix(&keys["seed"].as_str().unwrap()[2 * i..2 * i + 2], 16).unwrap())
+        .collect();
+    let own = vouch_core::keys::Ed25519KeyPair::from_seed_slice(&seed).unwrap();
+    let level = vouch_core::pq::MlDsaLevel::L44;
+    let mldsa = vouch_core::pq::MlDsaKeyPair::generate(level).unwrap();
+    let other = vouch_core::pq::MlDsaKeyPair::generate(level).unwrap();
+    let mut settings = case["settings"].clone();
+    settings["agentKeys"] = json!({});
+    settings["ownKey"] = keys["publicKey"].clone();
+    let now = case["steps"][0]["now"].clone();
+    let ask = |request: Value| -> Result<Value, String> {
+        rules_json(&request).map_err(|e| e.to_string())
+    };
+    let start =
+        |settings: &Value| ask(json!({"fn": "vitalsStart", "settings": settings, "now": now}));
+
+    // Neither key nor choice: refused, and the refusal names both ways out.
+    let why = start(&settings).unwrap_err();
+    assert!(
+        why.contains("ownMldsaKey") && why.contains("postQuantum: false"),
+        "{why}"
+    );
+    settings["ownMldsaKey"] =
+        json!(vouch_core::multikey::encode_mldsa_public(&mldsa.public_key()).unwrap());
+    let started = start(&settings).unwrap()["vitals"].clone();
+
+    // The agent's key comes with its own event, not from the heartbeat.
+    let step = |vitals: &Value, event: Value| {
+        ask(json!({"fn": "vitalsStep", "vitals": vitals, "now": now, "event": event}))
+    };
+    let beat = case["steps"][0]["event"].clone();
+    let refused = step(&started, beat.clone()).unwrap();
+    assert_eq!(refused["answer"]["reasons"][0], json!("mldsa_key_missing"));
+    let (agent, pin) = case["agentKeys"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .next()
+        .unwrap();
+    let vitals = step(
+        &started,
+        json!({"type": "trustAgent", "did": agent, "keys": pin}),
+    )
+    .unwrap()["vitals"]
+        .clone();
+    let accepted = step(&vitals, beat).unwrap();
+    let (vitals, answer) = (&accepted["vitals"], &accepted["answer"]);
+    assert_eq!(answer["ok"], json!(true), "{answer}");
+    let bytes = |name: &str| {
+        STANDARD
+            .decode(answer["sign"][name].as_str().unwrap())
+            .unwrap()
+    };
+    let first = STANDARD.encode(own.sign(&bytes("signingInput")));
+    let mut signed = json!({"type": "signed", "livePass": answer["livePass"],
+        "proof": answer["sign"]["proof"], "signature": first});
+    assert!(step(vitals, signed.clone())
+        .unwrap_err()
+        .contains("two signatures"));
+    signed["mldsaSignature"] =
+        json!(STANDARD.encode(other.sign(&bytes("mldsaSigningInput")).unwrap()));
+    assert!(step(vitals, signed.clone())
+        .unwrap_err()
+        .contains("does not verify"));
+    signed["mldsaSignature"] =
+        json!(STANDARD.encode(mldsa.sign(&bytes("mldsaSigningInput")).unwrap()));
+    let pass = step(vitals, signed.clone()).unwrap()["answer"]["livePass"].clone();
+    assert_eq!(pass["proof"].as_array().unwrap().len(), 2);
+
+    // Or the core makes the second signature, over its own bytes.
+    let mut keyed = signed.clone();
+    keyed["mldsaSecretKey"] = json!(STANDARD.encode(mldsa.secret_key()));
+    keyed["mldsaPublicKey"] = json!(STANDARD.encode(mldsa.public_key()));
+    assert!(step(vitals, keyed.clone())
+        .unwrap_err()
+        .contains("not both"));
+    keyed["mldsaSignature"] = Value::Null;
+    let made = step(vitals, keyed.clone()).unwrap()["answer"]["livePass"].clone();
+    assert_eq!(made["proof"].as_array().unwrap().len(), 2);
+    keyed["mldsaSecretKey"] = json!(STANDARD.encode(other.secret_key()));
+    assert!(step(vitals, keyed.clone()).is_err());
+    keyed["mldsaPublicKey"] = json!(STANDARD.encode(other.public_key()));
+    assert!(step(vitals, keyed.clone())
+        .unwrap_err()
+        .contains("does not verify"));
+    keyed["mldsaPublicKey"] = Value::Null;
+    assert!(step(vitals, keyed).unwrap_err().contains("together"));
+
+    // One signature, when the settings say so.
+    settings.as_object_mut().unwrap().remove("ownMldsaKey");
+    settings["postQuantum"] = json!(false);
+    assert!(start(&settings).is_ok());
+}
+
+/// The core makes a heartbeat's second signature with the agent's key pair,
+/// and never for a session that signs with one.
+#[test]
+fn the_core_signs_a_heartbeat_with_the_given_mldsa_key() {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    let level = vouch_core::pq::MlDsaLevel::L44;
+    let own = vouch_core::keys::Ed25519KeyPair::from_seed_slice(&[7; 32]).unwrap();
+    let mldsa = vouch_core::pq::MlDsaKeyPair::generate(level).unwrap();
+    let other = vouch_core::pq::MlDsaKeyPair::generate(level).unwrap();
+    let ask = |request: Value| -> Result<Value, String> {
+        rules_json(&request).map_err(|e| e.to_string())
+    };
+    let built = |second: Value| {
+        let mut start = json!({"fn": "agentStart", "did": "did:web:agent.example",
+            "publicKey": vouch_core::multikey::encode_ed25519_public(&own.public_key()).unwrap(),
+            "sessionId": "session-1", "to": ["did:web:vitals.example"]});
+        for (name, value) in second.as_object().unwrap() {
+            start[name] = value.clone();
+        }
+        let agent = ask(start).unwrap()["agent"].clone();
+        ask(
+            json!({"fn": "agentStep", "agent": agent, "event": {"type": "build",
+            "now": "2026-12-31T10:00:00Z", "commitment": format!("u{}", "A".repeat(43))}}),
+        )
+        .unwrap()
+    };
+    let finish = |built: &Value, pair: &vouch_core::pq::MlDsaKeyPair| {
+        let input = STANDARD
+            .decode(built["sign"]["signingInput"].as_str().unwrap())
+            .unwrap();
+        ask(
+            json!({"fn": "agentStep", "agent": built["agent"], "event": {"type": "signed",
+            "signature": STANDARD.encode(own.sign(&input)),
+            "mldsaSecretKey": STANDARD.encode(pair.secret_key()),
+            "mldsaPublicKey": STANDARD.encode(pair.public_key())}}),
+        )
+    };
+    let key = vouch_core::multikey::encode_mldsa_public(&mldsa.public_key()).unwrap();
+    let both = built(json!({ "mldsaPublicKey": key }));
+    let sent = finish(&both, &mldsa).unwrap();
+    assert_eq!(sent["request"]["proof"].as_array().unwrap().len(), 2);
+    assert!(finish(&both, &other).is_err());
+    let one = built(json!({"postQuantum": false}));
+    assert!(finish(&one, &mldsa).unwrap_err().contains("one signature"));
 }

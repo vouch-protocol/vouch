@@ -258,9 +258,13 @@ describe('checkRequest', () => {
   });
 
   it('says once in its log that a form is not read', async () => {
-    const { guard } = await payers();
+    const { guard, signed } = await payers();
     for (let i = 0; i < 2; i++) {
-      const request = new Request('https://api.example/give', { method: 'POST', body: new URLSearchParams({ total: '5' }) });
+      const request = new Request('https://api.example/give', {
+        method: 'POST',
+        body: new URLSearchParams({ total: '5' }),
+        headers: { 'Vouch-Credential': JSON.stringify(await signed(5)) },
+      });
       const decision = await checkRequest(guard, request, { action: 'give', resource: 'pay/bob', amount: 'body:total' });
       expect(decision.allowed).toBe(false);
     }

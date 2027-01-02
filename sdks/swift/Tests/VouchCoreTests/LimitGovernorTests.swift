@@ -92,6 +92,92 @@ final class LimitGovernorTests: XCTestCase {
         }
     }
 
+    // MARK: A grant's calls are used only by calls that run
+
+    private let transfer = "{\"to_account\": \"LANDLORD-7\", \"amount\": 1200}"
+
+    /// The vector's transfer grant of two calls, checked by a tool whose guard
+    /// keeps its marks in `store`, and a way to sign a fresh call.
+    private func transferTool(
+        _ store: ReplayStore
+    ) throws -> (check: TaskGrantGuard, sign: () throws -> String, now: Date) {
+        let request = try XCTUnwrap(vector["compile"]?["request"])
+        let now = try time(request["now"])
+        let governor = try person("governor")
+        let worker = try person("worker")
+        let compiled = try rule(request.with("fn", .string("governor.compile")))
+        let grant = try Limits.attach(
+            governor, try XCTUnwrap(compiled["grants"]?["transfer"]), postQuantum: true)
+        let chain = try JsonReader.read(
+            grantChainRules(
+                requestJson: object([
+                    "fn": .string("grantChain"), "parent": try JsonReader.read(word(request["standing"])),
+                    "grant": grant,
+                ]).text))
+        let signedGrant = try XCTUnwrap(chain["ok"]).text
+        let anchors = try XCTUnwrap(vector["signing"]?["call"]?["anchors"]).text
+        let arguments = transfer
+        let sign = {
+            try signGovernedCall(
+                worker, grant: signedGrant, tool: "transfer", arguments: arguments, target: "bank-tool",
+                anchors: anchors, now: now
+            ).credential
+        }
+        let check = TaskGrantGuard(try toolGuard(at: now, store: store), governorDid: governor.did)
+        return (check, sign, now)
+    }
+
+    /// The replay key the guard marks for `credential`.
+    private func replayKey(of credential: String) throws -> String {
+        let read = try JsonReader.read(credential)
+        let issuer = try XCTUnwrap(read["issuer"]?.string ?? read["issuer"]?["id"]?.string)
+        let proof = try XCTUnwrap(
+            limitList(read["proof"]).first { $0["cryptosuite"]?.string == "eddsa-jcs-2022" })
+        return try Vouch.replayKey(issuer: issuer, proofValue: word(proof["proofValue"]))
+    }
+
+    func testACallRefusedAfterTheGrantRuleTakesNoCall() throws {
+        let store = MemoryReplayStore()
+        let tool = try transferTool(store)
+        // This credential was used already, elsewhere on the same store: the
+        // guard's mark refuses it, after the grant's rule said yes.
+        let used = try tool.sign()
+        XCTAssertTrue(
+            try store.checkAndMark(
+                key: try replayKey(of: used), expiresAt: tool.now.addingTimeInterval(3600), now: tool.now))
+        let refused = tool.check.check(used, tool: "transfer", arguments: transfer)
+        XCTAssertFalse(refused.allowed)
+        XCTAssertEqual(refused.reason, GuardReason.alreadyUsed)
+        // A credential that does not verify is refused too.
+        var wrong = try JsonReader.read(try tool.sign())
+        let subject = try XCTUnwrap(wrong["credentialSubject"])
+        let intent = try XCTUnwrap(subject["intent"])
+        wrong = wrong.with("credentialSubject", subject.with("intent", intent.with("target", .string("other-tool"))))
+        XCTAssertFalse(tool.check.check(wrong.text, tool: "transfer", arguments: transfer).allowed)
+        // The grant still has both of its calls.
+        var left = 0
+        while left < 100, tool.check.check(try tool.sign(), tool: "transfer", arguments: transfer).allowed {
+            left += 1
+        }
+        XCTAssertEqual(left, 2)
+    }
+
+    func testManyCallsAtOnceNeverRunPastTheGrant() throws {
+        let tool = try transferTool(MemoryReplayStore())
+        let credentials = try (0..<24).map { _ in try tool.sign() }
+        let arguments = transfer
+        let lock = NSLock()
+        var allowed = 0
+        DispatchQueue.concurrentPerform(iterations: credentials.count) { index in
+            if tool.check.check(credentials[index], tool: "transfer", arguments: arguments).allowed {
+                lock.lock()
+                allowed += 1
+                lock.unlock()
+            }
+        }
+        XCTAssertEqual(allowed, 2)
+    }
+
     // MARK: The shared cases through the wrappers
 
     private func person(_ name: String) throws -> AgentIdentity {

@@ -30,15 +30,15 @@ public sealed class JobCallsTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void HelperAndSignCallSignWithEd25519AloneUnlessToldOtherwise(bool postQuantum)
+    public void HelperAndSignCallSignWithBothKeysUnlessToldOtherwise(bool postQuantum)
     {
         var f = new Family();
         AgentIdentity helper = postQuantum
-            ? f.Lead.Helper(new[] { "crm_lookup" }, new HelperOptions { ParentCredential = f.Card, PostQuantum = true })
-            : f.Helper("crm_lookup");
+            ? f.Helper("crm_lookup")
+            : f.Lead.Helper(new[] { "crm_lookup" }, new HelperOptions { ParentCredential = f.Card, PostQuantum = false });
         string request = postQuantum
-            ? helper.SignCall("crm_lookup", """{"customer_id":"C1"}""", new SignCallOptions { PostQuantum = true })
-            : helper.SignCall("crm_lookup", """{"customer_id":"C1"}""");
+            ? helper.SignCall("crm_lookup", """{"customer_id":"C1"}""")
+            : helper.SignCall("crm_lookup", """{"customer_id":"C1"}""", new SignCallOptions { PostQuantum = false });
         JsonNode credential = JobTesting.Obj(request)["credential"]!;
         int want = postQuantum ? 2 : 1;
         Assert.Equal(want, Proofs(credential));
@@ -46,9 +46,8 @@ public sealed class JobCallsTests : IDisposable
         Assert.Equal(want, Proofs(links[links.Count - 1]!["parentCredential"]!));
     }
 
-    // The default policy, with the owner alone pinned with both keys: a helper's key is made while
-    // the job runs, so no policy can pin its ML-DSA key, and its calls are let through with Ed25519
-    // alone under the card of a pinned owner. The lead is not pinned, and signs as a helper does.
+    // The default policy, with the owner alone pinned: the card names the lead's ML-DSA key, and each
+    // helper's grant names the helper's.
     private static string Pinned(AgentIdentity owner)
         => "{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + owner.Did + "\"],\"keys\":" + PinnedKeys.Text(owner) + "},";
 
@@ -62,7 +61,7 @@ public sealed class JobCallsTests : IDisposable
 
         internal Family()
         {
-            Card = JobGuardTests.IssueCard(Owner, Lead.Did, Body, Store.StoreId);
+            Card = JobGuardTests.IssueCard(Owner, Lead.AgentLine(), Body, Store.StoreId);
             Policy policy = Policy.FromJson(Pinned(Owner)
                 + "\"checks\":{\"revocation\":false},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
             Guard = new Guard(policy, new GuardOptions { ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, Log = _ => { }, JobStore = Store });
@@ -73,36 +72,39 @@ public sealed class JobCallsTests : IDisposable
     }
 
     /// <summary>
-    /// Under the default policy, with only the owner pinned with both keys, a helper's call under
-    /// the owner's card runs. An Ed25519-only call under no card, from a trusted did:key root with no
-    /// ML-DSA pin, is refused, and so is the helper's call when the guard does not pin the owner.
+    /// Under the default policy, with only the owner pinned, the calls of the lead, a helper and a
+    /// helper's helper run with both signatures. A call or a grant with one is refused, and the log
+    /// says what to do.
     /// </summary>
     [Fact]
-    public void HelpersWorkUnderTheDefaultPolicyAndNothingElseIsEased()
+    public void TheDefaultPolicyAsksForBothSignatures()
     {
+        const string args = """{"customer_id":"C1"}""";
+        var one = new SignCallOptions { PostQuantum = false };
         var f = new Family();
-        // A root of its own, with both keys, that signs under no card.
-        AgentIdentity root = AgentIdentity.Create();
-        Guard GuardWith(string keys) => new(Policy.FromJson(
-            "{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + f.Owner.Did + "\",\"" + root.Did + "\"],\"keys\":" + keys + "},"
-            + "\"checks\":{\"revocation\":false},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}"),
-            new GuardOptions { ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, Log = _ => { }, JobStore = f.Store });
-        Guard guard = GuardWith(PinnedKeys.Text(f.Owner));
         AgentIdentity helper = f.Helper("crm_lookup");
-        Decision allowed = guard.CheckCall(helper.SignCall("crm_lookup", """{"customer_id":"C1"}"""));
-        Assert.True(allowed.Allowed, allowed.Reason + " " + allowed.Detail);
-        Assert.Equal("the call under the job card is signed with Ed25519 alone", allowed.Note);
-        // An Ed25519-only call under no card, from a trusted did:key root with no ML-DSA pin:
-        // refused.
-        string plain = root.Sign("crm_lookup", "acme-dev", "db:customers", new SignOptions { PostQuantum = false });
-        Assert.False(guard.Check(plain, new Call("crm_lookup", "db:customers")).Allowed);
-        // Signed with both keys and the root pinned, the same call runs: the rule above is what
-        // refused it.
-        Decision both = GuardWith(PinnedKeys.Text(f.Owner, root))
-            .Check(root.Sign("crm_lookup", "acme-dev", "db:customers"), new Call("crm_lookup", "db:customers"));
-        Assert.True(both.Allowed, both.Reason + " " + both.Detail);
-        // The same helper's call, when the guard does not pin the owner.
-        Assert.False(GuardWith("{}").CheckCall(helper.SignCall("crm_lookup", """{"customer_id":"C2"}""")).Allowed);
+        foreach (AgentIdentity agent in new[] { f.Lead, helper, helper.Helper(new[] { "crm_lookup" }) })
+        {
+            Decision d = f.Guard.CheckCall(agent.SignCall("crm_lookup", args));
+            Assert.True(d.Allowed, d.Reason + " " + d.Note);
+            Assert.Null(d.Note);
+        }
+        void Refused(string request, string note)
+        {
+            Decision d = f.Guard.CheckCall(request);
+            Assert.False(d.Allowed);
+            Assert.StartsWith(note, d.Note);
+        }
+        const string asks = "this policy asks for two signatures, Ed25519 and ML-DSA, and ";
+        Refused(helper.SignCall("crm_lookup", args, one), asks + "the call");
+        AgentIdentity old = f.Lead.Helper(new[] { "crm_lookup" }, new HelperOptions { ParentCredential = f.Card, PostQuantum = false });
+        Refused(old.SignCall("crm_lookup", args), asks + "a grant in its chain");
+        // A card for a DID alone names no key: the call is refused, and the note says which key is missing.
+        AgentIdentity lead = AgentIdentity.Create();
+        string card = JobGuardTests.IssueCard(f.Owner, lead.Did, Body, f.Store.StoreId);
+        Decision alone = f.Guard.CheckCall(lead.SignCall("crm_lookup", args, new SignCallOptions { ParentCredential = card }));
+        Assert.False(alone.Allowed, alone.Reason + " " + alone.Note);
+        Assert.StartsWith("a grant does not name the ML-DSA key of " + lead.Did, alone.Note);
     }
 
     [Fact]
@@ -305,7 +307,7 @@ public sealed class JobCallsTests : IDisposable
         Assert.True(d.Allowed, d.Reason + " " + d.Detail);
         Assert.True(f.Guard.CheckCall(f.Lead.SignCall("crm_lookup", """{"customer_id":"C2"}""")).Allowed);
         // A chain it already holds is kept: another card given for one call does not replace it.
-        string other = JobGuardTests.IssueCard(f.Owner, f.Lead.Did, Body, f.Store.StoreId);
+        string other = JobGuardTests.IssueCard(f.Owner, f.Lead.AgentLine(), Body, f.Store.StoreId);
         string otherId = Resource(other);
         string once = f.Lead.SignCall("crm_lookup", """{"customer_id":"C1"}""", new SignCallOptions { ParentCredential = other });
         Assert.StartsWith(otherId + "/", Resource(JobTesting.Obj(once)["credential"]!.ToJsonString()));
@@ -336,7 +338,9 @@ public sealed class JobCallsTests : IDisposable
     {
         var f = new Family();
         AgentIdentity vitals = AgentIdentity.Create();
-        Policy policy = Policy.FromJson(Pinned(f.Owner)
+        // The policy pins the vitals service's two keys beside the owner's.
+        Policy policy = Policy.FromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + f.Owner.Did + "\"],\"keys\":"
+            + PinnedKeys.Text(f.Owner, vitals) + "},"
             + "\"checks\":{\"revocation\":false},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}],"
             + "\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"" + vitals.Did + "\"],\"quorum\":1}}");
         var guard = new Guard(policy, new GuardOptions { ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, Log = _ => { }, JobStore = f.Store });
@@ -367,7 +371,7 @@ public sealed class JobCallsTests : IDisposable
         var f = new Family();
         AgentIdentity helper = f.Helper("crm_lookup");
         string resource = JobTesting.Text(JobTesting.Obj(f.Card)["credentialSubject"]!["intent"]!["resource"]);
-        (AgentIdentity copy, string grant) = helper.IssueReplica("crm_lookup", "acme-dev", resource, new ReplicaOptions { PostQuantum = false });
+        (AgentIdentity copy, string grant) = helper.IssueReplica("crm_lookup", "acme-dev", resource);
         Assert.IsType<AgentIdentity>(copy);
         // Under a held chain the grant is the whole chain, root first.
         JsonArray chain = JsonNode.Parse(grant)!.AsArray();

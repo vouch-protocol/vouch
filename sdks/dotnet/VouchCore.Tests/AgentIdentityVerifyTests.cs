@@ -247,4 +247,30 @@ public class AgentIdentityVerifyTests
             Assert.True(outcome.Valid, outcome.Reason);
         }
     }
+
+    // An ML-DSA key pinned for the identity's own DID counts: a credential of
+    // that DID with the Ed25519 proof alone is refused, under RequirePostQuantum
+    // false too.
+    [Fact]
+    public void AKeyPinnedForTheOwnDidRequiresItsProof()
+    {
+        var agent = AgentIdentity.Create(postQuantumSuite: "");
+        Assert.Null(agent.MldsaPublicKeyB64);
+        string SignOne() => agent.Sign("read", "t", "r", Classical);
+        var loose = new AgentVerifyOptions { RequirePostQuantum = false };
+        Assert.True(agent.Verify(SignOne(), StatusCheck.NoLists, requirePostQuantum: false).Valid);
+        Assert.True(agent.VerifyWithOptions(SignOne(), loose).Valid);
+
+        using var ml = JsonDocument.Parse(Vouch.GenerateMldsa());
+        string pinned = Text(ml.RootElement, "public_b64");
+        agent.Trust(agent.Did, agent.PublicKeyB64, pinned);
+        Assert.False(agent.Verify(SignOne(), StatusCheck.NoLists, requirePostQuantum: false).Valid);
+        Assert.False(agent.VerifyWithOptions(SignOne(), loose).Valid);
+
+        // An identity with an ML-DSA key of its own checks with that key.
+        var both = AgentIdentity.Create();
+        both.Trust(both.Did, both.PublicKeyB64, pinned);
+        Assert.True(both.Verify(both.Sign("read", "t", "r"), StatusCheck.NoLists).Valid);
+        Assert.True(both.VerifyWithOptions(both.Sign("read", "t", "r"), new AgentVerifyOptions()).Valid);
+    }
 }

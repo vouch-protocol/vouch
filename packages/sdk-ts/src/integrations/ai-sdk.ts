@@ -9,7 +9,7 @@
  * that credential carries two proofs, Ed25519 and ML-DSA. Under a grant
  * (`parentCredential`), a call outside the grant is not run. Pass a helper made
  * with `agent.helper()` as the signer, and each call is signed under the job
- * card it holds, with the Ed25519 proof alone.
+ * card it holds, with both proofs.
  *
  * ```ts
  * import { generateText, tool } from 'ai';
@@ -31,7 +31,7 @@ import { fillTemplate } from '../template';
 import type { SignOptions, VouchCredential } from '../types';
 import { refuseRenamed } from '../renamed';
 import type { Decision, Guard } from '../guard/engine';
-import { callPostQuantum, cardResource, sessionPasses } from '../job';
+import { cardResource, sessionPasses } from '../job';
 import { signsPostQuantum } from '../pq-defaults';
 
 /** Anything that signs an intent: an `AgentIdentity` or a `Signer`. */
@@ -75,8 +75,7 @@ export interface AiSdkSignOptions {
   /** How long each call's credential stays valid, in seconds. */
   validSeconds?: number;
   /**
-   * Sign each call with the ML-DSA key too (default true, and false for a
-   * helper under its job card, as `signCall` signs): two proofs, Ed25519 and ML-DSA. `false`
+   * Sign each call with the ML-DSA key too (default true): two proofs, Ed25519 and ML-DSA. `false`
    * signs with the Ed25519 key alone. A signer with no ML-DSA key does not run
    * a call that needs it, and the refusal says how to add one.
    */
@@ -275,8 +274,8 @@ function plainInput(input: unknown): Record<string, unknown> {
  * refused, and the tool does not run.
  *
  * Each call's credential carries two proofs, Ed25519 and ML-DSA, when the
- * signer is an `AgentIdentity` or a `Signer`, and the Ed25519 proof alone
- * for a helper made with `agent.helper()` under its job card.
+ * signer is an `AgentIdentity` or a `Signer`, a helper made with
+ * `agent.helper()` under its job card included.
  *
  * @throws TypeError the record or an entry is not a tool object, no signer
  *   is given, or `parentCredential` and `parent` are both given.
@@ -551,6 +550,6 @@ function callRequest(
   const request: SignOptions = { intent: intent as SignOptions['intent'] };
   if (parent !== undefined) request.parentCredential = parent as SignOptions['parentCredential'];
   if (options.validSeconds !== undefined) request.validSeconds = options.validSeconds;
-  request.postQuantum = callPostQuantum(options.postQuantum, parent, options.signer);
+  request.postQuantum = signsPostQuantum(options.postQuantum);
   return request;
 }

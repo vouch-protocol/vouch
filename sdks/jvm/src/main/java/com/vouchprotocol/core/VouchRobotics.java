@@ -1984,7 +1984,7 @@ public final class VouchRobotics {
     // A JSON object from the caller, read by the core's own JSON reader before it
     // goes into a request: exactly one object, no key named twice, no zero byte.
     // So one part can never close the request early and add members of its own.
-    private static String objectPart(String text, String name) {
+    static String objectPart(String text, String name) {
         if (text == null) throw new Vouch.VouchException(name + " is required");
         if (text.indexOf('\0') >= 0) throw new Vouch.VouchException(name + " must not hold a zero byte");
         try {

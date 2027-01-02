@@ -869,6 +869,10 @@ struct Call {
   // each DER bytes or PEM. When it is set, or the guard reads certificates,
   // the workload comes from it alone and peer_spiffe_id is ignored.
   std::optional<std::vector<std::string>> peer_certificate;
+  // The DIDs your own code gives something to, outside the policy (a role for
+  // one DID, say). The guard checks a call by one of them as it does one by a
+  // DID its policy names.
+  std::vector<std::string> callers_by_name;
 };
 
 // What else came with a call signed with AgentIdentity::sign_call, for
@@ -884,6 +888,7 @@ struct CheckCallOptions {
   std::optional<std::string> spiffe_binding;  // a VouchSpiffeBinding that came with the call, as JSON
   bool peer_read = false;                     // your server looked which workload calls, whatever it found
   std::optional<std::vector<std::string>> peer_certificate;  // the caller's client certificate, as in Call
+  std::vector<std::string> callers_by_name;   // the DIDs your own code gives something to, as in Call
 };
 
 namespace guard_detail {
@@ -1539,8 +1544,9 @@ struct GuardOptions {
   std::shared_ptr<ReplayStore> replay_store;
 
   // These fetch over the network, and give back the text they got. Use https
-  // only, do not follow redirects, and limit the time and the size. Without
-  // one, a credential that needs it is refused.
+  // only, do not follow redirects, and limit the time and the size. Throw when
+  // the fetch fails: an empty text is an answer that came, and is refused.
+  // Without one, a credential that needs it is refused.
   std::function<std::string(const std::string& did)> fetch_document;     // a DID document
   std::function<std::string(const std::string& did)> fetch_did_log;      // a did:webvh log
   std::function<std::string(const std::string& url)> fetch_status_list;  // a status list
@@ -1708,10 +1714,80 @@ namespace detail {
 struct ReportAccess {
   static bool holds_key(const AgentIdentity& agent) { return !agent.backend_ && !agent.seed_b64_.empty(); }
   static std::string seed_hex(const AgentIdentity& agent) { return job::detail::seed_hex(agent.seed_b64_); }
+  // {mldsaSecretKey, mldsaPublicKey} (base64), or an empty object.
+  static guard_detail::Json mldsa_keys(const AgentIdentity& agent) {
+    guard_detail::Json out = guard_detail::Json::object();
+    for (const char* name : {"mldsaSecretKey", "mldsaPublicKey"}) {
+      const guard_detail::Json* key = agent.extra_->find(name);
+      if (key == nullptr || !key->is_text()) return guard_detail::Json::object();
+      out.set(name, *key);
+    }
+    return out;
+  }
 };
 }  // namespace detail
 
 namespace guard_detail {
+
+// The first grant of the credential's chain, or the credential itself: where a
+// call under a job card has its card.
+inline Json first_grant(const Json& credential) {
+  try {
+    const Json* chain = credential.at("credentialSubject").find("delegationChain");
+    if (chain != nullptr && chain->is_list() && !chain->as_list().empty()) {
+      const Json* card = chain->as_list()[0].find("parentCredential");
+      if (card != nullptr && card->is_object()) return *card;
+    }
+  } catch (const JsonError&) {
+    // No chain to read: the credential is its own first grant.
+  }
+  return credential;
+}
+
+// The member `name` of `value` when it is there and `value` is an object, else null.
+inline const Json* member_of(const Json* value, const char* name) {
+  return value != nullptr && value->is_object() ? value->find(name) : nullptr;
+}
+
+// `store`, with the ML-DSA key of its vitals service when it was given none:
+// the one the policy pins (`pins` is its trust.keys), else the one `card`
+// names when the policy pins the ML-DSA key of the card's owner. `checked` is
+// false for a card whose signatures nothing has checked yet.
+inline std::shared_ptr<job::JobStore> keyed_store(const std::shared_ptr<job::JobStore>& store, const Json& pins,
+                                                  const Json& card, bool checked) {
+  const auto* keyed = dynamic_cast<const job::VitalsKeyed*>(store.get());
+  if (keyed == nullptr || !keyed->mldsa_key().empty()) return store;
+  try {
+    const auto pinned = [&pins](const std::string& did) -> const Json* {
+      const Json* key = member_of(member_of(&pins, did.c_str()), "mldsa");
+      return key != nullptr && key->is_text() ? key : nullptr;
+    };
+    const Json* given = pinned(keyed->vitals_did());
+    if (given != nullptr) return keyed->with_mldsa_key(given->as_text());
+    const Json* issuer = member_of(&card, "issuer");
+    if (issuer != nullptr && issuer->is_object()) issuer = issuer->find("id");
+    const Json* owner = issuer != nullptr && issuer->is_text() ? pinned(issuer->as_text()) : nullptr;
+    if (owner == nullptr) return store;
+    if (!checked) {
+      Json verify = Json::object();
+      verify.set("card", card);
+      job::detail::ask("job.cardVerify", std::move(verify));
+    }
+    Json ask = Json::object();
+    ask.set("card", card);
+    ask.set("ownerMldsaPublicKey", *owner);
+    const Json said = job::detail::ask("job.vitalsKeys", std::move(ask));
+    const Json* vitals = said.find("vitals");
+    const Json* mldsa = member_of(said.find("keys"), "mldsa");
+    if (vitals == nullptr || !vitals->is_text() || vitals->as_text() != keyed->vitals_did() || mldsa == nullptr ||
+        !mldsa->is_text()) {
+      return store;
+    }
+    return keyed->with_mldsa_key(mldsa->as_text());
+  } catch (const std::exception&) {
+    return store;  // not a card that can be read: no key from it
+  }
+}
 
 // A guard's reports of tries, sent to the vitals service a job card counts
 // at. When a card names the guard in watchedBy, each call it refuses as
@@ -1729,10 +1805,16 @@ class TryReporter {
   static constexpr size_t kMaxWaiting = 1000;  // the most reports waiting to be sent
 
   // `clock` dates each report: the guard passes its own clock (empty is the
-  // computer's clock).
-  TryReporter(std::shared_ptr<const AgentIdentity> identity, std::shared_ptr<job::JobStore> store, job::ReportTaker* taker,
-              std::function<std::chrono::system_clock::time_point()> clock = nullptr)
-      : identity_(std::move(identity)), store_(std::move(store)), taker_(taker), clock_(std::move(clock)) {}
+  // computer's clock). post_quantum = false signs each report with the
+  // Ed25519 key alone. `pins` is the policy's trust.keys.
+  TryReporter(std::shared_ptr<const AgentIdentity> identity, std::shared_ptr<job::JobStore> store,
+              std::function<std::chrono::system_clock::time_point()> clock = nullptr, bool post_quantum = true,
+              Json pins = Json::object())
+      : identity_(std::move(identity)),
+        store_(std::move(store)),
+        clock_(std::move(clock)),
+        post_quantum_(post_quantum),
+        pins_(std::move(pins)) {}
   TryReporter(const TryReporter&) = delete;
   TryReporter& operator=(const TryReporter&) = delete;
   ~TryReporter() {
@@ -1756,7 +1838,7 @@ class TryReporter {
       if (arguments.is_object()) ask.set("arguments", arguments);
       for (const char* name : {"livePass", "sessionProof"}) {
         const Json* given = call.find(name);
-        if (given != nullptr && given->is_object()) ask.set(name, *given);
+        if (given != nullptr && (given->is_object() || given->is_list())) ask.set(name, *given);
       }
       const Json said = job::detail::ask("job.reportNote", std::move(ask));
       const Json& found = said.at("try");
@@ -1839,12 +1921,21 @@ class TryReporter {
       std::string seed = detail::ReportAccess::seed_hex(*identity_);
       ask.set("seed", Json::text(seed));
       std::fill(seed.begin(), seed.end(), '\0');
+      if (post_quantum_) {
+        const Json second = detail::ReportAccess::mldsa_keys(*identity_);
+        for (const std::string& name : second.names()) ask.set(name, second.at(name));
+      } else {
+        ask.set("postQuantum", Json::boolean(false));
+      }
       ask.set("job", Json::text(next.job));
       ask.set("member", Json::text(next.member));
       ask.set("tries", std::move(tries));
       ask.set("now", Json::text(job::detail::protocol_time(clock_ ? clock_() : std::chrono::system_clock::now())));
       const Json made = job::detail::ask("job.reportBuild", std::move(ask));
-      taker_->report(made.at("report").dump(), next.card.dump());
+      const std::shared_ptr<job::JobStore> store = keyed_store(store_, pins_, next.card, false);
+      auto* taker = dynamic_cast<job::ReportTaker*>(store.get());
+      if (taker == nullptr) throw VouchError("the job store takes no reports");
+      taker->report(made.at("report").dump(), next.card.dump());
     } catch (const std::exception& e) {
       std::clog << "Vouch Protocol: a report of " << batch.size() << " tries by " << next.member
                 << " could not be sent (" << e.what() << "); it goes with the next try" << std::endl;
@@ -1882,9 +1973,10 @@ class TryReporter {
   }
 
   std::shared_ptr<const AgentIdentity> identity_;
-  std::shared_ptr<job::JobStore> store_;  // keeps taker_ alive
-  job::ReportTaker* taker_;
+  std::shared_ptr<job::JobStore> store_;  // a job::ReportTaker
   std::function<std::chrono::system_clock::time_point()> clock_;
+  bool post_quantum_ = true;
+  Json pins_;
   std::mutex mu_;
   std::condition_variable cv_;
   std::map<Key, std::vector<Try>> unsent_;
@@ -1934,12 +2026,20 @@ class Guard {
       if (did.rfind("did:key:", 0) != 0 || !detail::ReportAccess::holds_key(*options_.identity)) {
         throw PolicyError("a guard's identity is a did:key with an Ed25519 key it holds");
       }
-      auto* taker = dynamic_cast<job::ReportTaker*>(options_.job_store.get());
-      if (taker == nullptr) {
+      if (dynamic_cast<job::ReportTaker*>(options_.job_store.get()) == nullptr) {
         throw PolicyError(
             "a guard with an identity reports to a vitals service: give it a job::VitalsJobStore as job_store");
       }
-      reporter_ = std::make_shared<guard_detail::TryReporter>(options_.identity, options_.job_store, taker, options_.clock);
+      const Json* hybrid = guard_detail::member_of(policy_.effective_.find("signing"), "hybrid");
+      const bool post_quantum = hybrid == nullptr || hybrid->dump() != "false";
+      // Said now: a report that cannot be signed would never be sent.
+      if (post_quantum && detail::ReportAccess::mldsa_keys(*options_.identity).names().empty()) {
+        throw PolicyError("a guard signs its reports with both signatures, and " + did +
+                          " holds no ML-DSA key. Add one: vouch init --add-post-quantum-key, or set "
+                          "\"signing\": {\"hybrid\": false} in the policy to sign with the Ed25519 key alone");
+      }
+      reporter_ = std::make_shared<guard_detail::TryReporter>(options_.identity, options_.job_store, options_.clock,
+                                                             post_quantum, pinned_keys());
     }
     const Json& trust = policy_.effective_.at("trust");
     for (const char* name : {"roots", "issuers"}) {
@@ -2198,9 +2298,13 @@ class Guard {
   // A check that runs after every other one passed and before the credential
   // is marked used. A decision refuses. It can never allow.
   using LastCheck = std::function<std::optional<Decision>(const Decision&)>;
+  // What a call uses up, such as one of a task grant's calls, taken as the
+  // very last step of a call every other check let through: after the mark and
+  // every late check. A call refused earlier takes nothing. A decision refuses.
+  using TakeLast = std::function<std::optional<Decision>()>;
 
   Decision checked(const std::string& credential, const Call& call, const Amount& amount,
-                   const LastCheck* last = nullptr) const {
+                   const LastCheck* last = nullptr, const TakeLast* take = nullptr) const {
     Json named = Json::object();
     try {
       named.set("action", Json::text(call.action));
@@ -2230,8 +2334,22 @@ class Guard {
           return Decision::refused(REASON_MISMATCH, DETAIL_NOT_CANONICAL, "the arguments are not JSON");
         }
       }
-      return ask(input_of(Json::text_or_null(credential), asked), call.consume, amount, last, arguments);
+      return take_last(ask(input_of(Json::text_or_null(credential), asked), call.consume, amount, last, arguments),
+                       take);
     });
+  }
+
+  // Run `take` on a call that is allowed, as the last step before the yes. A
+  // trail that cannot take the entry refuses first, so it takes nothing.
+  Decision take_last(Decision out, const TakeLast* take) const {
+    if (!out.allowed_ || take == nullptr) return out;
+    if (!audit_ready()) return audit_not_ready();
+    std::optional<Decision> refusal = (*take)();
+    if (!refusal) return out;
+    refusal->allowed_ = false;
+    refusal->issuer_ = out.issuer_;
+    refusal->passport_ = out.passport_;
+    return *refusal;
   }
 
   // Whether the workload comes from a certificate, so that an ID your code
@@ -2265,6 +2383,7 @@ class Guard {
     call.spiffe_binding = with.spiffe_binding;
     call.peer_read = with.peer_read;
     call.peer_certificate = with.peer_certificate;
+    call.callers_by_name = with.callers_by_name;
     return call;
   }
 
@@ -2559,6 +2678,11 @@ class Guard {
     if (call.spiffe_binding) out.set("spiffeBinding", parsed(*call.spiffe_binding));
     if (call.peer_read) out.set("peerRead", Json::boolean(true));
     optional("logResource", call.log_resource);
+    if (!call.callers_by_name.empty()) {
+      Json named = Json::array();
+      for (const std::string& did : call.callers_by_name) named.push(Json::text(did));
+      out.set("callersByName", std::move(named));
+    }
     return out;
   }
 
@@ -2599,9 +2723,11 @@ class Guard {
   Decision stopped_instead(const Json& input, Decision out) const {
     const std::string& code = out.code_;
     if (code != "job_pass_missing" && code != "job_pass_stale" && code != "job_session_proof_missing") return out;
-    auto* counter = dynamic_cast<job::SignedCallCounter*>(options_.job_store.get());
     const Json* credential = input.find("credential");
-    if (counter == nullptr || credential == nullptr || !credential->is_text()) return out;
+    if (credential == nullptr || !credential->is_text()) return out;
+    const std::shared_ptr<job::JobStore> store = store_for(input);
+    auto* counter = dynamic_cast<job::SignedCallCounter*>(store.get());
+    if (counter == nullptr) return out;
     try {
       const std::string said = counter->last_look(credential->as_text(), job::detail::protocol_time(now()));
       if (said != "stopped" && said != "paused") return out;
@@ -2748,7 +2874,8 @@ class Guard {
   Json job_take(const Json& take, const Json& arguments, std::chrono::system_clock::time_point moment,
                 const Json& input) const {
     try {
-      if (auto* counter = dynamic_cast<job::SignedCallCounter*>(options_.job_store.get())) {
+      const std::shared_ptr<job::JobStore> keyed = store_for(input);
+      if (auto* counter = dynamic_cast<job::SignedCallCounter*>(keyed.get())) {
         // A store on another server (a vitals counter) is handed the signed
         // call, which it checks again before it counts.
         const Json& call = input.at("call");
@@ -2775,11 +2902,35 @@ class Guard {
     }
   }
 
+  // The policy's trust.keys, {DID: {"ed25519", "mldsa"}}.
+  Json pinned_keys() const {
+    const Json* keys = guard_detail::member_of(policy_.effective_.find("trust"), "keys");
+    return keys != nullptr ? *keys : Json::object();
+  }
+
+  // The job store for this call: with the vitals service's ML-DSA key from
+  // the policy or from the call's card, when the store was given none.
+  std::shared_ptr<job::JobStore> store_for(const Json& input) const {
+    const Json* credential = input.find("credential");
+    if (credential == nullptr || !credential->is_text() ||
+        dynamic_cast<job::VitalsKeyed*>(options_.job_store.get()) == nullptr) {
+      return options_.job_store;
+    }
+    Json card;
+    try {
+      card = guard_detail::first_grant(Json::parse(credential->as_text()));
+    } catch (const JsonError&) {
+      return options_.job_store;
+    }
+    return guard_detail::keyed_store(options_.job_store, pinned_keys(), card, true);
+  }
+
   // What a vitals counter says, right before the guard allows a call it
   // counted there: "" when the call may run, else "stopped", "paused" or
   // "unavailable". "" too when the store is no vitals counter.
   std::string job_last_look(const Json& input, std::chrono::system_clock::time_point moment) const {
-    auto* counter = dynamic_cast<job::SignedCallCounter*>(options_.job_store.get());
+    const std::shared_ptr<job::JobStore> store = store_for(input);
+    auto* counter = dynamic_cast<job::SignedCallCounter*>(store.get());
     if (counter == nullptr) return std::string();
     std::string said;
     try {
@@ -2914,6 +3065,9 @@ class Guard {
         Json got;
         try {
           if (Clock::now() < deadline) got = answer_for(kind, name);
+        } catch (const UnusableAnswer&) {
+          // The server answered with no document or log: the core refuses an empty one.
+          if (kind == "documents" || kind == "logs") got = fetched(kind, name, "");
         } catch (...) {
           // No answer: it stays null.
         }
@@ -2927,7 +3081,7 @@ class Guard {
   // Ask one of the host's functions. A text that was fetched goes to the core
   // as text, and the core reads it.
   Json answer_for(const std::string& kind, const std::string& name) const {
-    if (kind == "documents") return Json::text_or_null(options_.fetch_document(name));
+    if (kind == "documents") return fetched(kind, name, options_.fetch_document(name));
     if (kind == "statusLists" || kind == "freshStatusLists") {
       const bool may_be_kept = kind == "statusLists" && options_.kept_status_list;
       const std::string kept = may_be_kept ? options_.kept_status_list(name) : std::string();
@@ -2947,9 +3101,20 @@ class Guard {
     if (kind == "lastPulse") {
       out.set("at", Json::text_or_null(options_.last_pulse(name)));
     } else {
-      out.set("text", Json::text(options_.fetch_did_log(name)));
-      out.set("seen", Json::text_or_null(guard_detail::DidVersions::shared().newest(name)));
+      return fetched(kind, name, options_.fetch_did_log(name));
     }
+    return out;
+  }
+
+  // What a server sent for a DID. Empty text came too, and the core refuses
+  // it: only a fetch that throws is a document or a log that is missing. Text
+  // that is not UTF-8 is handed on as empty, so it is refused as well.
+  static Json fetched(const std::string& kind, const std::string& did, const std::string& sent) {
+    const std::string text = guard_detail::is_utf8(sent) ? sent : std::string();
+    if (kind != "logs") return Json::text(text);
+    Json out = Json::object();
+    out.set("text", Json::text(text));
+    out.set("seen", Json::text_or_null(guard_detail::DidVersions::shared().newest(did)));
     return out;
   }
 
@@ -3040,6 +3205,9 @@ class HasuraWebhook {
     Json request = Json::object();
     request.set("headers", std::move(lines));
     request.set("resource", Json::text(resource_));
+    // The DIDs that have a role here: the guard then takes no key for one of
+    // them that only a grant further down names.
+    request.set("roles", roles_);
     if (!header_.empty()) request.set("header", Json::text(header_));
     const Json read = guard_detail::ask_core(vouch_guard_rules, "hasuraCall", std::move(request));
     const Json& call = read.at("call");

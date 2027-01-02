@@ -357,7 +357,12 @@ never widens it).</li>
     </div>
     <a class="headerlink" href="#create_webhook_app"></a>
     
-            <div class="docstring"><p>A Flask app serving the webhook at <code>GET /auth</code> (and <code>/health</code>).</p>
+            <div class="docstring"><p>A Flask app serving the webhook at <code>/auth</code> (and <code>/health</code>).</p>
+
+<p>It takes both of Hasura's webhook modes. With <code>GET</code> the client's headers
+come as headers. With <code>POST</code> (<code>HASURA_GRAPHQL_AUTH_HOOK_MODE=POST</code>) they
+come in the JSON body, as <code>{"headers": {...}}</code>, so this server's own limit
+on a header does not matter.</p>
 
 <h6 id="arguments">Arguments:</h6>
 

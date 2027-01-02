@@ -23,7 +23,7 @@ import json
 import logging
 import threading
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, Mapping, Optional, Set
+from typing import Any, Callable, Dict, List, Mapping, Optional, Set
 
 from vouch.exceptions import VouchError
 from vouch.job._owner_proofs import issuer_of, proofs_hold
@@ -101,8 +101,23 @@ class JobFreezes:
         post_quantum: bool = True,
         require_post_quantum: bool = True,
     ) -> None:
+        # `_lock` guards what is in memory and is never held across a disk
+        # write or a signature, so a check of the list never waits on a slow
+        # disk. `_write_lock` puts the lines on disk one at a time, in the
+        # order `_queue` got them, which is the order memory changed in.
         self._lock = threading.Lock()
+        self._write_lock = threading.Lock()
+        self._queue: List[Dict[str, Any]] = []
+        # Freeze lines queued or being written, not yet on disk.
+        self._unwritten = 0
         self._frozen: Dict[str, Any] = {}
+        # Agents whose unfreeze line is being written: did -> the proof of a
+        # freeze that came in meanwhile, or None. That freeze holds once the
+        # line is on disk, and its own line goes right after it.
+        self._lifting: Dict[str, Optional[Any]] = {}
+        # Agents whose freeze line could not be written. An unfreeze writes it
+        # first, so the log never lifts a freeze it does not hold.
+        self._unsaved: Set[str] = set()
         self._used_words: Set[str] = set()
         self._owner_key = owner_key
         self._owner_keys = dict(owner_keys or {})
@@ -134,9 +149,27 @@ class JobFreezes:
             self._frozen[did] = self._last[did] = held["proof"]
         elif set(held) == {"did", "at", "word", "card"}:
             word = held["word"]
-            if did not in self._last or not _word_names(word, did, self._last[did]):
+            if not isinstance(word, dict):
                 raise bad
             self._used_words.add(str(word.get("id")))
+            if did not in self._last or not _word_names(word, did, self._last[did]):
+                # Only this service writes the log, and each line is signed:
+                # this comes from a freeze whose line could not be written
+                # (an older version). It lifts nothing; what is frozen stays.
+                logger.warning(
+                    "vouch vitals: %s line %d lifts a job pass freeze of %s that the log does "
+                    "not hold, so it lifts nothing.%s",
+                    path,
+                    n,
+                    did,
+                    (
+                        " The agent stays frozen. To lift it, the owner runs: "
+                        + UNFREEZE_COMMAND.format(did=did)
+                    )
+                    if did in self._frozen
+                    else "",
+                )
+                return
             if self._word_holds(word):
                 self._frozen.pop(did, None)
             elif did in self._frozen:
@@ -186,21 +219,48 @@ class JobFreezes:
         with self._lock:
             return str(word_id) in self._used_words
 
-    def add(self, did: str, proof: Dict[str, Any]) -> None:
+    def add(self, did: str, proof: Dict[str, Any], *, write: bool = True) -> str:
         """Freeze ``did``, keeping ``proof``. A freeze that cannot be written
-        is still kept in memory, and logged."""
+        is still kept in memory, and logged. With ``write=False`` the freeze
+        holds at once and its line waits for :meth:`flush`: a caller that holds
+        a lock of its own writes it after letting go.
+
+        A freeze that comes while the owner's word lifting the last one is
+        being written waits for that line, then holds, and its own line goes
+        on disk after it. When the lift cannot be saved, it holds in place of
+        the old freeze: the new evidence is never lost.
+
+        Returns:
+          The ``proof_digest`` of the freeze that holds for ``did`` now, which
+          is the one already there when ``did`` was frozen.
+        """
         if len(json.dumps(proof)) > MAX_PROOF_BYTES:
             proof = {"kind": proof.get("kind"), "cut": True}
         with self._lock:
+            if did in self._lifting:
+                if self._lifting[did] is None:
+                    self._lifting[did] = proof
+                    if self._log is not None:
+                        # Counted now, so a flush waits for its line, which
+                        # goes on disk right after the unfreeze line.
+                        self._unwritten += 1
+                    self._warn_frozen(did, proof)
+                return proof_digest(self._lifting[did])
             if did in self._frozen:
-                return
+                return proof_digest(self._frozen[did])
             self._frozen[did] = self._last[did] = proof
             if len(self._frozen) > MAX_FROZEN:
                 logger.warning("vouch vitals: more than %d agents are frozen", MAX_FROZEN)
-            try:
-                self._write({"did": did, "at": _now(), "proof": proof})
-            except OSError as e:
-                logger.warning("vouch vitals: a job pass freeze could not be saved (%s)", e)
+            if self._log is not None:
+                self._queue.append({"did": did, "at": _now(), "proof": proof})
+                self._unwritten += 1
+        self._warn_frozen(did, proof)
+        if write:
+            self.flush()
+        return proof_digest(proof)
+
+    @staticmethod
+    def _warn_frozen(did: str, proof: Dict[str, Any]) -> None:
         logger.warning(
             "vouch vitals: %s gets no job pass from now on: two holders of its key were seen "
             "(%s). If the agent crashed and came back while its old session still looked "
@@ -209,6 +269,36 @@ class JobFreezes:
             proof.get("kind"),
             UNFREEZE_COMMAND.format(did=did),
         )
+
+    def flush(self) -> None:
+        """Put the freezes made so far on disk, in order, before returning. A
+        freeze that cannot be written stays in memory, and is logged. With no
+        freeze waiting, or being written, it returns at once: it waits on an
+        unfreeze line only when a freeze waits to go on disk after it."""
+        with self._lock:
+            if not self._unwritten:
+                return
+        with self._write_lock:
+            self._flush_locked()
+
+    def _flush_locked(self) -> None:
+        """`flush`, with `_write_lock` held."""
+        while True:
+            with self._lock:
+                if not self._queue:
+                    return
+                body = self._queue.pop(0)
+            try:
+                self._write(body)
+                with self._lock:
+                    self._unsaved.discard(body["did"])
+            except OSError as e:
+                with self._lock:
+                    self._unsaved.add(body["did"])
+                logger.warning("vouch vitals: a job pass freeze could not be saved (%s)", e)
+            finally:
+                with self._lock:
+                    self._unwritten -= 1
 
     def unfreeze(self, did: str, word: Dict[str, Any], card: str, proof: str) -> bool:
         """Lift the freeze of ``did`` on ``word``, the owner's signed word
@@ -222,19 +312,75 @@ class JobFreezes:
             lifted a freeze already; nothing is lifted.
           OSError: the unfreeze could not be written; it is not made.
         """
-        with self._lock:
-            if did not in self._frozen:
-                return False
-            # Checked again here, under the lock: between the caller's check
-            # and now, another word may have lifted the freeze and a new one
-            # come in. This word names the old one only.
-            if proof_digest(self._frozen[did]) != proof or str(word.get("id")) in self._used_words:
-                raise FreezeChanged(f"the job pass freeze of {did} changed; nothing was lifted")
-            self._write({"did": did, "at": _now(), "word": word, "card": card})
-            del self._frozen[did]
-            self._used_words.add(str(word.get("id")))
+        # One writer at a time: the freezes waiting go on disk first, then this
+        # line, and no other line comes between the check and the write. The
+        # list itself stays open to checks while the line is written.
+        with self._write_lock:
+            self._flush_locked()
+            with self._lock:
+                if did not in self._frozen:
+                    return False
+                # Checked again here: between the caller's check and now,
+                # another word may have lifted the freeze and a new one come
+                # in. This word names the old one only.
+                if (
+                    proof_digest(self._frozen[did]) != proof
+                    or str(word.get("id")) in self._used_words
+                ):
+                    raise FreezeChanged(f"the job pass freeze of {did} changed; nothing was lifted")
+                held = self._frozen[did]
+                unsaved = did in self._unsaved
+            if unsaved:
+                # Its freeze line failed before: written now, ahead of the
+                # line that lifts it, or nothing is lifted (OSError).
+                self._write({"did": did, "at": _now(), "proof": held})
+                with self._lock:
+                    self._unsaved.discard(did)
+            with self._lock:
+                self._lifting[did] = None
+            try:
+                self._write({"did": did, "at": _now(), "word": word, "card": card})
+            except BaseException:
+                # Nothing lifted. A freeze that came meanwhile is the newer
+                # evidence: it holds in place of the old one, and its line
+                # goes on disk after the old one's.
+                if self._take_waiting(did):
+                    self._flush_locked()
+                raise
+            with self._lock:
+                self._used_words.add(str(word.get("id")))
+                waiting = self._lifting.get(did) is not None
+                if not waiting:
+                    del self._lifting[did]
+                    del self._frozen[did]
+            if waiting:
+                # The freeze that came during the write holds now, and its
+                # line goes on disk after the unfreeze line.
+                self._take_waiting(did)
+                self._flush_locked()
         logger.info("vouch vitals: the owner lifted the job pass freeze of %s", did)
         return True
+
+    def _take_waiting(self, did: str) -> bool:
+        """End the lift of ``did``. A freeze that came during it holds from
+        now on and its line is queued (counted already, in :meth:`add`).
+        True when there was one."""
+        with self._lock:
+            waiting = self._lifting.pop(did, None)
+            if waiting is None:
+                return False
+            self._frozen[did] = self._last[did] = waiting
+            if self._log is not None:
+                self._queue.append({"did": did, "at": _now(), "proof": waiting})
+            return True
+
+    def current(self, did: str) -> Optional[str]:
+        """The ``proof_digest`` of the freeze of ``did`` that holds now, or
+        that holds once the unfreeze line being written is on disk. None when
+        there is none."""
+        with self._lock:
+            kept = self._lifting.get(did) or self._frozen.get(did)
+            return None if kept is None else proof_digest(kept)
 
 
 def _word_names(word: Any, did: str, proof: Any) -> bool:

@@ -1017,6 +1017,15 @@ func (b *Bindings) heldFor(did string) []*kept {
 	return append(append([]*kept(nil), b.byDID[did]...), inFile[did]...)
 }
 
+// SpiffeIDs is the SPIFFE IDs kept for did (valid now or not).
+func (b *Bindings) SpiffeIDs(did string) []string {
+	var ids []string
+	for _, one := range b.heldFor(did) {
+		ids = append(ids, one.spiffeID)
+	}
+	return ids
+}
+
 // Refusal implements signer.PeerCheck: "" when peerSpiffeID is bound to
 // issuer at now, else a fixed detail. keys are what issuer's call was checked
 // with: the binding of an agent that is not a did:key must be signed with

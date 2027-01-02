@@ -19,6 +19,8 @@ on:
   # website-only changes.
   pull_request:
     branches: [main]
+  # A run by hand also builds and tests the macOS wheel.
+  workflow_dispatch:
 
 # A newer push to the same pull request cancels the older run, so stale
 # checks do not hold runners. Other runs each get their own group, so runs
@@ -36,7 +38,6 @@ jobs:
       pages: ${{ steps.changed.outputs.pages }}
       native: ${{ steps.changed.outputs.native }}
       windows: ${{ steps.changed.outputs.windows }}
-      macos: ${{ steps.changed-macos.outputs.macos }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -48,19 +49,6 @@ jobs:
             pages='^(docs/specs/|website/src/app/(help|onboard|reference/_data|specs)/)' \
             windows='^(core/|vouch/|pyproject\.toml|tests/test_trail_files\.py|\.github/(workflows/test\.yml|actions/))' \
             native='^(core/|vouch/|tests/|test-vectors/|scripts/|pyproject\.toml|MANIFEST\.in|requirements\.txt|\.github/(workflows/test\.yml|actions/|scripts/))'
-      # Few macOS runners can run at once, so the macOS wheel runs only when
-      # something it builds or tests differently from Linux changes: the Rust
-      # core, the packaging, how the core is loaded, and the audit trail files
-      # (file locks and line ends). Pure Python changes behave the same on
-      # every system and are covered by the Linux wheel. This also applies to
-      # pushes to main.
-      - id: changed-macos
-        env:
-          CHANGED_ON_PUSH: "1"
-          PUSH_BEFORE: ${{ github.event.before }}
-        run: |
-          bash .github/scripts/changed.sh \
-            macos='^(core/|pyproject\.toml|MANIFEST\.in|vouch/(__init__\.py|_core|_paths\.py|accountability/)|tests/test_trail_files\.py|\.github/(workflows/test\.yml|actions/|scripts/changed\.sh))'
 
   # The Rust core is built once: the wheel (with the vouch._core extension) and
   # the Go sidecar, which the test and MCP jobs below download. Built on the
@@ -218,9 +206,11 @@ jobs:
       fail-fast: false
       matrix:
         # Windows joins on a pull request when what the wheel is built from or
-        # tested with changes, and always on main. macOS joins only when the
-        # "changed-macos" step above says so, on pull requests and on main.
-        os: ${{ fromJSON(format('["ubuntu-24.04"{0}{1}]', needs.changes.outputs.macos == 'true' && ', "macos-latest"' || '', needs.changes.outputs.windows == 'true' && ', "windows-latest"' || '')) }}
+        # tested with changes, and always on main. macOS joins only on a run
+        # by hand (workflow_dispatch), because few macOS runners can run at
+        # once. Releases also build and import-check the macOS wheel
+        # (publish-pypi.yml).
+        os: ${{ fromJSON(format('["ubuntu-24.04"{0}{1}]', needs.changes.outputs.windows == 'true' && ', "windows-latest"' || '', github.event_name == 'workflow_dispatch' && ', "macos-latest"' || '')) }}
     steps:
     - uses: actions/checkout@v7
     - uses: actions/setup-python@v7

@@ -48,7 +48,9 @@ public final class Telemetry {
             said.put("action", credential == null ? "<action>" : intent.get("action"));
         }
         if (intent.get("delegatee") != null) {
-            said.put("delegatee", credential == null ? "<did>" : intent.get("delegatee"));
+            // An agent's line holds its keys after the =: a span shows the DID.
+            said.put("delegatee",
+                    credential == null ? "<did>" : String.valueOf(intent.get("delegatee")).split("=", 2)[0]);
         }
         Map<String, Object> request = new LinkedHashMap<>();
         request.put("fn", "span");

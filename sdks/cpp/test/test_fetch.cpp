@@ -11,6 +11,8 @@
 #include <iostream>
 
 #include "vouch_fetch.hpp"
+#include "vouch_guard.hpp"
+#include "vouch_job.hpp"
 #include "vouch_sidecar.hpp"
 
 using vouch::Connection;
@@ -301,6 +303,44 @@ void answers() {
   std::cout << "safe-fetch/answers.json: " << ran << " answers, " << bodies << " bodies\n";
 }
 
+// A server that answers with no document or log did answer: a guard refuses
+// the agent, also with both of its keys pinned. An error page is a fetch that
+// failed, and then the pins count.
+void guard_answers() {
+  Wire wire;
+  const Network network = wire.network({"93.184.215.14"});
+  const Json file = read_vectors("delegatee-keys/vector.json");
+  const std::array<std::pair<std::string, std::string>, 2> cases = {{
+      {"a-did-document-that-is-not-json-and-both-pins", "<html></html>"},
+      {"a-did-log-that-is-an-empty-body-and-both-pins", "\xff"},
+  }};
+  int ran = 0;
+  for (const auto& [name, unusable] : cases) {
+    for (const Json& c : file.at("guards").as_list()) {
+      if (c.at("name").as_text() != name) continue;
+      for (const bool down : {false, true}) {
+        wire.reply(down ? "HTTP/1.1 500 Down\r\nContent-Length: 0\r\n\r\n" : ok(unusable));
+        Json policy = c.at("policy");
+        policy.set("audit", Json::boolean(false));
+        vouch::GuardOptions options;
+        options.replay_store = std::make_shared<vouch::MemoryReplayStore>();
+        options.log = [](const std::string&) {};
+        options.job_store = std::make_shared<vouch::job::MemoryJobStore>(c.at("storeId").as_text());
+        const auto at = vouch::parse_protocol_time(c.at("now").as_text()).epoch_seconds;
+        options.clock = [at] { return std::chrono::system_clock::from_time_t(static_cast<std::time_t>(at)); };
+        options.fetch_document = [&](const std::string& did) { return vouch::safe_fetch_did_document(did, {}, network); };
+        options.fetch_did_log = [&](const std::string& did) { return vouch::safe_fetch_did_log(did, {}, network); };
+        const vouch::Guard guard(vouch::Policy::from_json(policy.dump()), options);
+        Json request = Json::object();
+        for (const char* member : {"action", "arguments", "credential"}) request.set(member, c.at(member));
+        check(guard.check_call(request.dump()).allowed() == down, name + (down ? ", a failed fetch" : ", an unusable answer"));
+        ran++;
+      }
+    }
+  }
+  check(ran == 4, "both guard cases are in the vector");
+}
+
 // Head byte for byte; the body as the same JSON, since each SDK writes the
 // members in the order Python's client does.
 bool same_json(const Json& a, const Json& b) {
@@ -572,6 +612,7 @@ int main(int argc, char** argv) {
   urls();
   addresses();
   answers();
+  guard_answers();
   sidecar_vectors();
   token_hosts();
   errors();

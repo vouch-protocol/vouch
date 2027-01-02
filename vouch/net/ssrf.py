@@ -150,6 +150,10 @@ class FetchError(Exception):
     a body that is not the expected format."""
 
 
+class TooLargeError(FetchError):
+    """Raised when the answer is larger than the fetch reads."""
+
+
 def _public_ips(url: str) -> List[str]:
     """Validate `url` (https, public host) and return the addresses that were
     checked, all from one lookup. Connect only to one of these."""
@@ -269,7 +273,7 @@ class _AnswerReader:
             return False
         self._left -= len(chunk)
         if self._left < 0:
-            raise FetchError(f"the answer is larger than {self._budget} bytes")
+            raise TooLargeError(f"the answer is larger than {self._budget} bytes")
         self._buffer += chunk
         return True
 
@@ -299,7 +303,7 @@ class _AnswerReader:
         while len(self._buffer) <= limit and self._fill():
             pass
         if len(self._buffer) > limit:
-            raise FetchError(f"the document is larger than {limit} bytes")
+            raise TooLargeError(f"the document is larger than {limit} bytes")
         out = bytes(self._buffer)
         self._buffer.clear()
         return out
@@ -351,7 +355,7 @@ def _read_body(
         if not re.fullmatch(r"[0-9]{1,12}", length):
             raise FetchError("the answer has a malformed Content-Length")
         if int(length) > max_bytes:
-            raise FetchError(f"the document is larger than {max_bytes} bytes")
+            raise TooLargeError(f"the document is larger than {max_bytes} bytes")
         return reader.exactly(int(length))
     if framed:
         raise FetchError(_UNFRAMED)
@@ -368,7 +372,7 @@ def _read_chunked(reader: _AnswerReader, max_bytes: int) -> bytes:
         if size == 0:
             break
         if len(body) + size > max_bytes:
-            raise FetchError(f"the document is larger than {max_bytes} bytes")
+            raise TooLargeError(f"the document is larger than {max_bytes} bytes")
         body += reader.exactly(size)
         if reader.exactly(2) != b"\r\n":
             raise FetchError("the answer has a malformed chunk")
@@ -519,7 +523,7 @@ def _get_once(
                 return resp.status, None, b""
             declared = resp.getheader("Content-Length")
             if declared and re.fullmatch(r"[0-9]{1,12}", declared) and int(declared) > max_bytes:
-                raise FetchError(f"response from {url} is larger than {max_bytes} bytes")
+                raise TooLargeError(f"response from {url} is larger than {max_bytes} bytes")
             body = bytearray()
             while True:
                 chunk = resp.read(min(65536, max_bytes + 1 - len(body)))
@@ -527,7 +531,7 @@ def _get_once(
                     break
                 body.extend(chunk)
                 if len(body) > max_bytes:
-                    raise FetchError(f"response from {url} is larger than {max_bytes} bytes")
+                    raise TooLargeError(f"response from {url} is larger than {max_bytes} bytes")
             return 200, None, bytes(body)
         finally:
             conn.close()

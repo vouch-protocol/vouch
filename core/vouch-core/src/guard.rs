@@ -491,7 +491,16 @@ fn policy_problem(p: &Policy, can: &[&str]) -> Option<String> {
     }
     for did in vitals_services {
         let shown: String = did.chars().take(80).collect();
-        if trust.key(did).is_some() || did_key_ed25519(did).is_some() {
+        let pin = trust.key(did);
+        if pin.is_some() || did_key_ed25519(did).is_some() {
+            if p.credential.require_post_quantum && pin.is_none_or(|k| k.mldsa.is_none()) {
+                return Some(format!(
+                    "heartbeat.vitals: {shown} has no ML-DSA key, so this guard cannot check the \
+                     second signature of its live passes. Add \"mldsa\": \"u...\" to its entry in \
+                     trust.keys (the service prints the key with vouch whoami --mldsa-key), or \
+                     set credential.requirePostQuantum to false"
+                ));
+            }
             continue;
         }
         return Some(if did.starts_with("did:key:") {
@@ -501,6 +510,62 @@ fn policy_problem(p: &Policy, can: &[&str]) -> Option<String> {
         });
     }
     None
+}
+
+/// The keys the policy pins for a vitals service, as the session check takes
+/// them. Null when it pins none.
+fn vitals_pin(p: &Policy, did: &str) -> Value {
+    p.trust.key(did).map_or(
+        Value::Null,
+        |pin| json!({"ed25519": pin.ed25519, "mldsa": pin.mldsa}),
+    )
+}
+
+/// What the caller is told when a card names another key for its vitals
+/// service than the policy pins.
+const OTHER_VITALS_KEY: &str =
+    "the job card names another key for its vitals service than this server has";
+
+/// The keys for the vitals service `did` that counts the card of this verified
+/// call: the policy's pin, and the ML-DSA key the card names when its owner is
+/// pinned with the ML-DSA key it signed with. Null when neither says one. A
+/// card that names another key than the pin is refused.
+fn job_vitals_pin(
+    p: &Policy,
+    did: &str,
+    credential: &Value,
+) -> core::result::Result<Value, Refusal> {
+    let raw = |key: &String| crate::decision::mldsa_key_from_json(&json!(key));
+    let mldsa_of = |did: &str| p.trust.key(did)?.mldsa.as_ref().and_then(raw);
+    let given = crate::delegatee_keys::DelegateeKeys {
+        mldsa: mldsa_of(did),
+        ..Default::default()
+    };
+    let mut pin = vitals_pin(p, did);
+    let refused = |note: String| {
+        Refusal::new(crate::job::reason_for(crate::job::CODE_PASS_WRONG_VITALS))
+            .detail(OTHER_VITALS_KEY)
+            .note(Some(&note))
+            .code(Some(crate::job::CODE_PASS_WRONG_VITALS))
+    };
+    match crate::job::call_vitals_keys(credential, mldsa_of, &given) {
+        Ok(Ok(Some(found))) => {
+            if let (Some(key), None) = (found.keys.and_then(|k| k.mldsa), &given.mldsa) {
+                let key = crate::multikey::encode_mldsa_public(&key)
+                    .map_err(|e| refused(e.to_string()))?;
+                if !pin.is_object() {
+                    pin = json!({ "ed25519": did_key_ed25519(did) });
+                }
+                pin["mldsa"] = json!(key);
+            }
+            Ok(pin)
+        }
+        Ok(Ok(None)) => Ok(pin),
+        Ok(Err(problem)) => Err(refused(format!(
+            "{problem}: the card names another ML-DSA key for {did} than trust.keys does"
+        ))),
+        Err(e) => Err(refused(e.to_string())),
+    }
 }
 
 fn tiers(p: &Policy) -> [(&'static str, &TierPolicy); 3] {
@@ -608,6 +673,9 @@ struct Call<'a> {
     session_proof: Option<&'a Value>,
     /// The server looked which workload is calling, whatever it found.
     peer_read: bool,
+    /// The callers the adapter names one by one, outside the policy (such as
+    /// the DIDs of a role mapping).
+    callers_by_name: Vec<String>,
     /// The names of the arguments the tool takes, when the server knows them:
     /// a call under a job card is held to them.
     takes: Option<&'a Value>,
@@ -637,6 +705,7 @@ impl<'a> Call<'a> {
                 "spiffeBinding",
                 "sessionProof",
                 "peerRead",
+                "callersByName",
                 "takes",
                 "takesAny",
             ],
@@ -667,6 +736,15 @@ impl<'a> Call<'a> {
             spiffe_binding: members.get("spiffeBinding").filter(|v| !v.is_null()),
             session_proof: members.get("sessionProof").filter(|v| !v.is_null()),
             peer_read: flag("peerRead", false)?,
+            callers_by_name: match members.get("callersByName") {
+                None => Vec::new(),
+                Some(Value::Array(dids)) => dids
+                    .iter()
+                    .map(|did| did.as_str().map(String::from))
+                    .collect::<Option<_>>()
+                    .ok_or_else(|| bad("\"callersByName\" must be a list of DIDs"))?,
+                Some(_) => return Err(bad("\"callersByName\" must be a list of DIDs")),
+            },
             takes: members.get("takes").filter(|v| !v.is_null()),
             takes_any: flag("takesAny", false)?,
         })
@@ -979,27 +1057,43 @@ impl Host<'_> {
     /// verified and still holds the newest version this host has seen. What
     /// verified is remembered, also from a log that ends the DID.
     ///
+    /// None only when no log came. A log that came and was refused gives a
+    /// document the decision refuses ([`decision::refused_log_document`]):
+    /// whoever serves a broken log must not pass for one that is offline.
+    ///
     /// The answer must say what was seen, null for nothing: a host that leaves
     /// it out has no way to notice an old log.
     fn log_state(&mut self, did: &str) -> Option<Value> {
-        let answer = self.answers.get("logs", did)?.as_object()?;
-        let (text, seen) = (answer.get("text")?.as_str()?, answer.get("seen")?);
+        let answer = self.answers.get("logs", did).filter(|a| !a.is_null())?;
+        let refused = Some(json!({}));
+        let (Some(text), Some(seen), Some(2)) = (
+            answer.get("text").and_then(Value::as_str),
+            answer.get("seen"),
+            answer.as_object().map(Map::len),
+        ) else {
+            return refused;
+        };
         let options = match seen {
-            _ if answer.len() != 2 => return None,
-            Value::Null => VerifyOptions::new(),
-            seen => VerifyOptions::new()
-                .with_seen_version_id(seen.as_str()?)
-                .ok()?,
+            Value::Null => Some(VerifyOptions::new()),
+            seen => seen
+                .as_str()
+                .and_then(|seen| VerifyOptions::new().with_seen_version_id(seen).ok()),
+        };
+        let Some(options) = options else {
+            return refused;
         };
         let state = did_webvh::verify_log(did, text.as_bytes(), self.now_ns, &options);
         let (document, version) = match state {
-            Ok(state) => (Some(state.document), Some(state.latest_version_id)),
-            Err(problem) => (None, problem.latest_version_id),
+            Ok(state) => (state.document, Some(state.latest_version_id)),
+            Err(problem) => (
+                decision::refused_log_document(&problem),
+                problem.latest_version_id,
+            ),
         };
         if let Some(version) = version {
             self.seen.insert(did.into(), json!(version));
         }
-        document
+        Some(document)
     }
 
     /// The status lists at `urls`, after asking for them. The ones in `fresh`
@@ -1161,8 +1255,7 @@ fn step_json(request: &Value) -> Result<Value> {
         bound_until: None,
         job,
         job_marks: false,
-        job_note: None,
-        card_owner_pinned: false,
+        job_call_ed25519_alone: false,
     };
     if let Some(problem) = unread {
         let (reason, detail, _) = problem.refusal();
@@ -1237,8 +1330,6 @@ struct Known {
     tier: Option<String>,
     /// The verified credential in short, once it has verified.
     passport: Option<Value>,
-    /// The signers under a job card that were checked on Ed25519 alone.
-    one_signature: Vec<String>,
 }
 
 impl Decision {
@@ -1246,7 +1337,7 @@ impl Decision {
         let help = self
             .reason
             .and_then(|reason| help_for(reason, self.detail.as_deref()));
-        let mut out = json!({
+        json!({
             "allowed": self.allowed,
             "reason": self.reason,
             "detail": self.detail,
@@ -1258,12 +1349,7 @@ impl Decision {
             "tier": self.known.tier,
             "passport": self.known.passport,
             "log": self.log,
-        });
-        // Said only of an allowed call: who was checked on Ed25519 alone.
-        if self.allowed && !self.known.one_signature.is_empty() {
-            out[decision::ONE_SIGNATURE] = json!(self.known.one_signature);
-        }
-        out
+        })
     }
 }
 
@@ -1288,14 +1374,9 @@ struct Check<'a> {
     job: Option<JobRound<'a>>,
     /// The mark this round asks for is the job's: the host steps again after.
     job_marks: bool,
-    /// For a call under a job card that was checked on Ed25519 alone: what the
-    /// log line says about it.
-    job_note: Option<String>,
-    /// The call's chain starts with a job card whose owner is pinned in
-    /// `trust.keys` with the very ML-DSA key the card names. Only such a call
-    /// may carry the Ed25519 proof alone under `requirePostQuantum`: the card
-    /// itself still needs both proofs, under the owner's pinned keys.
-    card_owner_pinned: bool,
+    /// The call is under a job card and carries the Ed25519 proof alone (a
+    /// helper's call, under the guard's opt-out). The log line says so.
+    job_call_ed25519_alone: bool,
 }
 
 /// The start of the log note for a credential that did not verify because
@@ -1303,28 +1384,79 @@ struct Check<'a> {
 pub const NOTE_NO_MLDSA_PIN: &str =
     "post-quantum checks are on, and the policy pins no ML-DSA key for";
 
-/// True when `credential`'s chain starts with a job card whose owner is
-/// pinned in `keys` with an ML-DSA key, and the card names that same key.
-pub(crate) fn card_owner_pinned(
-    credential: &Value,
-    keys: &[(String, crate::policy::PinnedKey)],
-) -> bool {
-    crate::job::card_names_the_key_of(credential, |owner| {
-        let (_, pin) = keys.iter().find(|(did, _)| did == owner)?;
-        crate::decision::mldsa_key_from_json(&json!(pin.mldsa.as_ref()?))
+/// The start of the log note for an agent whose grant does not say which
+/// ML-DSA key is its own.
+pub const NOTE_GRANT_NAMES_NO_KEY: &str = "a grant does not name the ML-DSA key of";
+
+/// The start of the log note for a call or a grant with one signature, where
+/// the policy asks for both.
+pub const NOTE_ONE_SIGNATURE: &str = "this policy asks for two signatures, Ed25519 and ML-DSA, and";
+
+/// That note when the call or a grant of its chain carries the Ed25519 proof
+/// alone.
+fn one_signature_note(credential: &Value) -> Option<String> {
+    let alone = |document: &Value| {
+        let suites = crate::proof_json::proof_suites(document);
+        !suites.is_empty() && suites.iter().all(|suite| *suite == "eddsa-jcs-2022")
+    };
+    let what = if alone(credential) {
+        "the call"
+    } else if crate::job::chain_grants(credential).into_iter().any(alone) {
+        "a grant in its chain"
+    } else {
+        return None;
+    };
+    Some(format!(
+        "{NOTE_ONE_SIGNATURE} {what} has Ed25519 alone. Make the grant and sign the call with \
+         Vouch Protocol 5.1.0 or later, which signs with both. To take one signature instead, set \
+         credential.requirePostQuantum to false in this policy"
+    ))
+}
+
+/// True when the credential carries an ML-DSA proof.
+fn carries_mldsa(credential: &Value) -> bool {
+    crate::proof_json::proof_suites(credential)
+        .iter()
+        .any(|suite| suite.starts_with("mldsa"))
+}
+
+/// True for a did:key of an Ed25519 key: plain letters and digits, so safe in
+/// a log line.
+fn is_ed25519_did(did: &str) -> bool {
+    did.strip_prefix("did:key:z6Mk").is_some_and(|rest| {
+        rest.len() == 44
+            && rest
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() && !b"0OIl".contains(&b))
     })
 }
 
+/// The log note for `did`, a did:key with no ML-DSA key pinned, and how to
+/// pin it.
+fn no_pin_note(did: &str) -> String {
+    let ed25519 = &did["did:key:".len()..];
+    format!(
+        "{NOTE_NO_MLDSA_PIN} {did}: a did:key names only its Ed25519 key. Pin its ML-DSA key in \
+         trust.keys: \"{did}\": {{\"ed25519\": \"{ed25519}\", \"mldsa\": \"<what vouch whoami \
+         --mldsa-key prints on the signer's computer>\"}}"
+    )
+}
+
+/// The log note for the agent `did`, and the two ways out.
+fn grant_names_no_key_note(did: &str) -> String {
+    format!(
+        "{NOTE_GRANT_NAMES_NO_KEY} {did}. Have the agent write its line with `vouch whoami --keys \
+         > agent.txt`, and make its grant or job card again for that line (`vouch delegate --to \
+         agent.txt`). Or pin its key here: `vouch trust --mldsa-key agent.txt`. A helper made \
+         with 5.1.0 or later needs neither"
+    )
+}
+
 /// The note of an allowed call under a job card that carries the Ed25519
-/// proof alone. Helpers are made while the job runs, so no guard can pin
-/// their ML-DSA keys yet; the log says so in plain words.
+/// proof alone. The policy accepts that (`requirePostQuantum: false`), and
+/// the log says so in plain words.
 pub const NOTE_JOB_CALL_ED25519_ALONE: &str =
     "the call under the job card is signed with Ed25519 alone";
-
-/// The start of the note of an allowed call under a job card when an ML-DSA
-/// proof below the card was not checked, since this guard has no ML-DSA key
-/// for who signed it. Their names follow.
-pub const NOTE_ONLY_ED25519_CHECKED: &str = "only the Ed25519 signature was checked for";
 
 /// `job` of a step: the host's job store and what it did so far.
 /// `{storeId, arguments, marked?, taken?}`.
@@ -1373,16 +1505,6 @@ struct Verified {
     /// `{"key", "expiresAt"}` for the replay store, which keeps the key until
     /// then.
     replay: Value,
-    /// The signers below the job card checked on Ed25519 alone.
-    one_signature: Vec<String>,
-    /// Those of them whose ML-DSA proof was not checked.
-    mldsa_not_checked: Vec<String>,
-}
-
-fn texts(list: &Value) -> Vec<String> {
-    let items = list.as_array().map(Vec::as_slice).unwrap_or_default();
-    let texts = items.iter().filter_map(Value::as_str);
-    texts.map(String::from).collect()
 }
 
 impl<'a> Check<'a> {
@@ -1473,7 +1595,14 @@ impl<'a> Check<'a> {
         let rule = p
             .rules
             .check(claimed, self.call.action, asked_target, resource, Some(&[]));
-        let tier = self.tier_for(&rule);
+        // A stricter tier of an agent above the caller holds already here: it
+        // says how old a status list may be.
+        let above: Vec<String> = chain_of(&credential)
+            .iter()
+            .flat_map(|link| [link.get("issuer"), link.get("subject")])
+            .filter_map(|did| did.and_then(Value::as_str).map(String::from))
+            .collect();
+        let tier = self.tier_for(&rule, asked_target, resource, &above);
 
         // 6. Verify, without using the credential up.
         let verified = match self.verify(text, claimed, &tier) {
@@ -1518,7 +1647,7 @@ impl<'a> Check<'a> {
         }
 
         // 8. How fresh the tier wants the caller's standing.
-        let tier = self.tier_for(&rule);
+        let tier = self.tier_for(&rule, asked_target, resource, &chain);
         self.known.tier = Some(tier.clone());
         self.freshness(&tier, issuer, links, &verified)?;
         self.registry(issuer, links)?;
@@ -1550,15 +1679,14 @@ impl<'a> Check<'a> {
             // `credential.requirePostQuantumJobCards`: the owners pinned with
             // an ML-DSA key, each with that key.
             let pins: Option<Map<String, Value>> =
-                (self.policy.credential.require_post_quantum_job_cards || self.card_owner_pinned)
-                    .then(|| {
-                        let trust = &self.policy.trust;
-                        trust
-                            .keys
-                            .iter()
-                            .filter_map(|(did, k)| Some((did.clone(), json!(k.mldsa.as_ref()?))))
-                            .collect()
-                    });
+                (self.policy.credential.require_post_quantum_job_cards).then(|| {
+                    let trust = &self.policy.trust;
+                    trust
+                        .keys
+                        .iter()
+                        .filter_map(|(did, k)| Some((did.clone(), json!(k.mldsa.as_ref()?))))
+                        .collect()
+                });
             let checked = crate::job_guard::checked(
                 &verified.credential,
                 None,
@@ -1578,29 +1706,12 @@ impl<'a> Check<'a> {
             let step = crate::job_guard::next(&checked, consume, done)
                 .map_err(|e| Refusal::failed(Some(&e.to_string())))?;
             if !matches!(step, crate::job_guard::Next::NotAJob) {
-                let alone = !crate::proof_json::proof_suites(&verified.credential)
-                    .iter()
-                    .any(|suite| suite.starts_with("mldsa"));
-                self.job_note = if !verified.mldsa_not_checked.is_empty() {
-                    let names: Vec<String> = verified
-                        .mldsa_not_checked
+                self.job_call_ed25519_alone =
+                    !crate::proof_json::proof_suites(&verified.credential)
                         .iter()
-                        .map(|did| loggable(did, 160))
-                        .collect();
-                    Some(format!("{NOTE_ONLY_ED25519_CHECKED} {}", names.join(", ")))
-                } else {
-                    alone.then(|| NOTE_JOB_CALL_ED25519_ALONE.to_string())
-                };
-                self.known.one_signature = verified.one_signature.clone();
+                        .any(|suite| suite.starts_with("mldsa"));
             }
             match step {
-                // A call let through on its card's pinned owner must be one
-                // the card's lines decide.
-                crate::job_guard::Next::NotAJob if self.card_owner_pinned => {
-                    return Err(
-                        Refusal::failed(Some("the call is not one the job card decides")).into(),
-                    )
-                }
                 crate::job_guard::Next::NotAJob => {}
                 crate::job_guard::Next::Mark => self.job_marks = true,
                 crate::job_guard::Next::Late => {
@@ -1632,7 +1743,9 @@ impl<'a> Check<'a> {
             allowed: true,
             reason: None,
             detail: None,
-            note: self.job_note.clone(),
+            note: self
+                .job_call_ed25519_alone
+                .then(|| NOTE_JOB_CALL_ED25519_ALONE.to_string()),
             rule_id: rule.rule_id,
             known: self.known.clone(),
             code: None,
@@ -1700,18 +1813,13 @@ impl<'a> Check<'a> {
         let claimed = read_claims(text, p.credential.max_bytes)?;
         // Any suite other than Ed25519 is a post-quantum one. Then a binding
         // counts with both proofs, the ML-DSA one under the key the call was
-        // checked with. An ML-DSA proof on the call counts only when it was
-        // checked: under a job card one with no known key is not.
-        let ml_checked = verified.issuer_mldsa_key.is_some();
-        let checked = crate::proof_json::proof_suites(&claimed)
-            .into_iter()
-            .filter(|suite| ml_checked || !suite.starts_with("mldsa"));
-        let post_quantum = self.asks_post_quantum()
+        // checked with.
+        let post_quantum = p.credential.require_post_quantum
             || p.credential
                 .require_suites
                 .iter()
                 .map(String::as_str)
-                .chain(checked)
+                .chain(crate::proof_json::proof_suites(&claimed))
                 .any(|suite| suite != crate::data_integrity::CRYPTOSUITE_ID)
             || p.trust
                 .key(issuer)
@@ -1808,10 +1916,18 @@ impl<'a> Check<'a> {
             .into_iter()
             .collect();
         parts.extend(args.map(|args| loggable(args, 160)));
-        if let Some(note) = &self.job_note {
-            // Said plainly: helpers made at run time cannot be pinned, so
-            // their calls under a card are checked on Ed25519 alone.
-            parts.push(format!("[{note}]"));
+        if self.job_call_ed25519_alone {
+            // Said plainly: this policy takes a call with one signature.
+            parts.push(format!("[{NOTE_JOB_CALL_ED25519_ALONE}]"));
+        }
+        let named_by = self
+            .known
+            .passport
+            .as_ref()
+            .and_then(|p| p["keyNamedBy"].as_str());
+        if let Some(by) = named_by {
+            // This server has the caller's post-quantum key from a grant.
+            parts.push(format!("[key named by {}]", loggable(by, 160)));
         }
         let issuer = self.known.issuer.as_deref();
         format!(
@@ -1890,11 +2006,26 @@ impl<'a> Check<'a> {
             || trust.allow_any_issuer
     }
 
-    /// The tier of a call: its own, else the rule's, else the policy's.
-    fn tier_for(&self, rule: &RuleDecision) -> String {
-        let default = &self.policy.freshness.default_tier;
-        let own = self.call.tier.or(rule.tier.as_deref());
-        own.unwrap_or(default).to_string()
+    /// The tier of a call: its own, else the strictest the rules ask of the
+    /// caller and of the agents in its chain, else the policy's.
+    fn tier_for(
+        &self,
+        rule: &RuleDecision,
+        target: &str,
+        resource: &str,
+        chain: &[String],
+    ) -> String {
+        if let Some(own) = self.call.tier {
+            return own.into();
+        }
+        self.policy.rules.strictest_tier(
+            rule.tier.as_deref(),
+            self.call.action,
+            target,
+            resource,
+            chain,
+            &self.policy.freshness.default_tier,
+        )
     }
 
     /// The text the credential must be signed for.
@@ -2042,7 +2173,6 @@ impl<'a> Check<'a> {
     ) -> core::result::Result<Verified, Stop> {
         // The one strict reading: a member named twice is refused.
         let credential = parse_json_no_duplicates(text).map_err(|_| Refusal::failed(None))?;
-        self.card_owner_pinned = card_owner_pinned(&credential, &self.policy.trust.keys);
         let request = self.verify_request(&credential, claimed);
         let post_quantum = request["requirePostQuantum"] == Value::Bool(true);
         let max_age = self.policy.freshness.tier(tier).status_max_age;
@@ -2050,15 +2180,40 @@ impl<'a> Check<'a> {
             match verify_credential(request, self.revoked, Some(max_age), &mut self.host) {
                 Ok(answer) => answer,
                 Err(halt) => {
+                    let (reason, cause) = match &halt {
+                        Halt::Refused(why) => (why.reason.clone(), why.note.clone()),
+                        _ => (String::new(), None),
+                    };
+                    let cause = cause.as_deref();
                     let mut stop = Stop::from(halt);
                     if let Stop::Refuse(why) = &mut stop {
                         let failed = why.reason == REASON_DID_NOT_VERIFY
                             && why.detail.as_deref() == Some(DETAIL_FAILED);
-                        let unpinned = failed
+                        let no_key = reason == decision::REASON_NO_MLDSA_KEY
+                            || cause == Some(crate::hybrid::CAUSE_KEY_NOT_KNOWN);
+                        let no_proof =
+                            matches!(cause, None | Some(crate::hybrid::CAUSE_PROOF_MISSING));
+                        let note = failed
                             .then(|| self.unpinned_note(&credential, claimed, post_quantum))
-                            .flatten();
-                        if let Some(note) = unpinned {
-                            why.note = Some(note);
+                            .flatten()
+                            .or_else(|| {
+                                (failed && reason == decision::MISSING_MLDSA_KEY)
+                                    .then(|| self.named_signer_note(&credential, claimed))
+                                    .flatten()
+                            })
+                            .or_else(|| {
+                                (failed && post_quantum && no_proof)
+                                    .then(|| one_signature_note(&credential))
+                                    .flatten()
+                            })
+                            .or_else(|| {
+                                (failed && no_key)
+                                    .then(|| self.signer_no_grant_names(&credential, claimed))
+                                    .flatten()
+                                    .map(|did| grant_names_no_key_note(&did))
+                            });
+                        if note.is_some() {
+                            why.note = note;
                             why.owner_note = true;
                         }
                     }
@@ -2079,8 +2234,6 @@ impl<'a> Check<'a> {
                 .and_then(|k| crate::multikey::decode(k).ok())
                 .map(|k| k.raw_key),
             replay: json!({ "key": replay["key"], "expiresAt": replay["expiresAt"] }),
-            one_signature: texts(&answer[decision::ONE_SIGNATURE]),
-            mldsa_not_checked: texts(&answer[decision::MLDSA_NOT_CHECKED]),
             credential,
         })
     }
@@ -2095,38 +2248,66 @@ impl<'a> Check<'a> {
         claimed: &str,
         post_quantum: bool,
     ) -> Option<String> {
-        let needed = post_quantum
-            || crate::proof_json::proof_suites(credential)
-                .iter()
-                .any(|suite| suite.starts_with("mldsa"));
-        if !needed {
+        if !(post_quantum || carries_mldsa(credential)) {
             return None;
         }
         let root = crate::job::chain_grants(credential).first().copied();
         let owner = root.and_then(crate::decision::issuer_did);
         let trust = &self.policy.trust;
+        let by_name = self.callers_by_name();
         [Some(claimed), owner]
             .into_iter()
             .flatten()
-            .filter(|did| did.starts_with("did:key:z6Mk") && self.names(did))
+            .filter(|did| did.starts_with("did:key:z6Mk"))
+            .filter(|did| self.names(did) || by_name.iter().any(|named| named == did))
             .find(|did| trust.key(did).and_then(|pin| pin.mldsa.as_ref()).is_none())
-            .map(|did| {
-                let ed25519 = &did["did:key:".len()..];
-                format!(
-                    "{NOTE_NO_MLDSA_PIN} {did}: a did:key names only its Ed25519 key. Pin its \
-                     ML-DSA key in trust.keys: \"{did}\": {{\"ed25519\": \"{ed25519}\", \
-                     \"mldsa\": \"<its ML-DSA public key, starting with u>\"}}"
-                )
-            })
+            .map(no_pin_note)
     }
 
-    /// Whether the policy asks this caller for a post-quantum proof, on its
-    /// call and on its workload binding. Only under a card from a pinned owner
-    /// may the Ed25519 proof decide alone; every other call follows the
-    /// policy. A caller whose ML-DSA key is known needs both proofs whatever
-    /// this says.
-    fn asks_post_quantum(&self) -> bool {
-        self.policy.credential.require_post_quantum && !self.card_owner_pinned
+    /// For the server's log: the signer this server names itself, below the
+    /// first agent of the chain, that has no ML-DSA key pinned here.
+    fn named_signer_note(&self, credential: &Value, claimed: &str) -> Option<String> {
+        let by_name = self.callers_by_name();
+        let grants = crate::job::chain_grants(credential);
+        let below = grants.iter().skip(2).rev();
+        let below = below.filter_map(|grant| decision::issuer_did(grant));
+        std::iter::once(claimed)
+            .chain(below)
+            .filter(|did| did.starts_with("did:key:z6Mk") && by_name.iter().any(|n| n == did))
+            .find(|did| {
+                let pin = self.policy.trust.key(did);
+                pin.and_then(|pin| pin.mldsa.as_ref()).is_none()
+            })
+            .map(no_pin_note)
+    }
+
+    /// The first signer below the root whose ML-DSA proof has no key to check
+    /// it with: this policy pins none, and the grant it signs under names none.
+    fn signer_no_grant_names(&self, credential: &Value, claimed: &str) -> Option<String> {
+        let mut documents = crate::job::chain_grants(credential);
+        documents.push(credential);
+        let last = documents.len() - 1;
+        (1..documents.len()).find_map(|i| {
+            let did = match i == last {
+                true => claimed,
+                false => decision::issuer_did(documents[i])?,
+            };
+            let pin = self.policy.trust.key(did);
+            let pinned = pin.is_some_and(|pin| pin.mldsa.is_some());
+            let intent = &documents[i - 1]["credentialSubject"]["intent"];
+            let named = !intent[crate::delegatee_keys::DELEGATEE_KEYS]["mldsa"].is_null();
+            (is_ed25519_did(did) && !pinned && !named && carries_mldsa(documents[i]))
+                .then(|| did.to_string())
+        })
+    }
+
+    /// The callers this policy, the adapter and the SPIFFE bindings name one
+    /// by one.
+    fn callers_by_name(&self) -> Vec<String> {
+        let bound = self.workspace.as_ref().map(Workspace::dids);
+        let mut also = bound.unwrap_or_default();
+        also.extend(self.call.callers_by_name.iter().cloned());
+        self.policy.callers_by_name(&also)
     }
 
     /// What the verifier needs from the policy.
@@ -2136,12 +2317,10 @@ impl<'a> Check<'a> {
             "credential": credential,
             "now": self.now,
             "clockSkewSeconds": p.credential.clock_skew,
-            "requirePostQuantum": self.asks_post_quantum(),
-            // An agent under the card may sign with a key this policy has
-            // never seen: its Ed25519 proof decides, and the answer says so.
-            "mldsaMayBeUncheckedUnderCard": self.card_owner_pinned,
+            "requirePostQuantum": p.credential.require_post_quantum,
             "checkStatus": p.checks.revocation,
             "trustedRoot": p.trust.chain_roots(),
+            "callersByName": self.callers_by_name(),
             // Who needs a chain at all is decided by `chain_rule`.
             "chainRequiredOutsideRoots": false,
             "resolvedKeys": {},
@@ -2340,9 +2519,8 @@ impl<'a> Check<'a> {
         let p = self.policy;
         let mut vitals_services = Map::new();
         for did in &p.heartbeat.trusted_vitals {
-            // A did:key carries its own key.
-            let key = p.trust.key(did).map(|pin| &pin.ed25519);
-            vitals_services.insert(did.clone(), json!(key));
+            // A did:key carries its own Ed25519 key.
+            vitals_services.insert(did.clone(), vitals_pin(p, did));
         }
         let mut request = json!({
             "requireSession": tier.requires_session(!p.heartbeat.trusted_vitals.is_empty()),
@@ -2352,15 +2530,15 @@ impl<'a> Check<'a> {
             "issuerKey": verified.issuer_key,
             "vitals": vitals_services,
             "quorum": p.heartbeat.quorum,
+            "requirePostQuantum": p.credential.require_post_quantum,
         });
         // A call under a card counted at a vitals service needs that card's
         // job pass and a proof by the session key the pass names.
         if let Some(job) = crate::job::pass_context(&verified.credential) {
             if let Some(did) = job["vitals"].as_str() {
-                if request["vitals"].get(did).is_none_or(Value::is_null) {
-                    if let Some(pin) = p.trust.key(did) {
-                        request["vitals"][did] = json!(pin.ed25519);
-                    }
+                let pin = job_vitals_pin(p, did, &verified.credential)?;
+                if !pin.is_null() {
+                    request["vitals"][did] = pin;
                 }
             }
             request["job"] = job;
@@ -2540,9 +2718,13 @@ fn job_refusal(decided: &Value) -> Refusal {
         .get("detail")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    Refusal::new(crate::job::reason_for(code))
+    let mut refusal = Refusal::new(crate::job::reason_for(code))
         .detail(detail)
-        .code(Some(code))
+        .code(Some(code));
+    if let Some(note) = decided.get("note").and_then(Value::as_str) {
+        refusal.note = Some(note.into());
+    }
+    refusal
 }
 
 fn not_readable(detail: &str) -> Refusal {
@@ -2986,6 +3168,7 @@ fn refused_detail(reason: &str, detail: Option<&str>) -> Option<String> {
 const FIXED_NOTES: &[&str] = &[
     "a post-quantum proof is missing",
     "a proof whose key is not known",
+    crate::decision::REASON_DEACTIVATED,
     "a status list URL is https with no user name or password",
     "build the guard with spiffe=SpiffeBindings(...)",
     "host not in fetchHosts",
@@ -3322,6 +3505,68 @@ mod tests {
         }
     }
 
+    /// The key a job card names for its vitals service counts for a guard that
+    /// pins the card's owner, and for no other; a pin that differs is refused.
+    #[test]
+    fn a_card_names_the_key_of_its_vitals_service() {
+        let text =
+            std::fs::read_to_string("../../test-vectors/delegatee-keys/vector.json").unwrap();
+        let vector: Value = serde_json::from_str(&text).unwrap();
+        let mut seen = 0;
+        for case in vector["vitalsKeys"].as_array().unwrap() {
+            let (request, expect) = (&case["request"], &case["expect"]);
+            let card = &request["card"];
+            let Some(owner) = card["issuer"].as_str() else {
+                continue;
+            };
+            let Some(service) = expect["vitals"]
+                .as_str()
+                .or_else(|| {
+                    expect.get("problem")?;
+                    card["credentialSubject"]["intent"]["policy"]["job"]["countedAt"]["vitals"]
+                        .as_str()
+                })
+                .filter(|did| did_key_ed25519(did).is_some())
+            else {
+                continue;
+            };
+            if expect.get("error").is_some() || did_key_ed25519(owner).is_none() {
+                continue;
+            }
+            let mut keys = Map::new();
+            for (did, mldsa) in [
+                (owner, &request["ownerMldsaPublicKey"]),
+                (service, &request["given"]["mldsa"]),
+            ] {
+                if mldsa.is_string() {
+                    let ed25519 = did.trim_start_matches("did:key:");
+                    keys.insert(did.into(), json!({"ed25519": ed25519, "mldsa": mldsa}));
+                }
+            }
+            let text = json!({"version": 1, "target": "acme", "rules": [],
+                "trust": {"keys": keys, "roots": [owner]}})
+            .to_string();
+            let p = policy::load(&text, "policy").unwrap();
+            let name = &case["name"];
+            match job_vitals_pin(&p, service, card) {
+                Ok(pin) => assert_eq!(
+                    pin["mldsa"], expect["keys"]["mldsa"],
+                    "{name}: the key used"
+                ),
+                Err(refusal) => {
+                    assert!(expect.get("problem").is_some(), "{name}");
+                    assert_eq!(
+                        refusal.code,
+                        Some(crate::job::CODE_PASS_WRONG_VITALS),
+                        "{name}"
+                    );
+                }
+            }
+            seen += 1;
+        }
+        assert!(seen >= 10, "{seen}");
+    }
+
     /// The answer of "start" for a policy with these tiers and vitals services.
     fn started(vitals: &[&str], tiers: Value) -> (Value, Policy) {
         let text = json!({
@@ -3331,6 +3576,8 @@ mod tests {
             "rules": [{"did": "*", "allow": [{"action": "pay", "resource": "accounts/7"}]}],
             "heartbeat": {"vitals": vitals},
             "freshness": {"tiers": tiers},
+            // No ML-DSA key is pinned for the service here.
+            "credential": {"requirePostQuantum": false},
         })
         .to_string();
         let answer =

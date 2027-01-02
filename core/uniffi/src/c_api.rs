@@ -2220,19 +2220,44 @@ pub extern "C" fn vouch_check_attached_authority_state(
     })
 }
 
-/// Check a heartbeat equivocation proof (JSON) against the agent's key, given
-/// as a did:key DID or the raw Ed25519 key in base64. Returns JSON {valid,
-/// reason}: reason is equivocation_proven, or the shared refusal reason.
+/// Check a heartbeat equivocation proof (JSON) against the agent's keys: its
+/// Ed25519 key, given as a did:key DID or the raw key in base64, and its ML-DSA
+/// key as a Multikey ("u..."). Both signatures of both heartbeats are needed.
+/// mldsa_public_key may be NULL: the proof then never holds, and the reason
+/// says what is missing. Returns JSON {valid, reason}:
+/// reason is equivocation_proven, or the shared refusal reason. To check the
+/// Ed25519 signatures alone, for heartbeats made with 5.0.0 or older, use
+/// vouch_lineage_rules with "fn": "verifyEquivocationProof" and
+/// "requirePostQuantum": false.
 #[no_mangle]
 pub extern "C" fn vouch_verify_equivocation_proof(
     proof_json: *const c_char,
     public_key: *const c_char,
+    mldsa_public_key: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let proof = cstr_in(proof_json)?;
         let key = cstr_in(public_key)?;
-        core::verify_equivocation_proof(proof, key).map_err(|e| e.to_string())
+        let mldsa = cstr_in_opt(mldsa_public_key)?;
+        let proof = json_text(&proof)?;
+        let mldsa = match mldsa {
+            None => None,
+            Some(text) => Some(
+                vouch_core::hybrid::mldsa_public_of(
+                    &serde_json::json!({ "mldsaPublicKey": text }),
+                    "mldsaPublicKey",
+                )
+                .map_err(|e| e.to_string())?
+                .ok_or("mldsaPublicKey must be an ML-DSA Multikey (\"u\", base64url)")?,
+            ),
+        };
+        let rule = vouch_core::record_proof::SecondProof::Required.with_key(mldsa.as_deref());
+        Ok(
+            vouch_core::lineage::verify_equivocation_proof_text_key_with(&proof, &key, rule)
+                .to_json()
+                .to_string(),
+        )
     })
 }
 
@@ -5996,31 +6021,64 @@ mod tests {
             "/../../test-vectors/heartbeat-equivocation/vector.json"
         );
         let v: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let rules = |proof: &Value, key: &str, both: bool| -> Value {
+            let request = serde_json::json!({
+                "fn": "verifyEquivocationProof", "proof": proof, "publicKey": key,
+                "requirePostQuantum": both,
+            });
+            let answer = call(vouch_lineage_rules, &request.to_string()).unwrap();
+            serde_json::from_str::<Value>(&answer).unwrap()["ok"].clone()
+        };
         for case in v["cases"].as_array().unwrap() {
             for key in [&v["agent_did"], &v["ed25519"]["public_key_b64"]] {
-                let got: Value = serde_json::from_str(
-                    &call2(
-                        vouch_verify_equivocation_proof,
-                        Some(&case["proof"].to_string()),
-                        key.as_str().unwrap(),
-                    )
-                    .unwrap(),
-                )
-                .unwrap();
+                // The vector's heartbeats have one signature.
+                let got = rules(&case["proof"], key.as_str().unwrap(), false);
                 assert_eq!(got["valid"], case["expected_valid"], "{}", case["name"]);
                 assert_eq!(got["reason"], case["expected_reason"], "{}", case["name"]);
             }
         }
-        let got: Value = serde_json::from_str(
-            &call2(
-                vouch_verify_equivocation_proof,
-                Some(&v["cases"][0]["proof"].to_string()),
-                "not a key",
-            )
-            .unwrap(),
-        )
-        .unwrap();
-        assert_eq!(got["reason"], "proof_key_unusable");
+        let proof = &v["cases"][0]["proof"];
+        let did = v["agent_did"].as_str().unwrap();
+        assert_eq!(
+            rules(proof, "not a key", false)["reason"],
+            "proof_key_unusable"
+        );
+        // By default both signatures are asked for, and these have one.
+        assert_eq!(rules(proof, did, true)["reason"], "post_quantum_required");
+        let direct = |key: Option<&str>| -> Result<Value, String> {
+            let proof = CString::new(proof.to_string()).unwrap();
+            let did = CString::new(did).unwrap();
+            let key = key.map(|k| CString::new(k).unwrap());
+            let mut err: *mut c_char = ptr::null_mut();
+            let out = vouch_verify_equivocation_proof(
+                proof.as_ptr(),
+                did.as_ptr(),
+                key.as_ref().map_or(ptr::null(), |k| k.as_ptr()),
+                &mut err,
+            );
+            let (p, ok) = if out.is_null() {
+                (err, false)
+            } else {
+                (out, true)
+            };
+            let text = unsafe { CStr::from_ptr(p) }.to_str().unwrap().to_owned();
+            vouch_string_free(p);
+            match ok {
+                true => Ok(serde_json::from_str(&text).unwrap()),
+                false => Err(text),
+            }
+        };
+        // No ML-DSA key: the key is needed, so the proof never holds.
+        let refused = serde_json::json!({"valid": false, "reason": "post_quantum_required"});
+        assert_eq!(direct(None).unwrap(), refused);
+        // A usable ML-DSA key does not stand in for the missing second proofs.
+        let pair = vouch_core::pq::MlDsaKeyPair::generate(vouch_core::pq::MlDsaLevel::L44).unwrap();
+        let key = vouch_core::multikey::encode_mldsa_public(&pair.public_key()).unwrap();
+        assert_eq!(direct(Some(&key)).unwrap(), refused);
+        // A key that is not an ML-DSA Multikey is an error, never a yes.
+        assert!(direct(Some("z6MkNotAnMlDsaKey"))
+            .unwrap_err()
+            .contains("mldsaPublicKey"));
     }
 
     // Without a `now`, the wrappers check windows against the host clock, so
@@ -6937,7 +6995,9 @@ pub extern "C" fn vouch_robotics_call_limited(
 ///   "replayStoreEnv"?} to {"policy" (defaults filled in), "text", "errors"};
 /// - "allow" {"document", "did", "entry"} to {"document"} or {"errors"};
 /// - "check" {"policy" (its text), "did", "action", "target", "resource",
-///   "chain"?} to {"allow", "reason", "ruleId", "tier"}.
+///   "chain"?} to {"allow", "reason", "ruleId", "tier"};
+/// - "bodyProofs" {"body" (a JSON body's text)} to {"proofs", "rest"} or
+///   {"problem"}.
 ///
 /// NULL (with *err_out set) on a request it cannot read. A caller treats that
 /// as a refusal.
@@ -7046,7 +7106,8 @@ pub extern "C" fn vouch_revoked_list_file(
 /// with the rule's name in "fn":
 ///
 /// - keys and the saved file: "create", "load", "addKey", "publicKey",
-/// "fileName", "openFile", "sealFile", "readKeyFile", "writeKeyFile";
+/// "fileName", "openFile", "sealFile", "readKeyFile", "writeKeyFile",
+/// "agentLine";
 /// - signing: "sign", "prepare", "attach", "operatorGrant";
 /// - verifying: "verifyStep", asked again until its "next" is "done";
 /// - calls: "readListing", "toolCall", "functionCall";
@@ -7129,7 +7190,7 @@ pub extern "C" fn vouch_limits_rules(
 
 /// The job card rules (vouch_core::job::rules_json), one JSON request with
 /// the rule's name in "fn": "job.validate", "job.issue", "job.callResource",
-/// "job.check", "job.takeStep", "job.answer", the counter on disk
+/// "job.check", "job.takeStep", "job.answer", "job.vitalsKeys", the counter on disk
 /// ("job.storeOpen", "job.storeTake", "job.storeFree", "job.storeStop",
 /// "job.storeRead", "job.storeApprove") and the owner's approval
 /// ("approval.build", "approval.verify"). Returns the answer as JSON text;

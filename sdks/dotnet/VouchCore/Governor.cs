@@ -444,8 +444,8 @@ public sealed class InputLevels
 
 /// <summary>
 /// The check at the tool, for calls made under task grants (new in
-/// 5.0.0). A call refused here is not marked used and takes none of the
-/// grant's calls.
+/// 5.0.0). A call refused here uses none of the grant's calls, and one
+/// refused before the guard marks its credential used can be sent again.
 /// </summary>
 public sealed class TaskGrantGuard
 {
@@ -512,9 +512,29 @@ public sealed class TaskGrantGuard
                 : Decision.Refused(GuardReason.DidNotVerify, null, null, tool, null);
             return _guard.RefuseCall(new Call(tool, ""), refusal);
         }
-        var call = new Call(tool, resource) { LivePass = livePass };
-        return _guard.CheckHooked(credential, call, checkedArguments, verified => Refusal(credential, tool, arguments, verified));
+        // A task grant counts for who signed it, so the guard checks the governor with a key
+        // it knows, wherever in the chain it stands.
+        var call = new Call(tool, resource) { LivePass = livePass, CallersByName = new[] { _governorDid } };
+        // The grant's rule is asked in the guard's last check, and one of its
+        // calls is taken in the guard's take, after the credential is marked
+        // used and checked again: a call refused at any step takes no call.
+        JsonObject? counting = null;
+        bool taken = false;
+        Decision decision = _guard.CheckHooked(credential, call, checkedArguments,
+            verified => Refusal(credential, tool, arguments, verified, out counting),
+            verified =>
+            {
+                if (counting is null) return Unavailable(tool, verified);
+                Decision? refusal = Count(counting, tool, verified);
+                taken = refusal is null;
+                return refusal;
+            });
+        // Never a yes that did not take one of the grant's calls.
+        return decision.Allowed && !taken ? Unavailable(tool, decision) : decision;
     }
+
+    private static Decision Unavailable(string tool, Decision verified)
+        => Decision.Refused(GuardReason.DidNotVerify, "a required store is unavailable", NoAnswer, tool, verified);
 
     // A refusal as the core words it.
     private static Decision Answered(JsonNode? answer, string tool, Decision? verified)
@@ -524,10 +544,12 @@ public sealed class TaskGrantGuard
             LimitRules.MaybeText(a?["detail"]), LimitRules.MaybeText(a?["note"]), tool, verified);
     }
 
-    // What the task grant says of a call the guard would allow. Null when it
-    // may run, and then it is counted.
-    private Decision? Refusal(string? credential, string tool, string arguments, Decision verified)
+    // What the task grant says of a call the guard would allow: a refusal, or
+    // null and the core's counting step when it may run. The step is counted
+    // later, in the guard's take.
+    private Decision? Refusal(string? credential, string tool, string arguments, Decision verified, out JsonObject? counting)
     {
+        counting = null;
         JsonObject request = LimitRules.Request(
             ("fn", "governor.task"), ("tool", tool), ("arguments", arguments), ("credential", credential),
             ("governor", _governorDid), ("clockSkewSeconds", (long)_guard.ClockSkew.TotalSeconds),
@@ -541,12 +563,16 @@ public sealed class TaskGrantGuard
             foreach (string did in LimitRules.Strings(step["dids"])) known[did] = EpochOf(did);
             step = LimitRules.Ask(request);
         }
-        return LimitRules.MaybeText(step["next"]) switch
+        switch (LimitRules.MaybeText(step["next"]))
         {
-            "done" => Answered(step["answer"], tool, verified),
-            "mark" => Count(step, tool, verified),
-            _ => Decision.Refused(GuardReason.DidNotVerify, "a required store is unavailable", NoAnswer, tool, verified),
-        };
+            case "done":
+                return Answered(step["answer"], tool, verified);
+            case "mark":
+                counting = step;
+                return null;
+            default:
+                return Unavailable(tool, verified);
+        }
     }
 
     // Null: the source does not know the worker. False: the source failed.

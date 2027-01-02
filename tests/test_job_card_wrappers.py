@@ -60,7 +60,7 @@ class Job:
         self.store = MemoryJobStore()
         self.card = self.owner.job_card(
             "Look up customers, then email one",
-            to=self.lead.did,
+            to=self.lead.agent_line,
             tools=TOOLS,
             limits=LIMITS,
             target=TARGET,
@@ -336,9 +336,7 @@ def _decide(
     """The guard's decision on one call through the wrapper: ``args`` are what
     was signed, ``sent`` what the server gets (default: the same)."""
     credential = sign(agent, name, args, {})
-    # Only an identity made by helper() signs its calls with Ed25519 alone.
-    alone = agent.did != job.lead.did
-    assert _suites(credential) == ["eddsa-jcs-2022", "mldsa44-jcs-2024"][: 1 if alone else 2]
+    assert _suites(credential) == ["eddsa-jcs-2022", "mldsa44-jcs-2024"]
     return job.guard.check_call(
         {"action": name, "arguments": args if sent is None else sent, "credential": credential}
     )
@@ -444,9 +442,9 @@ def test_the_grant_the_operator_named_is_used_when_none_is_held(job, sign, tmp_p
     assert _decide(job, sign, job.lead, "look_up", customer="C1").allowed
 
 
-def test_both_proofs_can_be_asked_for(job, sign):
-    both = sign(job.first, "look_up", {"customer": "C1"}, {"post_quantum": True})
-    assert _suites(both) == ["eddsa-jcs-2022", "mldsa44-jcs-2024"]
+def test_one_proof_can_be_asked_for(job, sign):
+    one = sign(job.first, "look_up", {"customer": "C1"}, {"post_quantum": False})
+    assert _suites(one) == ["eddsa-jcs-2022"]
 
 
 def test_a_call_under_no_card_still_carries_both_proofs(sign):

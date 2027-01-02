@@ -93,7 +93,7 @@ import (
 // (eddsa-jcs-2022 with the ML-DSA proof of the identity's level and, when the
 // identity holds that key, slhdsa128-jcs-2024), or one eddsa-jcs-2022 proof
 // when signing.hybrid is false.
-const Version = "1.0.0"
+const Version = "1.1.0"
 
 const (
 	didEnv          = "VOUCH_DID"
@@ -273,7 +273,9 @@ func main() {
 				fatal(err)
 			}
 		}
+		target.requirePostQuantum = settings.policy.RequirePostQuantum
 		beats = newSidecarBeats(s, target, store, time.Duration(settings.policy.ClientInterval)*time.Second, logger)
+		beats.postQuantum = settings.hybrid
 		if err := beats.check(); err != nil {
 			fatal(err)
 		}

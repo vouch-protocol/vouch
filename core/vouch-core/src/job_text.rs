@@ -65,8 +65,7 @@ use serde_json::{json, Map, Value};
 
 use crate::error::{CoreError, Result};
 use crate::job::{
-    read_body, read_offline, read_watchers, store_id_ok, vitals_did_ok, Card, Kind, Line, Offline,
-    Rule, MAX_ALONE,
+    read_body, read_offline, read_watchers, store_id_ok, Card, Kind, Line, Offline, Rule, MAX_ALONE,
 };
 use crate::rule_request::object;
 
@@ -332,12 +331,8 @@ pub fn to_text_named(body: &Value, target: Option<&str>, names: &Names) -> Resul
         out.push_str(&format!("target: {}\n", flow(&json!(target))));
     }
     if let Some(vitals) = body.get("vitals") {
-        match vitals.as_str() {
-            Some(did) if vitals_did_ok(did) => {
-                out.push_str(&format!("counted_at: {}\n", flow(&json!(did))))
-            }
-            _ => return Err(bad("\"vitals\" must be the vitals service's DID")),
-        }
+        crate::job::read_vitals(vitals)?;
+        out.push_str(&format!("counted_at: {}\n", flow(vitals)));
     }
     if let Some(list) = body.get("watchedBy") {
         out.push_str("watched_by:\n");
@@ -1058,10 +1053,11 @@ pub fn from_text(text: &str) -> Result<Value> {
                     "job" => title = Some(value),
                     "target" => target = Some(value),
                     "counted_at" => {
-                        if !vitals_did_ok(&value) {
+                        if crate::job::read_vitals(&json!(value)).is_err() {
                             return Err(bad(format!(
-                                "line {n}: \"counted_at\" is the vitals service's DID: a did:key \
-                                 with an Ed25519 key, or a did:web"
+                                "line {n}: \"counted_at\" is the vitals service's DID (a did:key \
+                                 with an Ed25519 key, or a did:web), or the line it prints: the \
+                                 did:key, =, and its post-quantum keys"
                             )));
                         }
                         vitals = Some(value)
@@ -1449,7 +1445,8 @@ pub fn show(request: &Value) -> Result<Value> {
             (Some(body), None) => {
                 let (title, seconds, lines) = read_body(body)?;
                 let devices = devices_of(body, &lines)?;
-                let vitals = body.get("vitals").and_then(Value::as_str).map(String::from);
+                let vitals = body.get("vitals").map(crate::job::read_vitals);
+                let vitals = vitals.transpose()?.map(|(did, _)| did);
                 let watchers = body
                     .get("watchedBy")
                     .and_then(Value::as_array)
@@ -1480,6 +1477,9 @@ pub fn show(request: &Value) -> Result<Value> {
         .get("agentDid")
         .and_then(Value::as_str)
         .ok_or_else(|| bad("\"agentDid\" must be the agent's DID"))?;
+    // The person who signs reads whom the card is for, never the keys.
+    let (agent, _) = crate::delegatee_keys::read_agent(agent)?;
+    let agent = agent.as_str();
     let labels = m.get("labels").and_then(Value::as_object);
     let fence = m.get("fence").and_then(Value::as_str).unwrap_or("off");
     let key_locked = m.get("keyLocked").and_then(Value::as_bool).unwrap_or(false);

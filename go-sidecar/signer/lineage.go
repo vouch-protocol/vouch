@@ -124,16 +124,23 @@ func HeartbeatRequestProblem(v any) string {
 //
 // It returns (true, "equivocation_proven") or (false, reason), the reasons
 // shared with every language binding.
-func VerifyEquivocationProof(proof any, publicKey ed25519.PublicKey) (bool, string) {
+//
+// Each heartbeat has two signatures, and this public check asks for both:
+// checking, when given, names the agent's ML-DSA key (MLDSAPublicKey), or
+// RequirePostQuantum: Bool(false) checks the Ed25519 signatures alone, for
+// heartbeats made with 5.0.0 or older (new in 5.1.0).
+func VerifyEquivocationProof(proof any, publicKey ed25519.PublicKey, checking ...RecordChecking) (bool, string) {
 	var verdict struct {
 		Valid  bool   `json:"valid"`
 		Reason string `json:"reason"`
 	}
-	if !lineageRule(map[string]any{
+	request := map[string]any{
 		"fn":        "verifyEquivocationProof",
 		"proof":     proof,
 		"publicKey": base64.StdEncoding.EncodeToString(publicKey),
-	}, &verdict) {
+	}
+	given(checking).members(request)
+	if !lineageRule(request, &verdict) {
 		return false, "proof_malformed:type"
 	}
 	return verdict.Valid, verdict.Reason

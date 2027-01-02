@@ -1,5 +1,5 @@
 {
-  "description": "RFC 8785 JSON Canonicalization Scheme test vectors. All Vouch Protocol implementations (Python, TypeScript, Go) MUST produce byte-identical canonical output for these inputs. Cross-implementation interop is REQUIRED.",
+  "description": "RFC 8785 JSON Canonicalization Scheme test vectors. All Vouch Protocol implementations (Python, TypeScript, Go, Rust, C++, .NET, Java and Swift) MUST produce byte-identical canonical output for these inputs. Cross-implementation interop is REQUIRED.",
   "version": "1.0",
   "spec": "https://www.rfc-editor.org/rfc/rfc8785",
   "vectors": [

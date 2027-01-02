@@ -16,6 +16,7 @@
  * or hands it to a backend that keeps the key elsewhere.
  */
 
+import { hideFields, inspectCustom, printed } from './printed';
 import * as crypto from 'crypto';
 import { newEd25519KeyPair } from './ed25519-key';
 import { mldsaKeysMatch } from './mldsa-check';
@@ -27,7 +28,9 @@ import {
   buildProofSet,
   generateMLDSAKeyPair,
   hybridVerificationMethodPair,
+  getMlDsa,
   mldsaLevelOfPublic,
+  mldsaLevelOfSecret,
   mldsaLevelOfSuite,
   mldsaSuiteOfPublic,
   slhdsa128PublicKey,
@@ -71,6 +74,15 @@ import {
   showableText,
   telemetryEnabled,
 } from './telemetry';
+
+// The fields that hold a private key or what signs with one.
+const SIGNER_SECRETS = [
+  'keyPromise',
+  'rawPrivateKeyPromise',
+  'signFunc',
+  'mldsaSecretKey',
+  'slhdsa128SecretKey',
+] as const;
 
 /** A time as a protocol time (milliseconds kept; the core reads it to the microsecond). */
 function protocolTime(d: Date): string {
@@ -261,6 +273,7 @@ export class Signer {
       }
       return base64UrlDecode(pubJwk.x);
     })();
+    hideFields(this, SIGNER_SECRETS);
   }
 
   /**
@@ -330,6 +343,7 @@ export class Signer {
     const { jwk, multikey } = normalizePublicKey(publicKey);
     this.backendPublicKeyJwk = jwk;
     this.backendPublicMultikey = multikey;
+    hideFields(this, SIGNER_SECRETS);
   }
 
   /**
@@ -337,6 +351,16 @@ export class Signer {
    */
   getDid(): string {
     return this.did;
+  }
+
+  /** The DID, for JSON.stringify. No secret key. */
+  toJSON(): { did: string } {
+    return { did: this.did };
+  }
+
+  /** What console.log and util.inspect show: the DID and no secret key. */
+  [inspectCustom](): string {
+    return printed('Signer', { did: this.did });
   }
 
   /**
@@ -530,6 +554,37 @@ export class Signer {
     return new Uint8Array(crypto.sign(null, input, await this.rawPrivateKeyPromise));
   }
 
+  /**
+   * The ML-DSA signature of `input`: the second signature of a live message,
+   * over the bytes a core rule hands back to sign.
+   *
+   * @throws Error this signer holds no ML-DSA key, saying how to add one or
+   *   to sign with `postQuantum: false`.
+   * @internal
+   */
+  _signBytesMLDSA(input: Uint8Array): Uint8Array {
+    this.ensureMldsaKeyPair();
+    const secret = this.mldsaSecretKey!;
+    return getMlDsa(mldsaLevelOfSecret(secret)).sign(secret, input);
+  }
+
+  /**
+   * The members with which a core rule signs with this signer's Ed25519 seed
+   * (hex) and its ML-DSA key.
+   *
+   * @throws Error a key of this signer is not in this process.
+   * @internal
+   */
+  async _bothKeys(): Promise<{ seed: string; mldsaSecretKey: string; mldsaPublicKey: string }> {
+    this.ensureMldsaKeyPair();
+    if (this.signFunc) throw new Error(noPostQuantumKeyMessage(this.did));
+    return {
+      seed: Buffer.from(await this.seed(), 'base64').toString('hex'),
+      mldsaSecretKey: Buffer.from(this.mldsaSecretKey!).toString('base64'),
+      mldsaPublicKey: Buffer.from(this.mldsaPublicKey!).toString('base64'),
+    };
+  }
+
   /** The Ed25519 seed (base64) of a Signer that holds its key. */
   private async seed(): Promise<string> {
     const jwk = (await this.rawPrivateKeyPromise).export({ format: 'jwk' }) as { d?: string };
@@ -554,6 +609,12 @@ export class Signer {
     if (opts.parentCredential !== undefined && opts.parentCredential !== null) {
       request.parentCredential = plainParent(opts.parentCredential);
       Object.assign(request, await knownGrantKeys(request.parentCredential, opts));
+      if (this.hasMLDSAKey()) {
+        // A grant that names another key for this signer is no use to it: said
+        // here, before any server has to refuse the call.
+        const known = request.mldsaKeys as Record<string, unknown> | undefined;
+        request.mldsaKeys = { ...known, [this.did]: this.publicKeyMLDSAMultikey() };
+      }
     }
     return request;
   }

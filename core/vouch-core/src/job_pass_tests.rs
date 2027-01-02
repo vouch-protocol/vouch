@@ -7,10 +7,38 @@ use crate::data_integrity::{self, BuildProofOptions};
 use crate::job::tests::{call_cred, sign, who, Who, CARD_ID, NOW, STORE_ID};
 use crate::job::{self, issue, Card};
 use crate::live_pass_build::{build_live_pass, JobPassParts, LivePassParts};
+use crate::multikey::encode_mldsa_public;
+use crate::pq::{MlDsaKeyPair, MlDsaLevel};
 use crate::session_proof;
 
 const SESSION: [u8; 32] = [11u8; 32];
 const THIEF: [u8; 32] = [12u8; 32];
+
+/// An ML-DSA key for each name used here, made once.
+fn mldsa(name: &str) -> &'static MlDsaKeyPair {
+    use std::sync::OnceLock;
+    static KEYS: OnceLock<Vec<MlDsaKeyPair>> = OnceLock::new();
+    let names = ["session", "thief", "vitals", "other"];
+    let keys = KEYS.get_or_init(|| {
+        let made = names.map(|_| MlDsaKeyPair::generate(MlDsaLevel::L44).unwrap());
+        made.into()
+    });
+    &keys[names.iter().position(|n| *n == name).unwrap()]
+}
+
+fn mldsa_text(name: &str) -> String {
+    encode_mldsa_public(&mldsa(name).public_key()).unwrap()
+}
+
+/// A session proof with one signature, as 5.0.0 makes it.
+fn proof_one(call: &Value, seed: &[u8], created: &str) -> Value {
+    session_proof::build_with(call, seed, None, created).unwrap()
+}
+
+/// A session proof with both signatures.
+fn proof_two(call: &Value, seed: &[u8], second: &str, created: &str) -> Value {
+    session_proof::build_with(call, seed, Some(mldsa(second)), created).unwrap()
+}
 
 fn at(offset: i64) -> String {
     crate::time::epoch_seconds_to_iso(crate::time::iso_to_epoch_seconds(NOW).unwrap() + offset)
@@ -39,8 +67,55 @@ fn vitals_card(owner: &Who, agent: &Who, vitals: &Who) -> Value {
     sign(owner, issued["intent"].clone(), None, 3600)
 }
 
-/// A job pass from `vitals` for `agent`, starting `from` seconds after NOW.
+/// A job pass with one signature, as 5.0.0 makes it.
 fn pass(vitals: &Who, agent: &Who, card_digest: &str, from: i64, seconds: u64) -> Value {
+    let unsigned = unsigned_pass(vitals, agent, card_digest, None, from, seconds);
+    let opts = BuildProofOptions::new(
+        crate::verification_method::ed25519_method(&vitals.did),
+        unsigned["validFrom"].as_str().unwrap(),
+    );
+    data_integrity::sign(&unsigned, &vitals.seed, &opts).unwrap()
+}
+
+/// A job pass with both signatures, the second by the ML-DSA key `second`,
+/// that names the session's ML-DSA key.
+fn pass_two(
+    (vitals, second): (&Who, &str),
+    agent: &Who,
+    card_digest: &str,
+    from: i64,
+    seconds: u64,
+) -> Value {
+    let named = mldsa_text("session");
+    let unsigned = unsigned_pass(vitals, agent, card_digest, Some(&named), from, seconds);
+    two_proofs(&unsigned, vitals, second)
+}
+
+fn two_proofs(unsigned: &Value, vitals: &Who, second: &str) -> Value {
+    let signer = crate::hybrid::PqSigner {
+        key: mldsa(second),
+        verification_method: &format!("{}#key-2", vitals.did),
+    };
+    crate::hybrid::sign_set(
+        unsigned,
+        &vitals.seed,
+        &crate::verification_method::ed25519_method(&vitals.did),
+        Some(signer),
+        None,
+        unsigned["validFrom"].as_str().unwrap(),
+    )
+    .unwrap()
+}
+
+/// The pass before it is signed, starting `from` seconds after NOW.
+fn unsigned_pass(
+    vitals: &Who,
+    agent: &Who,
+    card_digest: &str,
+    session_mldsa_key: Option<&str>,
+    from: i64,
+    seconds: u64,
+) -> Value {
     let issuers = [vitals.did.clone()];
     let scope = ["agent_actions".to_string()];
     let key = session_proof::session_key_of(&SESSION).unwrap();
@@ -60,6 +135,7 @@ fn pass(vitals: &Who, agent: &Who, card_digest: &str, from: i64, seconds: u64) -
         session_id: Some("urn:uuid:s"),
         job: Some(JobPassParts {
             session_key: &key,
+            session_mldsa_key,
             card_digest,
         }),
     };
@@ -69,11 +145,7 @@ fn pass(vitals: &Who, agent: &Who, card_digest: &str, from: i64, seconds: u64) -
         // it, so a forger writes it by hand.
         unsigned["validUntil"] = json!(crate::time::epoch_seconds_to_iso(start + seconds as i64));
     }
-    let opts = BuildProofOptions::new(
-        crate::verification_method::ed25519_method(&vitals.did),
-        unsigned["validFrom"].as_str().unwrap(),
-    );
-    data_integrity::sign(&unsigned, &vitals.seed, &opts).unwrap()
+    unsigned
 }
 
 struct Setup {
@@ -144,7 +216,7 @@ fn a_call_with_its_job_pass_and_session_proof_goes_on() {
     let s = setup();
     let credential = call_cred(&s.lead, &[s.card.clone()], "run_tests", &json!({}));
     let lp = pass(&s.vitals, &s.lead, &s.digest, -10, 30);
-    let proof = session_proof::build(&credential, &SESSION, NOW).unwrap();
+    let proof = proof_one(&credential, &SESSION, NOW);
     let reply = round(&s, &credential, Some(&lp), Some(&proof), json!({}), NOW);
     assert_eq!(reply["next"], "mark", "{reply}");
 }
@@ -153,7 +225,7 @@ fn a_call_with_its_job_pass_and_session_proof_goes_on() {
 fn a_call_with_no_job_pass_is_refused() {
     let s = setup();
     let credential = call_cred(&s.lead, &[s.card.clone()], "run_tests", &json!({}));
-    let proof = session_proof::build(&credential, &SESSION, NOW).unwrap();
+    let proof = proof_one(&credential, &SESSION, NOW);
     let reply = round(&s, &credential, None, Some(&proof), json!({}), NOW);
     assert_eq!(code(&reply), job::CODE_PASS_MISSING, "{reply}");
     assert_eq!(
@@ -171,7 +243,7 @@ fn a_copied_did_key_with_the_agents_pass_but_no_session_key_is_refused() {
     let lp = pass(&s.vitals, &s.lead, &s.digest, -10, 30);
     let reply = round(&s, &credential, Some(&lp), None, json!({}), NOW);
     assert_eq!(code(&reply), job::CODE_PROOF_MISSING, "{reply}");
-    let forged = session_proof::build(&credential, &THIEF, NOW).unwrap();
+    let forged = proof_one(&credential, &THIEF, NOW);
     let reply = round(&s, &credential, Some(&lp), Some(&forged), json!({}), NOW);
     assert_eq!(code(&reply), job::CODE_PROOF_INVALID, "{reply}");
 }
@@ -183,7 +255,7 @@ fn a_session_proof_replayed_on_another_call_is_refused() {
     let second = call_cred(&s.lead, &[s.card.clone()], "run_tests", &json!({}));
     assert_ne!(first, second);
     let lp = pass(&s.vitals, &s.lead, &s.digest, -10, 30);
-    let proof = session_proof::build(&first, &SESSION, NOW).unwrap();
+    let proof = proof_one(&first, &SESSION, NOW);
     let reply = round(&s, &second, Some(&lp), Some(&proof), json!({}), NOW);
     assert_eq!(code(&reply), job::CODE_PROOF_INVALID, "{reply}");
 }
@@ -194,7 +266,7 @@ fn a_pass_from_a_second_trusted_vitals_is_refused() {
     let other = who(6);
     let credential = call_cred(&s.lead, &[s.card.clone()], "run_tests", &json!({}));
     let lp = pass(&other, &s.lead, &s.digest, -10, 30);
-    let proof = session_proof::build(&credential, &SESSION, NOW).unwrap();
+    let proof = proof_one(&credential, &SESSION, NOW);
     // The guard trusts both vitals services; the card names one.
     let trusts_both = json!({"heartbeat": {"vitals": [s.vitals.did, other.did]}});
     let reply = round(&s, &credential, Some(&lp), Some(&proof), trusts_both, NOW);
@@ -206,7 +278,7 @@ fn a_pass_for_another_card_is_refused() {
     let s = setup();
     let credential = call_cred(&s.lead, &[s.card.clone()], "run_tests", &json!({}));
     let lp = pass(&s.vitals, &s.lead, "uANOTHERCARD", -10, 30);
-    let proof = session_proof::build(&credential, &SESSION, NOW).unwrap();
+    let proof = proof_one(&credential, &SESSION, NOW);
     let reply = round(&s, &credential, Some(&lp), Some(&proof), json!({}), NOW);
     assert_eq!(code(&reply), job::CODE_PASS_MISSING, "{reply}");
 }
@@ -215,7 +287,7 @@ fn a_pass_for_another_card_is_refused() {
 fn an_old_or_early_pass_is_refused_whatever_the_guards_clock_skew() {
     let s = setup();
     let credential = call_cred(&s.lead, &[s.card.clone()], "run_tests", &json!({}));
-    let proof = session_proof::build(&credential, &SESSION, NOW).unwrap();
+    let proof = proof_one(&credential, &SESSION, NOW);
     let loose = json!({"credential": {"clockSkew": "120s"}});
     for (from, why) in [(-31, "31 s old"), (6, "6 s ahead"), (-35, "35 s old")] {
         let lp = pass(&s.vitals, &s.lead, &s.digest, from, 30);
@@ -236,7 +308,7 @@ fn an_old_or_early_pass_is_refused_whatever_the_guards_clock_skew() {
 fn a_pass_that_widens_its_card_is_refused() {
     let s = setup();
     let credential = call_cred(&s.lead, &[s.card.clone()], "run_tests", &json!({}));
-    let proof = session_proof::build(&credential, &SESSION, NOW).unwrap();
+    let proof = proof_one(&credential, &SESSION, NOW);
     // Signed by the right vitals, but good for an hour.
     let long = pass(&s.vitals, &s.lead, &s.digest, -10, 3600);
     let reply = round(&s, &credential, Some(&long), Some(&proof), json!({}), NOW);
@@ -244,6 +316,7 @@ fn a_pass_that_widens_its_card_is_refused() {
     // A pass that runs past the card's end.
     let lp = pass(&s.vitals, &s.lead, &s.digest, -10, 30);
     let request = json!({
+        "requirePostQuantum": false,
         "livePass": lp, "issuer": s.lead.did, "now": NOW, "trustThreshold": 0.5, "quorum": 1,
         "vitals": [s.vitals.did], "sessionProof": proof, "call": credential,
         "job": {"vitals": s.vitals.did, "cardDigest": s.digest, "cardUntil": at(10)},
@@ -263,12 +336,12 @@ fn a_pass_the_session_key_was_used_after_is_refused() {
     let s = setup();
     let credential = call_cred(&s.lead, &[s.card.clone()], "run_tests", &json!({}));
     let lp = pass(&s.vitals, &s.lead, &s.digest, -60, 30);
-    let proof = session_proof::build(&credential, &SESSION, NOW).unwrap();
+    let proof = proof_one(&credential, &SESSION, NOW);
     let reply = round(&s, &credential, Some(&lp), Some(&proof), json!({}), NOW);
     assert_eq!(code(&reply), job::CODE_PASS_STALE, "{reply}");
     // A fresh pass, but a proof made with the key long before it.
     let fresh = pass(&s.vitals, &s.lead, &s.digest, -5, 30);
-    let old = session_proof::build(&credential, &SESSION, &at(-60)).unwrap();
+    let old = proof_one(&credential, &SESSION, &at(-60));
     let reply = round(&s, &credential, Some(&fresh), Some(&old), json!({}), NOW);
     assert_eq!(code(&reply), job::CODE_PROOF_INVALID, "{reply}");
 }
@@ -278,8 +351,9 @@ fn a_vitals_the_guard_has_no_key_for_gives_no_job_pass() {
     let s = setup();
     let credential = call_cred(&s.lead, &[s.card.clone()], "run_tests", &json!({}));
     let lp = pass(&s.vitals, &s.lead, &s.digest, -10, 30);
-    let proof = session_proof::build(&credential, &SESSION, NOW).unwrap();
+    let proof = proof_one(&credential, &SESSION, NOW);
     let request = json!({
+        "requirePostQuantum": false,
         "livePass": lp, "issuer": s.lead.did, "now": NOW, "trustThreshold": 0.5, "quorum": 1,
         "sessionProof": proof, "call": credential,
         "job": {"vitals": s.vitals.did, "cardDigest": s.digest},
@@ -445,11 +519,15 @@ fn pass_cases() -> Value {
     let s = setup();
     let first = call_cred(&s.lead, &[s.card.clone()], "run_tests", &json!({}));
     let second = call_cred(&s.lead, &[s.card.clone()], "run_tests", &json!({}));
-    let good = pass(&s.vitals, &s.lead, &s.digest, -10, 30);
-    let proof = session_proof::build(&first, &SESSION, NOW).unwrap();
+    let ours = (&s.vitals, "vitals");
+    let good = pass_two(ours, &s.lead, &s.digest, -10, 30);
+    let proof = proof_two(&first, &SESSION, "session", NOW);
+    let pin = |vitals: &Who, second: &str| json!({"ed25519": vitals.did.trim_start_matches("did:key:"), "mldsa": mldsa_text(second)});
+    let mut pins = json!({});
+    pins[&s.vitals.did] = pin(&s.vitals, "vitals");
     let base = json!({
         "requireSession": false, "trustThreshold": 0.5, "quorum": 1, "issuer": s.lead.did,
-        "now": NOW, "vitals": [], "livePass": good, "sessionProof": proof, "call": first,
+        "now": NOW, "vitals": pins, "livePass": good, "sessionProof": proof, "call": first,
         "job": {"vitals": s.vitals.did, "cardDigest": s.digest, "cardUntil": at(3600)},
     });
     let with = |name: &str, value: Value| {
@@ -462,6 +540,20 @@ fn pass_cases() -> Value {
     past_end["job"]["cardUntil"] = json!(at(10));
     let mut unknown = base.clone();
     unknown["job"]["vitals"] = json!("did:web:vitals.example.com");
+    // What an agent and a vitals service of 5.0.0 send: one signature each,
+    // and no ML-DSA key for the session.
+    let mut older = base.clone();
+    older["livePass"] = pass(&s.vitals, &s.lead, &s.digest, -10, 30);
+    older["sessionProof"] = proof_one(&base["call"], &SESSION, NOW);
+    let mut older_read = older.clone();
+    older_read["requirePostQuantum"] = json!(false);
+    let mut one_read = base.clone();
+    one_read["requirePostQuantum"] = json!(false);
+    let unnamed = unsigned_pass(&s.vitals, &s.lead, &s.digest, None, -10, 30);
+    let mut no_pin = base.clone();
+    no_pin["vitals"] = json!({});
+    let mut other_pin = base.clone();
+    other_pin["vitals"][&s.vitals.did] = pin(&s.vitals, "other");
     let cases: Vec<(&str, Value)> = vec![
         (
             "the call has its job pass and a session proof",
@@ -474,10 +566,7 @@ fn pass_cases() -> Value {
         ),
         (
             "a session proof by another key",
-            with(
-                "sessionProof",
-                session_proof::build(&first, &THIEF, NOW).unwrap(),
-            ),
+            with("sessionProof", proof_two(&first, &THIEF, "thief", NOW)),
         ),
         (
             "a session proof made for another call",
@@ -487,49 +576,83 @@ fn pass_cases() -> Value {
             "a session proof made a minute before",
             with(
                 "sessionProof",
-                session_proof::build(&first, &SESSION, &at(-60)).unwrap(),
+                proof_two(&first, &SESSION, "session", &at(-60)),
             ),
         ),
         (
             "a pass from another vitals service",
-            with("livePass", pass(&other, &s.lead, &s.digest, -10, 30)),
-        ),
-        (
-            "a pass for another card",
             with(
                 "livePass",
-                pass(&s.vitals, &s.lead, "uANOTHERCARD", -10, 30),
+                pass_two((&other, "other"), &s.lead, &s.digest, -10, 30),
             ),
         ),
         (
+            "a pass for another card",
+            with("livePass", pass_two(ours, &s.lead, "uANOTHERCARD", -10, 30)),
+        ),
+        (
             "a pass 31 seconds old",
-            with("livePass", pass(&s.vitals, &s.lead, &s.digest, -31, 30)),
+            with("livePass", pass_two(ours, &s.lead, &s.digest, -31, 30)),
         ),
         (
             "a pass 6 seconds ahead",
-            with("livePass", pass(&s.vitals, &s.lead, &s.digest, 6, 30)),
+            with("livePass", pass_two(ours, &s.lead, &s.digest, 6, 30)),
         ),
         (
             "a pass 30 seconds old",
-            with("livePass", pass(&s.vitals, &s.lead, &s.digest, -30, 30)),
+            with("livePass", pass_two(ours, &s.lead, &s.digest, -30, 30)),
         ),
         (
             "a pass 5 seconds ahead",
-            with("livePass", pass(&s.vitals, &s.lead, &s.digest, 5, 30)),
+            with("livePass", pass_two(ours, &s.lead, &s.digest, 5, 30)),
         ),
         (
             "a pass good for an hour",
-            with("livePass", pass(&s.vitals, &s.lead, &s.digest, -10, 3600)),
+            with("livePass", pass_two(ours, &s.lead, &s.digest, -10, 3600)),
         ),
         ("a pass that runs past the card's end", past_end),
         ("a did:web vitals the guard has no key for", unknown),
+        ("a pass and a session proof with one signature", older),
+        (
+            "a pass and a session proof with one signature, read with requirePostQuantum false",
+            older_read,
+        ),
+        (
+            "both signatures, read with requirePostQuantum false",
+            one_read,
+        ),
+        (
+            "a pass that names no sessionMldsaKey",
+            with("livePass", two_proofs(&unnamed, &s.vitals, "vitals")),
+        ),
+        (
+            "a session proof with one signature under a pass that names sessionMldsaKey",
+            with("sessionProof", proof_one(&base["call"], &SESSION, NOW)),
+        ),
+        (
+            "a session proof whose ML-DSA signature is by another key",
+            with(
+                "sessionProof",
+                proof_two(&base["call"], &SESSION, "thief", NOW),
+            ),
+        ),
+        (
+            "a pass whose ML-DSA signature is by another key",
+            with(
+                "livePass",
+                pass_two((&s.vitals, "other"), &s.lead, &s.digest, -10, 30),
+            ),
+        ),
+        ("a vitals service whose ML-DSA key is not pinned", no_pin),
+        ("a vitals service pinned with another ML-DSA key", other_pin),
     ];
     Value::Array(
         cases
             .into_iter()
             .map(|(what, request)| {
                 let answer = crate::live_pass::session_refusal_json(&request).unwrap();
-                json!({"what": what, "request": request, "code": answer["refusal"]["code"]})
+                json!({"what": what, "request": request, "code": answer["refusal"]["code"],
+                       "detail": answer["refusal"]["detail"]})
             })
             .collect(),
     )
@@ -540,11 +663,13 @@ fn proof_cases() -> Value {
     let call = call_cred(&s.lead, &[s.card.clone()], "run_tests", &json!({}));
     let other = call_cred(&s.lead, &[s.card.clone()], "run_tests", &json!({}));
     let key = session_proof::session_key_of(&SESSION).unwrap();
-    let proof = session_proof::build(&call, &SESSION, NOW).unwrap();
-    let mut relabeled = session_proof::build(&call, &THIEF, NOW).unwrap();
-    relabeled["verificationMethod"] = json!(session_proof::method_of(&key));
+    let proof = proof_two(&call, &SESSION, "session", NOW);
+    let one = proof_one(&call, &SESSION, NOW);
+    let other_key = proof_two(&call, &SESSION, "thief", NOW);
+    let mut relabeled = proof_two(&call, &THIEF, "session", NOW);
+    relabeled[0]["verificationMethod"] = json!(session_proof::method_of(&key));
     let mut extra = proof.clone();
-    extra["domain"] = json!("example.com");
+    extra[0]["domain"] = json!("example.com");
     let checks: Vec<(&str, Value, &Value, String, bool)> = vec![
         (
             "the proof of its call",
@@ -584,13 +709,34 @@ fn proof_cases() -> Value {
             true,
         ),
         ("6 seconds before it was made", proof, &call, at(-6), false),
+        (
+            "the Ed25519 signature alone",
+            one.clone(),
+            &call,
+            NOW.to_string(),
+            false,
+        ),
+        (
+            "a second signature by another ML-DSA key",
+            other_key,
+            &call,
+            NOW.to_string(),
+            false,
+        ),
     ];
+    use base64::Engine as _;
+    let b64 = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+    let pair = mldsa("session");
     json!({
+        "sessionMldsaKey": mldsa_text("session"),
+        "mldsaSecretKey": b64(&pair.secret_key()),
+        "mldsaPublicKey": b64(&pair.public_key()),
+        "oneSignature": one,
         "sessionSeed": SESSION.iter().map(|b| format!("{b:02x}")).collect::<String>(),
         "sessionKey": key,
         "created": NOW,
         "call": call,
-        "sessionProof": session_proof::build(&call, &SESSION, NOW).unwrap(),
+        "sessionProof": proof_two(&call, &SESSION, "session", NOW),
         "checks": checks.into_iter().map(|(what, p, c, now, ok)| json!({
             "what": what, "sessionProof": p, "call": c, "now": now, "ok": ok,
         })).collect::<Vec<_>>(),
@@ -604,7 +750,7 @@ fn proof_cases() -> Value {
 fn write_the_job_pass_vectors() {
     let dir = vectors_dir();
     let pass = json!({
-        "about": "guard_session_refusal for calls under a job card counted at a vitals service. Each case gives the request and the job code of the refusal, or null when the call goes on.",
+        "about": "guard_session_refusal for calls under a job card counted at a vitals service. Each case gives the request and the job code of the refusal and its words, or null when the call goes on.",
         "cases": pass_cases(),
     });
     std::fs::write(
@@ -613,7 +759,7 @@ fn write_the_job_pass_vectors() {
     )
     .unwrap();
     let mut proof = proof_cases();
-    proof["about"] = json!("job.sessionProofBuild makes sessionProof from sessionSeed, call and created, byte for byte. job.sessionProofVerify gives ok for each check.");
+    proof["about"] = json!("sessionProof has two signatures: job.sessionProofBuild makes it from sessionSeed, mldsaSecretKey, mldsaPublicKey, call and created. Its ML-DSA signature is different each time. With postQuantum false it makes oneSignature, byte for byte. job.sessionProofVerify gives ok for each check, with sessionKey and sessionMldsaKey.");
     std::fs::write(
         dir.join("session-proof.json"),
         serde_json::to_string_pretty(&proof).unwrap() + "\n",
@@ -626,24 +772,39 @@ fn the_job_pass_vectors_give_the_same_answers() {
     let text = std::fs::read_to_string(vectors_dir().join("job-pass.json")).unwrap();
     let file: Value = serde_json::from_str(&text).unwrap();
     let cases = file["cases"].as_array().unwrap();
-    assert!(cases.len() >= 15);
+    assert!(cases.len() >= 24);
     for case in cases {
         let answer = crate::live_pass::session_refusal_json(&case["request"]).unwrap();
         assert_eq!(answer["refusal"]["code"], case["code"], "{}", case["what"]);
+        assert_eq!(
+            answer["refusal"]["detail"], case["detail"],
+            "{}",
+            case["what"]
+        );
     }
     let text = std::fs::read_to_string(vectors_dir().join("session-proof.json")).unwrap();
     let file: Value = serde_json::from_str(&text).unwrap();
-    let built = session_proof::build_json(&json!({
+    let mut request = json!({
         "fn": "job.sessionProofBuild", "call": file["call"], "sessionSeed": file["sessionSeed"],
-        "created": file["created"],
-    }))
-    .unwrap();
-    assert_eq!(built["sessionProof"], file["sessionProof"]);
+        "created": file["created"], "postQuantum": false,
+    });
+    let built = session_proof::build_json(&request).unwrap();
+    assert_eq!(built["sessionProof"], file["oneSignature"]);
     assert_eq!(built["sessionKey"], file["sessionKey"]);
+    // By default both keys sign, and a session with no ML-DSA key is refused.
+    request.as_object_mut().unwrap().remove("postQuantum");
+    assert!(session_proof::build_json(&request).is_err());
+    for name in ["mldsaSecretKey", "mldsaPublicKey"] {
+        request[name] = file[name].clone();
+    }
+    let built = session_proof::build_json(&request).unwrap();
+    assert_eq!(built["sessionProof"][0], file["sessionProof"][0]);
+    assert_eq!(built["sessionMldsaKey"], file["sessionMldsaKey"]);
     for check in file["checks"].as_array().unwrap() {
         let answer = session_proof::verify_json(&json!({
             "fn": "job.sessionProofVerify", "sessionProof": check["sessionProof"],
             "call": check["call"], "sessionKey": file["sessionKey"], "now": check["now"],
+            "sessionMldsaKey": file["sessionMldsaKey"],
         }))
         .unwrap();
         assert_eq!(answer["ok"], check["ok"], "{}", check["what"]);

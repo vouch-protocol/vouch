@@ -14,10 +14,11 @@ namespace VouchProtocol.Core;
 /// <remarks>
 /// You give your agent one prompt. A job card says what the agent, and every
 /// helper it makes, is free to do, may do only so many times, and must ask you
-/// about first. You sign it once, with <see cref="AgentIdentity.JobCard"/>. Every
-/// call goes through a guard (<see cref="GuardOptions.JobStore"/>), which checks
-/// it against the card and counts it in one place (<see cref="IJobStore"/>), so
-/// the whole family shares one set of limits. Every rule is the core's, so .NET
+/// about first. You sign it once, with <see cref="AgentIdentity.JobCard"/>. Each
+/// tool sits behind a guard (<see cref="GuardOptions.JobStore"/>), which checks
+/// each call against the card and counts it in one place (<see cref="IJobStore"/>),
+/// so the whole family shares one set of limits. A tool called as a plain
+/// function, with no guard, is not checked: put a guard in front of it. Every rule is the core's, so .NET
 /// decides exactly as Python, TypeScript and the other SDKs do. This class only
 /// hands JSON text to the core.
 /// </remarks>
@@ -26,7 +27,7 @@ namespace VouchProtocol.Core;
 /// var store = new MemoryJobStore();
 /// string card = owner.JobCard("Look up 20 customers", new JobCardOptions
 /// {
-///     To = agent.Did, Tools = """[{"name":"crm_lookup","arguments":["customer_id"]}]""",
+///     To = agent.AgentLine(), Tools = """[{"name":"crm_lookup","arguments":["customer_id"]}]""",
 ///     Target = "acme-dev", Store = store, Approve = (screen, body) => ShowAndAsk(screen),
 /// });
 /// string resource = Job.CallResource(cardId, """{"customer_id":"C1"}""");
@@ -102,6 +103,31 @@ public static class Job
         => Ask("job.passContext", ("credential", LimitRules.Object(credentialJson, "credential")))["job"]?.ToJsonString(TrustNative.Writing);
 
     /// <summary>
+    /// The post-quantum keys of the vitals service that a job card is counted at, as JSON:
+    /// <c>{"vitals", "keys", "namedBy"}</c>, or <c>{"problem": "job_vitals_key_mismatch"}</c> when
+    /// the card names another key than the one you gave. Then refuse the call.
+    /// </summary>
+    /// <remarks>
+    /// Give it a card that you have verified. A key you give stands first. A key the card names
+    /// counts only when its owner signed the card with an ML-DSA key you already had. Take no key
+    /// for the service from anywhere else: not from a pass, not from its own answers.
+    /// </remarks>
+    /// <param name="cardJson">The verified job card.</param>
+    /// <param name="ownerMldsaPublicKey">The ML-DSA key you have for the card's owner, as a Multikey, or null.</param>
+    /// <param name="givenJson">The keys you have for the service itself, as JSON
+    /// (<c>{"mldsa", "slhdsa128"}</c>, one or both), or null.</param>
+    /// <example>
+    /// <code>
+    /// string keys = Job.VitalsKeys(card, ownerKey);
+    /// </code>
+    /// </example>
+    public static string VitalsKeys(string cardJson, string? ownerMldsaPublicKey = null, string? givenJson = null)
+        => Ask("job.vitalsKeys",
+            ("card", LimitRules.Object(cardJson, "card")),
+            ("ownerMldsaPublicKey", ownerMldsaPublicKey),
+            ("given", givenJson is null ? null : LimitRules.Object(givenJson, "given"))).ToJsonString(TrustNative.Writing);
+
+    /// <summary>
     /// The session proof of the signed call credential, by the session key with
     /// this 32-byte Ed25519 seed. It travels beside the call, in MCP as
     /// <c>_meta</c> under <see cref="SessionProofMetaKey"/>.
@@ -114,12 +140,20 @@ public static class Job
     /// <example>
     /// <code>
     /// byte[] seed = RandomNumberGenerator.GetBytes(32);
-    /// string proof = Job.SessionProof(signedCall, seed);
+    /// var session = JsonNode.Parse(Vouch.GenerateMldsa())!; // fresh for each session
+    /// string proof = Job.SessionProof(signedCall, seed, null, (string)session["secret_b64"]!, (string)session["public_b64"]!);
     /// </code>
     /// </example>
-    public static string SessionProof(string callJson, byte[] seed, string? created = null)
-        => BuildSessionProof(LimitRules.Object(callJson, "call"), seed, Time(created))["sessionProof"]?.ToJsonString(TrustNative.Writing)
+    public static string SessionProof(string callJson, byte[] seed, string? created = null,
+        string? mldsaSecretB64 = null, string? mldsaPublicB64 = null, bool postQuantum = true)
+    {
+        if (postQuantum && (mldsaSecretB64 is null || mldsaPublicB64 is null))
+            throw new VouchException("a session proof has two signatures: give the session's ML-DSA key pair (Vouch.GenerateMldsa()), "
+                + "or set postQuantum: false to sign with the Ed25519 key alone");
+        return BuildSessionProof(LimitRules.Object(callJson, "call"), seed, Time(created),
+                postQuantum ? mldsaSecretB64 : null, postQuantum ? mldsaPublicB64 : null)["sessionProof"]?.ToJsonString(TrustNative.Writing)
             ?? throw LimitRules.NoStep();
+    }
 
     /// <summary>
     /// The session key (an Ed25519 Multikey) of a 32-byte session seed. The vitals
@@ -133,7 +167,7 @@ public static class Job
     /// </code>
     /// </example>
     public static string SessionKeyOf(byte[] seed)
-        => LimitRules.Text(BuildSessionProof(new JsonObject(), seed, "1970-01-01T00:00:00Z")["sessionKey"]);
+        => LimitRules.Text(BuildSessionProof(new JsonObject(), seed, "1970-01-01T00:00:00Z", null, null)["sessionKey"]);
 
     /// <summary>Why the proof is not the session key's proof of the call, or null when it holds.</summary>
     /// <param name="sessionProofJson">The session proof.</param>
@@ -142,25 +176,58 @@ public static class Job
     /// <param name="now">A protocol time, or null for now.</param>
     /// <example>
     /// <code>
-    /// string? problem = Job.SessionProofProblem(proof, signedCall, Job.SessionKeyOf(seed)); // null
+    /// string? problem = Job.SessionProofProblem(proof, signedCall, Job.SessionKeyOf(seed), null, sessionMldsaKey); // null
     /// </code>
     /// </example>
-    public static string? SessionProofProblem(string sessionProofJson, string callJson, string sessionKey, string? now = null)
+    public static string? SessionProofProblem(string sessionProofJson, string callJson, string sessionKey, string? now = null,
+        string? sessionMldsaKey = null, bool requirePostQuantum = true)
     {
         ArgumentNullException.ThrowIfNull(sessionKey);
         return LimitRules.MaybeText(Ask("job.sessionProofVerify",
-            ("sessionProof", LimitRules.Object(sessionProofJson, "session proof")),
+            ("sessionProof", SessionProofNode(sessionProofJson)),
             ("call", LimitRules.Object(callJson, "call")),
             ("sessionKey", sessionKey),
+            ("sessionMldsaKey", sessionMldsaKey),
+            ("requirePostQuantum", requirePostQuantum),
             ("now", Time(now)))["problem"]);
     }
 
     /// <summary><c>{sessionProof, sessionKey}</c> for a call by the session key with this seed.</summary>
-    private static JsonObject BuildSessionProof(JsonObject call, byte[] seed, string created)
+    private static JsonObject BuildSessionProof(JsonObject call, byte[] seed, string created, string? mldsaSecretB64, string? mldsaPublicB64)
     {
         ArgumentNullException.ThrowIfNull(seed);
         if (seed.Length != 32) throw new ArgumentException("the session seed must be 32 bytes", nameof(seed));
-        return Ask("job.sessionProofBuild", ("call", call), ("sessionSeed", Convert.ToHexString(seed).ToLowerInvariant()), ("created", created));
+        var request = new JsonObject
+        {
+            ["fn"] = "job.sessionProofBuild",
+            ["call"] = call,
+            ["sessionSeed"] = Convert.ToHexString(seed).ToLowerInvariant(),
+            ["created"] = created,
+        };
+        if (mldsaSecretB64 is null)
+        {
+            request["postQuantum"] = false;
+        }
+        else
+        {
+            request["mldsaSecretKey"] = mldsaSecretB64;
+            request["mldsaPublicKey"] = mldsaPublicB64;
+        }
+        return Ask(request);
+    }
+
+    // A session proof: one proof, or the list of two.
+    private static JsonNode SessionProofNode(string json)
+    {
+        ArgumentNullException.ThrowIfNull(json);
+        try
+        {
+            if (JsonNode.Parse(json) is JsonNode read && read is JsonObject or JsonArray) return read;
+        }
+        catch (JsonException)
+        {
+        }
+        throw new ArgumentException("session proof is not a JSON object or list");
     }
 
     // -- for this package --------------------------------------------------------
@@ -726,7 +793,11 @@ public sealed class FileJobStore : IJobStore
 /// </summary>
 public sealed class JobCardOptions
 {
-    /// <summary>The DID of the agent the card is for.</summary>
+    /// <summary>
+    /// The line of the agent the card is for (<see cref="AgentIdentity.AgentLine"/>). The card then
+    /// names its ML-DSA key, so no guard has to pin it. A DID alone works too: a guard must then
+    /// have that key.
+    /// </summary>
     public string? To { get; init; }
 
     /// <summary>
@@ -799,7 +870,7 @@ public partial class AgentIdentity
     /// var store = new MemoryJobStore();
     /// string card = owner.JobCard("Look up 20 customers", new JobCardOptions
     /// {
-    ///     To = agent.Did, Tools = """[{"name":"crm_lookup","arguments":["customer_id"]}]""",
+    ///     To = agent.AgentLine(), Tools = """[{"name":"crm_lookup","arguments":["customer_id"]}]""",
     ///     Target = "acme-dev", Store = store,
     ///     Approve = (screen, body) => { Console.WriteLine(screen); return true; },
     /// });

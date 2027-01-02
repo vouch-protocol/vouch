@@ -92,7 +92,19 @@ import stat
 import sys
 import threading
 import time
-from typing import Annotated, Any, Callable, Dict, Iterator, List, Optional, Set, Tuple
+from typing import (
+    Annotated,
+    Any,
+    Callable,
+    Dict,
+    Iterator,
+    List,
+    Mapping,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+)
 
 # The official MCP Python SDK renamed its high-level server class for the
 # 2026-07-28 protocol revision: mcp>=2.0 ships ``mcp.server.MCPServer``
@@ -1219,6 +1231,7 @@ def verify(
             # This tool answers whether a credential is genuine, a grant
             # included: a grant is checked as a grant, and the answer says so.
             as_grant=grant,
+            _callers_by_name=_names_here(),
         )
     except Exception as e:
         # The error type only: an error message may carry fetched data.
@@ -1248,6 +1261,13 @@ def verify(
         verdict += (
             f"\n  delegatee: {delegatee}"
             f"\n  This is a delegation grant to {delegatee}: it is not a credential for a call."
+        )
+    named_by = getattr(passport, "key_named_by", None)
+    if named_by is not None:
+        verdict += (
+            f"\n  post-quantum key named by: {named_by}"
+            "\n  This server has that key from this grant alone: before you give the issuer "
+            "something of its own, pin its key."
         )
     if getattr(passport, "parent_grant_digest", None) is not None:
         # A sub-grant (any digest, an empty string included) verifies on its
@@ -1513,6 +1533,19 @@ def _verify_policy():
     )
 
 
+def _names_here() -> List[str]:
+    """The agents this server's policy names one by one, its rules included,
+    and this server itself: what it says of such a DID holds for that one
+    agent, so its key never comes from a grant of another agent."""
+    import dataclasses
+
+    from vouch.policy._names import callers_by_name, names_document
+
+    return callers_by_name(
+        names_document(dataclasses.replace(_verify_policy(), rules=_policy().rules))
+    )
+
+
 def _named_issuers(explicit: object) -> Optional[set]:
     """The DIDs a caller named in ``trusted_issuers``, or None when it named
     none. A bare domain means its did:web, as in the policy's trust.roots."""
@@ -1586,6 +1619,7 @@ def create_session(
     valid_seconds: int = 3600,
     decay_lambda: float = 0.0005,
     initial_trust: float = 1.0,
+    post_quantum: bool = True,
 ) -> str:
     """Issue a trust-decaying live pass (Heartbeat Protocol).
 
@@ -1601,13 +1635,16 @@ def create_session(
         decay_lambda: Trust decay rate per second (default 0.0005). It must
             be greater than 0 and at most 1, so trust always decays.
         initial_trust: Starting trust, from 0 to 1 (default 1.0).
+        post_quantum: True by default: the live pass carries two signatures,
+            Ed25519 and ML-DSA. False signs with the Ed25519 key alone, for a
+            reader on an older version or a key with no ML-DSA key beside it.
 
     Issuing needs policy rules that allow this server's DID the
     action 'create_session' on target 'session' with the purpose as the
     resource.
 
     Returns:
-        A compact JSON live pass with an eddsa-jcs-2022 proof.
+        A compact JSON live pass, signed.
     """
     signer = resolve_signer()
     if signer is None:
@@ -1625,8 +1662,7 @@ def create_session(
     if refusal is not None:
         return refusal
     try:
-        from vouch.crypto import data_integrity
-        from vouch.credential import build_live_pass
+        from vouch.credential import build_live_pass, sign_live_pass
 
         live_pass = build_live_pass(
             subject_did=signer.did,
@@ -1637,12 +1673,7 @@ def create_session(
             scope=[purpose],
             valid_seconds=valid_seconds,
         )
-        proof = data_integrity.build_proof(
-            live_pass,
-            private_key=signer._raw_priv,
-            verification_method=signer.verification_method_id(),
-        )
-        live_pass["proof"] = proof
+        live_pass = sign_live_pass(live_pass, signer, post_quantum=bool(post_quantum))
         return json.dumps(live_pass, separators=(",", ":"))
     except Exception as e:
         return f"Error creating session: {e}"
@@ -1733,16 +1764,24 @@ def check_revocation(credential_json: JsonText) -> str:
     # The first grant first. One that does not verify ends it: nobody vouches
     # for what is below it, so nothing is looked up for that.
     ends = time.monotonic() + _policy().network.fetch_budget
-    found = []
+    found: List[str] = []
+    named: Dict[str, Dict[str, str]] = {}
+    known = _names_here()
     for number, one in enumerate(chain, 1):
         try:
             outcome = _with_status(
-                one, start=issuer if number > 1 else None, budget=ends - time.monotonic()
+                one,
+                start=issuer if number > 1 else None,
+                budget=ends - time.monotonic(),
+                named=named,
+                known=known,
             )
         except Exception:  # noqa: BLE001 - fixed answer; never echo what was fetched
             found.append("UNAVAILABLE")
             break
         if outcome[0]:
+            roots_word = number == 1 and _is_root(_claimed_issuer(one))
+            named = _names_too(named, one, known=() if roots_word else known)
             continue
         reason = (outcome.reason or "").replace("delegation_", "", 1)
         answer = _STATUS_ANSWERS.get(reason)
@@ -1750,6 +1789,9 @@ def check_revocation(credential_json: JsonText) -> str:
         if no_key and not outcome.key_not_listed and _looks_up_a_key(one):
             # Its site may be down, or the time for look-ups may be over.
             found.append("UNAVAILABLE")
+            break
+        if answer is None and found and no_key:
+            # The grant that names the key is the one that did not pass.
             break
         if answer is None:
             why = _why_refused(outcome)
@@ -1858,12 +1900,46 @@ def _broken_chain(chain: List[Dict[str, Any]]) -> Optional[str]:
     return None
 
 
-def _with_status(credential: Dict[str, Any], *, start: Optional[str], budget: float) -> Any:
+def _is_root(did: Optional[str]) -> bool:
+    """Whether a chain may start at ``did``, so that its own grant is this
+    server's word for the agent it names: a trusted root, or this server."""
+    own = resolve_signer()
+    if own is not None and did == getattr(own, "did", None):
+        return True
+    return did in (_tool_trusted_roots() or ())
+
+
+def _names_too(
+    named: Dict[str, Dict[str, str]], grant: Dict[str, Any], *, known: Sequence[str]
+) -> Dict[str, Any]:
+    """The keys the grants of a chain name, with those of one more grant that
+    verified. Two grants of a chain never name one agent. The agents in
+    ``known`` are named by this server itself, so no grant gives their keys."""
+    from vouch.delegation.grants import note_named_keys
+
+    noted = note_named_keys(
+        named,
+        grant,
+        require_post_quantum=_verify_policy().credential.require_post_quantum,
+        by_name=_statement(grant)["intent"].get("delegatee") in known,
+    )
+    return noted if isinstance(noted, dict) else named
+
+
+def _with_status(
+    credential: Dict[str, Any],
+    *,
+    start: Optional[str],
+    budget: float,
+    named: Mapping[str, Mapping[str, str]],
+    known: Sequence[str],
+) -> Any:
     """Verify one credential under this server's policy, its status included,
     with ``budget`` seconds left to fetch in. ``start`` is given for a grant
     below the first one of a chain, and says where that chain starts: such a
     grant was given by the receiver of the grant before it, whom no policy has
-    to name."""
+    to name, and whose post-quantum keys that grant may name (``named``).
+    ``known`` are the agents this server names itself (:func:`_names_here`)."""
     import dataclasses
 
     from vouch import verify as verify_credential
@@ -1888,6 +1964,9 @@ def _with_status(credential: Dict[str, Any], *, start: Optional[str], budget: fl
         as_grant=grant,
         key_resolver=_own_key_resolver(),
         policy=policy,
+        # A key the policy pins stands before one that a grant names.
+        mldsa_key_resolver=lambda did: named.get(did, {}).get("mldsa"),
+        slhdsa128_key_resolver=lambda did: named.get(did, {}).get("slhdsa128"),
         check_status=True,
         status_fetch=_status_fetch,
         fetch_budget_seconds=max(0.0, budget),
@@ -1895,6 +1974,7 @@ def _with_status(credential: Dict[str, Any], *, start: Optional[str], budget: fl
         did_webvh_record=None if start is None else _Unpinned(),
         # Reading the status does not use the credential up.
         replay_store=False,
+        _callers_by_name=known,
     )
 
 
@@ -2558,8 +2638,11 @@ def delegate(
         action: The verb being delegated, e.g. 'charge', 'read', 'send'.
         target: The service or URL the grant applies to.
         resource: The specific object the grant is scoped to.
-        to: Optional DID of the intended sub-agent (audience binding). The
-            rules must allow this DID the same action (see below).
+        to: Optional DID of the intended sub-agent (audience binding), or the
+            line that ``vouch whoami --keys`` prints for it. Prefer the line
+            for a did:key: the grant then names its post-quantum key, and a
+            server needs no pin for it. The rules must allow this DID the
+            same action (see below).
         valid_seconds: Optional lifetime of the grant in seconds, at most
             signing.maxValidity, and at most credential.maxGrantLifetime when
             the policy sets it.
@@ -2622,6 +2705,7 @@ def delegate(
     try:
         from vouch import delegate as _delegate
         from vouch import grant_chain as _grant_chain
+        from vouch.delegation.grants import read_agent_line
 
         if parent is not None:
             given, problem = _parent_argument(parent)
@@ -2633,6 +2717,10 @@ def delegate(
         parent_value = under.parent
         if parent_value is not None and not to:
             return "Error issuing delegation: 'to' is required for a grant made under another."
+        # What the agent's own line says: its DID, and its post-quantum keys.
+        line = to
+        if to and "=" in to:
+            to, _ = read_agent_line(to)
         if to and not _is_did(to):
             return "Error issuing delegation: 'to' must be a DID."
 
@@ -2656,7 +2744,7 @@ def delegate(
             action=action,
             target=target,
             resource=resource,
-            to=to,
+            to=line,
             signer=signer,
             valid_seconds=valid_seconds,
             reputation_score=reputation_score,
@@ -2866,6 +2954,7 @@ def check_trust(
     threshold: float = 0.5,
     now_iso: Optional[str] = None,
     vitals_public_key: OptionalJsonText = None,
+    vitals_mldsa_public_key: Optional[str] = None,
 ) -> str:
     """Recompute a live pass's live trust and compare it to a threshold.
 
@@ -2891,10 +2980,16 @@ def check_trust(
             issued by this server's create_session. A live pass checked against
             a key given here is refused as self-issued when that key is the
             live pass subject's own key.
+        vitals_mldsa_public_key: The issuing vitals service's ML-DSA key (a
+            "u" Multikey), which checks the live pass's second signature.
+            Defaults to the key the policy pins for it in trust.keys, or to
+            this server's own. A live pass with one signature is accepted only
+            when the policy sets credential.requirePostQuantum to false.
 
     Returns:
         'ALLOW' or 'DENY' with the current trust, threshold, and elapsed age.
     """
+    from vouch.crypto.record_proofs import mldsa_multikey
     from vouch.heartbeat.trust import evaluate_trust
     from vouch.heartbeat.live_pass import verify_live_pass
 
@@ -2930,9 +3025,24 @@ def check_trust(
     unpinned = None if own_live_passes else _against_the_pin(live_pass, key)
     if unpinned is not None:
         return f"DENY\n  reason:    {unpinned}{clock}"
+    mldsa = vitals_mldsa_public_key
+    if own_live_passes and own is not None and mldsa is None:
+        try:
+            mldsa = own.public_key_mldsa_multikey()
+        except ValueError:  # it holds the Ed25519 key alone
+            mldsa = None
+    if mldsa is None:
+        pins = [pin for pin in _pins_of(*_issuers_of(live_pass)) if _same_key(key, pin.ed25519)]
+        mldsa = pins[0].mldsa if pins else None
+    try:
+        mldsa_multikey(mldsa)
+    except ValueError as e:
+        return f"Error: vitals_mldsa_public_key: {e}"
     live_pass_ok, live_pass_reason = verify_live_pass(
         live_pass,
         key,
+        mldsa_public_key=mldsa,
+        require_post_quantum=_policy().credential.require_post_quantum,
         at_time=at_time,
         allow_self_issued=own_live_passes,
         subject_public_key=subject_key,

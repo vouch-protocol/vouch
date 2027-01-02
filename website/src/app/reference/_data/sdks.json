@@ -4,7 +4,7 @@
       "id": "dotnet",
       "name": ".NET",
       "package": "VouchProtocol.Core",
-      "version": "5.0.0",
+      "version": "5.1.0",
       "install": "dotnet add package VouchProtocol.Core",
       "registry": "https://www.nuget.org/packages/VouchProtocol.Core",
       "source": "sdks/dotnet/VouchCore",
@@ -332,7 +332,7 @@
             },
             {
               "signature": "public string Delegate(string to, string action, string target, string resource, DelegateOptions? options = null)",
-              "summary": "Give another agent (to, its DID) a permission: this action, at this service, on this and what is under it. Returns the grant, or under VOUCH_GRANT or the chain this identity holds (`Helper`) the whole chain, ready to hand on."
+              "summary": "Give another agent a permission: this action, at this service, on this and what is under it. Returns the grant, or under VOUCH_GRANT or the chain this identity holds (`Helper`) the whole chain, ready to hand on."
             },
             {
               "signature": "public string SignAgentCard(string card, AgentCardOptions? options = null)",
@@ -362,6 +362,11 @@
             {
               "signature": "public string? MldsaPublicKeyB64",
               "summary": "This identity's ML-DSA public key, base64, for a verifier to pin with `Trust`. Null when it holds none."
+            },
+            {
+              "signature": "public string AgentLine()",
+              "summary": "The line this agent hands to whoever gives it permission: its DID and, for a did:key, every post-quantum key it signs with, as public text (did:key:z6Mk...=uZg...). vouch whoami --keys prints the same line. Give it to `Delegate`, and a server that trusts the owner needs to be told nothing about this agent.",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public string Sign(string action, string target, string resource, int? validSeconds = null)",
@@ -888,7 +893,7 @@
         {
           "name": "TaskGrantGuard",
           "kind": "class",
-          "summary": "The check at the tool, for calls made under task grants (new in 5.0.0). A call refused here is not marked used and takes none of the grant's calls.",
+          "summary": "The check at the tool, for calls made under task grants (new in 5.0.0). A call refused here uses none of the grant's calls, and one refused before the guard marks its credential used can be sent again.",
           "members": [
             {
               "signature": "public TaskGrantGuard(Guard guard, string governorDid)",
@@ -994,6 +999,11 @@
             {
               "signature": "public IReadOnlyList<byte[]>? PeerCertificate",
               "summary": "The client certificate the caller's TLS connection showed, in DER, leaf first. When it is set, or the guard reads certificates (`GuardOptions.PeerCertificate`), the workload comes from it alone and `PeerSpiffeId` is ignored."
+            },
+            {
+              "signature": "public IReadOnlyCollection<string>? CallersByName",
+              "summary": "The DIDs your own code gives something to, outside the policy (a role for one DID, say). The guard checks a call by one of them as it does one by a DID its policy names.",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public string? Arguments",
@@ -1550,15 +1560,22 @@
         {
           "name": "HeartbeatSession",
           "kind": "class",
-          "summary": "One agent's heartbeat session: it makes each heartbeat, signs it with the agent's key and keeps the canary chain going. A signer that fails moves nothing: the next build makes the same heartbeat.",
+          "summary": "One agent's heartbeat session: it makes each heartbeat, signs it with the agent's keys and keeps the canary chain going. A signer that fails moves nothing: the next build makes the same heartbeat.",
           "members": [
             {
-              "signature": "public HeartbeatSession(AgentIdentity identity, string to, string? follow = null) : this(identity, new[] { to }, follow)",
-              "summary": "A session for one vitals service."
+              "signature": "public HeartbeatSession(AgentIdentity identity, string to, string? follow = null, bool postQuantum = true) : this(identity, new[] { to }, follow, postQuantum)",
+              "summary": "A session for one vitals service.",
+              "newIn": "5.1.0"
             },
             {
-              "signature": "public HeartbeatSession(AgentIdentity identity, IReadOnlyList<string> to, string? follow = null)",
-              "summary": "A session for the vitals services to (several make a quorum). follow is the session this one follows, when it is known. Throws when to names the agent itself, or no vitals service."
+              "signature": "public HeartbeatSession(AgentIdentity identity, IReadOnlyList<string> to, string? follow = null, bool postQuantum = true)",
+              "summary": "A session for the vitals services to (several make a quorum). follow is the session this one follows, when it is known. postQuantum (new in 5.1.0) false signs with the Ed25519 key alone, for a vitals service on an older version. Throws when to names the agent itself, or no vitals service, or the agent holds no ML-DSA key and postQuantum is true.",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public bool PostQuantum",
+              "summary": "Whether this session signs with both keys (new in 5.1.0).",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public string SessionId",
@@ -1609,8 +1626,24 @@
           "summary": "A vitals service: it checks heartbeats and signs live passes with its own identity. It never gives a live pass to a heartbeat from its own DID or its own key, so an agent cannot vouch for itself.",
           "members": [
             {
-              "signature": "public Vitals(AgentIdentity identity, double? every = null, JsonObject? settings = null)",
-              "summary": "every is the heartbeat interval in seconds (60 by default). settings holds other settings by their JSON names: maxMissed, livePassValidity, sessionLineage, agents and the rest. Throws when a setting cannot be used."
+              "signature": "public Vitals(AgentIdentity identity, double? every = null, JsonObject? settings = null, bool? postQuantum = null, bool? requirePostQuantum = null, IReadOnlyList<string>? agentKeys = null)",
+              "summary": "every is the heartbeat interval in seconds (60 by default). settings holds other settings by their JSON names: maxMissed, livePassValidity, sessionLineage, agents and the rest. Throws when a setting cannot be used.\n\nNew in 5.1.0: live passes carry both signatures, and a heartbeat needs both. agentKeys are the lines of the agents whose heartbeats the service takes (agent.AgentLine(), what vouch whoami --keys prints); `TrustAgent(string)` adds one later. postQuantum false signs live passes with the Ed25519 key alone, for guards on an older version. requirePostQuantum false takes heartbeats with one signature, from agents on an older version. Throws when the identity holds no ML-DSA key and postQuantum is not false.",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public void TrustAgent(string agentLine)",
+              "summary": "Know one more agent (new in 5.1.0): its line (agent.AgentLine(), what vouch whoami --keys prints). Take it from the agent's owner, never from a heartbeat.",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public void TrustAgent(AgentIdentity agent)",
+              "summary": "The same for an agent's identity in this program.",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public void TrustAgent(string did, string? mldsa, string? ed25519 = null)",
+              "summary": "The same from the keys themselves, as Multikeys: the ML-DSA key (\"u...\", what vouch whoami --mldsa-key prints), and the Ed25519 key too for a DID that is not a did:key.",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public string Did",
@@ -1669,20 +1702,24 @@
           "summary": "",
           "members": [
             {
-              "signature": "public JsonObject Heartbeat(string to, bool retry = false)",
-              "summary": "One signed heartbeat for the vitals service to (its DID). Send it to the service: vitals.Check(heartbeat) gives the live pass. With retry, the last heartbeat again with a fresh time (after a failed send or a lost answer). Throws when to names this agent, or another vitals service than the first call named (call `StopHeartbeats` first to move)."
+              "signature": "public JsonObject Heartbeat(string to, bool retry = false, bool? postQuantum = null)",
+              "summary": "One signed heartbeat for the vitals service to (its DID). Send it to the service: vitals.Check(heartbeat) gives the live pass. With retry, the last heartbeat again with a fresh time (after a failed send or a lost answer). Throws when to names this agent, or another vitals service than the first call named (call `StopHeartbeats` first to move). It has both signatures. postQuantum (new in 5.1.0) false signs with the Ed25519 key alone, for a service on an older version.",
+              "newIn": "5.1.0"
             },
             {
-              "signature": "public JsonObject Heartbeat(IReadOnlyList<string> to, bool retry = false)",
-              "summary": "The same, for several vitals services (a quorum)."
+              "signature": "public JsonObject Heartbeat(IReadOnlyList<string> to, bool retry = false, bool? postQuantum = null)",
+              "summary": "The same, for several vitals services (a quorum).",
+              "newIn": "5.1.0"
             },
             {
-              "signature": "public void StartHeartbeats(Vitals vitals, double every = 60, Action<string>? onProblem = null)",
-              "summary": "Send a heartbeat to vitals now and then every every seconds, until `StopHeartbeats`. `LivePass` is the latest live pass. onProblem hears each refusal or failed send in plain words. The first heartbeat has been answered when this returns."
+              "signature": "public void StartHeartbeats(Vitals vitals, double every = 60, Action<string>? onProblem = null, bool? postQuantum = null)",
+              "summary": "Send a heartbeat to vitals now and then every every seconds, until `StopHeartbeats`. `LivePass` is the latest live pass. onProblem hears each refusal or failed send in plain words. The first heartbeat has been answered when this returns.",
+              "newIn": "5.1.0"
             },
             {
-              "signature": "public void StartHeartbeats(string did, Func<JsonObject, JsonObject> send, double every = 60, Action<string>? onProblem = null)",
-              "summary": "The same, for a vitals service elsewhere: did is its DID, and send delivers a heartbeat and gives back the service's answer."
+              "signature": "public void StartHeartbeats(string did, Func<JsonObject, JsonObject> send, double every = 60, Action<string>? onProblem = null, bool? postQuantum = null)",
+              "summary": "The same, for a vitals service elsewhere: did is its DID, and send delivers a heartbeat and gives back the service's answer.",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public void StopHeartbeats()",
@@ -1770,6 +1807,10 @@
               "summary": "Whether the handler never takes the amount from the body. Set it on a route with its amount in the URL that takes a body the guard cannot look into, such as an upload. Such a body is refused otherwise. A plain name is then a path parameter only. With \"body:total\" it changes nothing."
             },
             {
+              "signature": "public bool BodyCredential",
+              "summary": "Whether a route with `Resource`, or with `BindBody` off, takes a credential from the JSON body too, as any other route does. The guard then reads every body to its end, and refuses one that is not plain JSON or is over the limit, a body sent with a GET, and a request that uses both places (new in 5.1.0)."
+            },
+            {
               "signature": "public bool PathOnly",
               "summary": "Whether the handler takes its path parameters from the path alone, with [FromRoute]. An MVC action without it takes a form field of the same name first. So the guard reads the fields of a form or an upload, and refuses one where a field named in `Resource` has another value than the path, or where it cannot read a field's name. A photo or another file is fine. The whole upload has to fit in the policy's credential.maxBytes. Set this when every path parameter has [FromRoute]: the guard then does not look into the form for this."
             },
@@ -1813,6 +1854,10 @@
             {
               "signature": "public byte[]? RequestBody",
               "summary": "The bytes that were checked, when the guard read the body. Give these to the handler."
+            },
+            {
+              "signature": "public bool LookedInBody",
+              "summary": "Whether the guard looked for a credential in the body. When it is false, nobody checked a \"vouchProtocol\" member there, so do not use one (new in 5.1.0)."
             }
           ],
           "file": "sdks/dotnet/VouchCore/HttpGuard.cs",
@@ -1838,7 +1883,7 @@
         {
           "name": "Job",
           "kind": "class",
-          "summary": "Job cards: one owner-signed grant for a whole job.\n\nYou give your agent one prompt. A job card says what the agent, and every helper it makes, is free to do, may do only so many times, and must ask you about first. You sign it once, with `AgentIdentity.JobCard`. Every call goes through a guard (`GuardOptions.JobStore`), which checks it against the card and counts it in one place (`IJobStore`), so the whole family shares one set of limits. Every rule is the core's, so .NET decides exactly as Python, TypeScript and the other SDKs do. This class only hands JSON text to the core.\n\n<example>\n\nvar store = new MemoryJobStore(); string card = owner.JobCard(\"Look up 20 customers\", new JobCardOptions { To = agent.Did, Tools = \"\"\"[{\"name\":\"crm_lookup\",\"arguments\":[\"customer_id\"]}]\"\"\", Target = \"acme-dev\", Store = store, Approve = (screen, body) => ShowAndAsk(screen), }); string resource = Job.CallResource(cardId, \"\"\"{\"customer_id\":\"C1\"}\"\"\");\n\n</example>",
+          "summary": "Job cards: one owner-signed grant for a whole job.\n\nYou give your agent one prompt. A job card says what the agent, and every helper it makes, is free to do, may do only so many times, and must ask you about first. You sign it once, with `AgentIdentity.JobCard`. Each tool sits behind a guard (`GuardOptions.JobStore`), which checks each call against the card and counts it in one place (`IJobStore`), so the whole family shares one set of limits. A tool called as a plain function, with no guard, is not checked: put a guard in front of it. Every rule is the core's, so .NET decides exactly as Python, TypeScript and the other SDKs do. This class only hands JSON text to the core.\n\n<example>\n\nvar store = new MemoryJobStore(); string card = owner.JobCard(\"Look up 20 customers\", new JobCardOptions { To = agent.AgentLine(), Tools = \"\"\"[{\"name\":\"crm_lookup\",\"arguments\":[\"customer_id\"]}]\"\"\", Target = \"acme-dev\", Store = store, Approve = (screen, body) => ShowAndAsk(screen), }); string resource = Job.CallResource(cardId, \"\"\"{\"customer_id\":\"C1\"}\"\"\");\n\n</example>",
           "members": [
             {
               "signature": "public static string Rule(string fn, string? requestJson = null)",
@@ -1857,16 +1902,23 @@
               "summary": "What the guard's session step needs of a call under a card counted at a vitals service, as JSON: {\"vitals\", \"cardDigest\", \"cardUntil\"}. Null for any other call.\n\n<example>\n\nstring? context = Job.PassContext(signedCall); // null: no job pass is needed\n\n</example>"
             },
             {
-              "signature": "public static string SessionProof(string callJson, byte[] seed, string? created = null)",
-              "summary": "The session proof of the signed call credential, by the session key with this 32-byte Ed25519 seed. It travels beside the call, in MCP as _meta under `SessionProofMetaKey`.\n\n<example>\n\nbyte[] seed = RandomNumberGenerator.GetBytes(32); string proof = Job.SessionProof(signedCall, seed);\n\n</example>"
+              "signature": "public static string VitalsKeys(string cardJson, string? ownerMldsaPublicKey = null, string? givenJson = null)",
+              "summary": "The post-quantum keys of the vitals service that a job card is counted at, as JSON: {\"vitals\", \"keys\", \"namedBy\"}, or {\"problem\": \"job_vitals_key_mismatch\"} when the card names another key than the one you gave. Then refuse the call.\n\nGive it a card that you have verified. A key you give stands first. A key the card names counts only when its owner signed the card with an ML-DSA key you already had. Take no key for the service from anywhere else: not from a pass, not from its own answers.\n\n<example>\n\nstring keys = Job.VitalsKeys(card, ownerKey);\n\n</example>",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public static string SessionProof(string callJson, byte[] seed, string? created = null, string? mldsaSecretB64 = null, string? mldsaPublicB64 = null, bool postQuantum = true)",
+              "summary": "The session proof of the signed call credential, by the session key with this 32-byte Ed25519 seed. It travels beside the call, in MCP as _meta under `SessionProofMetaKey`.\n\n<example>\n\nbyte[] seed = RandomNumberGenerator.GetBytes(32); var session = JsonNode.Parse(Vouch.GenerateMldsa())!; // fresh for each session string proof = Job.SessionProof(signedCall, seed, null, (string)session[\"secret_b64\"]!, (string)session[\"public_b64\"]!);\n\n</example>",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public static string SessionKeyOf(byte[] seed)",
               "summary": "The session key (an Ed25519 Multikey) of a 32-byte session seed. The vitals service names it in each job pass it signs for the agent.\n\n<example>\n\nstring sessionKey = Job.SessionKeyOf(seed); // \"z6Mk...\"\n\n</example>"
             },
             {
-              "signature": "public static string? SessionProofProblem(string sessionProofJson, string callJson, string sessionKey, string? now = null)",
-              "summary": "Why the proof is not the session key's proof of the call, or null when it holds.\n\n<example>\n\nstring? problem = Job.SessionProofProblem(proof, signedCall, Job.SessionKeyOf(seed)); // null\n\n</example>"
+              "signature": "public static string? SessionProofProblem(string sessionProofJson, string callJson, string sessionKey, string? now = null, string? sessionMldsaKey = null, bool requirePostQuantum = true)",
+              "summary": "Why the proof is not the session key's proof of the call, or null when it holds.\n\n<example>\n\nstring? problem = Job.SessionProofProblem(proof, signedCall, Job.SessionKeyOf(seed), null, sessionMldsaKey); // null\n\n</example>",
+              "newIn": "5.1.0"
             }
           ],
           "file": "sdks/dotnet/VouchCore/Job.cs"
@@ -1961,7 +2013,7 @@
           "members": [
             {
               "signature": "public string? To",
-              "summary": "The DID of the agent the card is for."
+              "summary": "The line of the agent the card is for (`AgentIdentity.AgentLine`). The card then names its ML-DSA key, so no guard has to pin it. A DID alone works too: a guard must then have that key."
             },
             {
               "signature": "public string? Tools",
@@ -2013,7 +2065,7 @@
           "members": [
             {
               "signature": "public string JobCard(string prompt, JobCardOptions options)",
-              "summary": "Sign a job card for the agent `JobCardOptions.To`, with this identity as the owner: one grant for a whole job, which the agent and every helper it makes work under, with one set of limits counted at the store. For owners who run a service; from a terminal, vouch job does this.\n\nThe prompt and the tools become the card with no model (the core's suggester). With `JobCardOptions.Suggest`, your own model proposes the body instead, and the core puts it through the same floor. The card's screen goes to `JobCardOptions.Approve`, and only true signs. Without it nothing is signed: a library never waits for someone to type. The card is a root grant, never signed under a grant this identity holds. An identity that keeps an ML-DSA key names it in the card and signs with both proofs.\n\n<example>\n\nvar store = new MemoryJobStore(); string card = owner.JobCard(\"Look up 20 customers\", new JobCardOptions { To = agent.Did, Tools = \"\"\"[{\"name\":\"crm_lookup\",\"arguments\":[\"customer_id\"]}]\"\"\", Target = \"acme-dev\", Store = store, Approve = (screen, body) => { Console.WriteLine(screen); return true; }, });\n\n</example>"
+              "summary": "Sign a job card for the agent `JobCardOptions.To`, with this identity as the owner: one grant for a whole job, which the agent and every helper it makes work under, with one set of limits counted at the store. For owners who run a service; from a terminal, vouch job does this.\n\nThe prompt and the tools become the card with no model (the core's suggester). With `JobCardOptions.Suggest`, your own model proposes the body instead, and the core puts it through the same floor. The card's screen goes to `JobCardOptions.Approve`, and only true signs. Without it nothing is signed: a library never waits for someone to type. The card is a root grant, never signed under a grant this identity holds. An identity that keeps an ML-DSA key names it in the card and signs with both proofs.\n\n<example>\n\nvar store = new MemoryJobStore(); string card = owner.JobCard(\"Look up 20 customers\", new JobCardOptions { To = agent.AgentLine(), Tools = \"\"\"[{\"name\":\"crm_lookup\",\"arguments\":[\"customer_id\"]}]\"\"\", Target = \"acme-dev\", Store = store, Approve = (screen, body) => { Console.WriteLine(screen); return true; }, });\n\n</example>"
             },
             {
               "signature": "public string SignJobApproval(string cardJson, string requestJson, int? seconds = null)",
@@ -2037,7 +2089,7 @@
             },
             {
               "signature": "public bool PostQuantum",
-              "summary": "Sign the helper's grant with both keys, Ed25519 and ML-DSA. Off by default: a helper is made while the job runs, so no guard can pin its ML-DSA key. Its calls are let through with Ed25519 alone only under a card whose owner the guard pins with both keys. Turn it on for an agent whose ML-DSA key the guard pins."
+              "summary": "Sign the helper's grant with both keys, Ed25519 and ML-DSA (the default). The grant names the helper's own ML-DSA key, so no guard has to be told of it. False signs the grant with Ed25519 alone and names no key. Such a helper's calls need false too, and a guard whose policy sets requirePostQuantum to false."
             }
           ],
           "file": "sdks/dotnet/VouchCore/JobCalls.cs"
@@ -2057,7 +2109,7 @@
             },
             {
               "signature": "public bool PostQuantum",
-              "summary": "Sign the call with both keys, Ed25519 and ML-DSA. Off by default, as for `HelperOptions.PostQuantum`. Turn it on for an agent whose ML-DSA key the guard pins: a pinned key always needs its proof."
+              "summary": "Sign the call with both keys, Ed25519 and ML-DSA (the default). False signs with the Ed25519 key alone, for a guard whose policy sets requirePostQuantum to false and a card or grant that names no key."
             }
           ],
           "file": "sdks/dotnet/VouchCore/JobCalls.cs"
@@ -2102,6 +2154,11 @@
             {
               "signature": "public bool PeerRead",
               "summary": "Your server looked which workload calls, whatever it found."
+            },
+            {
+              "signature": "public IReadOnlyCollection<string>? CallersByName",
+              "summary": "The DIDs your own code gives something to, outside the policy, as `Call.CallersByName`.",
+              "newIn": "5.1.0"
             }
           ],
           "file": "sdks/dotnet/VouchCore/JobCalls.cs"
@@ -2180,11 +2237,12 @@
         {
           "name": "VitalsJobStore",
           "kind": "class",
-          "summary": "Count a job card at a vitals service, for guards on many servers. A card's limits hold for the whole family of agents, so every guard counts in one place: the vitals service the card counts at (vouch vitals --counter).\n\nFor each call under the card, the guard sends the signed call to the vitals service (POST /count). The vitals service checks the call again itself, counts it in its own store, and signs its answer. The guard takes the answer only when it is that vitals service's answer to this very call and this very request (the core's job.countVerify). Once the count says yes, the guard takes a last look (POST /still-allowed) as its last step: a stop that landed after the count, or a counter that cannot answer then, refuses the call.\n\nWhen no answer comes within the timeout (2 seconds by default), the guard sends the very same request once more: the vitals service keeps each answer for 30 seconds and gives a request sent again the same answer, counted once. When that try gets no answer either, or an answer does not check out, the call is refused as job_store_unavailable, free calls too.\n\nA slot can be used by a call that never runs, and this is the only way the count and the calls that ran can differ: the counter counted the call, and then the guard refused it, because neither answer came back in time, or because the last look found the job stopped or got no answer. A call never runs without its slot, so a limit is never passed.\n\nPlain http goes only to this machine; use https for any other. The rules are the core's, so this is the same store as Python's, TypeScript's, Go's, C++'s, Java's and Swift's.\n\n<example>\n\nvar guard = new Guard(policy, new GuardOptions { JobStore = new VitalsJobStore(\"http://127.0.0.1:8088\", vitalsDid, storeId) });\n\n</example>",
+          "summary": "Count a job card at a vitals service, for guards on many servers. A card's limits hold for the whole family of agents, so every guard counts in one place: the vitals service the card counts at (vouch vitals --counter).\n\nFor each call under the card, the guard sends the signed call to the vitals service (POST /count). The vitals service checks the call again itself, counts it in its own store, and signs its answer. The guard takes the answer only when it is that vitals service's answer to this very call and this very request (the core's job.countVerify). Once the count says yes, the guard takes a last look (POST /still-allowed) as its last step: a stop that landed after the count, or a counter that cannot answer then, refuses the call.\n\nWhen no answer comes within the timeout (2 seconds by default), the guard sends the very same request once more: the vitals service keeps each answer for 30 seconds and gives a request sent again the same answer, counted once. When that try gets no answer either, or an answer does not check out, the call is refused as job_store_unavailable, free calls too.\n\nA slot can be used by a call that never runs, and this is the only way the count and the calls that ran can differ: the counter counted the call, and then the guard refused it, because neither answer came back in time, or because the last look found the job stopped or got no answer. A call never runs without its slot, so a limit is never passed.\n\nPlain http goes only to this machine; use https for any other. The rules are the core's, so this is the same store as Python's, TypeScript's, Go's, C++'s, Java's and Swift's.\n\nEach answer carries two signatures, Ed25519 and ML-DSA (new in 5.1.0). A guard takes the service's ML-DSA key from the store (mldsaKey), from the policy's trust.keys, or from a card whose owner the policy pins.\n\n<example>\n\nvar guard = new Guard(policy, new GuardOptions { JobStore = new VitalsJobStore(\"http://127.0.0.1:8088\", vitalsDid, storeId) });\n\n</example>",
           "members": [
             {
-              "signature": "public VitalsJobStore(string url, string vitals, string storeId, string? token = null, TimeSpan? timeout = null, VouchNetwork? network = null)",
-              "summary": ""
+              "signature": "public VitalsJobStore(string url, string vitals, string storeId, string? token = null, TimeSpan? timeout = null, VouchNetwork? network = null, string? mldsaKey = null, bool requirePostQuantum = true)",
+              "summary": "",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public string StoreId",
@@ -4505,16 +4563,19 @@
           "summary": "Verify live passes and work out how much trust is left in them.",
           "members": [
             {
-              "signature": "public static Check Verify(string livePassJson, string? vitalsKey, DateTimeOffset? at = null, long clockSkewSeconds = 30, bool allowSelfIssued = false, string? subjectPublicKey = null)",
-              "summary": "Check that a live pass is authentic and inside its window. The vitals service key is a did:key, a Multikey or a JWK; null means none was given."
+              "signature": "public static Check Verify(string livePassJson, string? vitalsKey, DateTimeOffset? at = null, long clockSkewSeconds = 30, bool allowSelfIssued = false, string? subjectPublicKey = null, string? vitalsMldsaKey = null, bool requirePostQuantum = true)",
+              "summary": "Check that a live pass is authentic and inside its window. The vitals service key is a did:key, a Multikey or a JWK; null means none was given. A live pass has two signatures: give the service's ML-DSA key too (vitalsMldsaKey, \"u...\", new in 5.1.0). requirePostQuantum false checks the Ed25519 one alone.",
+              "newIn": "5.1.0"
             },
             {
-              "signature": "public static Check VerifyQuorum(string livePassJson, IReadOnlyList<string> vitalsServices, long threshold, DateTimeOffset? at = null, long clockSkewSeconds = 30, string? subjectPublicKey = null)",
-              "summary": "At least threshold of the vitals services (did:key DIDs) signed the live pass."
+              "signature": "public static Check VerifyQuorum(string livePassJson, IReadOnlyList<string> vitalsServices, long threshold, DateTimeOffset? at = null, long clockSkewSeconds = 30, string? subjectPublicKey = null, IReadOnlyDictionary<string, string>? mldsaKeys = null, bool requirePostQuantum = true)",
+              "summary": "At least threshold of the vitals services (did:key DIDs) signed the live pass.",
+              "newIn": "5.1.0"
             },
             {
-              "signature": "public static Check VerifyQuorum(string livePassJson, IReadOnlyDictionary<string, string> vitalsServices, long threshold, DateTimeOffset? at = null, long clockSkewSeconds = 30, string? subjectPublicKey = null)",
-              "summary": "The same with a key for each vitals service DID."
+              "signature": "public static Check VerifyQuorum(string livePassJson, IReadOnlyDictionary<string, string> vitalsServices, long threshold, DateTimeOffset? at = null, long clockSkewSeconds = 30, string? subjectPublicKey = null, IReadOnlyDictionary<string, string>? mldsaKeys = null, bool requirePostQuantum = true)",
+              "summary": "The same with a key for each vitals service DID.",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public static TrustEvaluation EvaluateTrust(string livePassJson, double threshold, DateTimeOffset? at = null)",
@@ -4729,8 +4790,9 @@
               "summary": "Check the AuthorityState attached to a call (null for none) against requestJson {trustedAuthorities, livePass?, caller?, nowIso, clockSkewSeconds?, mldsaPublicKey?, requirePostQuantum?}, the trusted authorities with both keys as for `VerifyAuthorityStateBound`. Returns JSON {ok, reason, passport}; reasons authority_state_missing, authority_issuer_untrusted, authority_state_digest_mismatch."
             },
             {
-              "signature": "public static string VerifyEquivocationProof(string proofJson, string publicKey)",
-              "summary": "Check a heartbeat equivocation proof against the agent's key (a did:key DID or the raw key in base64). Returns JSON {valid, reason}."
+              "signature": "public static string VerifyEquivocationProof(string proofJson, string publicKey, string? mldsaPublicKey = null, bool requirePostQuantum = true)",
+              "summary": "Check a heartbeat equivocation proof against the agent's keys: publicKey (a did:key DID or the raw Ed25519 key in base64) and, new in 5.1.0, its ML-DSA key as a Multikey (\"u...\"). Both signatures of both heartbeats are needed; requirePostQuantum false checks the Ed25519 ones alone. Returns JSON {valid, reason}.",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public static string ParseDidWebvh(string did)",
@@ -4994,7 +5056,7 @@
             },
             {
               "signature": "public bool PostQuantum",
-              "summary": "Each call carries both proofs, Ed25519 and ML-DSA. False signs with the Ed25519 key alone, as an identity whose key is held elsewhere must. Left out, so does a call under a job card by an agent `AgentIdentity.Helper` made."
+              "summary": "Each call carries both proofs, Ed25519 and ML-DSA. False signs with the Ed25519 key alone, as an identity whose key is held elsewhere must."
             }
           ],
           "file": "sdks/dotnet/VouchCore/VouchCalls.cs"
@@ -5038,7 +5100,7 @@
             },
             {
               "signature": "public bool PostQuantum",
-              "summary": "Each call carries both proofs, Ed25519 and ML-DSA. False signs with the Ed25519 key alone, as an identity whose key is held elsewhere must. Left out, so does a call under a job card by an agent `AgentIdentity.Helper` made."
+              "summary": "Each call carries both proofs, Ed25519 and ML-DSA. False signs with the Ed25519 key alone, as an identity whose key is held elsewhere must."
             },
             {
               "signature": "public Action<string, string>? OnSigned",
@@ -6255,14 +6317,14 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 1225,
+      "memberCount": 1235,
       "undocumented": 202
     },
     {
       "id": "jvm",
       "name": "JVM (Java and Kotlin)",
       "package": "io.github.vouch-protocol:vouch-core",
-      "version": "5.0.0",
+      "version": "5.1.0",
       "install": "implementation(\"io.github.vouch-protocol:vouch-core\")",
       "registry": "https://central.sonatype.com/artifact/io.github.vouch-protocol/vouch-core",
       "source": "sdks/jvm",
@@ -6387,11 +6449,11 @@
             },
             {
               "signature": "public final String call(McpSession session, String tool, String arguments)",
-              "summary": "Call `tool` on a guarded MCP server: sign exactly what the server publishes for it, then send it. `arguments` is a JSON object. What comes back is the result of tools/call; a refusal by the server comes back the same way. The call carries the Ed25519 proof and the post-quantum proof. Under a job card it carries the Ed25519 proof alone, as `signCall` signs it."
+              "summary": "Call `tool` on a guarded MCP server: sign exactly what the server publishes for it, then send it. `arguments` is a JSON object. What comes back is the result of tools/call; a refusal by the server comes back the same way. The call carries the Ed25519 proof and the post-quantum proof, under a job card too, as `signCall` signs it."
             },
             {
               "signature": "public final String call(McpSession session, String tool, String arguments, String target, String parentCredential)",
-              "summary": "`#call(McpSession, String, String)`, naming the target or the grant.\n\nfor the one your grant is for\n\nJSON, or null for the one this identity holds (a helper's), else the one VOUCH_GRANT names"
+              "summary": "`#call(McpSession, String, String)`, naming the target or the grant."
             },
             {
               "signature": "public final String call(McpSession session, String tool, String arguments, String target, String parentCredential, boolean postQuantum)",
@@ -6419,11 +6481,21 @@
             },
             {
               "signature": "public final String heartbeat(String to)",
-              "summary": "One signed heartbeat, as JSON, for the vitals service `to` (its DID). Send it to the service: `vitals.check(heartbeat)` gives the live pass.\n\nservice than the first call named (call `#stopHeartbeats` first to move)"
+              "summary": "One signed heartbeat, as JSON, for the vitals service `to` (its DID). It has both signatures, Ed25519 and ML-DSA (new in 5.1.0), and the service checks the second one with this agent's ML-DSA key, which it was given beforehand (`Vitals.Options#agentKeys`). Send it to the service: `vitals.check(heartbeat)` gives the live pass."
             },
             {
               "signature": "public final String heartbeat(String to, boolean retry)",
               "summary": "With `retry`, the last heartbeat again with a fresh time (after a failed send or a lost answer)."
+            },
+            {
+              "signature": "public final String heartbeat(String to, boolean retry, boolean postQuantum)",
+              "summary": "`#heartbeat(String, boolean)`, saying how to sign (new in 5.1.0). False for `postQuantum` signs with the Ed25519 key alone, for a service on an older version. One session signs one way.",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public final String heartbeat(List<String> to, boolean retry, boolean postQuantum)",
+              "summary": "`#heartbeat(String, boolean, boolean)` for the DIDs of several vitals services (new in 5.1.0).",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public final String heartbeat(List<String> to)",
@@ -6442,12 +6514,22 @@
               "summary": "Send a heartbeat to `vitals` now and then every `every` seconds, until `#stopHeartbeats`. `#livePass` is the latest live pass. `onProblem` (may be null) hears each refusal or failed send in plain words."
             },
             {
+              "signature": "public final void startHeartbeats(Vitals vitals, double every, java.util.function.Consumer<String> onProblem, boolean postQuantum)",
+              "summary": "`#startHeartbeats(Vitals, double, java.util.function.Consumer)`, saying how to sign (new in 5.1.0). False for `postQuantum` signs with the Ed25519 key alone, for a service on an older version.",
+              "newIn": "5.1.0"
+            },
+            {
               "signature": "public final void startHeartbeats(String did, Function<String, String> send)",
               "summary": "`#startHeartbeats(String, Function, double, java.util.function.Consumer)` every 60 seconds."
             },
             {
               "signature": "public final void startHeartbeats(String did, Function<String, String> send, double every, java.util.function.Consumer<String> onProblem)",
               "summary": "The same for a vitals service somewhere else: its DID, and your own `send`, which takes the heartbeat and gives back the service's answer, both as JSON."
+            },
+            {
+              "signature": "public final void startHeartbeats(String did, Function<String, String> send, double every, java.util.function.Consumer<String> onProblem, boolean postQuantum)",
+              "summary": "`#startHeartbeats(String, Function, double, java.util.function.Consumer)`, saying how to sign (new in 5.1.0). False for `postQuantum` signs with the Ed25519 key alone.",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public final void startHeartbeatsAt(String url)",
@@ -6488,7 +6570,7 @@
             },
             {
               "signature": "public final String delegate(String to, String action, String target, String resource)",
-              "summary": "Give another agent (`to`, its DID) a permission: this action, at this service, on this and what is under it. Returns the grant, or under VOUCH_GRANT or the chain this identity holds (`#helper`) the whole chain, ready to hand on."
+              "summary": "Give another agent a permission: this action, at this service, on this and what is under it. Returns the grant, or under VOUCH_GRANT or the chain this identity holds (`#helper`) the whole chain, ready to hand on.\n\n`to` is the agent's line (`#agentLine()`). The grant then names its post-quantum key, and a server that trusts you takes the agent's calls with nothing more to set up. A DID alone works too: a server must then have the agent's ML-DSA key in its policy."
             },
             {
               "signature": "public final String delegate(String to, String action, String target, String resource, DelegateOptions options)",
@@ -6496,7 +6578,7 @@
             },
             {
               "signature": "public final String jobCard(String prompt, JobCardOptions options)",
-              "summary": "Sign a job card for the agent `options.to`, with this identity as the owner: one grant for a whole job, which the agent and every helper it makes work under, with one set of limits counted at the store. For owners who run a service; from a terminal, `vouch job` does this.\n\n<p>The prompt and the tools become the card with no model (the core's suggester). With `suggest`, your own model proposes the body instead, and the core puts it through the same floor. The card's screen goes to `approve`, and only true signs. Without `approve` nothing is signed: a library never waits for someone to type. The card is a root grant, never signed under a grant this identity holds. An identity that keeps an ML-DSA key names it in the card and signs with both proofs.\n\nsaid no, or the card is not one the core takes"
+              "summary": "Sign a job card for the agent `options.to`, with this identity as the owner: one grant for a whole job, which the agent and every helper it makes work under, with one set of limits counted at the store. For owners who run a service; from a terminal, `vouch job` does this.\n\n<p>The prompt and the tools become the card with no model (the core's suggester). With `suggest`, your own model proposes the body instead, and the core puts it through the same floor. The card's screen goes to `approve`, and only true signs. Without `approve` nothing is signed: a library never waits for someone to type. The card is a root grant, never signed under a grant this identity holds. An identity that keeps an ML-DSA key names it in the card and signs with both proofs."
             },
             {
               "signature": "public final String signJobApproval(String cardJson, String requestJson, int seconds)",
@@ -6512,7 +6594,7 @@
             },
             {
               "signature": "public final String signAgentCard(String card, AgentCardOptions options)",
-              "summary": "Sign an A2A Agent Card. `card` is the card as JSON text, as it will be served. What comes back is the card with this identity's credential on it: in the extension `Guard#A2A_EXTENSION_URI` when the card declares it, else as its `vouchCredential`. Whoever receives it checks it with `Guard.checkAgentCard`.\n\naddress, or does not belong to this identity. The message says which one, and what to do.",
+              "summary": "Sign an A2A Agent Card. `card` is the card as JSON text, as it will be served. What comes back is the card with this identity's credential on it: in the extension `Guard#A2A_EXTENSION_URI` when the card declares it, else as its `vouchCredential`. Whoever receives it checks it with `Guard.checkAgentCard`.",
               "newIn": "5.1.0"
             },
             {
@@ -6526,7 +6608,7 @@
             },
             {
               "signature": "public final Map.Entry<AgentIdentity, String> issueReplica(String action, String target, String resource, ReplicaOptions options)",
-              "summary": "Make a replica identity of this agent: a running copy with a DID of its own, and the grant it acts under. The replica may do this action, at this service, on this resource and what is under it, and no more. The replica works under its grant from then on: its own `sign`, `signCall` and, under a job card, `helper` need no parent credential. Without a job card it cannot hand the grant on: every verifier refuses a chain that goes on past a replica grant (`replica_chain_too_long`).\n\n<p>An identity made by `#helper` signs the replica grant under the chain it holds, so the replica works under the same job card.\n\nstatus entry is not a JSON object or list, or the core refuses to sign"
+              "summary": "Make a replica identity of this agent: a running copy with a DID of its own, and the grant it acts under. The replica may do this action, at this service, on this resource and what is under it, and no more. The replica works under its grant from then on: its own `sign`, `signCall` and, under a job card, `helper` need no parent credential. Without a job card it cannot hand the grant on: every verifier refuses a chain that goes on past a replica grant (`replica_chain_too_long`).\n\n<p>An identity made by `#helper` signs the replica grant under the chain it holds, so the replica works under the same job card."
             },
             {
               "signature": "public final Map.Entry<AgentIdentity, String> issueReplica(String action, String target, String resource)",
@@ -6538,7 +6620,7 @@
             },
             {
               "signature": "public final AgentIdentity helper(List<String> actions, HelperOptions options)",
-              "summary": "Make a helper: a new identity, kept in memory, with a grant from this agent for `actions` under the job card this agent holds. Its calls count against the card's limits with the whole family's. It may do only what this agent may, and only the actions named; a helper may make helpers of its own the same way.\n\nkeeps the card given, so later calls need no parent credential\n\nnot ones it may hand on"
+              "summary": "Make a helper: a new identity, kept in memory, with a grant from this agent for `actions` under the job card this agent holds. Its calls count against the card's limits with the whole family's. It may do only what this agent may, and only the actions named; a helper may make helpers of its own the same way."
             },
             {
               "signature": "public final String signCall(String action, String argumentsJson)",
@@ -6546,7 +6628,7 @@
             },
             {
               "signature": "public final String signCall(String action, String argumentsJson, SignCallOptions options)",
-              "summary": "Sign one tool call under the job card this agent holds. What comes back is the signed call, `{\"action\", \"arguments\", \"credential\"`} as JSON text: send it to the tool's server, which checks it with `Guard#checkCall(String)` and runs the tool with exactly these arguments.\n\nnot on the card or not in this agent's grant, or the arguments are not an object a card can take"
+              "summary": "Sign one tool call under the job card this agent holds. What comes back is the signed call, `{\"action\", \"arguments\", \"credential\"`} as JSON text: send it to the tool's server, which checks it with `Guard#checkCall(String)` and runs the tool with exactly these arguments."
             },
             {
               "signature": "public final synchronized VerifyOutcome verifyWithOptions(String credentialJson, AgentVerifyOptions options)",
@@ -6587,6 +6669,11 @@
             {
               "signature": "public final String mldsaPublicKeyB64()",
               "summary": "This identity's ML-DSA public key, base64, for a verifier to pin with `#trust(String, String, String)`. Null when it holds none."
+            },
+            {
+              "signature": "public final String agentLine()",
+              "summary": "The line this agent hands to whoever gives it permission: its DID and, for a did:key, every post-quantum key it signs with, as public text (`did:key:z6Mk...=uZg...`). `vouch whoami --keys` prints the same line. Give it to `#delegate(String, String, String, String)`, and a server that trusts the owner needs to be told nothing about this agent.",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public final String sign(String action, String target, String resource)",
@@ -6879,7 +6966,7 @@
             },
             {
               "signature": "public static BudgetVerdict verifyMandateWithinBudget(String credential, String mandate, String budgetPublicKey, String agentDid)",
-              "summary": "Check one payment an outside mandate states against the budget's own limits. Nothing is read from a store and nothing is counted.\n\n`payee`. Write amounts as text so they stay exact\n\n`#verifyMandateWithinBudget(String, String, String, String, Instant, String, RecordChecking)`"
+              "summary": "Check one payment an outside mandate states against the budget's own limits. Nothing is read from a store and nothing is counted."
             },
             {
               "signature": "public static BudgetVerdict verifyMandateWithinBudget(String credential, String mandate, String budgetPublicKey, String agentDid, Instant now, String scope)",
@@ -6941,6 +7028,11 @@
             {
               "signature": "public Call peerCertificate(List<byte[]> chain)",
               "summary": "The client certificate the caller's TLS connection showed, in DER, leaf first. When it is set, or the guard reads certificates (`Guard.Options#peerCertificate`), the workload comes from it alone and `#peerSpiffeId` is ignored."
+            },
+            {
+              "signature": "public Call callersByName(Collection<String> dids)",
+              "summary": "The DIDs your own code gives something to, outside the policy (a role for one DID, say). The guard checks a call by one of them as it does one by a DID its policy names.",
+              "newIn": "5.1.0"
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Call.java"
@@ -7124,7 +7216,7 @@
             },
             {
               "signature": "public static Created createLog(byte[] seed, String domain, List<String> path, Instant now)",
-              "summary": "Create a new did:webvh DID for the Ed25519 key of a 32-byte `seed`, with its log. The log has one entry, signed with the key, that lists the key under authentication and assertionMethod. `domain` is `example.com` or `example.com:8443`. With a null or empty `path` the log goes under `/.well-known/`. `now` (null: now) is the entry's time, in whole seconds. The same key, domain, path and time always give the same DID and the same log.\n\n(the message starts with the code, such as `invalidDid`), or the seed is not 32 bytes"
+              "summary": "Create a new did:webvh DID for the Ed25519 key of a 32-byte `seed`, with its log. The log has one entry, signed with the key, that lists the key under authentication and assertionMethod. `domain` is `example.com` or `example.com:8443`. With a null or empty `path` the log goes under `/.well-known/`. `now` (null: now) is the entry's time, in whole seconds. The same key, domain, path and time always give the same DID and the same log."
             },
             {
               "signature": "public static Created createLog(byte[] seed, String domain)",
@@ -7224,7 +7316,7 @@
           "members": [
             {
               "signature": "public static Policy inputPolicy(String ownerDid, String governorDid, String maxLifetime, String keysJson)",
-              "summary": "The policy of the governor's guard for `InputLevels`: the owner is the root, and others speak only under the owner's grant. A credential needs both proofs, Ed25519 and ML-DSA.\n\neach a Multikey, or null. A did:key names only its Ed25519 key, so the guard finds a did:key's ML-DSA key here."
+              "summary": "The policy of the governor's guard for `InputLevels`: the owner is the root, and others speak only under the owner's grant. A credential needs both proofs, Ed25519 and ML-DSA."
             },
             {
               "signature": "public static Policy toolPolicy(String ownerDid, String target, Map<String, String> tools, String keysJson)",
@@ -7353,23 +7445,23 @@
             },
             {
               "signature": "public RevokeResult revoke(String what)",
-              "summary": "Stop an agent, or one grant, at this server, from its next call on (new in 5.0.0). The change goes to this server's revoked list, with the same locks as `vouch revoke`. Every guard reads the list again for each call, so it counts in every process.\n\nor a grant's JSON text (it stops that grant and every grant made from it). Text is never a file's name: give a grant's file as a `Path`\n\nlist, when `what` names no agent or grant, or when the list cannot be changed; the list is then as it was"
+              "summary": "Stop an agent, or one grant, at this server, from its next call on (new in 5.0.0). The change goes to this server's revoked list, with the same locks as `vouch revoke`. Every guard reads the list again for each call, so it counts in every process."
             },
             {
               "signature": "public RevokeResult revoke(Path grantFile)",
-              "summary": "Stop one grant, given as its file, from its next call on: `guard.revoke(Path.of(\"grant.json\"))`.\n\nlist, when the file holds no grant, or when the list cannot be changed"
+              "summary": "Stop one grant, given as its file, from its next call on: `guard.revoke(Path.of(\"grant.json\"))`."
             },
             {
               "signature": "public RevokeResult unrevoke(String what)",
-              "summary": "Let an agent or a grant in again, from its next call on. Something that is not on the list is no error: `RevokeResult#changed()` is false.\n\n`#revoked()` shows\n\nlist, or when the list cannot be changed"
+              "summary": "Let an agent or a grant in again, from its next call on. Something that is not on the list is no error: `RevokeResult#changed()` is false."
             },
             {
               "signature": "public RevokeResult unrevoke(Path grantFile)",
-              "summary": "Let a grant in again, given as its file.\n\nlist, when the file holds no grant, or when the list cannot be changed"
+              "summary": "Let a grant in again, given as its file."
             },
             {
               "signature": "public List<Map<String, String>> revoked()",
-              "summary": "What this server has revoked, as `vouch revoke` lists it.\n\nlist, or when the list cannot be read"
+              "summary": "What this server has revoked, as `vouch revoke` lists it."
             },
             {
               "signature": "public Decision check(String credential, Call call)",
@@ -7590,7 +7682,7 @@
             },
             {
               "signature": "public HasuraWebhook(Guard guard, String resource, String rolesJson)",
-              "summary": "A webhook.\n\n\"defaultRole\", \"delegatedRole\"`}, or null"
+              "summary": "A webhook."
             },
             {
               "signature": "public HasuraWebhook header(String name)",
@@ -7626,7 +7718,7 @@
         {
           "name": "HeartbeatSession",
           "kind": "class",
-          "summary": "One agent's heartbeat session: it makes each heartbeat, signs it with the agent's key and keeps the canary chain going. A signer that fails moves nothing: the next build makes the same heartbeat.",
+          "summary": "One agent's heartbeat session: it makes each heartbeat, signs it with the agent's keys and keeps the canary chain going. A signer that fails moves nothing: the next build makes the same heartbeat.\n\n<p>Each heartbeat has two signatures, Ed25519 and ML-DSA (new in 5.1.0), and an agent with no ML-DSA key is refused. A `postQuantum` of false signs with the Ed25519 key alone, for a vitals service on an older version.",
           "members": [
             {
               "signature": "public HeartbeatSession(AgentIdentity identity, String to)",
@@ -7643,6 +7735,16 @@
             {
               "signature": "public HeartbeatSession(AgentIdentity identity, List<String> to, String follow)",
               "summary": "A quorum session that follows the session `follow`."
+            },
+            {
+              "signature": "public HeartbeatSession(AgentIdentity identity, String to, String follow, boolean postQuantum)",
+              "summary": "A session that signs as `postQuantum` says (new in 5.1.0). `follow` is the session this one follows, or null.",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public HeartbeatSession(AgentIdentity identity, List<String> to, String follow, boolean postQuantum)",
+              "summary": "A quorum session that signs as `postQuantum` says (new in 5.1.0).",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public synchronized String sessionId()",
@@ -7706,7 +7808,7 @@
             },
             {
               "signature": "public HttpCall(String method, String scheme, String target)",
-              "summary": "path from `getRequestURI()`, which holds the context path, and never from `getPathInfo()`"
+              "summary": ""
             },
             {
               "signature": "public HttpCall header(String name, String value)",
@@ -7760,6 +7862,10 @@
             {
               "signature": "public byte[] requestBody()",
               "summary": "The bytes that were checked, when the guard read the body, else null. Give these to the handler."
+            },
+            {
+              "signature": "public boolean lookedInBody()",
+              "summary": "Whether the guard looked for a credential in the body. When it is false, nobody checked a `vouchProtocol` member there, so do not use one (new in 5.1.0)."
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/HttpDecision.java",
@@ -7812,6 +7918,10 @@
               "summary": "Whether the handler never takes the amount from the body. Set it on a route with its amount in the URL that takes a body the guard cannot look into, such as an upload. Such a body is refused otherwise. A plain name is then a path parameter only. With `body:total` it changes nothing."
             },
             {
+              "signature": "public HttpRoute bodyCredential(boolean take)",
+              "summary": "Whether a route with a `#resource` of its own, or with `#bindBody` off, takes a credential from the JSON body too, as any other route does. The guard then reads every body to its end, and refuses one that is not plain JSON or is over the limit, a body sent with a GET, and a request that uses both places (new in 5.1.0)."
+            },
+            {
               "signature": "public HttpRoute pathOnly(boolean only)",
               "summary": "Whether the handler takes its path parameters from the path alone, with `@PathVariable` in Spring. When Spring fills an object from a request, a query or form field comes before the path parameter of the same name. So the guard reads the fields of a query, a form or an upload, and refuses one where a field named in `#resource` has another value than the path, or where it cannot read a field's name. A photo or another file is fine. The whole upload has to fit in the policy's `credential.maxBytes`. Set this when the handler reads only the path: the guard then does not look into them for this."
             },
@@ -7850,7 +7960,7 @@
             },
             {
               "signature": "public String assign(String request)",
-              "summary": "The assignment of a request.\n\n\"untrusted_inputs\"?, \"worker_outputs\"?`} as JSON text"
+              "summary": "The assignment of a request."
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/InputLevels.java"
@@ -7866,7 +7976,7 @@
             },
             {
               "signature": "public IssuingEpochs(AgentIdentity governor, Function<String, List<Long>> publish, LimitStore store, Long validSeconds)",
-              "summary": "The epochs of one governor's workers.\n\none holds, see `Governor#publishTo`"
+              "summary": "The epochs of one governor's workers."
             },
             {
               "signature": "public IssuingEpochs(AgentIdentity governor, Function<String, List<Long>> publish, LimitStore store, Long validSeconds, boolean postQuantum)",
@@ -7883,7 +7993,7 @@
             },
             {
               "signature": "public synchronized long read(String workerDid)",
-              "summary": "The epoch to issue this worker's grants under.\n\nnewest state is not yet everywhere"
+              "summary": "The epoch to issue this worker's grants under."
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/IssuingEpochs.java"
@@ -7891,7 +8001,7 @@
         {
           "name": "Job",
           "kind": "class",
-          "summary": "Job cards: one owner-signed grant for a whole job.\n\n<p>You give your agent one prompt. A job card says what the agent, and every helper it makes, is free to do, may do only so many times, and must ask you about first. You sign it once, with `AgentIdentity#jobCard(String, AgentIdentity.JobCardOptions)`. Every call goes through a guard (`Guard.Options#jobStore`), which checks it against the card and counts it in one place (`JobStore`), so the whole family shares one set of limits.\n\n<p>Every rule is the core's, so Java decides exactly as Python, TypeScript and the other SDKs do. This class only hands JSON text to the core.",
+          "summary": "Job cards: one owner-signed grant for a whole job.\n\n<p>You give your agent one prompt. A job card says what the agent, and every helper it makes, is free to do, may do only so many times, and must ask you about first. You sign it once, with `AgentIdentity#jobCard(String, AgentIdentity.JobCardOptions)`. Each tool sits behind a guard (`Guard.Options#jobStore`), which checks each call against the card and counts it in one place (`JobStore`), so the whole family shares one set of limits. A tool called as a plain function, with no guard, is not checked: put a guard in front of it.\n\n<p>Every rule is the core's, so Java decides exactly as Python, TypeScript and the other SDKs do. This class only hands JSON text to the core.",
           "members": [
             {
               "signature": "public static final String SESSION_PROOF_META_KEY = \"com.vouch-protocol/session-proof\"",
@@ -7903,11 +8013,21 @@
             },
             {
               "signature": "public static String callResource(String cardId, String argumentsJson)",
-              "summary": "The resource a call under a card signs: `job:<card id>/sha256:<hex>`, the hex being SHA-256 of the JCS of the call's arguments.\n\n`credential`, or a number JSON cannot carry exactly"
+              "summary": "The resource a call under a card signs: `job:<card id>/sha256:<hex>`, the hex being SHA-256 of the JCS of the call's arguments."
             },
             {
               "signature": "public static String passContext(String credentialJson)",
-              "summary": "What a call under a card counted at a vitals service needs a job pass for.\n\nwhen the call needs no job pass"
+              "summary": "What a call under a card counted at a vitals service needs a job pass for."
+            },
+            {
+              "signature": "public static String vitalsKeys(String cardJson, String ownerMldsaPublicKey, String givenJson)",
+              "summary": "The post-quantum keys of the vitals service that a job card is counted at.\n\n<p>Give it a card that you have verified. A key you give stands first. A key the card names counts only when its owner signed the card with an ML-DSA key you already had. Take no key for the service from anywhere else: not from a pass, not from its own answers.",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public static final class SessionProofOptions",
+              "summary": "How a session proof is signed (new in 5.1.0).",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public static String sessionProof(String callJson, byte[] sessionSeed)",
@@ -7915,7 +8035,12 @@
             },
             {
               "signature": "public static String sessionProof(String callJson, byte[] sessionSeed, String created)",
-              "summary": "The session proof of a call by the session key its job pass names. It travels beside the call: as `_meta` member `#SESSION_PROOF_META_KEY` in MCP, or in `Call#sessionProof`."
+              "summary": "`#sessionProof(String, byte[], String, SessionProofOptions)` with the default options. A session proof has two signatures, and these have no ML-DSA key, so this is refused: pass the options."
+            },
+            {
+              "signature": "public static String sessionProof(String callJson, byte[] sessionSeed, String created, SessionProofOptions options)",
+              "summary": "The session proof of a call by the session keys its job pass names (new in 5.1.0): the Ed25519 key of this seed, and the ML-DSA key in `options`. It is a list of two proofs, or the Ed25519 proof alone with `postQuantum(false)`. It travels beside the call: as `_meta` member `#SESSION_PROOF_META_KEY` in MCP, or in `Call#sessionProof`.",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public static String sessionKeyOf(byte[] sessionSeed)",
@@ -7923,11 +8048,16 @@
             },
             {
               "signature": "public static String sessionProofProblem(String proofJson, String callJson, String sessionKey)",
-              "summary": "Why a proof is not the session key's proof of a call now."
+              "summary": "Why a proof is not the session key's proof of a call now. Both signatures are asked for, and this form has no ML-DSA key: use `#sessionProofProblem(String, String, String, String, RecordChecking)`."
             },
             {
               "signature": "public static String sessionProofProblem(String proofJson, String callJson, String sessionKey, String now)",
-              "summary": "Why a proof is not the session key's proof of a call at `now`."
+              "summary": "`#sessionProofProblem(String, String, String)` at `now`."
+            },
+            {
+              "signature": "public static String sessionProofProblem(String proofJson, String callJson, String sessionKey, String now, RecordChecking checking)",
+              "summary": "Why a proof is not the session keys' proof of a call at `now` (new in 5.1.0).",
+              "newIn": "5.1.0"
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Job.java"
@@ -7977,7 +8107,7 @@
             },
             {
               "signature": "public static String build(String authorityDid, long authorityEpoch, Function<byte[], byte[]> sign, String status, String nonce, Instant created)",
-              "summary": "Make a live co-sign. `sign` gets the bytes to sign and gives back the 64-byte Ed25519 signature. `nonce` binds it to one action: use the nonce the verifier challenged you with. Null or empty makes a fresh one. `created` null is now. Returns the co-sign as JSON.\n\nto 2^53 - 1, or a sign function that failed or gave no 64-byte signature"
+              "summary": "Make a live co-sign. `sign` gets the bytes to sign and gives back the 64-byte Ed25519 signature. `nonce` binds it to one action: use the nonce the verifier challenged you with. Null or empty makes a fresh one. `created` null is now. Returns the co-sign as JSON."
             },
             {
               "signature": "public static Result verify(String cosignJson, byte[] groupPublicKey, String expectedNonce)",
@@ -8017,7 +8147,7 @@
             },
             {
               "signature": "public static Check verify(String livePassJson, String vitalsKey, Options options)",
-              "summary": "Check that a live pass is authentic and inside its window. The vitals service key is a did:key, a Multikey or a JWK; null means none was given."
+              "summary": "Check that a live pass is authentic and inside its window. The vitals service key is a did:key, a Multikey or a JWK; null means none was given. A live pass has two signatures: give the service's ML-DSA key in `Options#mldsaPublicKey`. One signature is refused as `post_quantum_required`, and no second key as `mldsa_key_missing`."
             },
             {
               "signature": "public static Check verifyQuorum(String livePassJson, List<String> vitalsServices, long threshold, Options options)",
@@ -8129,7 +8259,7 @@
             },
             {
               "signature": "public MemoryJobStore(String storeId, String boot)",
-              "summary": "A store with this id, and this start's own boot text.\n\n<p>A store in memory forgets everything when the process ends (its counts, its stops and the yeses it used), so each start gets its own boot text, and it goes into the id of every request filed at a device on its own: a yes signed before a restart names an id that no longer exists, and is no yes. Apply the owner's stop files again when the process starts.\n\nwhat the store holds is kept across restarts some other way"
+              "summary": "A store with this id, and this start's own boot text.\n\n<p>A store in memory forgets everything when the process ends (its counts, its stops and the yeses it used), so each start gets its own boot text, and it goes into the id of every request filed at a device on its own: a yes signed before a restart names an id that no longer exists, and is no yes. Apply the owner's stop files again when the process starts."
             },
             {
               "signature": "public String storeId()",
@@ -9453,11 +9583,11 @@
           "members": [
             {
               "signature": "public PeerCertificate(Map<String, String> bundles)",
-              "summary": "Accepted: ECDSA P-256 or P-384 with SHA-256 or SHA-384, and RSA of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, -65 and -87. Signatures are checked with Java's own cryptography, and ML-DSA ones in the core.\n\ncertificate authorities"
+              "summary": "Accepted: ECDSA P-256 or P-384 with SHA-256 or SHA-384, and RSA of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, -65 and -87. Signatures are checked with Java's own cryptography, and ML-DSA ones in the core."
             },
             {
               "signature": "public PeerCertificate(Map<String, String> bundles, Predicate<SignatureCheck> verify)",
-              "summary": "certificate authorities"
+              "summary": ""
             },
             {
               "signature": "public String read(List<byte[]> chain)",
@@ -9485,7 +9615,7 @@
             },
             {
               "signature": "public String detail()",
-              "summary": "key that is not accepted), else null"
+              "summary": ""
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/PeerCertificateException.java"
@@ -9649,7 +9779,7 @@
             },
             {
               "signature": "public static String verifyCapability(String paramsJson, Function<String, String> keyOf, Predicate<String> revoked)",
-              "summary": "May this chain of limited permissions do this action? The request is {\"chain\": [link text], \"context\": text, \"now\"?, \"clockSkewSeconds\"?, \"rootIssuer\"? | \"trustedRoot\"?, \"maxCaveats\"?, \"requirePostQuantum\"?}; the answer is {\"ok\", \"reason\"}. A link carries two signatures, Ed25519 and ML-DSA, and both are checked; \"requirePostQuantum\": false reads links of 5.0.0, which have one.\n\n\"mldsa\": \"u\" Multikey}. One key alone (a Multikey or a JWK) or null serves only with the opt-out. May be null\n\nthrows refuses"
+              "summary": "May this chain of limited permissions do this action? The request is {\"chain\": [link text], \"context\": text, \"now\"?, \"clockSkewSeconds\"?, \"rootIssuer\"? | \"trustedRoot\"?, \"maxCaveats\"?, \"requirePostQuantum\"?}; the answer is {\"ok\", \"reason\"}. A link carries two signatures, Ed25519 and ML-DSA, and both are checked; \"requirePostQuantum\": false reads links of 5.0.0, which have one."
             },
             {
               "signature": "public static String verifyCapability(String paramsJson)",
@@ -9947,7 +10077,7 @@
             },
             {
               "signature": "public ReputationEngine(LimitStore store, Map<String, Number> config)",
-              "summary": "An engine.\n\n`successReward`, `failurePenalty`, `decayRate`, `decayThresholdDays`, `defaultScore`), or null"
+              "summary": "An engine."
             },
             {
               "signature": "public ReputationEngine(LimitStore store, Map<String, Number> config, Clock clock)",
@@ -10186,15 +10316,15 @@
           "members": [
             {
               "signature": "public static RevokeResult revoke(String what, String policyFile)",
-              "summary": "Stop an agent, or one grant, at the server of a policy.\n\nfile's name: give a grant's file as a `Path`\n\nlist cannot be changed; the list is then as it was"
+              "summary": "Stop an agent, or one grant, at the server of a policy."
             },
             {
               "signature": "public static RevokeResult revoke(Path grantFile, String policyFile)",
-              "summary": "Stop one grant, given as its file, at the server of a policy.\n\nbe changed; the list is then as it was"
+              "summary": "Stop one grant, given as its file, at the server of a policy."
             },
             {
               "signature": "public static RevokeResult unrevoke(String what, String policyFile)",
-              "summary": "Let an agent or a grant in again. Something that is not on the list is no error: `RevokeResult#changed()` is false.\n\n`#revoked(String)` shows"
+              "summary": "Let an agent or a grant in again. Something that is not on the list is no error: `RevokeResult#changed()` is false."
             },
             {
               "signature": "public static RevokeResult unrevoke(Path grantFile, String policyFile)",
@@ -10371,11 +10501,11 @@
             },
             {
               "signature": "public Map<String, Object> call(String name, Object arguments)",
-              "summary": "Checks one function call and runs it when it is allowed. The guard makes the call id.\n\nran (or had already run), `{\"error\": words`} when it was refused or failed"
+              "summary": "Checks one function call and runs it when it is allowed. The guard makes the call id."
             },
             {
               "signature": "public Map<String, Object> call(String name, Object arguments, String callId)",
-              "summary": "Checks one function call and runs it when it is allowed.\n\nran (or had already run), `{\"error\": words`} when it was refused or failed"
+              "summary": "Checks one function call and runs it when it is allowed."
             },
             {
               "signature": "public List<Map<String, Object>> respond(Map<String, ?> toolCall)",
@@ -10655,7 +10785,7 @@
             },
             {
               "signature": "public SidecarClient(String url, String token, double timeoutSeconds, VouchFetch.VouchNetwork network)",
-              "summary": "token file, which is sent to this machine only"
+              "summary": ""
             },
             {
               "signature": "public String sign(String intent)",
@@ -10691,7 +10821,7 @@
           "members": [
             {
               "signature": "public String algorithm()",
-              "summary": "The signature algorithm.\n\n\"rsa-sha512\", \"rsa-pss-sha256\", \"rsa-pss-sha384\" or \"rsa-pss-sha512\". No other algorithm is ever asked about."
+              "summary": "The signature algorithm."
             },
             {
               "signature": "public byte[] publicKey()",
@@ -10870,7 +11000,7 @@
         {
           "name": "TaskGrantGuard",
           "kind": "class",
-          "summary": "The check at the tool, for calls made under task grants (new in 5.0.0). A call refused here is not marked used and takes none of the grant's calls.",
+          "summary": "The check at the tool, for calls made under task grants (new in 5.0.0). A call refused here uses none of the grant's calls, and one refused before the guard marks its credential used can be sent again.",
           "members": [
             {
               "signature": "public interface EpochSource",
@@ -11010,7 +11140,7 @@
         {
           "name": "Vitals",
           "kind": "class",
-          "summary": "A vitals service: it checks heartbeats and signs live passes with its own identity. It never gives a live pass to a heartbeat from its own DID or its own key, so an agent cannot vouch for itself.",
+          "summary": "A vitals service: it checks heartbeats and signs live passes with its own identity. It never gives a live pass to a heartbeat from its own DID or its own key, so an agent cannot vouch for itself.\n\n<p>A heartbeat and a live pass each have two signatures, Ed25519 and ML-DSA (new in 5.1.0). The service checks the second one with the agent's ML-DSA key, which you give it beforehand (`Options#agentKeys`, or `#trustAgent`), never one a heartbeat carries. A guard checks a live pass with both of the service's keys, pinned in its policy's `trust.keys`.",
           "members": [
             {
               "signature": "public static final class Options",
@@ -11027,6 +11157,26 @@
             {
               "signature": "public String did()",
               "summary": "The service's DID: what agents name in `agent.heartbeat(to)`."
+            },
+            {
+              "signature": "public void trustAgent(AgentIdentity agent)",
+              "summary": "Know one more agent that is in this program (new in 5.1.0).",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public void trustAgent(String line)",
+              "summary": "Know one more agent by its line, `agent.agentLine()` (new in 5.1.0).",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public void trustAgent(String agentDid, String mldsaPublicKey)",
+              "summary": "Know one more agent by its DID and its ML-DSA key, a \"u\" Multikey, as `vouch whoami --mldsa-key` prints it (new in 5.1.0). Take them from the agent's owner, never from a heartbeat.",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public void trustAgent(String agentDid, String mldsaPublicKey, String ed25519PublicKey)",
+              "summary": "The same with the Ed25519 Multikey too, for a DID that is not a did:key (new in 5.1.0).",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public String answer(String heartbeat)",
@@ -11074,15 +11224,25 @@
         {
           "name": "VitalsJobStore",
           "kind": "class",
-          "summary": "Count a job card at a vitals service, for guards on many servers. A card's limits hold for the whole family of agents, so every guard counts in one place: the vitals service the card counts at (`vouch vitals --counter`).\n\n<p>For each call under the card, the guard sends the signed call to the vitals service (`POST /count`). The vitals service checks the call again itself, counts it in its own store, and signs its answer. The guard takes the answer only when it is that vitals service's answer to this very call and this very request (the core's `job.countVerify`). Once the count says yes, the guard takes a last look (`POST /still-allowed`) as its last step: a stop that landed after the count, or a counter that cannot answer then, refuses the call.\n\n<p>When no answer comes within the timeout (2 seconds by default), the guard sends the very same request once more: the vitals service keeps each answer for 30 seconds and gives a request sent again the same answer, counted once. When that try gets no answer either, or an answer does not check out, the call is refused as `job_store_unavailable`, free calls too.\n\n<p>A slot can be used by a call that never runs, and this is the only way the count and the calls that ran can differ: the counter counted the call, and then the guard refused it, because neither answer came back in time, or because the last look found the job stopped or got no answer. A call never runs without its slot, so a limit is never passed.\n\n<p>Plain http goes only to this machine; use https for any other. The rules are the core's, so this is the same store as Python's, TypeScript's, Go's, C++'s, .NET's and Swift's.",
+          "summary": "Count a job card at a vitals service, for guards on many servers. A card's limits hold for the whole family of agents, so every guard counts in one place: the vitals service the card counts at (`vouch vitals --counter`).\n\n<p>Each answer has two signatures, Ed25519 and ML-DSA (new in 5.1.0). The second key is the one `vouch vitals` prints when it starts. A guard whose policy pins it (`trust.keys`), or pins the ML-DSA key of the owner of a card that names it, needs none here.\n\n<p>For each call under the card, the guard sends the signed call to the vitals service (`POST /count`). The vitals service checks the call again itself, counts it in its own store, and signs its answer. The guard takes the answer only when it is that vitals service's answer to this very call and this very request (the core's `job.countVerify`). Once the count says yes, the guard takes a last look (`POST /still-allowed`) as its last step: a stop that landed after the count, or a counter that cannot answer then, refuses the call.\n\n<p>When no answer comes within the timeout (2 seconds by default), the guard sends the very same request once more: the vitals service keeps each answer for 30 seconds and gives a request sent again the same answer, counted once. When that try gets no answer either, or an answer does not check out, the call is refused as `job_store_unavailable`, free calls too.\n\n<p>A slot can be used by a call that never runs, and this is the only way the count and the calls that ran can differ: the counter counted the call, and then the guard refused it, because neither answer came back in time, or because the last look found the job stopped or got no answer. A call never runs without its slot, so a limit is never passed.\n\n<p>Plain http goes only to this machine; use https for any other. The rules are the core's, so this is the same store as Python's, TypeScript's, Go's, C++'s, .NET's and Swift's.",
           "members": [
             {
               "signature": "public VitalsJobStore(String url, String vitals, String storeId)",
-              "summary": "The counter at the vitals service at `url`, with a 2 second timeout, no count token and this computer's network.\n\nvitals DID when the card names `countedAt.vitals`"
+              "summary": "The counter at the vitals service at `url`, with a 2 second timeout, no count token and this computer's network."
             },
             {
               "signature": "public VitalsJobStore(String url, String vitals, String storeId, String token, long timeoutMillis, VouchFetch.VouchNetwork network)",
-              "summary": "The counter at the vitals service at `url`.\n\nAuthorization: Bearer, or null\n\nthat is no did:key"
+              "summary": "The counter at the vitals service at `url`."
+            },
+            {
+              "signature": "public VitalsJobStore(String url, String vitals, String storeId, RecordChecking checking)",
+              "summary": "`#VitalsJobStore(String, String, String)`, saying how the answers are checked (new in 5.1.0).",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public VitalsJobStore(String url, String vitals, String storeId, String token, long timeoutMillis, VouchFetch.VouchNetwork network, RecordChecking checking)",
+              "summary": "`#VitalsJobStore(String, String, String, String, long, VouchFetch.VouchNetwork)`, saying how the answers are checked (new in 5.1.0).",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public String storeId()",
@@ -11098,7 +11258,7 @@
             },
             {
               "signature": "public String report(String reportJson, String cardJson)",
-              "summary": "Send a signed report of tries (`job.reportBuild`) to the vitals service. A guard with an identity (`Guard.Options#identity`) sends these itself.\n\nones, and the pause id when they paused the agent\n\nbe reached, or sent no signed answer to it"
+              "summary": "Send a signed report of tries (`job.reportBuild`) to the vitals service. A guard with an identity (`Guard.Options#identity`) sends these itself."
             },
             {
               "signature": "public boolean stillAllowed(String credentialJson)",
@@ -11198,7 +11358,12 @@
             },
             {
               "signature": "public static String verifyEquivocationProof(String proofJson, String publicKey)",
-              "summary": "Check a heartbeat equivocation proof against the agent's key (a did:key DID or the raw key in base64). Returns JSON {valid, reason}."
+              "summary": "Check a heartbeat equivocation proof against the agent's key (a did:key DID or the raw key in base64). Returns JSON {valid, reason}. Both signatures are asked for, and this form has no ML-DSA key: use `#verifyEquivocationProof(String, String, RecordChecking)`."
+            },
+            {
+              "signature": "public static String verifyEquivocationProof(String proofJson, String publicKey, RecordChecking checking)",
+              "summary": "Check a heartbeat equivocation proof with both of the agent's keys (new in 5.1.0): `publicKey` as above, and its ML-DSA key in `checking`. `new RecordChecking().requirePostQuantum(false)` checks the Ed25519 signatures alone, for heartbeats made with 5.0.0 or older. Returns JSON {valid, reason}.",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public static String parseDidWebvh(String did)",
@@ -12908,8 +13073,8 @@
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VouchTransport.java"
         }
       ],
-      "memberCount": 1424,
-      "undocumented": 123
+      "memberCount": 1445,
+      "undocumented": 127
     },
     {
       "id": "swift",
@@ -13149,6 +13314,11 @@
               "summary": "This identity's ML-DSA public key, for a verifier to pin with `trust(did:publicKey:mldsaPublicKey:)`. Nil when it holds none."
             },
             {
+              "signature": "public func agentLine() throws -> String",
+              "summary": "The line this agent hands to whoever gives it permission: its DID and, for a did:key, every post-quantum key it signs with, as public text (`did:key:z6Mk...=uZg...`). `vouch whoami --keys` prints the same line. Give it to `delegate(to:action:target:resource:options:)` as `to`, and a server that trusts the owner needs to be told nothing about this agent.",
+              "newIn": "5.1.0"
+            },
+            {
               "signature": "public func trust(did issuerDid: String, publicKey issuerKey: Data, mldsaPublicKey: Data? = nil)",
               "summary": "Trust another issuer: its DID and its Ed25519 public key. Only this agent's own DID and the issuers named here are accepted; a did:key is accepted only once it is named here with its key.\n\n`mldsaPublicKey` is the issuer's ML-DSA public key (`mldsaPublicKey`), when it signs post-quantum. A DID holds only the Ed25519 key, so a post-quantum proof is checked only with the ML-DSA key given here.\n\nThe DID must not be empty, the key must be 32 bytes and the ML-DSA key an ML-DSA public key. If they are not, nothing is trusted and every later `verify(_:status:)` of this agent throws."
             },
@@ -13190,7 +13360,7 @@
             },
             {
               "signature": "public func delegate(to: String, action: String, target: String, resource: String, options: DelegateOptions = DelegateOptions()) throws -> String",
-              "summary": "Give another agent (`to`, its DID) a permission: this action, at this service, on this and what is under it. Returns the grant, or under VOUCH_GRANT or the chain this identity was made with the whole chain, ready to hand on."
+              "summary": "Give another agent a permission: this action, at this service, on this and what is under it. Returns the grant, or under VOUCH_GRANT or the chain this identity was made with the whole chain, ready to hand on.\n\n`to` is the agent's line (`agentLine()`). The grant then names its post-quantum key, and a server that trusts you takes the agent's calls with nothing more to set up. A DID alone works too: a server must then have the agent's ML-DSA key in its policy."
             },
             {
               "signature": "public func signAgentCard(_ card: String, options: AgentCardOptions = AgentCardOptions()) throws -> String",
@@ -13199,7 +13369,7 @@
             },
             {
               "signature": "public func call(_ session: McpSession, _ tool: String, arguments: String = \"{}\", target: String? = nil, parentCredential: String? = nil) throws -> String",
-              "summary": "Call `tool` on a guarded MCP server: sign exactly what the server publishes for it, then send it. `arguments` is a JSON object. Returns the result of tools/call; a refusal by the server comes back the same way. A call that is not sent throws `CallNotSent`. The call carries the Ed25519 proof and the post-quantum proof. Under a job card it carries the Ed25519 proof alone, as `signCall` signs it. A grant given comes first, then the one this identity holds, then the one VOUCH_GRANT names."
+              "summary": "Call `tool` on a guarded MCP server: sign exactly what the server publishes for it, then send it. `arguments` is a JSON object. Returns the result of tools/call; a refusal by the server comes back the same way. A call that is not sent throws `CallNotSent`. The call carries the Ed25519 proof and the post-quantum proof, under a job card too, as `signCall` signs it, for a lead and a helper alike. A grant given comes first, then the one this identity holds, then the one VOUCH_GRANT names."
             },
             {
               "signature": "public func call(_ session: McpSession, _ tool: String, arguments: String = \"{}\", target: String? = nil, parentCredential: String? = nil, postQuantum: Bool) throws -> String",
@@ -13646,7 +13816,7 @@
             },
             {
               "signature": "public func check(_ credential: String?, tool: String, arguments: String, livePass: String? = nil) -> Decision",
-              "summary": "Decide one call. `arguments` is the JSON of the tool's arguments alone. Run the tool with the arguments of the decision. A call refused here is not marked used and uses none of the grant's calls."
+              "summary": "Decide one call. `arguments` is the JSON of the tool's arguments alone. Run the tool with the arguments of the decision. A call refused here uses none of the grant's calls, and one refused before the guard marks its credential used can be sent again."
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/Governor.swift"
@@ -13737,8 +13907,14 @@
               "summary": "The call's arguments, as one JSON object. A call under a job card needs them: the card's lines are checked against them, and its credential signs their hash as the resource (`Job/callResource(cardId:arguments:)`). Give that resource as the call's resource."
             },
             {
-              "signature": "public init(_ action: String, _ resource: String, target: String? = nil, tier: String? = nil, amount: Double? = nil, livePass: String? = nil, consume: Bool = true, peerSpiffeId: String? = nil, spiffeBinding: String? = nil, peerCertificate: [Data]? = nil, arguments: String? = nil, sessionProof: String? = nil)",
-              "summary": ""
+              "signature": "public var callersByName: [String]",
+              "summary": "The DIDs your own code gives something to, outside the policy (a role for one DID, say). The guard checks a call by one of them as it does one by a DID its policy names.",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public init(_ action: String, _ resource: String, target: String? = nil, tier: String? = nil, amount: Double? = nil, livePass: String? = nil, consume: Bool = true, peerSpiffeId: String? = nil, spiffeBinding: String? = nil, peerCertificate: [Data]? = nil, arguments: String? = nil, sessionProof: String? = nil, callersByName: [String] = [])",
+              "summary": "",
+              "newIn": "5.1.0"
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/Guard.swift"
@@ -13986,8 +14162,9 @@
               "summary": "Decide an MCP `tools/call`, from its `params` as JSON. The credential is read from `_meta`, or from the `credential` argument.\n\nRun your tool only when `Decision/allowed` is true, and with `Decision/arguments`: those are what was checked.\n\n- Parameters: - resource: what the call acts on, such as `\"customers/{id}\"`, filled in from the arguments. Without it a credential is for exactly these arguments. - amount: the name of the argument that holds what the call spends. - inputSchema: the tool's input schema, as JSON. Give it, so that the guard knows which arguments the tool reads, and what it fills in for one that the caller left out. - schemaDefaults: for a tool without a schema, the values it fills in, as one JSON object. Give one of the two. - peerCertificate: the client certificate of the caller's connection, in DER, leaf first, for a guard that reads certificates."
             },
             {
-              "signature": "public func checkCall(_ request: String, target: String? = nil, tier: String? = nil, amount: Double? = nil, livePass: String? = nil, sessionProof: String? = nil, peerSpiffeId: String? = nil, spiffeBinding: String? = nil, peerCertificate: [Data]? = nil) -> Decision",
-              "summary": "Decide one call signed with `AgentIdentity/signCall(_:arguments:options:)`: `{\"action\", \"arguments\", \"credential\"}` as JSON text. The same decision as `check(_:_:)`. Run the tool only when `Decision/allowed` is true, and with exactly the request's `arguments`: they are the ones the credential signed, and the guard checks them against the job card. It never throws.\n\nWhat else came with the call goes beside the request, as in `Call`: the guard's target, the freshness tier, what the call really spends, the live pass, the caller's mTLS workload and its SPIFFE binding. Under a card counted at a vitals service, the live pass is the job pass, and the session proof comes with it. The action, the resource and the arguments come only from the request."
+              "signature": "public func checkCall(_ request: String, target: String? = nil, tier: String? = nil, amount: Double? = nil, livePass: String? = nil, sessionProof: String? = nil, peerSpiffeId: String? = nil, spiffeBinding: String? = nil, peerCertificate: [Data]? = nil, callersByName: [String] = []) -> Decision",
+              "summary": "Decide one call signed with `AgentIdentity/signCall(_:arguments:options:)`: `{\"action\", \"arguments\", \"credential\"}` as JSON text. The same decision as `check(_:_:)`. Run the tool only when `Decision/allowed` is true, and with exactly the request's `arguments`: they are the ones the credential signed, and the guard checks them against the job card. It never throws.\n\nWhat else came with the call goes beside the request, as in `Call`: the guard's target, the freshness tier, what the call really spends, the live pass, the caller's mTLS workload and its SPIFFE binding, and the DIDs your own code gives something to. Under a card counted at a vitals service, the live pass is the job pass, and the session proof comes with it. The action, the resource and the arguments come only from the request.",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public func run<T>(_ credential: String?, _ call: Call, _ body: () throws -> T) throws -> T",
@@ -14212,6 +14389,11 @@
           "summary": "One agent's heartbeat session: it makes each heartbeat, signs it with the agent's key and keeps the canary chain going. A signer that fails moves nothing: the next build makes the same heartbeat.",
           "members": [
             {
+              "signature": "public let postQuantum: Bool",
+              "summary": "Whether each heartbeat has two signatures, Ed25519 and ML-DSA (new in 5.1.0).",
+              "newIn": "5.1.0"
+            },
+            {
               "signature": "public var sessionId: String",
               "summary": "This session's id."
             },
@@ -14257,15 +14439,31 @@
         {
           "name": "Vitals",
           "kind": "class",
-          "summary": "A vitals service: it checks heartbeats and signs live passes with its own identity. It never gives a live pass to a heartbeat from its own DID or its own key, so an agent cannot vouch for itself.",
+          "summary": "A vitals service: it checks heartbeats and signs live passes with its own identity. It never gives a live pass to a heartbeat from its own DID or its own key, so an agent cannot vouch for itself.\n\nA heartbeat and a live pass each have two signatures, Ed25519 and ML-DSA (new in 5.1.0). The service checks the second one with the agent's ML-DSA key, which you give it beforehand (`trustAgent`), never one a heartbeat carries. A guard checks a live pass with both of the service's keys, pinned in its policy's `trust.keys`.",
           "members": [
             {
-              "signature": "public init(_ identity: AgentIdentity, every: Double? = nil, settings: String? = nil) throws",
-              "summary": "`every` is the heartbeat interval in seconds (60 by default). `settings` is a JSON object with other settings by their JSON names: maxMissed, livePassValidity, sessionLineage, agents and the rest. Throws when a setting cannot be used."
+              "signature": "public init(_ identity: AgentIdentity, every: Double? = nil, settings: String? = nil, postQuantum: Bool = true, requirePostQuantum: Bool = true) throws",
+              "summary": "`every` is the heartbeat interval in seconds (60 by default). `settings` is a JSON object with other settings by their JSON names: maxMissed, livePassValidity, sessionLineage, agents, agentKeys and the rest. `postQuantum` false signs live passes with the Ed25519 key alone, for guards on an older version. `requirePostQuantum` false takes heartbeats with one signature, from agents on an older version. Both are new in 5.1.0. Throws when a setting cannot be used.",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public var did: String",
               "summary": "The service's DID: what agents name in `agent.heartbeat(to:)`."
+            },
+            {
+              "signature": "public func trustAgent(_ agent: AgentIdentity) throws",
+              "summary": "Know the keys of an agent that is in this program (new in 5.1.0).",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public func trustAgent(_ line: String) throws",
+              "summary": "The same by the agent's line, `AgentIdentity/agentLine()`, what `vouch whoami --keys` prints (new in 5.1.0).",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public func trustAgent(did agentDid: String, mldsaPublicKey: String, publicKey: String? = nil) throws",
+              "summary": "The same by its DID and its ML-DSA key, a \"u\" Multikey, with the Ed25519 Multikey too for a DID that is not a did:key (new in 5.1.0). Take them from the agent's owner, never from a heartbeat.",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public func answer(_ heartbeat: String) throws -> String",
@@ -14312,20 +14510,24 @@
           "summary": "",
           "members": [
             {
-              "signature": "public func heartbeat(to: String, retry: Bool = false) throws -> String",
-              "summary": "One signed heartbeat for the vitals service `to` (its DID). Send it to the service: `vitals.check(heartbeat)` gives the live pass. With `retry: true`, the last heartbeat again with a fresh time (after a failed send or a lost answer). Throws when `to` names this agent, or another vitals service than the first call named (call `stopHeartbeats()` first to move)."
+              "signature": "public func heartbeat(to: String, retry: Bool = false, postQuantum: Bool? = nil) throws -> String",
+              "summary": "One signed heartbeat for the vitals service `to` (its DID). Send it to the service: `vitals.check(heartbeat)` gives the live pass. With `retry: true`, the last heartbeat again with a fresh time (after a failed send or a lost answer). Throws when `to` names this agent, or another vitals service than the first call named (call `stopHeartbeats()` first to move).\n\nIt has two signatures, Ed25519 and ML-DSA (new in 5.1.0), and the service checks the second one with this agent's ML-DSA key, which it was given beforehand (`Vitals.trustAgent`). `postQuantum` false signs with the Ed25519 key alone, for a service on an older version. One session signs one way.",
+              "newIn": "5.1.0"
             },
             {
-              "signature": "public func heartbeat(to: [String], retry: Bool = false) throws -> String",
-              "summary": "The same for the DIDs of several vitals services (a quorum)."
+              "signature": "public func heartbeat(to: [String], retry: Bool = false, postQuantum: Bool? = nil) throws -> String",
+              "summary": "The same for the DIDs of several vitals services (a quorum).",
+              "newIn": "5.1.0"
             },
             {
-              "signature": "public func startHeartbeats(_ vitals: Vitals, every: Double = 60, onProblem: ((String) -> Void)? = nil) throws",
-              "summary": "Send a heartbeat to the vitals service `vitals`, now and then every `every` seconds, until `stopHeartbeats()`. `livePass` is the latest live pass. `onProblem` hears each refusal or failed send in plain words. The first heartbeat is sent before this returns."
+              "signature": "public func startHeartbeats(_ vitals: Vitals, every: Double = 60, onProblem: ((String) -> Void)? = nil, postQuantum: Bool? = nil) throws",
+              "summary": "Send a heartbeat to the vitals service `vitals`, now and then every `every` seconds, until `stopHeartbeats()`. `livePass` is the latest live pass. `onProblem` hears each refusal or failed send in plain words. The first heartbeat is sent before this returns. `postQuantum` is as for `heartbeat(to:retry:postQuantum:)`.",
+              "newIn": "5.1.0"
             },
             {
-              "signature": "public func startHeartbeats(to: String, every: Double = 60, onProblem: ((String) -> Void)? = nil, send: @escaping (String) throws -> String) throws",
-              "summary": "The same with your own sender: `send` takes the heartbeat to the service `to` and returns the service's answer as JSON."
+              "signature": "public func startHeartbeats(to: String, every: Double = 60, onProblem: ((String) -> Void)? = nil, send: @escaping (String) throws -> String, postQuantum: Bool? = nil) throws",
+              "summary": "The same with your own sender: `send` takes the heartbeat to the service `to` and returns the service's answer as JSON.",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public func stopHeartbeats()",
@@ -14428,6 +14630,10 @@
               "summary": "Whether the handler never takes the amount from the body. Set it on a route with its amount in the URL that takes a body the guard cannot look into, such as an upload. Such a body is refused otherwise. A plain name is then a path parameter only. With `\"body:total\"` it changes nothing."
             },
             {
+              "signature": "public var bodyCredential: Bool",
+              "summary": "Whether a route with a `resource` of its own, or with `bindBody` off, takes a credential from the JSON body too, as any other route does. The guard then reads every body to its end, and refuses one that is not plain JSON or is over the limit, a body sent with a GET, and a request that uses both places (new in 5.1.0)."
+            },
+            {
               "signature": "public var header: String",
               "summary": "The header that carries the credential."
             },
@@ -14436,7 +14642,7 @@
               "summary": "The header that carries a LivePass."
             },
             {
-              "signature": "public init(action: String, resource: String? = nil, params: [String: String] = [:], bindBody: Bool = true, amount: String? = nil, bodyHasNoAmount: Bool = false, header: String = \"Vouch-Credential\", livePassHeader: String = \"Vouch-Live-Pass\") throws",
+              "signature": "public init(action: String, resource: String? = nil, params: [String: String] = [:], bindBody: Bool = true, amount: String? = nil, bodyHasNoAmount: Bool = false, bodyCredential: Bool = false, header: String = \"Vouch-Credential\", livePassHeader: String = \"Vouch-Live-Pass\") throws",
               "summary": "Throws when the route could not work, such as with the resource `\"files/{path...}\"`."
             }
           ],
@@ -14467,6 +14673,10 @@
             {
               "signature": "public let requestBody: Data?",
               "summary": "The bytes that were checked, when the guard read the body. Give these to the handler."
+            },
+            {
+              "signature": "public let lookedInBody: Bool",
+              "summary": "Whether the guard looked for a credential in the body. When it is false, nobody checked a `vouchProtocol` member there, so do not use one (new in 5.1.0)."
             },
             {
               "signature": "public var allowed: Bool",
@@ -14515,16 +14725,23 @@
               "summary": "What a call under a card counted at a vitals service needs a job pass for: `{\"vitals\",\"cardDigest\",\"cardUntil\"}` as JSON, or nil when the call needs no job pass. `credential` is the signed call credential, as JSON.\n\n- Throws: `VouchError` when the core refused the request."
             },
             {
-              "signature": "public static func sessionProof(_ call: String, sessionSeed: Data, created: String? = nil) throws -> String",
-              "summary": "The session proof of `call`, the signed call credential, by the session key with this 32-byte Ed25519 seed. It travels beside the call: as `_meta` member `sessionProofMetaKey` in MCP, or in `Call`'s `sessionProof`. `created` is `YYYY-MM-DDTHH:MM:SSZ` (nil: now).\n\n- Throws: `VouchError` when the seed is not 32 bytes, or the core refused the request."
+              "signature": "public static func vitalsKeys(_ card: String, ownerMldsaPublicKey: String? = nil, given: String? = nil) throws -> String",
+              "summary": "The post-quantum keys of the vitals service that `card` is counted at: `{\"vitals\",\"keys\",\"namedBy\"}` as JSON, or `{\"problem\":\"job_vitals_key_mismatch\"}` when the card names another key than the one you gave. Then refuse the call.\n\nGive it a job card that you have verified, as JSON. A key you give stands first. A key the card names counts only when its owner signed the card with an ML-DSA key you already had. Take no key for the service from anywhere else: not from a pass, not from its own answers.\n\n- Parameters: - card: the verified job card, as JSON. - ownerMldsaPublicKey: the ML-DSA key you have for the card's owner, as a Multikey. - given: the keys you have for the service itself, as JSON (`{\"mldsa\",\"slhdsa128\"}`, one or both). - Throws: `VouchError` when the core refused the request.",
+              "newIn": "5.1.0"
+            },
+            {
+              "signature": "public static func sessionProof(_ call: String, sessionSeed: Data, created: String? = nil, mldsaKey: MlDsaKeyPair? = nil, postQuantum: Bool = true) throws -> String",
+              "summary": "The session proof of `call`, the signed call credential, by the session key with this 32-byte Ed25519 seed. It travels beside the call: as `_meta` member `sessionProofMetaKey` in MCP, or in `Call`'s `sessionProof`. `created` is `YYYY-MM-DDTHH:MM:SSZ` (nil: now).\n\nIt has two signatures (new in 5.1.0), so it is a list of two proofs: give the session's own ML-DSA key pair (`Vouch/generateMldsa(level:)`), made with each session key, kept in memory and never written down. `postQuantum` false signs with the Ed25519 session key alone, for a guard on an older version, and gives one proof.\n\n- Throws: `VouchError` when the seed is not 32 bytes, two signatures are wanted and there is no ML-DSA key, or the core refused the request.",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public static func sessionKeyOf(_ sessionSeed: Data) throws -> String",
               "summary": "The session key (an Ed25519 Multikey) of a 32-byte session seed. The vitals service names it in each job pass it signs for the agent.\n\n- Throws: `VouchError` when the seed is not 32 bytes."
             },
             {
-              "signature": "public static func sessionProofProblem(_ proof: String, call: String, sessionKey: String, now: String? = nil) throws -> String?",
-              "summary": "Why `proof` is not the session key's proof of `call` at `now` (nil: now), or nil when it holds.\n\n- Throws: `VouchError` when the core refused the request."
+              "signature": "public static func sessionProofProblem(_ proof: String, call: String, sessionKey: String, now: String? = nil, sessionMldsaKey: String? = nil, requirePostQuantum: Bool = true) throws -> String?",
+              "summary": "Why `proof` is not the session key's proof of `call` at `now` (nil: now), or nil when it holds.\n\nBoth signatures are asked for (new in 5.1.0): `sessionMldsaKey` is the one the verified job pass names. `requirePostQuantum` false checks the Ed25519 signature alone.\n\n- Throws: `VouchError` when the core refused the request.",
+              "newIn": "5.1.0"
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/Job.swift"
@@ -14676,7 +14893,7 @@
           "members": [
             {
               "signature": "public func jobCard(_ prompt: String, to: String, tools: String, target: String, options: JobCardOptions = JobCardOptions()) throws -> String",
-              "summary": "Sign a job card for the agent `to`, with this identity as the owner: one grant for a whole job, which the agent and every helper it makes work under, with one set of limits counted in one place. For owners who run a service; from a terminal, `vouch job` does this.\n\nThe prompt and the tools (a JSON list of `{name, label?, group?, arguments?, hints?}`) become the card with no model. The card's screen goes to `JobCardOptions/approve`, and only true signs. With no `approve` nothing is signed: a library never waits for someone to type. Returns the signed card, as JSON. An identity that keeps an ML-DSA key names it in the card and signs with both proofs.\n\n- Throws: `VouchError` when there is no `approve`, the owner said no, or the card is not one the core takes."
+              "summary": "Sign a job card for the agent `to`, given by its line (`agentLine()`), so that the card names its ML-DSA key and no guard has to pin it. With a DID alone, a guard must have that key. This identity is the owner: one grant for a whole job, which the agent and every helper it makes work under, with one set of limits counted in one place. For owners who run a service; from a terminal, `vouch job` does this.\n\nThe prompt and the tools (a JSON list of `{name, label?, group?, arguments?, hints?}`) become the card with no model. The card's screen goes to `JobCardOptions/approve`, and only true signs. With no `approve` nothing is signed: a library never waits for someone to type. Returns the signed card, as JSON. An identity that keeps an ML-DSA key names it in the card and signs with both proofs.\n\n- Throws: `VouchError` when there is no `approve`, the owner said no, or the card is not one the core takes."
             },
             {
               "signature": "public func signJobApproval(card: String, request: String, seconds: Int? = nil) throws -> String",
@@ -14700,11 +14917,12 @@
             },
             {
               "signature": "public var postQuantum: Bool",
-              "summary": "Sign the helper's grant with both keys, Ed25519 and ML-DSA. Off by default: a helper is made while the job runs, so no guard can pin its ML-DSA key. Its calls are let through with Ed25519 alone only under a card whose owner the guard pins with both keys. Turn it on for an agent whose ML-DSA key the guard pins."
+              "summary": "Sign the helper's grant with both keys, Ed25519 and ML-DSA (the default). The grant names the helper's own ML-DSA key, so no guard has to be told of it. False signs the grant with Ed25519 alone and names no key. Such a helper's calls need false too, and a guard whose policy sets `requirePostQuantum` to false."
             },
             {
-              "signature": "public init(parentCredential: String? = nil, postQuantum: Bool = false)",
-              "summary": ""
+              "signature": "public init(parentCredential: String? = nil, postQuantum: Bool = true)",
+              "summary": "",
+              "newIn": "5.1.0"
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/JobCalls.swift"
@@ -14724,11 +14942,12 @@
             },
             {
               "signature": "public var postQuantum: Bool",
-              "summary": "Sign the call with both keys, Ed25519 and ML-DSA. Off by default, as for `HelperOptions/postQuantum`. Turn it on for an agent whose ML-DSA key the guard pins: a pinned key always needs its proof."
+              "summary": "Sign the call with both keys, Ed25519 and ML-DSA (the default). False signs with the Ed25519 key alone, for a guard whose policy sets `requirePostQuantum` to false and a card or grant that names no key."
             },
             {
-              "signature": "public init(target: String? = nil, parentCredential: String? = nil, postQuantum: Bool = false)",
-              "summary": ""
+              "signature": "public init(target: String? = nil, parentCredential: String? = nil, postQuantum: Bool = true)",
+              "summary": "",
+              "newIn": "5.1.0"
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/JobCalls.swift"
@@ -14744,7 +14963,7 @@
             },
             {
               "signature": "public func signCall(_ action: String, arguments: String = \"{}\", options: SignCallOptions = SignCallOptions()) throws -> String",
-              "summary": "Sign one tool call under the job card this agent holds. `arguments` is the tool's arguments, one JSON object. What comes back is the signed call, `{\"action\", \"arguments\", \"credential\"}` as JSON text: send it to the tool's server, which checks it with `Guard/checkCall(_:target:tier:amount:livePass:sessionProof:peerSpiffeId:spiffeBinding:peerCertificate:)` and runs the tool with exactly these arguments.\n\nAn agent that held no chain keeps the card given here as `parentCredential`, once the call is signed.\n\nThrows when this agent holds no job card, the action is not on the card or not in this agent's grant, or the arguments are not an object a card can take."
+              "summary": "Sign one tool call under the job card this agent holds. `arguments` is the tool's arguments, one JSON object. What comes back is the signed call, `{\"action\", \"arguments\", \"credential\"}` as JSON text: send it to the tool's server, which checks it with `Guard/checkCall(_:target:tier:amount:livePass:sessionProof:peerSpiffeId:spiffeBinding:peerCertificate:callersByName:)` and runs the tool with exactly these arguments.\n\nAn agent that held no chain keeps the card given here as `parentCredential`, once the call is signed.\n\nThrows when this agent holds no job card, the action is not on the card or not in this agent's grant, or the arguments are not an object a card can take."
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/JobCalls.swift"
@@ -14759,15 +14978,16 @@
         {
           "name": "VitalsJobStore",
           "kind": "class",
-          "summary": "Count a job card at a vitals service, for guards on many servers. A card's limits hold for the whole family of agents, so every guard counts in one place: the vitals service the card counts at (`vouch vitals --counter`).\n\nFor each call under the card, the guard sends the signed call to the vitals service (`POST /count`). The vitals service checks the call again itself, counts it in its own store, and signs its answer. The guard takes the answer only when it is that vitals service's answer to this very call and this very request (the core's `job.countVerify`). Once the count says yes, the guard takes a last look (`POST /still-allowed`) as its last step: a stop that landed after the count, or a counter that cannot answer then, refuses the call.\n\nWhen no answer comes within the timeout (2 seconds by default), the guard sends the very same request once more: the vitals service keeps each answer for 30 seconds and gives a request sent again the same answer, counted once. When that try gets no answer either, or an answer does not check out, the call is refused as `job_store_unavailable`, free calls too.\n\nA slot can be used by a call that never runs, and this is the only way the count and the calls that ran can differ: the counter counted the call, and then the guard refused it, because neither answer came back in time, or because the last look found the job stopped or got no answer. A call never runs without its slot, so a limit is never passed.\n\nPlain http goes only to this machine; use https for any other. The rules are the core's, so this is the same store as Python's, TypeScript's, Go's, C++'s, .NET's and Java's.",
+          "summary": "Count a job card at a vitals service, for guards on many servers. A card's limits hold for the whole family of agents, so every guard counts in one place: the vitals service the card counts at (`vouch vitals --counter`).\n\nEach answer has two signatures, Ed25519 and ML-DSA (new in 5.1.0). The second key is the one `vouch vitals` prints when it starts. A guard whose policy pins it (`trust.keys`), or pins the ML-DSA key of the owner of a card that names it, needs none here.\n\nFor each call under the card, the guard sends the signed call to the vitals service (`POST /count`). The vitals service checks the call again itself, counts it in its own store, and signs its answer. The guard takes the answer only when it is that vitals service's answer to this very call and this very request (the core's `job.countVerify`). Once the count says yes, the guard takes a last look (`POST /still-allowed`) as its last step: a stop that landed after the count, or a counter that cannot answer then, refuses the call.\n\nWhen no answer comes within the timeout (2 seconds by default), the guard sends the very same request once more: the vitals service keeps each answer for 30 seconds and gives a request sent again the same answer, counted once. When that try gets no answer either, or an answer does not check out, the call is refused as `job_store_unavailable`, free calls too.\n\nA slot can be used by a call that never runs, and this is the only way the count and the calls that ran can differ: the counter counted the call, and then the guard refused it, because neither answer came back in time, or because the last look found the job stopped or got no answer. A call never runs without its slot, so a limit is never passed.\n\nPlain http goes only to this machine; use https for any other. The rules are the core's, so this is the same store as Python's, TypeScript's, Go's, C++'s, .NET's and Java's.",
           "members": [
             {
               "signature": "public let storeId: String",
               "summary": ""
             },
             {
-              "signature": "public init(url: String, vitals: String, storeId: String, token: String? = nil, timeoutSeconds: Double = 2, network: VouchNetwork = VouchNetwork()) throws",
-              "summary": "The counter at the vitals service at `url` (http to this machine, or https), whose did:key is `vitals`: only its signed answers are believed. `storeId` is the store it counts in: the card's `countedAt.store`, or the vitals DID when the card names `countedAt.vitals`. `token` is the count token (`VOUCH_VITALS_COUNT_TOKEN`), sent as Authorization: Bearer. `timeoutSeconds` is how long one try may take, at most 30. Throws for an address a count may not go to, or a vitals DID that is no did:key."
+              "signature": "public init(url: String, vitals: String, storeId: String, token: String? = nil, timeoutSeconds: Double = 2, network: VouchNetwork = VouchNetwork(), mldsaPublicKey: String? = nil, requirePostQuantum: Bool = true) throws",
+              "summary": "The counter at the vitals service at `url` (http to this machine, or https), whose did:key is `vitals`: only its signed answers are believed. `storeId` is the store it counts in: the card's `countedAt.store`, or the vitals DID when the card names `countedAt.vitals`. `token` is the count token (`VOUCH_VITALS_COUNT_TOKEN`), sent as Authorization: Bearer. `timeoutSeconds` is how long one try may take, at most 30. `mldsaPublicKey` is the service's ML-DSA key, a \"u\" Multikey; `requirePostQuantum` false takes answers with the Ed25519 signature alone, from a service on an older version (both new in 5.1.0). Throws for an address a count may not go to, a vitals DID that is no did:key, or a key that is no ML-DSA key.",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public func count(credential: String, arguments: String, livePass: String?, sessionProof: String?, now: String?) -> String",
@@ -15038,7 +15258,7 @@
             },
             {
               "signature": "public var postQuantum: Bool",
-              "summary": "Sign each call with the post-quantum keys too. Default: true. False signs with the Ed25519 key alone, as an identity with no ML-DSA key, or one whose key is held elsewhere, must. Left out, so does a call under a job card by an agent `helper` made."
+              "summary": "Sign each call with the post-quantum keys too. Default: true. False signs with the Ed25519 key alone, as an identity with no ML-DSA key, or one whose key is held elsewhere, must."
             },
             {
               "signature": "public var `guard`: Guard?",
@@ -17271,16 +17491,19 @@
           "summary": "Verify live passes and work out how much trust is left in them.",
           "members": [
             {
-              "signature": "public static func verify(_ livePassJson: String, vitalsKey: String?, at: Date? = nil, clockSkewSeconds: Int64 = 30, allowSelfIssued: Bool = false, subjectPublicKey: String? = nil) throws -> Check",
-              "summary": "Check that a live pass is authentic and inside its window. The vitals service key is a did:key, a Multikey or a JWK; nil means none was given."
+              "signature": "public static func verify(_ livePassJson: String, vitalsKey: String?, at: Date? = nil, clockSkewSeconds: Int64 = 30, allowSelfIssued: Bool = false, subjectPublicKey: String? = nil, mldsaPublicKey: String? = nil, requirePostQuantum: Bool = true) throws -> Check",
+              "summary": "Check that a live pass is authentic and inside its window. The vitals service key is a did:key, a Multikey or a JWK; nil means none was given.\n\nA live pass has two signatures (new in 5.1.0): give the service's ML-DSA key, a \"u\" Multikey, as `mldsaPublicKey`. One signature is refused as `post_quantum_required`, and no second key as `mldsa_key_missing`. `requirePostQuantum` false checks the Ed25519 signature alone, for a service on an older version.",
+              "newIn": "5.1.0"
             },
             {
-              "signature": "public static func verifyQuorum(_ livePassJson: String, vitalsServices: [String], threshold: Int, at: Date? = nil, clockSkewSeconds: Int64 = 30, subjectPublicKey: String? = nil) throws -> Check",
-              "summary": "At least `threshold` of the vitals services (did:key DIDs) signed the live pass."
+              "signature": "public static func verifyQuorum(_ livePassJson: String, vitalsServices: [String], threshold: Int, at: Date? = nil, clockSkewSeconds: Int64 = 30, subjectPublicKey: String? = nil, mldsaPublicKeys: [String: String] = [:], requirePostQuantum: Bool = true) throws -> Check",
+              "summary": "At least `threshold` of the vitals services (did:key DIDs) signed the live pass.",
+              "newIn": "5.1.0"
             },
             {
-              "signature": "public static func verifyQuorum(_ livePassJson: String, vitalsKeys: [String: String], threshold: Int, at: Date? = nil, clockSkewSeconds: Int64 = 30, subjectPublicKey: String? = nil) throws -> Check",
-              "summary": "The same with a key for each vitals service DID."
+              "signature": "public static func verifyQuorum(_ livePassJson: String, vitalsKeys: [String: String], threshold: Int, at: Date? = nil, clockSkewSeconds: Int64 = 30, subjectPublicKey: String? = nil, mldsaPublicKeys: [String: String] = [:], requirePostQuantum: Bool = true) throws -> Check",
+              "summary": "The same with a key for each vitals service DID.",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public static func evaluateTrust(_ livePassJson: String, threshold: Double, at: Date? = nil) throws -> TrustEvaluation",
@@ -17560,6 +17783,11 @@
             {
               "signature": "public static func authorityStateRules(_ requestJson: String) throws -> String",
               "summary": "AuthorityState rules: {\"fn\": \"build\" | \"verify\" | \"readEpoch\" | \"readStatus\" | \"freshnessRule\", ...}."
+            },
+            {
+              "signature": "public static func verifyEquivocationProof(_ proofJson: String, publicKey: String, mldsaPublicKey: String? = nil, requirePostQuantum: Bool = true) throws -> String",
+              "summary": "Check a heartbeat equivocation proof with both of the agent's keys (new in 5.1.0): `publicKey` is its did:key DID or its raw key in base64, and `mldsaPublicKey` its ML-DSA key as a \"u\" Multikey. `requirePostQuantum` false checks the Ed25519 signatures alone, for heartbeats made with 5.0.0 or older. Gives JSON `{valid, reason}`.",
+              "newIn": "5.1.0"
             },
             {
               "signature": "public static func evaluateAuthorityFreshness(_ requestJson: String) throws -> String",
@@ -18711,7 +18939,7 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 1128,
+      "memberCount": 1138,
       "undocumented": 288
     }
   ],

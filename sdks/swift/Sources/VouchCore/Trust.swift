@@ -498,13 +498,24 @@ public enum LivePass {
 
     /// Check that a live pass is authentic and inside its window. The vitals service
     /// key is a did:key, a Multikey or a JWK; nil means none was given.
+    ///
+    /// A live pass has two signatures (new in 5.1.0): give the service's ML-DSA
+    /// key, a "u" Multikey, as `mldsaPublicKey`. One signature is refused as
+    /// `post_quantum_required`, and no second key as `mldsa_key_missing`.
+    /// `requirePostQuantum` false checks the Ed25519 signature alone, for a
+    /// service on an older version.
     public static func verify(
         _ livePassJson: String, vitalsKey: String?, at: Date? = nil, clockSkewSeconds: Int64 = 30,
-        allowSelfIssued: Bool = false, subjectPublicKey: String? = nil
+        allowSelfIssued: Bool = false, subjectPublicKey: String? = nil, mldsaPublicKey: String? = nil,
+        requirePostQuantum: Bool = true
     ) throws -> Check {
+        var key = Json.string(vitalsKey ?? "")
+        if let ed25519 = vitalsKey, let mldsa = mldsaPublicKey { key = pin(ed25519, mldsa) }
         let check = try ask(
-            [("vitals", .string(vitalsKey ?? "")), ("allowSelfIssued", .bool(allowSelfIssued))],
-            livePassJson, at, clockSkewSeconds, subjectPublicKey)
+            [
+                ("vitals", key), ("allowSelfIssued", .bool(allowSelfIssued)),
+                ("requirePostQuantum", .bool(requirePostQuantum)),
+            ], livePassJson, at, clockSkewSeconds, subjectPublicKey)
         if vitalsKey == nil, check.reason.hasPrefix("live_pass_unverified:") {
             return Check(ok: false, reason: "live_pass_unverified:no vitals service key supplied")
         }
@@ -514,19 +525,37 @@ public enum LivePass {
     /// At least `threshold` of the vitals services (did:key DIDs) signed the live pass.
     public static func verifyQuorum(
         _ livePassJson: String, vitalsServices: [String], threshold: Int, at: Date? = nil, clockSkewSeconds: Int64 = 30,
-        subjectPublicKey: String? = nil
+        subjectPublicKey: String? = nil, mldsaPublicKeys: [String: String] = [:], requirePostQuantum: Bool = true
     ) throws -> Check {
-        try quorum(
-            livePassJson, texts(vitalsServices), vitalsServices.count, threshold, at, clockSkewSeconds, subjectPublicKey)
+        var keys = texts(vitalsServices)
+        if !mldsaPublicKeys.isEmpty {
+            keys = object(vitalsServices.map { ($0, pin(nil, mldsaPublicKeys[$0])) })
+        }
+        return try quorum(
+            livePassJson, keys, vitalsServices.count, threshold, at, clockSkewSeconds, subjectPublicKey,
+            requirePostQuantum)
     }
 
     /// The same with a key for each vitals service DID.
     public static func verifyQuorum(
         _ livePassJson: String, vitalsKeys: [String: String], threshold: Int, at: Date? = nil,
-        clockSkewSeconds: Int64 = 30, subjectPublicKey: String? = nil
+        clockSkewSeconds: Int64 = 30, subjectPublicKey: String? = nil, mldsaPublicKeys: [String: String] = [:],
+        requirePostQuantum: Bool = true
     ) throws -> Check {
-        let keys = object(vitalsKeys.sorted { $0.key < $1.key }.map { ($0.key, .string($0.value)) })
-        return try quorum(livePassJson, keys, vitalsKeys.count, threshold, at, clockSkewSeconds, subjectPublicKey)
+        let keys = object(vitalsKeys.sorted { $0.key < $1.key }.map { did, key in
+            (did, mldsaPublicKeys.isEmpty ? .string(key) : pin(key, mldsaPublicKeys[did]))
+        })
+        return try quorum(
+            livePassJson, keys, vitalsKeys.count, threshold, at, clockSkewSeconds, subjectPublicKey,
+            requirePostQuantum)
+    }
+
+    /// One service's two keys as the core reads them.
+    private static func pin(_ ed25519: String?, _ mldsa: String?) -> Json {
+        var members: [(String, Json)] = []
+        if let ed25519 = ed25519 { members.append(("ed25519", .string(ed25519))) }
+        if let mldsa = mldsa { members.append(("mldsa", .string(mldsa))) }
+        return object(members)
     }
 
     /// How much trust is left in a live pass, against a threshold.
@@ -555,13 +584,16 @@ public enum LivePass {
 
     private static func quorum(
         _ livePassJson: String, _ vitalsServices: Json, _ count: Int, _ threshold: Int, _ at: Date?, _ skew: Int64,
-        _ subject: String?
+        _ subject: String?, _ requirePostQuantum: Bool
     ) throws -> Check {
         guard threshold >= 1, threshold <= count else {
             throw TrustError(message: "threshold must be a whole number from 1 to \(count)")
         }
         return try ask(
-            [("vitals", vitalsServices), ("threshold", .number(String(threshold)))], livePassJson, at, skew, subject)
+            [
+                ("vitals", vitalsServices), ("threshold", .number(String(threshold))),
+                ("requirePostQuantum", .bool(requirePostQuantum)),
+            ], livePassJson, at, skew, subject)
     }
 
     private static func ask(
@@ -618,7 +650,9 @@ public enum RootOfTrust {
         public var actionCredential: String?
         public var rootCredential: String?
         public var requiredAction = RootOfTrust.actionIssueAgentIdentity
-        /// DID to Ed25519 public key: the keys you already hold.
+        /// DID to Ed25519 public key: the keys you already hold. A pinned key
+        /// only finds a DID's key and never makes that DID trusted: a chain of
+        /// grants the action carries must start at the trusted root.
         public var pinnedKeys: [String: Data] = [:]
         /// DID to ML-DSA public key, as ``AgentIdentity/mldsaPublicKey`` gives
         /// it. A did:key names only its Ed25519 key, so pin each ML-DSA key here.
@@ -791,8 +825,13 @@ public enum RootOfTrust {
                 let text = which == "identity" ? identityCredential : recognizedIssuerCredential
                 revoked.append((which, .bool(options.isRevoked?(text) ?? false)))
             case "action" where options.actionCredential != nil:
-                used = decideAction(options, mldsaKeys)
-                verdict = object([("valid", .bool(used != nil)), ("issuer", .text(used?.issuer))])
+                var refusal: String?
+                used = decideAction(trustedRoot, options, mldsaKeys, &refusal)
+                // The verifier's refusal goes with the verdict, so the core can tell a
+                // chain that does not start at the trusted root from a bad signature.
+                verdict = object([
+                    ("valid", .bool(used != nil)), ("issuer", .text(used?.issuer)), ("reason", .text(refusal)),
+                ])
             default:
                 return .refused("malformed_request")
             }
@@ -822,11 +861,17 @@ public enum RootOfTrust {
     }
 
     // The core's decision on the action credential, nil when it does not verify.
-    private static func decideAction(_ options: ChainOptions, _ mldsaKeys: Json) -> Used? {
+    // The pinned keys only find keys. A chain of grants the action carries must
+    // start at trustedRoot, never at a DID that is only pinned; an action with
+    // no chain is the agent's own and needs none.
+    private static func decideAction(
+        _ trustedRoot: String, _ options: ChainOptions, _ mldsaKeys: Json, _ refusal: inout String?
+    ) -> Used? {
         var pairs: [(String, Json)] = [
+            ("trustedRoot", .array([.string(trustedRoot)])), ("chainRequiredOutsideRoots", .bool(false)),
             ("credential", .text(options.actionCredential)), ("now", .string(micros(Date()))),
             ("clockSkewSeconds", .number(String(options.clockSkewSeconds))),
-            ("statusLists", object([])), ("checkStatus", .bool(true)),
+            ("statusLists", object([])), ("checkStatus", .bool(true)), ("callersByName", .array([])),
             ("requirePostQuantum", .bool(options.requirePostQuantum)), ("mldsaKeys", mldsaKeys),
         ]
         if !options.pinnedKeys.isEmpty {
@@ -838,9 +883,14 @@ public enum RootOfTrust {
             }
             pairs.append(("trustedKeys", object(keys)))
         }
-        guard let answer = try? askCore({ try VouchCore.verifyDecision(requestJson: $0) }, object(pairs)),
-            answer["valid"]?.bool == true,
-            let issuer = answer["passport"]?["issuer"]?.string,
+        guard let answer = try? askCore({ try VouchCore.verifyDecision(requestJson: $0) }, object(pairs)) else {
+            return nil
+        }
+        if answer["valid"]?.bool != true {
+            refusal = answer["reason"]?.string
+            return nil
+        }
+        guard let issuer = answer["passport"]?["issuer"]?.string,
             let replay = answer["replay"], let key = replay["key"]?.string,
             let expires = replay["expiresAt"]?.double, let single = replay["singleUse"]?.bool
         else { return nil }

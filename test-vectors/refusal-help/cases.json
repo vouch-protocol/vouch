@@ -109,6 +109,20 @@
       "code": null
     },
     {
+      "reason": "no credential",
+      "detail": "the guard does not look for a credential in the body on this route",
+      "help": "No credential came in a header, and this route does not take one from the body. Send it in the header, or ask the server's owner to turn on the body credential option for this route.",
+      "code": null,
+      "why": "detail"
+    },
+    {
+      "reason": "no credential",
+      "detail": "a detail with no row of its own",
+      "help": "This server only accepts signed requests. Sign this one and send it again, or tell the user if you cannot sign.",
+      "code": null,
+      "why": "detail falls back to the reason"
+    },
+    {
       "reason": "credential not readable",
       "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
       "code": null
@@ -143,8 +157,36 @@
     },
     {
       "reason": "credential not readable",
+      "detail": "vouchProtocol in the body holds credential, livePass and sessionProof, each a JSON object",
+      "help": "The body has a vouchProtocol member that this server cannot use. Put the credential in it as an object, not as text, with nothing else beside a live pass and a session proof.",
+      "code": null,
+      "why": "detail"
+    },
+    {
+      "reason": "credential not readable",
+      "detail": "a body that carries vouchProtocol must be plain JSON, with each name once and each whole number within 64 bits",
+      "help": "The body can be read in more than one way, so its signature proves nothing. Send plain JSON with each name once, and write a very large number as text.",
+      "code": null,
+      "why": "detail"
+    },
+    {
+      "reason": "credential not readable",
+      "detail": "the request carries vouchProtocol in its body and a Vouch Protocol header too: send one of them",
+      "help": "The request says who is calling in two places. Put the credential, the live pass and the session proof all in the body, or all in headers.",
+      "code": null,
+      "why": "detail"
+    },
+    {
+      "reason": "credential not readable",
+      "detail": "this route also takes a credential from the body, so the body must be plain JSON in UTF-8",
+      "help": "This route may find the credential in the body, so the server has to read the whole body. Send it as plain JSON in UTF-8, not packed and not as a form or a file.",
+      "code": null,
+      "why": "detail"
+    },
+    {
+      "reason": "credential not readable",
       "detail": "credential too large",
-      "help": "The credential is larger than this server accepts. Sign a smaller one, for example under a shorter grant chain.",
+      "help": "The credential is larger than this server accepts. Sign it under a shorter grant chain, send it in the JSON body as vouchProtocol.credential if a header limit is in the way, or ask the server's owner to raise credential.maxBytes and the web server's header limit (nginx: large_client_header_buffers).",
       "code": null,
       "why": "detail"
     },
@@ -827,6 +869,11 @@
       "code": null
     },
     {
+      "reason": "did_deactivated",
+      "help": "The signer's identity has been shut down by its owner, so nothing it signs is accepted. Ask the owner which identity the agent uses now.",
+      "code": null
+    },
+    {
       "reason": "the chain's starting point is not trusted: run `vouch trust x`",
       "help": "The grant chain starts with an identity this verifier has not been told to trust. Get a credential whose chain starts with someone it already trusts, or ask its owner to decide whether to trust this starting point.",
       "code": "untrusted_principal",
@@ -1156,7 +1203,7 @@
     },
     {
       "reason": "credential too large",
-      "help": "The credential is larger than this server accepts. Sign a smaller one, for example under a shorter grant chain.",
+      "help": "The credential is larger than this server accepts. Sign it under a shorter grant chain, send it in the JSON body as vouchProtocol.credential if a header limit is in the way, or ask the server's owner to raise credential.maxBytes and the web server's header limit (nginx: large_client_header_buffers).",
       "code": null
     },
     {
@@ -1546,6 +1593,11 @@
       "reason": "action_not_from_agent",
       "help": "The action was signed by someone other than the agent in the identity chain. Have that agent sign the action itself.",
       "code": null
+    },
+    {
+      "reason": "action_chain_untrusted_root",
+      "help": "The action's chain of grants does not start at the trusted root, and a pinned key never makes a DID trusted. Have the first grant come from the root you trust.",
+      "code": "untrusted_principal"
     },
     {
       "reason": "proof_malformed:x",
@@ -2155,6 +2207,16 @@
       "reason": "delegation_link_tampered",
       "help": "A step in the chain does not match its grant, so the grant was changed or swapped. Rebuild the chain from the grants exactly as they were issued.",
       "code": "delegation_parent_mismatch"
+    },
+    {
+      "reason": "intent.delegateeKeys is for a grant to a did:key",
+      "help": "The grant names keys for an agent whose DID document already lists them. Leave delegateeKeys out of this grant and sign it again.",
+      "code": null
+    },
+    {
+      "reason": "delegation_key_mismatch",
+      "help": "A grant names one post-quantum key for its agent, and the server was given another key for the same agent. Correct the key pinned on the server, or have the grant made again with the line the agent gets from vouch whoami --keys.",
+      "code": "link_signature_invalid"
     },
     {
       "reason": "delegation_no_delegatee",
@@ -4703,6 +4765,31 @@
       "why": "group post-quantum-option contains"
     },
     {
+      "message": "before does not hold one identity's line after",
+      "help": "This needs the line that holds the name and every public key of one identity. Run vouch whoami --keys where that identity is, save what it prints as agent.txt, bring the file here, and give its name in this command.",
+      "why": "group agent-line contains"
+    },
+    {
+      "message": "before Make it where that identity is: vouch whoami --keys after",
+      "help": "This needs the line that holds the name and every public key of one identity. Run vouch whoami --keys where that identity is, save what it prints as agent.txt, bring the file here, and give its name in this command.",
+      "why": "group agent-line contains"
+    },
+    {
+      "message": "before a line from vouch whoami --keys after",
+      "help": "This needs the line that holds the name and every public key of one identity. Run vouch whoami --keys where that identity is, save what it prints as agent.txt, bring the file here, and give its name in this command.",
+      "why": "group agent-line contains"
+    },
+    {
+      "message": "before a key in the line is not a post-quantum key after",
+      "help": "This needs the line that holds the name and every public key of one identity. Run vouch whoami --keys where that identity is, save what it prints as agent.txt, bring the file here, and give its name in this command.",
+      "why": "group agent-line contains"
+    },
+    {
+      "message": "before could not be confirmed as its issuer signed it after",
+      "help": "This grant was not blocked, because its signature could not be checked. Give the file that holds the whole chain of grants, or block the agent by its name with the command shown above.",
+      "why": "group grant-not-confirmed contains"
+    },
+    {
       "message": "Error: --mldsa-key something",
       "help": "This post-quantum key cannot be pinned as given. Pass the signer's name, an equals sign and the key that vouch whoami --mldsa-key prints, for a signer under a trusted root.",
       "why": "group mldsa-key-pin prefix"
@@ -5377,6 +5464,10 @@
   "grantCodes": [
     {
       "reason": "no key to check the signature with",
+      "code": "link_signature_invalid"
+    },
+    {
+      "reason": "did_deactivated",
       "code": "link_signature_invalid"
     },
     {

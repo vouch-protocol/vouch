@@ -3,9 +3,10 @@
  *
  * You give your agent one prompt. A job card says what the agent, and every
  * helper it makes, is free to do, may do only so many times, and must ask
- * you about first. You sign it once. Every call goes through a guard, which
- * checks it against the card and counts it in one place, so the whole family
- * shares one set of limits.
+ * you about first. You sign it once. Each tool sits behind a guard, which
+ * checks each call against the card and counts it in one place, so the whole
+ * family shares one set of limits. A tool called as a plain function, with no
+ * guard, is not checked: put a guard in front of it.
  *
  * Every rule is the Rust core's (`jobRules` in core-wasm), so TypeScript
  * decides exactly as Python and the other SDKs do: the suggester (no model,
@@ -19,9 +20,10 @@
 import type { AgentIdentity } from './agent';
 import { ruleCall } from './core';
 import { attachSignature, prepareProof } from './data-integrity';
-import { MLDSA44_CRYPTOSUITE_ID } from './data-integrity-hybrid';
-import { cardIdOf, isHelper } from './operator-grant';
-import { signsPostQuantum, underCardPostQuantum } from './pq-defaults';
+import { mldsaSuiteOfPublic } from './data-integrity-hybrid';
+import { delegateeMembers } from './grant-chain';
+import { cardIdOf } from './operator-grant';
+import { requiresPostQuantum, signsPostQuantum } from './pq-defaults';
 import type { Signer } from './signer';
 import type { Intent } from './types';
 import type { VouchCredential } from './vc';
@@ -101,6 +103,8 @@ export interface JobDecision {
   code?: string;
   reason?: string;
   detail?: string;
+  /** Why the counter gave no answer. For the owner's log: the caller is not told it. */
+  note?: string;
   [name: string]: unknown;
 }
 
@@ -230,17 +234,19 @@ export function jobCardIntent(opts: {
 }
 
 /**
- * Sign a job card for `agentDid` with `owner` (an `AgentIdentity` or a
- * `Signer` holding the owner's key, never the agent's). The card is a root
+ * Sign a job card for `agent` with `owner` (an `AgentIdentity` or a
+ * `Signer` holding the owner's key, never the agent's). `agent` is the agent
+ * itself or its line, whose post-quantum key the card then names, or its DID
+ * alone. The card is a root
  * grant: never sign one under a grant you hold. When the owner holds an
  * ML-DSA key, the card names it and carries two signatures, Ed25519 and
- * ML-DSA-44.
+ * ML-DSA.
  *
  * @throws Error the body is not a card the core reads.
  */
 export async function issueJobCard(
   owner: AgentIdentity | Signer,
-  agentDid: string,
+  agent: string | { did: string; agentLine: string },
   body: JobCardBody,
   opts: { storeId: string; target: string; cardId?: string; now?: Date },
 ): Promise<VouchCredential> {
@@ -248,30 +254,31 @@ export async function issueJobCard(
   const signer: Signer = 'signer' in owner ? owner.signer : owner;
   const mldsaPublicKey = signer.hasMLDSAKey() ? signer.publicKeyMLDSAMultikey() : undefined;
   const moment = opts.now ?? new Date();
+  const whom = delegateeMembers(agent);
   const issued = jobCardIntent({
     body,
     cardId: opts.cardId ?? newJobIds().cardId,
     storeId: opts.storeId,
     now: jobTime(moment),
     ownerDid,
-    agentDid,
+    agentDid: whom.delegatee,
     target: opts.target,
     mldsaPublicKey,
   });
   const grant = {
-    intent: issued.intent as unknown as Intent,
+    intent: { ...issued.intent, ...whom } as unknown as Intent,
     validSeconds: issued.validSeconds,
     validFrom: new Date(issued.validFrom),
   };
   if (mldsaPublicKey === undefined) return owner.sign(grant);
-  // Ed25519 and ML-DSA-44 only, whatever other keys the owner holds.
-  return signer.signPostQuantum({ ...grant, postQuantumSuites: [MLDSA44_CRYPTOSUITE_ID] });
+  // Ed25519 and ML-DSA (of the key's own level) only, whatever other keys the owner holds.
+  return signer.signPostQuantum({ ...grant, postQuantumSuites: [mldsaSuiteOfPublic(signer.publicKeyMLDSA())] });
 }
 
 /**
  * `doc` (a yes or a stop for `card`) signed by `owner` (an `AgentIdentity` or
  * a `Signer`), its proofs made at `doc.validFrom`: Ed25519 alone, or Ed25519
- * then ML-DSA-44 when the card names the owner's ML-DSA key.
+ * then ML-DSA when the card names the owner's ML-DSA key.
  */
 async function ownerSigned(
   owner: AgentIdentity | Signer,
@@ -285,7 +292,7 @@ async function ownerSigned(
     }
     return signer.attachProofSet(doc, {
       created: new Date(String(doc.validFrom)),
-      suites: [MLDSA44_CRYPTOSUITE_ID],
+      suites: [mldsaSuiteOfPublic(signer.publicKeyMLDSA())],
     });
   }
   const { proof, signingInput } = prepareProof(doc, {
@@ -424,19 +431,6 @@ export function cardResource(parent: unknown, action: string, target: string, ar
 }
 
 /**
- * Whether a wrapper signs a call by `signer` under `parent` with the ML-DSA key
- * too: the value given, else not for a helper under its job card (as `signCall`
- * signs it), else the default. A lead's call carries both proofs.
- *
- * @throws TypeError the value is neither true, false nor left out.
- * @internal
- */
-export function callPostQuantum(value: unknown, parent: unknown, signer: unknown): boolean {
-  const helper = isHelper(signer) && cardIdOf(parent) !== undefined;
-  return helper ? underCardPostQuantum(value) : signsPostQuantum(value);
-}
-
-/**
  * What goes with a call under a job card that a vitals service counts: the
  * agent's job pass and its proof for this `credential`, as the guard's `Call`
  * takes them. Empty for any other call, and for a signer with no heartbeats.
@@ -470,33 +464,104 @@ export function jobPassContext(credential: Record<string, unknown>): Record<stri
   return jobRule<{ job: Record<string, unknown> | null }>('job.passContext', { credential }).job;
 }
 
+/** What {@link jobVitalsKeys} answers. */
+export interface JobVitalsKeys {
+  /** The vitals service the card is counted at, or null for a card counted elsewhere. */
+  vitals?: string | null;
+  /** Its post-quantum keys, as Multikeys, or null when nobody named any. */
+  keys?: { mldsa?: string; slhdsa128?: string } | null;
+  /** The card's owner, when one of the keys comes from the card alone. Null when you gave them all. */
+  namedBy?: string | null;
+  /** `job_vitals_key_mismatch`: the card names another key than the one you gave. Refuse the call. */
+  problem?: string;
+}
+
+/**
+ * The post-quantum keys of the vitals service that `card` is counted at.
+ *
+ * Give it a job card that you have verified. A key you give stands first. A key
+ * the card names counts only when its owner signed the card with an ML-DSA key
+ * you already had (`ownerMldsaPublicKey`). Take no key for the service from
+ * anywhere else: not from a pass, not from its own answers.
+ *
+ * @example
+ * ```ts
+ * import { jobVitalsKeys } from '@vouch-protocol-official/sdk';
+ *
+ * function vitalsKey(card: Record<string, unknown>, ownerKey: string): string | undefined {
+ *   const found = jobVitalsKeys(card, { ownerMldsaPublicKey: ownerKey });
+ *   if (found.problem) throw new Error(found.problem);
+ *   return found.keys?.mldsa;
+ * }
+ * ```
+ */
+export function jobVitalsKeys(
+  card: Record<string, unknown>,
+  options: { ownerMldsaPublicKey?: string; given?: { mldsa?: string; slhdsa128?: string } } = {},
+): JobVitalsKeys {
+  const { ownerMldsaPublicKey = null, given = null } = options;
+  return jobRule<JobVitalsKeys>('job.vitalsKeys', { card, ownerMldsaPublicKey, given });
+}
+
 function seedHex(seed: Uint8Array): string {
   if (!(seed instanceof Uint8Array) || seed.length !== 32) throw new TypeError('the session seed must be 32 bytes');
   return Buffer.from(seed).toString('hex');
 }
 
+/** How a session proof is signed. */
+export interface SessionProofOptions {
+  /** The session's own ML-DSA key pair, which makes the second signature (`generateMLDSAKeyPair()`). */
+  mldsaKey?: { publicKey: Uint8Array; secretKey: Uint8Array };
+  /** `false` signs with the Ed25519 session key alone, for a guard on an older version. */
+  postQuantum?: boolean;
+}
+
 /**
- * The session proof of `call`, the signed call credential, by the session key
- * with this 32-byte Ed25519 seed, made at `created` (a protocol time). It
+ * The session proof of `call`, the signed call credential, by the session keys:
+ * the Ed25519 key with this 32-byte seed, and the ML-DSA key in `options`. It
+ * is made at `created` (a protocol time) and is a list of two proofs, or the
+ * Ed25519 proof alone with `postQuantum: false`. It
  * travels beside the call: as `_meta["com.vouch-protocol/session-proof"]` in
  * MCP and as the `Vouch-Session-Proof` header in HTTP.
+ *
+ * @throws Error two signatures are asked for, and `mldsaKey` was not given.
  *
  * @example
  * ```ts
  * import { randomBytes } from 'node:crypto';
- * import { AgentIdentity, sessionProof, SESSION_PROOF_META_KEY } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity, generateMLDSAKeyPair, sessionProof, SESSION_PROOF_META_KEY } from '@vouch-protocol-official/sdk';
  *
  * const agent = await AgentIdentity.create(undefined, { persist: false });
  * const signedCall = await agent.sign({ action: 'read_file', target: 'acme-dev', resource: 'notes.txt' });
  * const seed = new Uint8Array(randomBytes(32));
- * const meta = { [SESSION_PROOF_META_KEY]: sessionProof(signedCall, seed) };
+ * const mldsaKey = generateMLDSAKeyPair();
+ * const meta = { [SESSION_PROOF_META_KEY]: sessionProof(signedCall, seed, undefined, { mldsaKey }) };
  * ```
  */
-export function sessionProof(call: Record<string, unknown>, seed: Uint8Array, created: string = jobTime()): Record<string, unknown> {
+export function sessionProof(
+  call: Record<string, unknown>,
+  seed: Uint8Array,
+  created: string = jobTime(),
+  options: SessionProofOptions = {},
+): Record<string, unknown> {
+  const both = signsPostQuantum(options.postQuantum);
+  const key = options.mldsaKey;
+  if (both && key === undefined) {
+    throw new Error(
+      "a session proof has two signatures: give mldsaKey, the session's ML-DSA key pair " +
+        '(generateMLDSAKeyPair()), or postQuantum: false to sign with the Ed25519 key alone',
+    );
+  }
   return jobRule<{ sessionProof: Record<string, unknown> }>('job.sessionProofBuild', {
     call,
     sessionSeed: seedHex(seed),
     created,
+    ...(both && key !== undefined
+      ? {
+          mldsaSecretKey: Buffer.from(key.secretKey).toString('base64'),
+          mldsaPublicKey: Buffer.from(key.publicKey).toString('base64'),
+        }
+      : { postQuantum: false }),
   }).sessionProof;
 }
 
@@ -517,22 +582,28 @@ export function sessionKeyOf(seed: Uint8Array): string {
     call: {},
     sessionSeed: seedHex(seed),
     created: '1970-01-01T00:00:00Z',
+    postQuantum: false,
   }).sessionKey;
 }
 
 /**
- * Why `proof` is not the session key's proof of `call` at `now`, or null when it holds.
+ * Why `proof` is not the session keys' proof of `call` at `now`, or null when
+ * it holds. Both signatures are asked for: `sessionMldsaKey` is the ML-DSA key
+ * the verified job pass names. `requirePostQuantum: false` checks the Ed25519
+ * signature alone.
  *
  * @example
  * ```ts
  * import { randomBytes } from 'node:crypto';
- * import { AgentIdentity, sessionKeyOf, sessionProof, sessionProofProblem } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity, encodeMLDSAPublic, generateMLDSAKeyPair, sessionKeyOf, sessionProof, sessionProofProblem } from '@vouch-protocol-official/sdk';
  *
  * const agent = await AgentIdentity.create(undefined, { persist: false });
  * const signedCall = await agent.sign({ action: 'read_file', target: 'acme-dev', resource: 'notes.txt' });
  * const seed = new Uint8Array(randomBytes(32));
- * const proof = sessionProof(signedCall, seed);
- * console.log(sessionProofProblem(proof, signedCall, sessionKeyOf(seed))); // null
+ * const mldsaKey = generateMLDSAKeyPair();
+ * const proof = sessionProof(signedCall, seed, undefined, { mldsaKey });
+ * const sessionMldsaKey = encodeMLDSAPublic(mldsaKey.publicKey);
+ * console.log(sessionProofProblem(proof, signedCall, sessionKeyOf(seed), undefined, { sessionMldsaKey })); // null
  * ```
  */
 export function sessionProofProblem(
@@ -540,8 +611,16 @@ export function sessionProofProblem(
   call: Record<string, unknown>,
   sessionKey: string,
   now: string = jobTime(),
+  options: { sessionMldsaKey?: string; requirePostQuantum?: boolean } = {},
 ): string | null {
-  return jobRule<{ problem: string | null }>('job.sessionProofVerify', { sessionProof: proof, call, sessionKey, now }).problem;
+  return jobRule<{ problem: string | null }>('job.sessionProofVerify', {
+    sessionProof: proof,
+    call,
+    sessionKey,
+    now,
+    sessionMldsaKey: options.sessionMldsaKey ?? null,
+    requirePostQuantum: requiresPostQuantum(options.requirePostQuantum),
+  }).problem;
 }
 
 /** What an owner's approval approves: SHA-256 of the JCS of `{action, target, resource}`. */

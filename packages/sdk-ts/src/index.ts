@@ -69,6 +69,9 @@ export {
   isGrantIntent,
   isReplicaGrant,
   REPLICA_OF,
+  agentLine,
+  readAgentLine,
+  type DelegateeKeys,
 } from './grant-chain';
 
 // Replay protection: give a verifier a store and it accepts each credential once.
@@ -807,7 +810,7 @@ export {
   Vitals,
   vitalsAt,
 } from './heartbeat';
-export type { CanaryStep, HeartbeatIdentity, HeartbeatTarget, VitalsOptions } from './heartbeat';
+export type { AgentPin, CanaryStep, HeartbeatIdentity, HeartbeatSigning, HeartbeatTarget, VitalsOptions } from './heartbeat';
 
 // Heartbeat session lineage: the equivocation proof (two openings of one
 // agent that follow the same session in different sessions), byte-identical
@@ -1195,6 +1198,7 @@ export {
   jobAnswer,
   jobCallDigest,
   jobPassContext,
+  jobVitalsKeys,
   sessionProof,
   sessionKeyOf,
   sessionProofProblem,
@@ -1214,6 +1218,7 @@ export { VitalsJobStore, countsSignedCalls, DEFAULT_VITALS_TIMEOUT_MS, MAX_VITAL
 export type { LastLook, CountedCall, SignedCallCounter, VitalsJobStoreOptions } from './job-vitals';
 export type {
   JobCardBody,
+  SessionProofOptions,
   JobCardLine,
   JobCheck,
   JobContact,

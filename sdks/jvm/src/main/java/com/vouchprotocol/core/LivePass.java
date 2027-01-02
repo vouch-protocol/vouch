@@ -50,6 +50,19 @@ public final class LivePass {
         public long clockSkewSeconds = 30;
         public boolean allowSelfIssued;
         public String subjectPublicKey;
+        /**
+         * The vitals service's ML-DSA key, a "u" Multikey (new in 5.1.0): it
+         * checks the second signature of the live pass. The service prints it
+         * with {@code vouch whoami --mldsa-key}.
+         */
+        public String mldsaPublicKey;
+        /** For a quorum, each vitals service's ML-DSA key by its DID (new in 5.1.0). */
+        public Map<String, String> mldsaPublicKeys;
+        /**
+         * Whether both signatures are needed (new in 5.1.0). False checks the
+         * Ed25519 signature alone, for a vitals service on an older version.
+         */
+        public boolean requirePostQuantum = true;
     }
 
     private LivePass() {}
@@ -60,11 +73,17 @@ public final class LivePass {
 
     /**
      * Check that a live pass is authentic and inside its window. The vitals service key
-     * is a did:key, a Multikey or a JWK; null means none was given.
+     * is a did:key, a Multikey or a JWK; null means none was given. A live pass
+     * has two signatures: give the service's ML-DSA key in
+     * {@link Options#mldsaPublicKey}. One signature is refused as
+     * {@code post_quantum_required}, and no second key as {@code mldsa_key_missing}.
      */
     public static Check verify(String livePassJson, String vitalsKey, Options options) {
-        Map<String, Object> request = map("vitals", vitalsKey == null ? "" : vitalsKey,
-                "allowSelfIssued", options.allowSelfIssued);
+        Object key = vitalsKey == null ? "" : vitalsKey;
+        if (vitalsKey != null && options.mldsaPublicKey != null) {
+            key = map("ed25519", vitalsKey, "mldsa", options.mldsaPublicKey);
+        }
+        Map<String, Object> request = map("vitals", key, "allowSelfIssued", options.allowSelfIssued);
         Check check = ask(request, livePassJson, options);
         if (vitalsKey == null && check.reason.startsWith("live_pass_unverified:")) {
             return new Check(false, "live_pass_unverified:no vitals service key supplied");
@@ -74,13 +93,31 @@ public final class LivePass {
 
     /** At least {@code threshold} of the vitals services (did:key DIDs) signed the live pass. */
     public static Check verifyQuorum(String livePassJson, List<String> vitalsServices, long threshold, Options options) {
-        return quorum(livePassJson, vitalsServices, vitalsServices.size(), threshold, options);
+        if (options.mldsaPublicKeys == null) {
+            return quorum(livePassJson, vitalsServices, vitalsServices.size(), threshold, options);
+        }
+        Map<String, Object> pins = new java.util.LinkedHashMap<>();
+        for (String did : vitalsServices) pins.put(did, pin(null, options.mldsaPublicKeys.get(did)));
+        return quorum(livePassJson, pins, vitalsServices.size(), threshold, options);
     }
 
     /** The same with a key for each vitals service DID. */
     public static Check verifyQuorum(
             String livePassJson, Map<String, String> vitalsServices, long threshold, Options options) {
-        return quorum(livePassJson, vitalsServices, vitalsServices.size(), threshold, options);
+        if (options.mldsaPublicKeys == null) {
+            return quorum(livePassJson, vitalsServices, vitalsServices.size(), threshold, options);
+        }
+        Map<String, Object> pins = new java.util.LinkedHashMap<>();
+        vitalsServices.forEach((did, key) -> pins.put(did, pin(key, options.mldsaPublicKeys.get(did))));
+        return quorum(livePassJson, pins, vitalsServices.size(), threshold, options);
+    }
+
+    // One service's two keys as the core reads them.
+    private static Map<String, Object> pin(String ed25519, String mldsa) {
+        Map<String, Object> pin = new java.util.LinkedHashMap<>();
+        if (ed25519 != null) pin.put("ed25519", ed25519);
+        if (mldsa != null) pin.put("mldsa", mldsa);
+        return pin;
     }
 
     private static Check quorum(String livePassJson, Object vitalsServices, int count, long threshold, Options options) {
@@ -105,6 +142,7 @@ public final class LivePass {
         if (options.subjectPublicKey != null) request.put("subjectKey", options.subjectPublicKey);
         request.put("now", TrustNative.micros(options.at));
         request.put("clockSkewSeconds", options.clockSkewSeconds);
+        request.put("requirePostQuantum", options.requirePostQuantum);
         try {
             Map<String, Object> answer = JsonReader.object(TrustNative.livePass(GuardNative.write(request)));
             return new Check(TrustNative.yes(answer, "ok"), (String) answer.get("reason"));

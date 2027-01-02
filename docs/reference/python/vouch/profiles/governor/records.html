@@ -80,7 +80,7 @@ came from (<code>owner</code>, <code>vouched</code> or <code>data</code>, with t
 was found in), the task grants issued (each one's id and digest), the governor's
 optional weights digest, config hash and check results, and the verdict
 with its reasons. It is signed as a Data
-Integrity document (<code>eddsa-jcs-2022</code>) and can be appended to a
+Integrity document with two proofs, Ed25519 and ML-DSA, and can be appended to a
 hash-chained <code><a href="../../../vouch.html#AuditTrail">vouch.AuditTrail</a></code>. Each call made under the grants has
 its own Reasoned Action Proof (<code><a href="../governor.html#sign_governed_call">vouch.profiles.governor.sign_governed_call()</a></code>).</p>
 </div>
@@ -173,19 +173,20 @@ or with a refused assignment.</li>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">sign_decision_record</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">record</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>, </span><span class="param"><span class="n">signer</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">sign_decision_record</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">record</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#sign_decision_record"></a>
     
-            <div class="docstring"><p>The record with the governor's <code>eddsa-jcs-2022</code> proof.</p>
+            <div class="docstring"><p>The record with the governor's <code>eddsa-jcs-2022</code> proof, and with
+<code>post_quantum=False</code> the Ed25519 proof alone.</p>
 
 <h6 id="raises">Raises:</h6>
 
 <ul>
 <li><strong>ValueError:</strong>  the record is malformed or signed already, the signer is
-not the record's governor, or holds no local Ed25519 key.</li>
+not the record's governor, or holds no key it needs.</li>
 </ul>
 </div>
 
@@ -195,16 +196,28 @@ not the record's governor, or holds no local Ed25519 key.</li>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_decision_record</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">record</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">governor_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>:</span></span>
+        <span class="name">verify_decision_record</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">record</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">governor_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#verify_decision_record"></a>
     
             <div class="docstring"><p><code>(True, None)</code> when <code>record</code> is a well-formed decision record by
-<code>governor_did</code> with one valid <code>eddsa-jcs-2022</code> proof, else
+<code>governor_did</code> with a valid <code>eddsa-jcs-2022</code> proof, else
 <code>(False, reason)</code>. The key is <code>public_key</code>, or the one a did:key
-governor names. Never raises.</p>
+governor names. Whatever the record holds never raises.</p>
+
+<p>With the governor's ML-DSA key in <code>mldsa_public_key</code> (raw bytes or a "u"
+Multikey), both proofs must be good. <code>public_key</code> may also be the governor's
+own identity, which holds both keys. <code>require_post_quantum=False</code> checks the
+Ed25519 proof alone, for a record made with an older version.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  <code>mldsa_public_key</code> is not an ML-DSA public key, or
+<code>require_post_quantum</code> is not True or False.</li>
+</ul>
 </div>
 
 

@@ -173,21 +173,22 @@ from vouch.heartbeat.vitals import HeartbeatVitals
 agent = resolve_signer()
 keys = vouch.generate_identity()
 raw = base64.urlsafe_b64decode(json.loads(keys.public_key_jwk)["x"] + "==")
-vitals_signer = vouch.Signer(private_key=keys.private_key_jwk, did="did:key:" + multikey.encode_ed25519_public(raw))
+vitals_signer = vouch.Signer(private_key=keys.private_key_jwk, did="did:key:" + multikey.encode_ed25519_public(raw),
+                             mldsa_keypair=keys.mldsa_keypair())
 
 # A live session: the vitals service answers a heartbeat with a live pass
-vitals = HeartbeatVitals(vitals_did=vitals_signer.did)
+vitals = HeartbeatVitals(vitals_did=vitals_signer.did, agent_keys=[agent])
 beat = HeartbeatSession(subject_did=agent.did, signer=agent).build_request(now=datetime.now(timezone.utc))
 live_pass = sign_live_pass(vitals.validate(beat.to_dict()).live_pass, vitals_signer)
 
 policy = Policy.from_dict({
     "version": 1,
     "target": "treasury",
-    # A did:key holds only the Ed25519 key, so pin both of the agent's keys.
-    "trust": {"issuers": [agent.did], "keys": {agent.did: {
-        "ed25519": agent.did[len("did:key:"):],
-        "mldsa": agent.public_key_mldsa_multikey(),
-    }}},
+    # A did:key holds only the Ed25519 key, so pin both keys of each.
+    "trust": {"issuers": [agent.did], "keys": {
+        who.did: {"ed25519": who.did[len("did:key:"):], "mldsa": who.public_key_mldsa_multikey()}
+        for who in (agent, vitals_signer)
+    }},
     "heartbeat": {"vitals": [vitals_signer.did]},
     "freshness": {"tiers": {"sensitive": {"requireSession": True, "trustThreshold": 0.9}}},
     "rules": [{"did": "*", "allow": [{"action": "*", "resource": "**"}]}],

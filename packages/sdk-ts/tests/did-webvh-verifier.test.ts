@@ -124,7 +124,7 @@ describe('credentials from a did:webvh issuer', () => {
     const s = served();
     const log = s.publish(deactivated());
     const r = await new Verifier().checkVouchCredential(await signer(log.did).sign({ intent: INTENT }), s.options);
-    expect([r.valid, r.reason]).toEqual([false, REASON_NO_KEY]);
+    expect([r.valid, r.reason]).toEqual([false, 'did_deactivated']);
   });
 
   it('find no key in a log that fails anywhere', async () => {

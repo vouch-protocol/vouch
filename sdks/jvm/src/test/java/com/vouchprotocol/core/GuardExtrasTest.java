@@ -201,10 +201,16 @@ class GuardExtrasTest {
         AgentIdentity agent = AgentIdentity.create(null);
         AgentIdentity company = AgentIdentity.create(null);
         Guard peer = cardGuard(PinnedKeys.text(agent));
-        Guard rooted = cardGuard(PinnedKeys.text(agent, company) + ",\"roots\":[\"" + company.did() + "\"]");
+        Guard rooted = cardGuard(PinnedKeys.text(company) + ",\"roots\":[\"" + company.did() + "\"]");
         String url = "https://agents.acme.example/a2a";
         AgentIdentity.AgentCardOptions under = new AgentIdentity.AgentCardOptions()
-                .parentCredential(company.delegate(agent.did(), "operate", url, "a2a:agent-card"));
+                // The grant names the agent's second key, so the guard knows the company alone.
+                .parentCredential(company.delegate(agent.agentLine(), "operate", url, "a2a:agent-card"));
+        String anotherKey = agent.did() + company.agentLine().substring(company.did().length());
+        AgentIdentity.AgentCardOptions another = new AgentIdentity.AgentCardOptions()
+                .parentCredential(company.delegate(anotherKey, "operate", url, "a2a:agent-card"));
+        assertTrue(assertThrows(AgentIdentity.AgentIdentityException.class,
+                () -> agent.signAgentCard("{\"url\":\"" + url + "\"}", another)).getMessage().contains("key"));
         for (String card : Arrays.asList("{\"url\":\"" + url + "\"}", "{\"url\":\"" + url
                 + "\",\"capabilities\":{\"extensions\":[{\"uri\":\"" + Guard.A2A_EXTENSION_URI + "\"}]}}")) {
             for (Guard gate : Arrays.asList(peer, rooted)) {
@@ -381,6 +387,8 @@ class GuardExtrasTest {
     private static LivePass.Check checkLivePass(Map<String, Object> c) {
         LivePass.Options options = new LivePass.Options();
         options.at = Instant.parse((String) c.get("now"));
+        // The shared live pass has the Ed25519 signature alone.
+        options.requirePostQuantum = false;
         return LivePass.verify(GuardNative.write(c.get("livePass")), (String) c.get("vitalsKey"), options);
     }
 

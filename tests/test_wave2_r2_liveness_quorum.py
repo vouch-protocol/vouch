@@ -154,14 +154,15 @@ from vouch.credential import sign_live_pass
 job = json.loads(sys.stdin.read())
 now = datetime.fromisoformat(job["now"])
 vitals = HeartbeatVitals(
-    vitals_did=job["did"], quorum_members=job["members"], clock=lambda: now
+    vitals_did=job["did"], quorum_members=job["members"], clock=lambda: now,
+    require_post_quantum=False,
 )
 result = vitals.validate(job["heartbeat"])
 if not result.ok:
     print(json.dumps({"error": result.reasons}))
     sys.exit(3)
 signer = Signer(private_key=job["jwk"], did=job["did"])
-print(json.dumps(sign_live_pass(result.live_pass, signer)))
+print(json.dumps(sign_live_pass(result.live_pass, signer, post_quantum=False)))
 """
 
 

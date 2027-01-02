@@ -221,6 +221,14 @@ impl<'a> Workspace<'a> {
         })
     }
 
+    /// The agents the bindings this guard keeps are for.
+    pub(crate) fn dids(&self) -> Vec<String> {
+        let kept = self.bindings.iter();
+        kept.filter_map(|binding| crate::decision::issuer_did(binding))
+            .map(String::from)
+            .collect()
+    }
+
     fn domain_accepted(&self, id: &str) -> bool {
         match (&self.trust_domains, workload_domain(id)) {
             (None, Some(_)) => true,

@@ -62,8 +62,6 @@ pub struct AgentIdentity {
     /// two use it, and any call that is one for the card. Whatever else this
     /// identity signs stays as it was.
     pub(super) kept_card: std::sync::Mutex<Option<Value>>,
-    /// Made by [`AgentIdentity::helper`] while the job runs.
-    pub(super) is_helper: bool,
 }
 
 /// A function that signs for a key that never enters this program: it gets
@@ -421,7 +419,6 @@ impl AgentIdentity {
             store: default_replay_store(),
             held: std::sync::Mutex::new(None),
             kept_card: std::sync::Mutex::new(None),
-            is_helper: false,
         }
     }
 
@@ -449,6 +446,26 @@ impl AgentIdentity {
         let secret = self.post_quantum.get("mldsaSecretKey")?.as_str()?;
         let public = self.post_quantum.get("mldsaPublicKey")?.as_str()?;
         Some((secret.to_string(), public.to_string()))
+    }
+
+    /// The ML-DSA key pair that makes the second signature of `what`. The
+    /// error says how to add one, or to sign with one signature by `one`.
+    pub(crate) fn record_key(&self, what: &str, one: &str) -> Result<crate::pq::MlDsaKeyPair> {
+        let held = match &self.key {
+            Key::Here(_) => self.mldsa_key_texts(),
+            Key::Elsewhere { .. } => None,
+        };
+        let (secret, public) = held.ok_or_else(|| {
+            refused(&format!(
+                "{} has no ML-DSA key here, and {what} has two signatures. Add one: vouch init \
+                 --add-post-quantum-key. Or sign with one: {one}",
+                self.did
+            ))
+        })?;
+        crate::pq::MlDsaKeyPair::from_bytes(
+            &identity::decode_b64(&secret, "mldsaSecretKey")?,
+            &identity::decode_b64(&public, "mldsaPublicKey")?,
+        )
     }
 
     /// The ML-DSA public key, of whatever level the identity holds, if it
@@ -503,7 +520,7 @@ impl AgentIdentity {
     ///
     /// // The helper may pay from this one account, at most 50 each time.
     /// let grant = boss.delegate_with(
-    ///     helper.did(), "pay", "bank", "accounts/7",
+    ///     &helper.agent_line()?, "pay", "bank", "accounts/7",
     ///     DelegateOptions { max_spend: Some(50.0), ..Default::default() },
     /// )?;
     /// let pay = |amount| helper.sign_with(
@@ -579,9 +596,32 @@ impl AgentIdentity {
         Ok(Some(answer["parentCredential"].take()).filter(|v| !v.is_null()))
     }
 
+    /// The line this agent hands to whoever gives it permission: its DID and,
+    /// for a `did:key`, every post-quantum key it signs with, as public text
+    /// (`did:key:z6Mk...=uZg...`). `vouch whoami --keys` prints the same line.
+    /// Give it to [`Self::delegate`] as `to`, and a server that trusts the
+    /// owner needs to be told nothing about this agent.
+    pub fn agent_line(&self) -> Result<String> {
+        let held = |name: &str| -> Result<Option<Vec<u8>>> {
+            let text = self.post_quantum.get(name).and_then(Value::as_str);
+            text.map(|text| Ok(identity::decode_b64(text, name)?.to_vec()))
+                .transpose()
+        };
+        crate::delegatee_keys::write_line(
+            &self.did,
+            held("mldsaPublicKey")?.as_deref(),
+            held("slhdsa128PublicKey")?.as_deref(),
+        )
+    }
+
     /// Give another agent a permission: `to` may do this action, at this
     /// service, on this and what is under it. What comes back is a grant. Hand
     /// it over, and `to` signs with it as its `parent_credential`.
+    ///
+    /// `to` is the agent's line ([`Self::agent_line`]). The grant then names
+    /// its post-quantum key, and a server that trusts you takes the agent's
+    /// calls with nothing more to set up. A DID alone works too: a server must
+    /// then have the agent's ML-DSA key in its policy.
     ///
     /// ```
     /// use vouch_core::sdk::{AgentIdentity, SignOptions};
@@ -589,7 +629,7 @@ impl AgentIdentity {
     /// # fn main() -> vouch_core::Result<()> {
     /// let boss = AgentIdentity::create()?;
     /// let helper = AgentIdentity::create()?;
-    /// let grant = boss.delegate(helper.did(), "read_customer", "crm", "customers")?;
+    /// let grant = boss.delegate(&helper.agent_line()?, "read_customer", "crm", "customers")?;
     ///
     /// let under = || SignOptions { parent_credential: Some(&grant), ..Default::default() };
     /// assert!(helper.sign_with("read_customer", "crm", "customers/7", under()).is_ok());
@@ -659,7 +699,21 @@ impl AgentIdentity {
         post_quantum: bool,
         credential_status: Option<Value>,
     ) -> Result<String> {
-        let said = telemetry::enabled().then(|| intent.clone());
+        let mut plain = intent.clone();
+        if let Value::Object(members) = &mut plain {
+            crate::delegatee_keys::split_delegatee(members)?;
+        }
+        // The rule that signs with both keys reads an agent's line itself.
+        let intent = match post_quantum {
+            true => intent,
+            false => plain.clone(),
+        };
+        let said = telemetry::enabled().then_some(plain);
+        let mut mldsa = BTreeMap::new();
+        if let (Some(_), Some(own)) = (&parent_credential, self.mldsa_public_key()) {
+            // A grant that names another key for this agent is no use to it.
+            mldsa.insert(self.did.clone(), own);
+        }
         let request = IssueRequest {
             issuer_did: self.did.clone(),
             intent,
@@ -669,6 +723,7 @@ impl AgentIdentity {
             credential_status,
             known_keys: KnownGrantKeys {
                 ed25519: self.keys(),
+                mldsa,
                 ..Default::default()
             },
             ..Default::default()
@@ -888,6 +943,13 @@ impl AgentIdentity {
                 own.insert(name.into(), value.clone());
             }
         }
+        // The core takes this identity's own DID in `own` only, so an ML-DSA
+        // key pinned for it goes there, when it holds none of its own.
+        if !own.contains_key("mldsaPublicKey") {
+            if let Some(pinned) = self.trusted_mldsa.get(&self.did) {
+                own.insert("mldsaPublicKey".into(), identity::b64(pinned).into());
+            }
+        }
         let trusted: Map<String, Value> = self
             .trusted
             .iter()
@@ -980,10 +1042,11 @@ impl AgentIdentity {
                 Some((did, multikey::encode_ed25519_public(&key).ok()?.into()))
             })
             .collect();
+        // A key pinned for this identity's own DID counts too: its own key,
+        // when it holds one, comes first.
         let mut mldsa_keys: serde_json::Map<String, Value> = self
             .trusted_mldsa
             .iter()
-            .filter(|(did, _)| **did != self.did)
             .filter_map(|(did, key)| {
                 Some((did.clone(), multikey::encode_mldsa_public(key).ok()?.into()))
             })
@@ -999,6 +1062,8 @@ impl AgentIdentity {
             "trustedKeys": keys,
             "mldsaKeys": mldsa_keys,
             "requireTrustedIssuer": true,
+            // No policy names anybody beside the trusted keys above.
+            "callersByName": [],
         }));
         let Ok(answer) = answer else {
             return VerifyOutcome::refused(NOT_VERIFIED);
@@ -1187,6 +1252,32 @@ mod tests {
         me.trust(other.did(), &other.public_key(), ml.as_deref())
             .unwrap();
         assert!(me.verify(&signed(&other)).valid);
+    }
+
+    #[test]
+    fn a_key_pinned_for_the_own_did_requires_its_proof() {
+        // An identity with the Ed25519 key alone.
+        let made = alone();
+        let mut me = AgentIdentity::load(made.did(), &made.seed().unwrap())
+            .unwrap()
+            .replay_store(MemoryReplayStore::new());
+        assert!(me.mldsa_public_key().is_none());
+        assert!(me.verify_with(&classical(&me), &classical_ok()).valid);
+        // An ML-DSA key pinned for its own DID counts: the Ed25519 proof alone
+        // is refused, under require_post_quantum false too.
+        let pinned = alone().mldsa_public_key().unwrap();
+        me.trust(&me.did().to_string(), &me.public_key(), Some(&pinned))
+            .unwrap();
+        assert!(!me.verify_with(&classical(&me), &classical_ok()).valid);
+        // An identity with an ML-DSA key of its own checks with that key.
+        let mut both = alone();
+        both.trust(&both.did().to_string(), &both.public_key(), Some(&pinned))
+            .unwrap();
+        assert!(both.verify(&signed(&both)).valid);
+        assert!(
+            both.verify_with(&signed(&both), &VerifyOptions::default())
+                .valid
+        );
     }
 
     #[test]

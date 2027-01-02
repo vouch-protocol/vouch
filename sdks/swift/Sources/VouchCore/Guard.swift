@@ -36,6 +36,10 @@ public struct Call: Sendable {
     /// their hash as the resource (``Job/callResource(cardId:arguments:)``). Give
     /// that resource as the call's resource.
     public var arguments: String?
+    /// The DIDs your own code gives something to, outside the policy (a role for
+    /// one DID, say). The guard checks a call by one of them as it does one by a
+    /// DID its policy names.
+    public var callersByName: [String]
     /// What other guards of the same tool did a moment ago with this call's
     /// very credential, in the stores this guard has too: marked it used, and
     /// counted the call. That is no second use, and every other check is made
@@ -45,7 +49,8 @@ public struct Call: Sendable {
     public init(
         _ action: String, _ resource: String, target: String? = nil, tier: String? = nil, amount: Double? = nil,
         livePass: String? = nil, consume: Bool = true, peerSpiffeId: String? = nil, spiffeBinding: String? = nil,
-        peerCertificate: [Data]? = nil, arguments: String? = nil, sessionProof: String? = nil
+        peerCertificate: [Data]? = nil, arguments: String? = nil, sessionProof: String? = nil,
+        callersByName: [String] = []
     ) {
         self.action = action
         self.resource = resource
@@ -59,6 +64,7 @@ public struct Call: Sendable {
         self.peerCertificate = peerCertificate
         self.arguments = arguments
         self.sessionProof = sessionProof
+        self.callersByName = callersByName
     }
 }
 
@@ -277,6 +283,8 @@ public final class Guard: @unchecked Sendable {
     private let recording: Recording?
     private let say: (_ level: String, _ text: String) -> Void
     private let jobStore: JobStore?
+    /// `trust.keys` of the policy: the keys pinned per DID.
+    private let trustKeys: Json?
     /// Sends this guard's reports of tries, when it has an identity.
     private let reporter: TryReporter?
 
@@ -384,10 +392,15 @@ public final class Guard: @unchecked Sendable {
         _ epochs: ((String) throws -> [String: Int]?)? = nil, _ versions: SeenVersions = .shared
     ) -> [Source] {
         var sources: [Source] = []
-        if let fetch = fetchDocument { sources.append(("documents", { did, _ in .text(try fetch(did)) })) }
+        // An answer that came and is no document or log goes to the core as an
+        // empty one, which it refuses. Only a fetch that failed is null.
+        func answered(_ fetch: Fetch, _ did: String) throws -> String? {
+            do { return try fetch(did) } catch let error as SafeFetchError where error.unusable { return "" }
+        }
+        if let fetch = fetchDocument { sources.append(("documents", { did, _ in .text(try answered(fetch, did)) })) }
         if let fetch = fetchDidLog {
             sources.append(("logs", { did, _ in
-                guard let log = try fetch(did) else { return .null }
+                guard let log = try answered(fetch, did) else { return .null }
                 let seen = Json.text(versions.version(of: did))
                 return .object([Json.Member("text", .string(log)), Json.Member("seen", seen)])
             }))
@@ -446,9 +459,23 @@ public final class Guard: @unchecked Sendable {
         self.log = log
         self.denyLines = denyLines
         self.say = say
-        self.jobStore = jobStore
+        let read = try? JsonReader.read(policy.json)
+        let trustKeys = read?["trust"]?["keys"]
+        self.trustKeys = trustKeys
+        // The policy's own pin of the vitals service checks its answers too.
+        var counter = jobStore
+        if let store = jobStore as? VitalsJobStore, store.mldsaKey == nil,
+            let pinned = trustKeys?[store.vitals]?["mldsa"]?.string
+        {
+            counter = try store.withKey(pinned)
+        }
+        self.jobStore = counter
+        let both = read?["signing"]?["hybrid"]?.isFalse != true
         reporter = try identity.map {
-            try TryReporter(identity: $0, store: jobStore, clock: clock, say: { say("warning", $0) })
+            try TryReporter(
+                identity: $0, store: counter, postQuantum: both,
+                storeFor: { Guard.keyed($0, card: $1, checked: false, pins: trustKeys) }, clock: clock,
+                say: { say("warning", $0) })
         }
         recording = core.guardAudit == nil ? nil : try Guard.startRecording(core, policy, audit, say)
         versions.neverForget(policy.trusted)
@@ -634,7 +661,7 @@ public final class Guard: @unchecked Sendable {
     }
 
     private func checked(
-        _ credential: String?, _ call: Call, amount: (() -> Double?)?, last: LastCheck? = nil
+        _ credential: String?, _ call: Call, amount: (() -> Double?)?, last: LastCheck? = nil, take: TakeLast? = nil
     ) -> Decision {
         var sent = Json.null
         let seen = [Json.Member("action", .string(call.action)), Json.Member("resource", .string(call.resource))]
@@ -655,13 +682,26 @@ public final class Guard: @unchecked Sendable {
             ] {
                 if let value = value { members.append(Json.Member(name, try JsonReader.read(value))) }
             }
+            if !call.callersByName.isEmpty {
+                members.append(Json.Member("callersByName", .array(call.callersByName.map(Json.string))))
+            }
             members.append(Json.Member("consume", .bool(call.consume)))
             sent = .object(members)
             let arguments = try call.arguments.map(JsonReader.read)
-            return try decide(
-                credential, sent, amount: amount, last: last, arguments: arguments, before: call.before)
+            return try takeLast(
+                decide(credential, sent, amount: amount, last: last, arguments: arguments, before: call.before), take)
         }
         return spanned("function", sent) { decision }
+    }
+
+    /// Run `take` on a call that is allowed, as the last step before the yes. A
+    /// trail that cannot take the entry refuses first, so it takes nothing.
+    private func takeLast(_ answer: (Decision, line: String), _ take: TakeLast?) throws -> (Decision, line: String) {
+        guard answer.0.allowed, let take = take else { return answer }
+        if !auditReady() { return Guard.auditNotReady() }
+        guard let refusal = try take(answer.0) else { return answer }
+        guard !refusal.allowed else { throw GuardFailure.badAnswer }
+        return (refusal, Guard.failureLine(refusal))
     }
 
     /// Puts the decision on a span. A span never changes a decision.
@@ -754,23 +794,25 @@ public final class Guard: @unchecked Sendable {
     ///
     /// What else came with the call goes beside the request, as in ``Call``:
     /// the guard's target, the freshness tier, what the call really spends,
-    /// the live pass, the caller's mTLS workload and its SPIFFE binding. Under
+    /// the live pass, the caller's mTLS workload and its SPIFFE binding, and the
+    /// DIDs your own code gives something to. Under
     /// a card counted at a vitals service, the live pass is the job pass, and
     /// the session proof comes with it. The action, the resource and the
     /// arguments come only from the request.
     public func checkCall(
         _ request: String, target: String? = nil, tier: String? = nil, amount: Double? = nil,
         livePass: String? = nil, sessionProof: String? = nil, peerSpiffeId: String? = nil,
-        spiffeBinding: String? = nil, peerCertificate: [Data]? = nil
+        spiffeBinding: String? = nil, peerCertificate: [Data]? = nil, callersByName: [String] = []
     ) -> Decision {
         checkCall(
             request,
             Call(
                 "", "", target: target, tier: tier, amount: amount, livePass: livePass, peerSpiffeId: peerSpiffeId,
-                spiffeBinding: spiffeBinding, peerCertificate: peerCertificate, sessionProof: sessionProof))
+                spiffeBinding: spiffeBinding, peerCertificate: peerCertificate, sessionProof: sessionProof,
+                callersByName: callersByName))
     }
 
-    /// ``checkCall(_:target:tier:amount:livePass:sessionProof:peerSpiffeId:spiffeBinding:peerCertificate:)``
+    /// ``checkCall(_:target:tier:amount:livePass:sessionProof:peerSpiffeId:spiffeBinding:peerCertificate:callersByName:)``
     /// for a call that `guards`, others of the same tool, let through a moment ago
     /// with this very credential.
     func checkCall(
@@ -1019,6 +1061,52 @@ public final class Guard: @unchecked Sendable {
         return answer
     }
 
+    /// The first grant of the credential's chain, or the credential itself:
+    /// where a call under a job card has its card.
+    private static func firstGrant(_ credential: Json) -> Json {
+        if case .array(let chain)? = credential["credentialSubject"]?["delegationChain"],
+            let parent = chain.first?["parentCredential"]
+        {
+            return parent
+        }
+        return credential
+    }
+
+    /// The job store for a call, from its credential's JSON text.
+    func counter(for credential: String) -> SignedCallCounter? {
+        if let store = jobStore as? VitalsJobStore, let read = try? JsonReader.read(credential) {
+            return Guard.keyed(store, card: Guard.firstGrant(read), checked: true, pins: trustKeys)
+        }
+        return jobStore as? SignedCallCounter
+    }
+
+    /// The store, with the vitals service's key from `card` when the guard was
+    /// given none: the one the card names, which counts when the policy pins the
+    /// ML-DSA key of the card's owner. `checked` is false for a card whose
+    /// signatures nothing has checked yet.
+    private static func keyed(_ store: VitalsJobStore, card: Json, checked: Bool, pins: Json?) -> VitalsJobStore {
+        guard store.mldsaKey == nil else { return store }
+        do {
+            if !checked {
+                // Both signatures: a card with two names its owner's key.
+                let owner = card["credentialSubject"]?["intent"]?["policy"]?["job"]?["mldsaPublicKey"]
+                guard owner != nil else { return store }
+                _ = try Job.ask("job.cardVerify", [Json.Member("card", card)])
+            }
+            let issuer = card["issuer"]?["id"]?.string ?? card["issuer"]?.string ?? ""
+            let said = try Job.ask(
+                "job.vitalsKeys",
+                [
+                    Json.Member("card", card), Json.Member("ownerMldsaPublicKey", .text(pins?[issuer]?["mldsa"]?.string)),
+                    Json.Member("given", .null),
+                ])
+            guard let key = said["keys"]?["mldsa"]?.string, said["vitals"]?.string == store.vitals else { return store }
+            return try store.withKey(key)
+        } catch {
+            return store  // not a card that can be read: no key from it
+        }
+    }
+
     /// How many reports of tries this guard has sent and the vitals service
     /// signed that it read. Zero without an identity.
     public func reportsSent() -> Int { reporter?.reportsSent ?? 0 }
@@ -1029,8 +1117,8 @@ public final class Guard: @unchecked Sendable {
     /// nothing is counted, and any other answer keeps the refusal as it was.
     private func stoppedInstead(input: [Json.Member], _ decided: (Decision, line: String)) -> (Decision, line: String) {
         let gone: Set<String> = ["job_pass_missing", "job_pass_stale", "job_session_proof_missing"]
-        guard let code = decided.0.code, gone.contains(code), let counter = jobStore as? SignedCallCounter,
-            let credential = Json.object(input)["credential"]?.string
+        guard let code = decided.0.code, gone.contains(code),
+            let credential = Json.object(input)["credential"]?.string, let counter = counter(for: credential)
         else { return decided }
         do {
             let said = counter.lastLook(credential: credential, now: Guard.protocolTime(try time()))
@@ -1203,11 +1291,13 @@ public final class Guard: @unchecked Sendable {
     /// which refuses the call.
     private func takeJob(_ take: Json?, arguments: Json, now: Date, input: [Json.Member]) -> Json {
         let unavailable = Json.object([Json.Member("answer", .string("unavailable"))])
-        if let counter = jobStore as? SignedCallCounter {
+        if jobStore is SignedCallCounter {
             // A store on another server is handed the signed call, which it
             // checks again before it counts.
             let given = Json.object(input)
-            guard let credential = given["credential"]?.string, let call = given["call"] else { return unavailable }
+            guard let credential = given["credential"]?.string, let call = given["call"],
+                let counter = counter(for: credential)
+            else { return unavailable }
             let sent = { (name: String) -> String? in
                 guard let value = call[name], !value.isNull else { return nil }
                 return value.string ?? value.text
@@ -1256,9 +1346,9 @@ public final class Guard: @unchecked Sendable {
     /// counted: nil when the call may run, else the store's answer the core
     /// refuses it for.
     private func lastLook(input: [Json.Member], now: Date) -> Json? {
-        guard let counter = jobStore as? SignedCallCounter else { return nil }
+        guard jobStore is SignedCallCounter else { return nil }
         var said = "unavailable"
-        if let credential = Json.object(input)["credential"]?.string {
+        if let credential = Json.object(input)["credential"]?.string, let counter = counter(for: credential) {
             said = counter.lastLook(credential: credential, now: Guard.protocolTime(now))
         }
         if said == "allowed" { return nil }
@@ -1358,6 +1448,12 @@ public final class Guard: @unchecked Sendable {
 /// credential is marked used. It gives a refusal, or nil.
 typealias LastCheck = (Decision) throws -> Decision?
 
+/// What a call uses up, such as one of a task grant's calls, taken as the very
+/// last step of a call every other check let through: after the mark and every
+/// late check. A call refused earlier takes nothing. It is given the would-be
+/// yes, and gives a refusal, or nil.
+typealias TakeLast = (Decision) throws -> Decision?
+
 extension Decision {
     /// A refusal in the words given. It can never be a yes.
     static func refused(_ answer: Json, issuer: String?, passport: String? = nil) throws -> Decision {
@@ -1381,6 +1477,13 @@ extension Guard {
     /// ``check(_:_:)`` with one more check before the credential is marked used.
     func check(_ credential: String?, _ call: Call, last: LastCheck) -> Decision {
         withoutActuallyEscaping(last) { checked(credential, call, amount: nil, last: $0) }
+    }
+
+    /// The same, with what the call uses up taken last of all: see ``TakeLast``.
+    func check(_ credential: String?, _ call: Call, last: LastCheck, take: TakeLast) -> Decision {
+        withoutActuallyEscaping(last) { last in
+            withoutActuallyEscaping(take) { checked(credential, call, amount: nil, last: last, take: $0) }
+        }
     }
 
     /// Records and logs a refusal of a call that never reached the checks.

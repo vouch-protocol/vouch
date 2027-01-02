@@ -611,9 +611,9 @@ def grant_chain(parent: ParentCredential, grant: Dict[str, Any]) -> List[Dict[st
       manager = AgentIdentity(persist=False)
       worker = AgentIdentity(persist=False)
       reports = "https://files.example.com/reports"
-      grant = root.delegate(action="read", target="files", resource=reports, to=manager.did)
+      grant = root.delegate(action="read", target="files", resource=reports, to=manager)
       sub = manager.delegate(action="read", target="files", resource=reports + "/2026",
-                             to=worker.did, parent_credential=grant)
+                             to=worker, parent_credential=grant)
       handoff = grant_chain(grant, sub)  # give this to the worker
       print(len(handoff))  # 2
       ```
@@ -630,7 +630,78 @@ def grant_chain(parent: ParentCredential, grant: Dict[str, Any]) -> List[Dict[st
     return _rule("grantChain", parent=parent, grant=grant)
 
 
+# ---------------------------------------------------------------------------
+# Whom a grant is for
+# ---------------------------------------------------------------------------
+
+
+def agent_line(did: str, mldsa: Optional[str] = None, slhdsa128: Optional[str] = None) -> str:
+    """The line an agent hands to whoever gives it permission: its DID, ``=``
+    and its post-quantum public keys (Multikey text, a comma between two). A
+    ``did:key`` names only its Ed25519 key, so the grant names the others for
+    it. Any other DID publishes its keys, so its line is the DID alone."""
+    return _rule("writeAgentLine", did=did, mldsa=mldsa, slhdsa128=slhdsa128)
+
+
+def read_agent_line(text: str) -> Tuple[str, Optional[Dict[str, str]]]:
+    """The DID and the keys (``{"mldsa", "slhdsa128"}``, or None) in an
+    agent's line. A DID alone is a line too.
+
+    Raises:
+      ValueError: it is neither.
+    """
+    read = _rule("readAgentLine", text=text)
+    return read["did"], read["delegateeKeys"]
+
+
+def note_named_keys(
+    named: Mapping[str, Mapping[str, str]],
+    grant: Mapping[str, Any],
+    *,
+    require_post_quantum: bool,
+    given: Optional[Mapping[str, Mapping[str, str]]] = None,
+    by_name: bool = False,
+) -> Union[Dict[str, Dict[str, str]], str]:
+    """The post-quantum keys the grants of a chain name, one more grant down:
+    ``named`` (``{}`` at first) with what ``grant``, which has verified, names
+    for its delegatee. ``given`` are the keys the caller has itself. Both are
+    ``{did: {"mldsa", "slhdsa128"}}``, and the answer adds ``"by"``: who named
+    them. ``by_name``: the server names the delegatee itself, below the root's
+    own grant, so only a given key counts for it. A string is the reason the
+    chain is refused. The rule is the core's, for every walk alike."""
+    answer = _rule(
+        "noteNamedKeys",
+        named=named,
+        grant=grant,
+        given=given or {},
+        requirePostQuantum=require_post_quantum,
+        byName=by_name,
+    )
+    problem = answer.get("problem")
+    return str(problem) if problem is not None else answer["named"]
+
+
+def delegatee_members(to: Any) -> Dict[str, Any]:
+    """What a grant's intent says of the agent it is for: ``delegatee``, and
+    ``delegateeKeys`` when ``to`` tells its post-quantum keys. ``to`` is an
+    AgentIdentity, its line (:func:`read_agent_line`) or a DID.
+
+    Raises:
+      ValueError: a line that cannot be read.
+    """
+    line = getattr(to, "agent_line", to)
+    if not isinstance(line, str) or "=" not in line:
+        # A DID, or something the core refuses in its own words.
+        return {"delegatee": line}
+    did, keys = read_agent_line(line)
+    return {"delegatee": did, **({"delegateeKeys": keys} if keys else {})}
+
+
 __all__ = [
+    "agent_line",
+    "note_named_keys",
+    "read_agent_line",
+    "delegatee_members",
     "REASON_PARENT_MISMATCH",
     "REASON_REPLICA_CHAIN_TOO_LONG",
     "REPLICA_OF",

@@ -933,7 +933,7 @@ One prompt can start one agent, and that agent can start dozens of helpers.
 
 You approve one job card. It says what the agent is free to do, what it may do only so many times, and what it must ask you about first. The agent and every helper it creates work under that one card.
 
-Every call goes through a guard, a small check in front of each tool. The guard checks the call against the card and counts it against limits the whole family shares. A helper gets the same card or less, never more.
+Each tool sits behind a guard, a small check in front of it. The guard checks each call against the card and counts it against limits the whole family shares. A helper gets the same card or less, never more.
 
 When something goes past the card, that one kind of action stops, and the rest of the work carries on.
 
@@ -943,10 +943,10 @@ When something goes past the card, that one kind of action stops, and the rest o
 2. Vouch Protocol turns your prompt and the agent's tool list into a card. No AI model is used, so the same prompt gives the same card every time.
 3. You read the card, and say Yes, Change or No. Only a yes signs it, with your key.
 4. The agent starts with a fresh identity of its own and the card. Each helper it makes gets its own identity, and a grant under the card.
-5. Every call goes through a guard. The guard checks the call is on the card, then counts it in one place for the whole family.
+5. Each tool sits behind a guard, such as a tool wrapped with \`sign_tools(tools, guard=guard)\` or a server with a guard. The guard checks each call is on the card, then counts it in one place for the whole family.
 6. At a limit, that one line stops, and the agent is told what to do next: "Stopped: 20 of 20 customers used. Ask the owner for more." Everything else carries on.
 7. A call on the ask-first list waits. \`vouch job\` shows it, and \`vouch job approve 3\` says yes to that one call, for that one agent.
-8. \`vouch revoke\` with the card's file stops the whole job.
+8. \`vouch revoke\` with the card's file, or with the job's id (\`vouch revoke st_...\`), stops the whole job.
 
 ## The three groups
 
@@ -956,7 +956,7 @@ When something goes past the card, that one kind of action stops, and the rest o
 | Limited | Allowed up to a number, for the whole family. | 20 different customers |
 | Ask me first | Waits for your yes, one call at a time. | deploy |
 
-Anything that is not on the card is refused. So is a call that leaves out an argument a line rules on, since the tool would fill it in with a value nobody checked.
+The guard refuses anything that is not on the card. It also refuses a call that leaves out an argument a line rules on, since the tool would fill it in with a value nobody checked.
 
 ## It counts what matters
 
@@ -1032,11 +1032,11 @@ def crm_lookup(customer_id: str) -> str:
 
 
 # 1. Your prompt becomes a card, and you say yes once.
-card = owner.job_card("Look up 2 customers", to=lead.did, tools=[crm_lookup],
+card = owner.job_card("Look up 2 customers", to=lead, tools=[crm_lookup],
                       target="acme-dev", approve=lambda screen, body: True, store=store)
 
 # 2. Your agent makes a helper. Both sign their calls under the one card.
-grant = lead.delegate(to=helper.did, action=["crm_lookup"], parent_credential=[card])
+grant = lead.delegate(to=helper, action=["crm_lookup"], parent_credential=[card])
 [by_lead] = sign_tools([crm_lookup], signer=lead.signer, parent_credential=[card])
 [by_helper] = sign_tools([crm_lookup], signer=helper.signer, parent_credential=[card, grant])
 
@@ -1470,7 +1470,9 @@ Save this as \`heartbeat.py\` and run \`python heartbeat.py\`. It needs only \`p
 from vouch import AgentIdentity, Call, Guard, Vitals
 
 agent = AgentIdentity(persist=False)
-vitals = Vitals(AgentIdentity(persist=False))  # the vitals service has an identity of its own
+# The vitals service has an identity of its own, and knows the agent's two keys.
+vitals_identity = AgentIdentity(persist=False)
+vitals = Vitals(vitals_identity, agent_keys=[agent])
 
 # The agent sends one heartbeat. The vitals service answers with a live pass.
 live_pass = vitals.check(agent.heartbeat(to=vitals.did))
@@ -1480,10 +1482,13 @@ guard = Guard({
     "version": 1,
     "target": "bank",
     # A did:key name holds one of the two keys, so the policy lists both.
-    "trust": {"issuers": [agent.did], "keys": {agent.did: {
-        "ed25519": agent.signer.get_public_key_multikey(),
-        "mldsa": agent.signer.public_key_mldsa_multikey(),
-    }}},
+    "trust": {"issuers": [agent.did], "keys": {
+        who.did: {
+            "ed25519": who.signer.get_public_key_multikey(),
+            "mldsa": who.signer.public_key_mldsa_multikey(),
+        }
+        for who in (agent, vitals_identity)
+    }},
     "rules": [{"did": agent.did, "allow": [{"action": "pay", "resource": "accounts/7"}]}],
     "heartbeat": {"vitals": [vitals.did]},
     "freshness": {"tiers": {"routine": {"requireSession": True}}},
@@ -1571,11 +1576,11 @@ If an agent goes quiet, its pass runs out on its own. If you suspend it, the che
 
 ## Staying inside the job
 
-A job card lasts as long as the job, up to 24 hours. All night, every call by the agent and its helpers is checked against the card and counted against the same limits. A call on the ask-first list waits for you. Your yes covers that one call, for that one agent, and lasts at most 15 minutes.
+A job card lasts as long as the job, up to 24 hours. All night, every call that goes through a guard is checked against the card and counted against the same limits. A call on the ask-first list waits for you. Your yes covers that one call, for that one agent, and lasts at most 15 minutes.
 
 ## Stopping it in the middle
 
-- **Stop the whole job:** \`vouch revoke\` with the card's file. Every call under the card is refused from then on, free ones too.
+- **Stop the whole job:** \`vouch revoke\` with the card's file, or \`vouch revoke st_...\` with the id \`vouch job\` printed. Every call under the card is refused from then on, free ones too.
 - **Stop one agent at your server:** \`vouch revoke\` with its DID. It is refused there from its next call, with every helper under it.
 - **Suspend it:** the checker stops giving it new passes. A pass it already has lasts up to 2 minutes.
 

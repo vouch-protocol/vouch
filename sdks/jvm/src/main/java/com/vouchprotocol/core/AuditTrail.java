@@ -96,7 +96,7 @@ public final class AuditTrail {
      * "postQuantum": false): keep it apart from the trail, so a trail that was cut short shows. */
     public String signedHead(String signerJson) {
         return AccountabilityCore.accountability("signedHead",
-                "{\"state\":" + state() + ",\"signer\":" + signerJson + "}");
+                "{\"state\":" + state() + ",\"signer\":" + VouchRobotics.objectPart(signerJson, "signerJson") + "}");
     }
 
     /** The whole trail as one signed document, signed as {@link #signedHead} signs. */
@@ -106,7 +106,8 @@ public final class AuditTrail {
             throw new Vouch.VouchException("the trail does not read, so it is not exported");
         }
         return AccountabilityCore.accountability("signedExport",
-                "{\"text\":" + AccountabilityCore.quote((String) text) + ",\"signer\":" + signerJson + "}");
+                "{\"text\":" + AccountabilityCore.quote((String) text) + ",\"signer\":"
+                        + VouchRobotics.objectPart(signerJson, "signerJson") + "}");
     }
 
     /** Check a trail you did not write: {"ok", "reasons", "brokenAt", "state", "text", ...}. */

@@ -8,7 +8,7 @@
  * With an `AgentIdentity` or a `Signer` as the signer, that credential
  * carries two proofs, Ed25519 and ML-DSA. Pass a helper made with
  * `agent.helper()` as the signer, and each call is signed under the job card
- * it holds, with the Ed25519 proof alone. Under a grant (`parentCredential`), a call
+ * it holds, with both proofs. Under a grant (`parentCredential`), a call
  * outside the grant, over its `maxSpend`, under an expired grant, or that
  * cannot be signed for any other reason does not run: the model gets the
  * refusal as the tool's result and the run goes on.
@@ -49,8 +49,8 @@ const MASTRA_TOOL = Symbol.for('mastra.core.tool.Tool');
  * which a Vouch Protocol guard compares by default.
  *
  * Each call's credential carries two proofs, Ed25519 and ML-DSA, when the
- * signer is an `AgentIdentity` or a `Signer`, and the Ed25519 proof alone
- * for a helper made with `agent.helper()` under its job card.
+ * signer is an `AgentIdentity` or a `Signer`, a helper made with
+ * `agent.helper()` under its job card included.
  *
  * @throws TypeError the record or an entry is not a tool object, no signer
  *   is given, or `parentCredential` and `parent` are both given.

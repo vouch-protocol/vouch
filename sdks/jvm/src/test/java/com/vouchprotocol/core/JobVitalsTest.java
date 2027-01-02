@@ -92,11 +92,15 @@ class JobVitalsTest {
         final String did;
         final String storeId;
 
-        PythonVitals(String owner) throws IOException {
+        final String mldsa;
+
+        /** {@code owner}: its DID, or its agent line with {@code --both-signatures} in {@code more}. */
+        PythonVitals(String owner, String... more) throws IOException {
             home = Files.createTempDirectory("vouch-vitals-jvm-");
             ProcessBuilder start = new ProcessBuilder(python(),
                     REPO.resolve("packages/sdk-ts/tests/helpers/vitals_counter.py").toString(), owner)
                     .redirectError(ProcessBuilder.Redirect.INHERIT);
+            start.command().addAll(java.util.List.of(more));
             Map<String, String> env = start.environment();
             env.put("PYTHONPATH", REPO.toString());
             env.put("HOME", home.toString());
@@ -109,6 +113,7 @@ class JobVitalsTest {
             url = (String) started.get("url");
             did = (String) started.get("vitals");
             storeId = (String) started.get("storeId");
+            mldsa = (String) started.get("mldsa");
         }
 
         private Map<String, Object> line() throws IOException {
@@ -167,7 +172,8 @@ class JobVitalsTest {
         }
 
         VitalsJobStore store(String did, String storeId) {
-            return new VitalsJobStore(vitals.url, did, storeId);
+            // This service signs with the Ed25519 key alone.
+            return new VitalsJobStore(vitals.url, did, storeId, new RecordChecking().requirePostQuantum(false));
         }
 
         Guard server(JobStore store) {
@@ -261,7 +267,8 @@ class JobVitalsTest {
                 + made.get("owner") + "\"]},\"credential\":{\"requirePostQuantum\":false},\"checks\":{\"revocation\":false},"
                 + "\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
         Guard guard = new Guard(policy, new Guard.Options().replayStore(new MemoryReplayStore()).audit(Audit.off())
-                .log((line, d) -> { }).jobStore(new VitalsJobStore((String) made.get("url"), did, did)));
+                .log((line, d) -> { }).jobStore(new VitalsJobStore((String) made.get("url"), did, did,
+                        new RecordChecking().requirePostQuantum(false))));
         String resource = (String) map(map(map(made.get("card")).get("credentialSubject")).get("intent")).get("resource");
         String cardId = resource.substring("job:".length());
         java.util.function.Supplier<String> runTests = () -> {
@@ -289,9 +296,11 @@ class JobVitalsTest {
         Map<String, Object> made = vitals.send(command("op", "vitalsCard", "agent", f.agent.did()));
         String url = (String) made.get("url");
         String did = (String) made.get("vitals");
-        Guard guard = f.server(new VitalsJobStore(url, did, did), (String) made.get("owner"));
+        Guard guard = f.server(new VitalsJobStore(url, did, did, new RecordChecking().requirePostQuantum(false)),
+                (String) made.get("owner"));
+        // The family's agent holds the Ed25519 key alone, so its helper and its calls sign with that key alone.
         AgentIdentity helper = f.agent.helper(java.util.List.of("run_tests"),
-                new AgentIdentity.HelperOptions().parentCredential(json(made.get("card"))));
+                new AgentIdentity.HelperOptions().parentCredential(json(made.get("card"))).postQuantum(false));
         String[] code = new String[1];
         McpSession session = new McpSession(
                 cursor -> "{\"tools\":[{\"name\":\"run_tests\",\"inputSchema\":{\"type\":\"object\"},"
@@ -303,7 +312,7 @@ class JobVitalsTest {
                     return "{}";
                 });
         java.util.function.Supplier<String> call = () -> {
-            helper.call(session, "run_tests", "{}");
+            helper.call(session, "run_tests", "{}", null, null, false);
             return code[0];
         };
         assertEquals("job_pass_missing", call.get());
@@ -318,7 +327,7 @@ class JobVitalsTest {
             assertTrue(pass != null);
             assertEquals(pass, helper.jobPass());
             assertEquals("done", VouchTools.signTools(helper, Map.of("run_tests", (arguments, credential) -> "done"),
-                    new VouchTools.SignToolsOptions().guard(guard)).get("run_tests").apply("{}"));
+                    new VouchTools.SignToolsOptions().guard(guard).postQuantum(false)).get("run_tests").apply("{}"));
             // The next session goes on at once: it shows it follows the last one.
             helper.stopHeartbeats();
             helper.startHeartbeatsAt(url, at);
@@ -356,7 +365,8 @@ class JobVitalsTest {
         Guard guard = new Guard(policy, new Guard.Options().replayStore(new MemoryReplayStore()).audit(Audit.off())
                 .log((line, d) -> { }).identity(watcher)
                 .clock(java.time.Clock.fixed(fixed, java.time.ZoneOffset.UTC))
-                .jobStore(new VitalsJobStore((String) made.get("url"), did, did)));
+                .jobStore(new VitalsJobStore((String) made.get("url"), did, did,
+                        new RecordChecking().requirePostQuantum(false))));
         for (Object raw : tries) {
             Map<String, Object> t = map(raw);
             Map<String, Object> credential = map(t.get("credential"));
@@ -487,6 +497,45 @@ class JobVitalsTest {
             assertEquals(1, store.counted, c[0]);
             assertEquals(1, store.looks, c[0]);
         }
+    }
+
+    /**
+     * The same counter with both signatures: the call, the count, the answers
+     * and the stop. The guard takes the service's ML-DSA key from the policy or
+     * from the store, and refuses an answer it has no key or another key for.
+     */
+    @Test
+    void countsWithBothSignatures() throws Exception {
+        needPython();
+        AgentIdentity owner = AgentIdentity.create(null);
+        AgentIdentity agent = AgentIdentity.create(null);
+        vitals = new PythonVitals(owner.agentLine(), "--both-signatures");
+        String card = JobGuardTest.issueCard(owner, agent.agentLine(), BODY, vitals.storeId);
+        String resource = (String) map(map(JsonReader.objectStrict(card).get("credentialSubject")).get("intent"))
+                .get("resource");
+        String cardId = resource.substring("job:".length());
+        java.util.function.BiFunction<Map<String, Object>, RecordChecking, String> run = (pins, checking) -> {
+            Map<String, Object> trust = command("roots", java.util.List.of(owner.did()), "keys", pins);
+            Policy policy = Policy.fromJson(json(command("version", 1, "target", "acme-dev", "trust", trust,
+                    "checks", command("revocation", false), "rules", java.util.List.of(command("did", "*",
+                            "allow", java.util.List.of(command("action", "*", "resource", "**")))))));
+            Guard guard = new Guard(policy, new Guard.Options().replayStore(new MemoryReplayStore()).audit(Audit.off())
+                    .log((line, d) -> { })
+                    .jobStore(new VitalsJobStore(vitals.url, vitals.did, vitals.storeId, checking)));
+            String credential = agent.sign("run_tests", "acme-dev", Job.callResource(cardId, "{}"),
+                    new AgentIdentity.SignOptions().parentCredential(card));
+            Map<String, Object> arguments = command("credential", credential);
+            Decision d = guard.checkToolCall(json(command("name", "run_tests", "arguments", arguments)));
+            return d.allowed() ? "allowed" : d.code();
+        };
+        Map<String, Object> pins = PinnedKeys.of(owner);
+        assertEquals("job_store_unavailable", run.apply(pins, null));
+        assertEquals("allowed", run.apply(pins, new RecordChecking().mldsaPublicKey(vitals.mldsa)));
+        String other = JsonReader.string(JsonReader.objectStrict(Vouch.generateMldsa()), "multikey");
+        assertEquals("job_store_unavailable", run.apply(pins, new RecordChecking().mldsaPublicKey(other)));
+        Map<String, Object> pinned = new LinkedHashMap<>(pins);
+        pinned.put(vitals.did, command("ed25519", vitals.did.substring("did:key:".length()), "mldsa", vitals.mldsa));
+        assertEquals("allowed", run.apply(pinned, null));
     }
 
     @Test

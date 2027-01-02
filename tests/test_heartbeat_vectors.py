@@ -44,7 +44,11 @@ def _load_generator() -> Any:
 
 gen = _load_generator()
 
-VITALS_FILES = ["heartbeat-vitals/vector.json", "heartbeat-vitals/random.json"]
+VITALS_FILES = [
+    "heartbeat-vitals/vector.json",
+    "heartbeat-vitals/random.json",
+    "heartbeat-vitals/both-signatures.json",
+]
 FILES = VITALS_FILES + [
     "heartbeat-files/vector.json",
     "heartbeat-store/cases.json",

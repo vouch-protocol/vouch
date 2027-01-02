@@ -1,6 +1,8 @@
 package policy
 
 import (
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/paths"
@@ -48,6 +50,11 @@ func (p *Policy) GuardPolicy() signer.GuardPolicy {
 		tiers[name] = gt
 	}
 	rules := p.Rules
+	ruleDIDs := []string{}
+	if rules != nil {
+		ruleDIDs = slices.AppendSeq(ruleDIDs, maps.Keys(rules.byDID))
+		slices.Sort(ruleDIDs)
+	}
 	out := signer.GuardPolicy{
 		Target:                     p.Target,
 		Issuers:                    append([]string(nil), p.Issuers...),
@@ -63,6 +70,7 @@ func (p *Policy) GuardPolicy() signer.GuardPolicy {
 		ClockSkew:                  signer.Seconds(p.ClockSkew),
 		RequirePostQuantum:         signer.Bool(p.RequirePostQuantum),
 		RequirePostQuantumJobCards: p.RequirePostQuantumJobCards,
+		SigningHybrid:              signer.Bool(p.Signing.Hybrid),
 		RequireSuites:              append([]string(nil), p.RequireSuites...),
 		FetchHosts:                 append([]string(nil), p.Network.FetchHosts...),
 		NoDIDResolution:            !p.Network.DIDResolution,
@@ -85,6 +93,10 @@ func (p *Policy) GuardPolicy() signer.GuardPolicy {
 			}
 			d := rules.CheckChain(did, chain, action, target, resource)
 			return d.Allow, d.Reason, d.RuleID, d.Tier, d.FenceNote()
+		},
+		RuleDIDs: ruleDIDs,
+		StrictestTier: func(own, action, target, resource string, chain []string, defaultTier string) string {
+			return rules.StrictestTier(own, action, target, resource, chain, defaultTier)
 		},
 		Source:      p.Source,
 		ReplayStore: p.Network.ReplayStore,

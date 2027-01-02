@@ -452,16 +452,43 @@ pub(crate) fn mldsa_member(
     verification_method: &str,
     created: &str,
 ) -> Result<Value> {
-    let suite = Suite::of_mldsa_level(key.level());
+    let (proof, input) = mldsa_to_sign(base, key.level(), verification_method, created)?;
+    attach_mldsa(proof, key.level(), &key.sign(&input)?)
+}
+
+/// The ML-DSA member of a proof set without its value, and the bytes the
+/// holder of the key signs for it.
+pub(crate) fn mldsa_to_sign(
+    base: &Value,
+    level: MlDsaLevel,
+    verification_method: &str,
+    created: &str,
+) -> Result<(Map<String, Value>, Vec<u8>)> {
+    let suite = Suite::of_mldsa_level(level);
     if suite == Suite::Mldsa87 && !MLDSA87_ON {
         return Err(CoreError::Crypto(REASON_SUITE_NOT_DEFINED.into()));
     }
     let mut proof = unsigned_proof(suite.id(), verification_method, created);
     data_integrity::add_document_context(base, &mut proof);
-    let sig = key.sign(&data_integrity::hash_data_with(base, &proof, suite.hash())?)?;
+    let input = data_integrity::hash_data_with(base, &proof, suite.hash())?.to_vec();
+    Ok((proof, input))
+}
+
+/// [`mldsa_to_sign`]'s member with its value.
+pub(crate) fn attach_mldsa(
+    mut proof: Map<String, Value>,
+    level: MlDsaLevel,
+    signature: &[u8],
+) -> Result<Value> {
+    if signature.len() != level.signature_len() {
+        return Err(CoreError::InvalidSignatureLength {
+            expected: level.signature_len(),
+            got: signature.len(),
+        });
+    }
     proof.insert(
         "proofValue".into(),
-        Value::String(format!("u{}", URL_SAFE_NO_PAD.encode(sig))),
+        Value::String(format!("u{}", URL_SAFE_NO_PAD.encode(signature))),
     );
     Ok(Value::Object(proof))
 }

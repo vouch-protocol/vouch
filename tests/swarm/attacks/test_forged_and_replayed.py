@@ -273,6 +273,7 @@ def _verify(w, answer, sent, now, kind="count", vitals=None, store=None):
 
     return rule(
         "job.countVerify",
+        requirePostQuantum=False,
         answer=answer,
         vitals=vitals or w.vitals.did,
         kind=kind,

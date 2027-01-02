@@ -245,6 +245,9 @@ pub struct Card {
     /// when the card is counted at one (`countedAt.vitals`). `store` is then
     /// that same DID.
     pub vitals: Option<String>,
+    /// The post-quantum keys of that service (`countedAt.vitalsKeys`), in the
+    /// form of a grant's `delegateeKeys`. Only beside a did:key in `vitals`.
+    pub vitals_keys: Option<Value>,
     /// The guards whose reports the vitals hears (sorted, at most
     /// [`MAX_WATCHERS`]). Only on a card counted at a vitals.
     pub watched_by: Vec<String>,
@@ -259,6 +262,167 @@ pub struct Card {
 
 /// Where a card names its owner's ML-DSA key (`policy.job`).
 pub const CARD_MLDSA_MEMBER: &str = "mldsaPublicKey";
+
+/// Where a card names the post-quantum keys of its vitals service
+/// (`policy.job.countedAt`).
+pub const VITALS_KEYS_MEMBER: &str = "vitalsKeys";
+
+/// Why a card is refused that names another key for its vitals service than
+/// the one this server was given for it.
+pub const REASON_VITALS_KEY_MISMATCH: &str = "job_vitals_key_mismatch";
+
+/// `countedAt.vitalsKeys` beside `countedAt.vitals`.
+fn read_vitals_keys(value: Option<&Value>, vitals: Option<&str>) -> Result<Option<Value>> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    match vitals.and_then(|did| crate::delegatee_keys::keys_for(did, value)) {
+        Some(_) => Ok(Some(value.clone())),
+        None => Err(bad(
+            "\"countedAt.vitalsKeys\" holds the \"mldsa\" key, the \"slhdsa128\" key, or both, of a \
+             vitals service that is a did:key, as Multikey text (u...)",
+        )),
+    }
+}
+
+/// The vitals service a card body names: its DID, or its line
+/// ([`crate::delegatee_keys::read_line`]) with the keys the card then names.
+pub(crate) fn read_vitals(value: &Value) -> Result<(String, Option<Value>)> {
+    let line = value
+        .as_str()
+        .and_then(|text| crate::delegatee_keys::read_agent(text).ok());
+    match line {
+        Some((did, keys)) if vitals_did_ok(&did) => Ok((did, keys)),
+        _ => Err(bad(
+            "\"vitals\" must be the vitals service's DID (a did:key with an Ed25519 key, or a \
+             did:web), or its line: the did:key, =, and its post-quantum keys",
+        )),
+    }
+}
+
+/// The post-quantum keys with which a vitals service signs under a card, and
+/// who named them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct VitalsKeys {
+    /// The service (`countedAt.vitals`).
+    pub vitals: String,
+    /// Its keys. `by` is the card's owner when one of them comes from the card
+    /// alone, and empty when this server was given all of them. None: nobody
+    /// named any.
+    pub keys: Option<crate::delegatee_keys::DelegateeKeys>,
+}
+
+/// The post-quantum keys of the vitals service that `card` is counted at.
+///
+/// `card` is a job card that has verified, with every key this server holds
+/// for its owner. `owner_mldsa` is the owner's ML-DSA key that this server had
+/// before it read the card (a pin, or a published document), and `given` the
+/// keys it has for the service itself.
+///
+/// * A key this server was given for the service stands first. When the card
+///   names another, the answer is `Err(`[`REASON_VITALS_KEY_MISMATCH`]`)`.
+/// * A key on the card counts only when the owner signed the card with an
+///   ML-DSA key this server already had. The key a card names for its own
+///   owner is no such key.
+/// * Nothing else names a key for the service: no pass, no answer of the
+///   service, no grant below the card.
+///
+/// `Ok(None)` when the card is not counted at a vitals service.
+pub fn vitals_keys(
+    card: &Value,
+    owner_mldsa: Option<&[u8]>,
+    given: &crate::delegatee_keys::DelegateeKeys,
+) -> Result<core::result::Result<Option<VitalsKeys>, &'static str>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); card);
+    let read = Card::read(job_of(card).ok_or_else(|| bad("this is not a job card"))?)?;
+    let Some(vitals) = read.vitals else {
+        return Ok(Ok(None));
+    };
+    let suites = crate::hybrid::proof_suites(card);
+    let signed = suites.iter().any(|s| s.mldsa_level().is_some());
+    let known = match (&read.mldsa, owner_mldsa) {
+        (_, None) => false,
+        (None, Some(_)) => true,
+        (Some(own), Some(key)) => {
+            crate::decision::mldsa_key_from_json(&json!(own)).as_deref() == Some(key)
+        }
+    };
+    let named = match &read.vitals_keys {
+        Some(members) if signed && known && !is_under_another(card) => {
+            crate::delegatee_keys::keys_for(&vitals, members)
+        }
+        _ => None,
+    };
+    let mut keys = given.clone();
+    if let Some(named) = named {
+        if crate::delegatee_keys::differ(given.mldsa.as_ref(), &named.mldsa)
+            || crate::delegatee_keys::differ(given.slhdsa128.as_ref(), &named.slhdsa128)
+        {
+            return Ok(Err(REASON_VITALS_KEY_MISMATCH));
+        }
+        let adds = (keys.mldsa.is_none() && named.mldsa.is_some())
+            || (keys.slhdsa128.is_none() && named.slhdsa128.is_some());
+        if adds {
+            keys.by = issuer_of(card).unwrap_or_default();
+        }
+        keys.mldsa = keys.mldsa.or(named.mldsa);
+        keys.slhdsa128 = keys.slhdsa128.or(named.slhdsa128);
+    }
+    let some = keys.mldsa.is_some() || keys.slhdsa128.is_some();
+    Ok(Ok(Some(VitalsKeys {
+        vitals,
+        keys: some.then_some(keys),
+    })))
+}
+
+/// `job.vitalsKeys`: `{card, ownerMldsaPublicKey?, given?}` to `{vitals,
+/// keys, namedBy}` or `{problem}`: [`vitals_keys`] for a host that checks a
+/// card itself. `given` is `{mldsa?, slhdsa128?}`, as Multikey text. `keys` is
+/// in that form too, or null, and `namedBy` is the card's owner when one of
+/// them comes from the card alone. `vitals` is null for a card counted elsewhere.
+fn vitals_keys_json(request: &Value) -> Result<Value> {
+    let m = object(request, &["fn", "card", "ownerMldsaPublicKey", "given"])?;
+    let owner = match m.get("ownerMldsaPublicKey") {
+        None | Some(Value::Null) => None,
+        Some(key) => Some(
+            crate::decision::mldsa_key_from_json(key)
+                .ok_or_else(|| bad("\"ownerMldsaPublicKey\" must be an ML-DSA Multikey"))?,
+        ),
+    };
+    let given = match m.get("given") {
+        None | Some(Value::Null) => Default::default(),
+        Some(keys) => crate::delegatee_keys::given_keys(keys).ok_or_else(|| {
+            bad("\"given\" holds \"mldsa\", \"slhdsa128\", or both, as Multikey text")
+        })?,
+    };
+    let card = m.get("card").unwrap_or(&Value::Null);
+    Ok(match vitals_keys(card, owner.as_deref(), &given)? {
+        Err(problem) => json!({ "problem": problem }),
+        Ok(None) => json!({"vitals": null, "keys": null, "namedBy": null}),
+        Ok(Some(found)) => {
+            let by = found.keys.as_ref().map(|k| k.by.as_str());
+            json!({
+                "vitals": found.vitals,
+                "keys": found.keys.as_ref().map(crate::delegatee_keys::members_of).transpose()?,
+                "namedBy": by.filter(|by| !by.is_empty()),
+            })
+        }
+    })
+}
+
+/// `job.heldVitalsKeys`: `{card}` to `{vitals, keys}`, the vitals service a
+/// job card names (`countedAt.vitals`) and the keys it names beside it
+/// (`countedAt.vitalsKeys`, or null). This is for the agent that holds the
+/// card and sends heartbeats to that service: it takes its own card's word
+/// for the service's keys, as it takes the service's DID from it. A server
+/// that checks a card it was given uses `job.vitalsKeys`, which counts a key
+/// on the card only under the owner's known ML-DSA key.
+fn held_vitals_keys_json(request: &Value) -> Result<Value> {
+    let m = object(request, &["fn", "card"])?;
+    let card = m.get("card").unwrap_or(&Value::Null);
+    let read = Card::read(job_of(card).ok_or_else(|| bad("this is not a job card"))?)?;
+    Ok(json!({"vitals": read.vitals, "keys": read.vitals_keys}))
+}
 
 /// The owner's ML-DSA key as a card names it: an ML-DSA Multikey, the form
 /// a trust pin takes.
@@ -843,8 +1007,8 @@ impl Card {
         let counted = members
             .get("countedAt")
             .ok_or_else(|| bad("a job card names where it is counted (\"countedAt\")"))?;
-        let at = object(counted, &["store", "vitals", "alone"]).map_err(|_| {
-            bad("\"countedAt\" must be {\"store\": id, \"alone\"?: [ids]} or {\"vitals\": DID, \"alone\"?: [ids]}")
+        let at = object(counted, &["store", "vitals", VITALS_KEYS_MEMBER, "alone"]).map_err(|_| {
+            bad("\"countedAt\" must be {\"store\": id, \"alone\"?: [ids]} or {\"vitals\": DID, \"vitalsKeys\"?: {...}, \"alone\"?: [ids]}")
         })?;
         let (store, vitals) = match (at.get("store"), at.get("vitals")) {
             (Some(store), None) => match store.as_str() {
@@ -869,6 +1033,7 @@ impl Card {
                 ))
             }
         };
+        let vitals_keys = read_vitals_keys(at.get(VITALS_KEYS_MEMBER), vitals.as_deref())?;
         let alone = read_alone(at.get("alone"), &store)?;
         shares_fit(&lines, &store, &alone)?;
         let watched_by = read_watchers(members.get("watchedBy"))?;
@@ -884,6 +1049,7 @@ impl Card {
             store,
             alone,
             vitals,
+            vitals_keys,
             watched_by,
             offline,
             mldsa: read_mldsa(members.get(CARD_MLDSA_MEMBER))?,
@@ -922,6 +1088,9 @@ impl Card {
             Some(did) => json!({"vitals": did}),
             None => json!({"store": self.store}),
         };
+        if let Some(keys) = &self.vitals_keys {
+            at[VITALS_KEYS_MEMBER] = keys.clone();
+        }
         if !self.alone.is_empty() {
             at["alone"] = json!(self.alone);
         }
@@ -987,8 +1156,11 @@ pub fn read_body(body: &Value) -> Result<(String, i64, Vec<Line>)> {
     Ok((title, ends_in, lines))
 }
 
-/// The intent the owner signs for a card body, and its window. Nothing here
-/// reads the clock or draws a number: the same inputs give the same bytes.
+/// The intent the owner signs for a card body, and its window. `agent_did` is
+/// the agent's DID, or its line ([`crate::delegatee_keys::read_line`]): the
+/// card then names the agent's post-quantum keys. The body's `vitals` takes a
+/// DID or a line in the same way. Nothing here reads the clock
+/// or draws a number: the same inputs give the same bytes.
 pub fn issue(
     body: &Value,
     card_id: &str,
@@ -1048,7 +1220,8 @@ pub fn issue_signed_by(
     if !store_id_ok(store_id) {
         return Err(bad("\"storeId\" must be \"st_\" and 16 bytes in base58"));
     }
-    if !name_ok(owner_did) || !name_ok(agent_did) || owner_did.len() > 4096 {
+    let (agent_did, agent_keys) = crate::delegatee_keys::read_agent(agent_did)?;
+    if !name_ok(owner_did) || !name_ok(&agent_did) || owner_did.len() > 4096 {
         return Err(bad("\"ownerDid\" and \"agentDid\" must be DIDs"));
     }
     if owner_did == agent_did {
@@ -1063,13 +1236,11 @@ pub fn issue_signed_by(
     let from = crate::time::iso_to_epoch_seconds(now_iso)?;
     // A card counted at a vitals service names it, and the vitals is the
     // counter: the owner's own store id is not on the card.
-    let vitals = match body.get("vitals") {
-        None => None,
-        Some(Value::String(did)) if vitals_did_ok(did) => Some(did.clone()),
-        Some(_) => {
-            return Err(bad(
-                "\"vitals\" must be the vitals service's DID: a did:key with an Ed25519 key, or a did:web",
-            ))
+    let (vitals, vitals_keys) = match body.get("vitals") {
+        None => (None, None),
+        Some(named) => {
+            let (did, keys) = read_vitals(named)?;
+            (Some(did), keys)
         }
     };
     let watched_by = match body.get("watchedBy") {
@@ -1091,6 +1262,7 @@ pub fn issue_signed_by(
         store: vitals.clone().unwrap_or_else(|| store_id.into()),
         alone,
         vitals,
+        vitals_keys,
         watched_by,
         offline,
         mldsa: read_mldsa(mldsa.map(|k| json!(k)).as_ref())?,
@@ -1098,14 +1270,18 @@ pub fn issue_signed_by(
     let job = card.to_json();
     // What is issued reads back as the same card.
     Card::read(&job)?;
+    let mut intent = json!({
+        "action": card.actions(),
+        "target": target,
+        "resource": format!("{RESOURCE_PREFIX}{card_id}"),
+        "delegatee": agent_did,
+        "policy": {"job": job},
+    });
+    if let Some(keys) = agent_keys {
+        intent[crate::delegatee_keys::DELEGATEE_KEYS] = keys;
+    }
     Ok(json!({
-        "intent": {
-            "action": card.actions(),
-            "target": target,
-            "resource": format!("{RESOURCE_PREFIX}{card_id}"),
-            "delegatee": agent_did,
-            "policy": {"job": job},
-        },
+        "intent": intent,
         "validFrom": crate::time::epoch_seconds_to_iso(from),
         "validUntil": crate::time::epoch_seconds_to_iso(from + ends_in),
         "validSeconds": ends_in,
@@ -1570,37 +1746,26 @@ pub fn placement_problem(views: &[Value]) -> Option<&'static str> {
     crate::attenuation::job_misplaced(views).then_some(CODE_MISPLACED)
 }
 
+/// True for a grant made from another one. It is never a card.
+fn is_under_another(grant: &Value) -> bool {
+    let subject = &grant["credentialSubject"];
+    subject.get("parentGrantDigest").is_some()
+        || subject
+            .get("delegationChain")
+            .and_then(Value::as_array)
+            .is_some_and(|links| !links.is_empty())
+}
+
 /// The owner's ML-DSA key (raw bytes) a root grant names, when it is a
 /// job card that names one. A grant under another grant is never a card, so
 /// a helper's grant that carries the card along names no key of its own.
 pub fn root_card_mldsa(grant: &Value) -> Option<Vec<u8>> {
     crate::nesting::deep_guard!(None; grant);
-    let subject = grant.get("credentialSubject")?;
-    let under_another = subject.get("parentGrantDigest").is_some()
-        || subject
-            .get("delegationChain")
-            .and_then(Value::as_array)
-            .is_some_and(|links| !links.is_empty());
-    if under_another {
+    if is_under_another(grant) {
         return None;
     }
     let key = Card::read(job_of(grant)?).ok()?.mldsa?;
     crate::decision::mldsa_key_from_json(&json!(key))
-}
-
-/// True when `credential`'s chain starts with a job card, and the card names
-/// for its owner the very ML-DSA key (raw bytes) that `key_of` gives.
-pub(crate) fn card_names_the_key_of(
-    credential: &Value,
-    key_of: impl Fn(&str) -> Option<Vec<u8>>,
-) -> bool {
-    let Some(root) = chain_grants(credential).first().copied() else {
-        return false;
-    };
-    let Some(named) = root_card_mldsa(root) else {
-        return false;
-    };
-    crate::decision::issuer_did(root).and_then(key_of) == Some(named)
 }
 
 /// The grants of a credential's embedded chain, root first.
@@ -2325,7 +2490,8 @@ pub fn request_id(card_digest: &str, store: &str, request_key: &str, n: u64, boo
 ///
 /// `taken` is `{answer, full?, request?}`: the take's answer, and the number
 /// of the request the store filed for the owner, when it filed one. An answer
-/// the store could not give is `{"answer": "unavailable"}`.
+/// the store could not give is `{"answer": "unavailable", "why"?}`. Its `why`
+/// comes back as `note`, for the owner's log. The caller is not told it.
 pub fn answer(check: &Value, taken: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); check, taken);
     if let Some(refusal) = check.get("refusal").filter(|r| r.is_object()) {
@@ -2417,13 +2583,32 @@ pub fn answer(check: &Value, taken: &Value) -> Result<Value> {
             };
             refuse(CODE_FULL, waiting(text))
         }
-        _ => refuse(
-            CODE_UNAVAILABLE,
-            "The job counter could not be reached, so the call was refused and nothing was \
-             counted."
-                .into(),
-        ),
+        _ => {
+            let mut out = refuse(
+                CODE_UNAVAILABLE,
+                "The job counter could not be reached, so the call was refused and nothing was \
+                 counted."
+                    .into(),
+            );
+            if let Some(why) = taken.get("why").and_then(Value::as_str) {
+                out["note"] = one_plain_line(why).into();
+            }
+            out
+        }
     })
+}
+
+/// The start of `text` for a log line. It may hold what another server said,
+/// so nothing in it can start a line of its own or change how the log shows.
+fn one_plain_line(text: &str) -> String {
+    let plain = |c: char| {
+        if c == ' ' || c.is_ascii_graphic() {
+            c
+        } else {
+            '?'
+        }
+    };
+    text.chars().take(200).map(plain).collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -2455,6 +2640,8 @@ fn rules_table() -> Vec<(&'static str, JobRule)> {
             "job.passRequestAttach",
             crate::job_pass_issue::request_attach_json,
         ),
+        ("job.vitalsKeys", vitals_keys_json),
+        ("job.heldVitalsKeys", held_vitals_keys_json),
         ("job.validate", validate_json),
         ("job.issue", issue_json),
         ("job.newIds", new_ids_json),
@@ -2568,6 +2755,22 @@ pub fn pass_context(credential: &Value) -> Option<Value> {
         "cardDigest": card_digest(root).ok()?,
         "cardUntil": root.get("validUntil").cloned().unwrap_or(Value::Null),
     }))
+}
+
+/// The post-quantum keys of the vitals service that counts this verified
+/// call's card, as [`vitals_keys`] says, with the DID of the card's owner.
+/// `owner_mldsa` gives the ML-DSA key (raw) this server already has for a DID.
+pub(crate) fn call_vitals_keys(
+    credential: &Value,
+    owner_mldsa: impl Fn(&str) -> Option<Vec<u8>>,
+    given: &crate::delegatee_keys::DelegateeKeys,
+) -> Result<core::result::Result<Option<VitalsKeys>, &'static str>> {
+    let root = chain_grants(credential)
+        .first()
+        .copied()
+        .unwrap_or(credential);
+    let owner = issuer_of(root).and_then(|did| owner_mldsa(&did));
+    vitals_keys(root, owner.as_deref(), given)
 }
 
 /// `job.passContext`: `{credential}` to `{job}`, what [`pass_context`] says

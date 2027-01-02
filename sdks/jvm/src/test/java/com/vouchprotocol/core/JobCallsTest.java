@@ -8,6 +8,7 @@ import static com.vouchprotocol.core.JobVectorsTest.same;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -61,14 +62,14 @@ class JobCallsTest {
     }
 
     @Test
-    void helperAndSignCallSignWithEd25519AloneUnlessToldOtherwise() {
+    void helperAndSignCallSignWithBothKeysUnlessToldOtherwise() {
         for (boolean postQuantum : new boolean[] {false, true}) {
             Family f = new Family();
             AgentIdentity.HelperOptions under = new AgentIdentity.HelperOptions().parentCredential(f.card);
             AgentIdentity.SignCallOptions call = new AgentIdentity.SignCallOptions();
-            if (postQuantum) {
-                under.postQuantum(true);
-                call.postQuantum(true);
+            if (!postQuantum) {
+                under.postQuantum(false);
+                call.postQuantum(false);
             }
             AgentIdentity helper = f.lead.helper(List.of("crm_lookup"), under);
             String request = helper.signCall("crm_lookup", "{\"customer_id\":\"C1\"}", call);
@@ -80,32 +81,31 @@ class JobCallsTest {
         }
     }
 
-    // The default policy, with the owner alone pinned with both keys: a
-    // helper's key is made while the job runs, so no policy can pin its ML-DSA
-    // key, and its calls are let through with Ed25519 alone under the card of
-    // a pinned owner. The lead is not pinned, and signs as a helper does.
-    private static String pinned(AgentIdentity owner, String... roots) {
-        StringBuilder trusted = new StringBuilder("\"" + owner.did() + "\"");
-        for (String root : roots) {
-            trusted.append(",\"").append(root).append("\"");
-        }
-        return "{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[" + trusted + "],\"keys\":";
+    // The default policy, with the owner alone pinned: the card names the
+    // lead's ML-DSA key, and each helper's grant names the helper's.
+    private static String pinned(AgentIdentity owner) {
+        return "{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + owner.did() + "\"],\"keys\":";
     }
 
     private static final class Family {
         final AgentIdentity owner = AgentIdentity.create(null);
         final AgentIdentity lead = AgentIdentity.create(null);
         final MemoryJobStore store = new MemoryJobStore();
-        final String card = JobGuardTest.issueCard(owner, lead.did(), BODY, store.storeId());
+        final String card = JobGuardTest.issueCard(owner, lead.agentLine(), BODY, store.storeId());
         final Guard guard;
 
         Family() {
             this("");
         }
 
-        /** {@code more}: more members of the policy, each with a comma in front. */
-        Family(String more) {
-            Policy policy = Policy.fromJson(pinned(owner) + PinnedKeys.text(owner) + "},\"checks\":{\"revocation\":false},"
+        /**
+         * {@code more}: more members of the policy, each with a comma in front.
+         * {@code pinned}: others whose keys trust.keys pins.
+         */
+        Family(String more, AgentIdentity... pinned) {
+            AgentIdentity[] known = java.util.stream.Stream.concat(java.util.stream.Stream.of(owner),
+                    java.util.stream.Stream.of(pinned)).toArray(AgentIdentity[]::new);
+            Policy policy = Policy.fromJson(pinned(owner) + PinnedKeys.text(known) + "},\"checks\":{\"revocation\":false},"
                     + "\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]" + more
                     + "}");
             guard = new Guard(policy, new Guard.Options().replayStore(new MemoryReplayStore()).audit(Audit.off())
@@ -118,38 +118,39 @@ class JobCallsTest {
     }
 
     /**
-     * Under the default policy, with only the owner pinned with both keys, a
-     * helper's call under the owner's card runs. An Ed25519-only call under no
-     * card, from a trusted did:key root with no ML-DSA pin, is refused, and so
-     * is the helper's call when the guard does not pin the owner.
+     * Under the default policy, with only the owner pinned, the calls of the
+     * lead, a helper and a helper's helper run with both signatures. A call or
+     * a grant with one is refused, and the log says what to do.
      */
     @Test
-    void helpersWorkUnderTheDefaultPolicyAndNothingElseIsEased() {
+    void theDefaultPolicyAsksForBothSignatures() {
+        String args = "{\"customer_id\":\"C1\"}";
         Family f = new Family();
-        // A root of its own, with both keys, that signs under no card.
-        AgentIdentity root = AgentIdentity.create(null);
-        Function<String, Guard> guardWith = keys -> new Guard(Policy.fromJson(pinned(f.owner, root.did()) + keys
-                + "},\"checks\":{\"revocation\":false},"
-                + "\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}"),
-                new Guard.Options().replayStore(new MemoryReplayStore()).audit(Audit.off())
-                        .log((line, d) -> { }).jobStore(f.store));
-        Guard guard = guardWith.apply(PinnedKeys.text(f.owner));
         AgentIdentity helper = f.helper("crm_lookup");
-        Decision allowed = guard.checkCall(helper.signCall("crm_lookup", "{\"customer_id\":\"C1\"}"));
-        assertTrue(allowed.allowed(), allowed.log());
-        assertEquals("the call under the job card is signed with Ed25519 alone", allowed.note());
-        // An Ed25519-only call under no card, from a trusted did:key root
-        // with no ML-DSA pin: refused.
-        String plain = root.sign("crm_lookup", "acme-dev", "db:customers",
-                new AgentIdentity.SignOptions().postQuantum(false));
-        assertFalse(guard.check(plain, new Call("crm_lookup", "db:customers")).allowed());
-        // Signed with both keys and the root pinned, the same call runs: the
-        // rule above is what refused it.
-        Decision both = guardWith.apply(PinnedKeys.text(f.owner, root))
-                .check(root.sign("crm_lookup", "acme-dev", "db:customers"), new Call("crm_lookup", "db:customers"));
-        assertTrue(both.allowed(), both.log());
-        // The same helper's call, when the guard does not pin the owner.
-        assertFalse(guardWith.apply("{}").checkCall(helper.signCall("crm_lookup", "{\"customer_id\":\"C2\"}")).allowed());
+        for (AgentIdentity agent : List.of(f.lead, helper, helper.helper(List.of("crm_lookup")))) {
+            Decision d = f.guard.checkCall(agent.signCall("crm_lookup", args));
+            assertTrue(d.allowed(), d.log());
+            assertNull(d.note());
+        }
+        String asks = "this policy asks for two signatures, Ed25519 and ML-DSA, and ";
+        refused(f, helper.signCall("crm_lookup", args, new AgentIdentity.SignCallOptions().postQuantum(false)),
+                asks + "the call");
+        AgentIdentity old = f.lead.helper(List.of("crm_lookup"),
+                new AgentIdentity.HelperOptions().parentCredential(f.card).postQuantum(false));
+        refused(f, old.signCall("crm_lookup", args), asks + "a grant in its chain");
+        // A card for a DID alone names no key: the call is refused, and the note says which key is missing.
+        AgentIdentity lead = AgentIdentity.create(null);
+        String card = JobGuardTest.issueCard(f.owner, lead.did(), BODY, f.store.storeId());
+        Decision alone = f.guard.checkCall(
+                lead.signCall("crm_lookup", args, new AgentIdentity.SignCallOptions().parentCredential(card)));
+        assertFalse(alone.allowed(), alone.log());
+        assertTrue(alone.note().startsWith("a grant does not name the ML-DSA key of " + lead.did()), alone.log());
+    }
+
+    private static void refused(Family f, String request, String note) {
+        Decision d = f.guard.checkCall(request);
+        assertFalse(d.allowed());
+        assertTrue(d.note() != null && d.note().startsWith(note), d.log());
     }
 
     @Test
@@ -338,7 +339,7 @@ class JobCallsTest {
         AgentIdentity helper = f.helper("crm_lookup");
         Map.Entry<AgentIdentity, String> made = helper.issueReplica("crm_lookup", "acme-dev",
                 (String) map(map(JsonReader.objectStrict(f.card).get("credentialSubject")).get("intent"))
-                        .get("resource"), new ReplicaOptions().postQuantum(false));
+                        .get("resource"));
         String cardResource = (String) map(map(JsonReader.objectStrict(f.card).get("credentialSubject"))
                 .get("intent")).get("resource");
         AgentIdentity copy = made.getKey();
@@ -391,9 +392,10 @@ class JobCallsTest {
 
     @Test
     void theLivePassThatCameWithTheCallIsChecked() {
-        String vitals = AgentIdentity.create(null).did();
+        AgentIdentity service = AgentIdentity.create(null);
+        String vitals = service.did();
         Family f = new Family(",\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},"
-                + "\"heartbeat\":{\"vitals\":[\"" + vitals + "\"]}");
+                + "\"heartbeat\":{\"vitals\":[\"" + vitals + "\"]}", service);
         AgentIdentity helper = f.helper("crm_lookup");
         Decision none = f.guard.checkCall(helper.signCall("crm_lookup", "{\"customer_id\":\"C1\"}"));
         assertFalse(none.allowed());

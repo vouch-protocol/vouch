@@ -17,13 +17,17 @@ import os
 import sys
 from pathlib import Path
 
-CHECK = Path(__file__).resolve().parents[2] / "test-vectors" / "job" / "counter.json"
-STORE = "st_BuPEdV5hhjcrq5ANjSgY8a"
+COUNTER = json.loads(
+    (Path(__file__).resolve().parents[2] / "test-vectors" / "job" / "counter.json").read_text(
+        "utf-8"
+    )
+)
+STORE = COUNTER["storeId"]
 
 
 def job_check(name):
     """A call that counts one new customer on a line with room for many."""
-    check = json.loads(CHECK.read_text("utf-8"))["steps"][0]["check"]
+    check = COUNTER["steps"][0]["check"]
     digest = hashlib.sha256(name.encode()).hexdigest()
     take = {**check["takes"][0], "limit": 1_000_000, "valueDigest": digest}
     return {**check, "credentialKey": digest, "takes": [take]}
@@ -72,14 +76,11 @@ def changer(kind, folder):
 
     elif kind == "epochs":
         from vouch import Signer
-        from vouch.crypto.data_integrity_hybrid import generate_mldsa_keypair
         from vouch.keys import generate_identity
         from vouch.servers import mcp_signer
 
         mine = generate_identity()
-        signer = Signer(
-            private_key=mine.private_key_jwk, did=mine.did, mldsa_keypair=generate_mldsa_keypair()
-        )
+        signer = Signer.from_keypair(mine)
         mcp_signer.resolve_signer = lambda: signer
         mcp_signer._STATE_DIR = folder
         rule = {"action": "create_authority_state", "target": "authority-state", "resource": "**"}

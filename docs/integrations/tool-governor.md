@@ -198,7 +198,7 @@ The tool is where the task grant is enforced. A call is allowed only when all of
 
 The tool does not check the justification. On a tier without an intent seal, a call needs none. Where a call carries one, its evidence anchors are not resolved, because the tool does not have the request they point into. An intent seal proves the justification was committed before the call, not that its anchors are honest. The governor checks anchors on the input side, when it assigns levels.
 
-A call refused at any check before the count is not marked used and uses none of the grant's calls, so the same credential can be presented again. A call refused because the calls are used up, or because the counter could not answer, is noted and refused if presented again. Used calls never come back while the grant lives. An accepted call credential works once.
+A call refused at any step uses none of the grant's calls. One refused before the guard marks its credential used can be presented again. A call refused because the calls are used up, or because the counter could not answer, is noted and refused if presented again. Used calls never come back while the grant lives. An accepted call credential works once.
 
 ### Counting calls
 
@@ -248,7 +248,7 @@ Each task grant records the epoch it was issued under (`intent.delegateeEpoch`).
 - every tool refuses every grant issued before the cancel, whatever live pass the worker holds, so the worker's next call is refused even though its grant has not ended, and the grant stays refused after the worker gets a new live pass;
 - grants issued under the new epoch work.
 
-The match is exact. A tool refuses a grant ahead of the epoch it knows (`grant_epoch_ahead`), a grant that records no epoch (`grant_epoch_missing`), and a worker whose epoch it has never seen (`authority_epoch_unknown`). That is why the governor publishes before it issues: `issuing.epoch` raises while a new state is on its way, and after a publish failed, until a later `cancel` gets through. Each of these refusals comes before the count, so the same call can be presented again once the tool has the state.
+The match is exact. A tool refuses a grant ahead of the epoch it knows (`grant_epoch_ahead`), a grant that records no epoch (`grant_epoch_missing`), and a worker whose epoch it has never seen (`authority_epoch_unknown`). That is why the governor publishes before it issues: `issuing.epoch` raises while a new state is on its way, and after a publish failed, until a later `cancel` gets through. Each of these refusals comes before the guard marks the credential used, so the same call can be presented again once the tool has the state.
 
 On a guard whose authority source serves epochs the grant-epoch check is always on, with no setting that turns it off, and it reads the epochs from that source. A tool with routine tiers only has no authority source and checks nothing live, so offline verification needs no state. It checks grant epochs only when given `epochs=` (on `TaskGrantGuard`, or on the guard itself); without that, a cancel does not reach it, and its grants end at `validUntil` or when used up.
 

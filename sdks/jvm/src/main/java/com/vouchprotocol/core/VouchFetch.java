@@ -34,10 +34,17 @@ public final class VouchFetch {
     public static final class SafeFetchException extends RuntimeException {
         /** The HTTP status, when the server answered with one that is refused; else 0. */
         public final int status;
+        /** The server answered, and it is no document or log. */
+        final boolean unusable;
 
-        SafeFetchException(String message, int status) {
+        SafeFetchException(String message, int status, boolean unusable) {
             super(message);
             this.status = status;
+            this.unusable = unusable;
+        }
+
+        SafeFetchException(String message, int status) {
+            this(message, status, false);
         }
 
         SafeFetchException(String message) {
@@ -187,7 +194,8 @@ public final class VouchFetch {
                     "kind", kind, "bytesB64", Base64.getEncoder().encodeToString(got.toByteArray()), "ended", ended)));
             if (answer.get("refusal") != null) {
                 Number status = (Number) answer.get("status");
-                throw new SafeFetchException((String) answer.get("refusal"), status == null ? 0 : status.intValue());
+                throw new SafeFetchException((String) answer.get("refusal"), status == null ? 0 : status.intValue(),
+                        answer.get("unusable") != null);
             }
             if (answer.get("text") != null) return (String) answer.get("text");
             if (ended) throw new IOException("the answer ended early");

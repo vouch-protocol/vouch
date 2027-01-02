@@ -194,6 +194,54 @@ def test_a_card_under_a_grant_needs_both_keys_of_the_agent(did_key: bool) -> Non
     assert check(signer) is True
 
 
+def _under_a_root(owner: AgentIdentity, card: Any) -> Any:
+    """What a guard that knows only ``owner`` says of ``card``."""
+    trust = {"roots": [owner.did], "keys": _both_keys(owner)}
+    rules = Rules(target=URL, trust=trust).allow("operate", resource="a2a:agent-card")
+    return check_agent_card(Guard(rules, replay_store=MemoryReplayStore()), card)
+
+
+def _card_grant(owner: AgentIdentity, to: str) -> Any:
+    return owner.delegate(action="operate", target=URL, resource="a2a:agent-card", to=to)
+
+
+def test_a_grant_to_the_agents_line_needs_no_key_of_the_agent() -> None:
+    owner, agent = AgentIdentity(persist=False), AgentIdentity(persist=False)
+    grant = _card_grant(owner, agent.agent_line)
+    signed = sign_agent_card(agent, _page(), parent_credential=grant)
+    assert _under_a_root(owner, signed).allowed
+
+    # The key the grant names has to sign.
+    alone = sign_agent_card(agent, _page(), parent_credential=grant, post_quantum=False)
+    assert not _under_a_root(owner, alone).allowed
+    for left in (0, 1):
+        cut = copy.deepcopy(signed)
+        credential = _entry(cut)["params"]["vouchCredential"]
+        credential["proof"] = credential["proof"][left]
+        assert not _under_a_root(owner, cut).allowed
+
+
+def test_a_card_is_not_signed_under_a_grant_that_names_another_key() -> None:
+    owner, agent, other = (AgentIdentity(persist=False) for _ in range(3))
+    line = f"{agent.did}={other.agent_line.partition('=')[2]}"
+    with pytest.raises(ValueError, match="key"):
+        sign_agent_card(agent, _page(), parent_credential=_card_grant(owner, line))
+
+
+def test_a_card_under_no_grant_speaks_for_no_root(tmp_path, monkeypatch) -> None:
+    """The grant VOUCH_GRANT names is for calls: a card signed with none
+    does not use it, so the owner's word does not reach the card."""
+    owner, agent = AgentIdentity(persist=False), AgentIdentity(persist=False)
+    path = tmp_path / "grant.json"
+    path.write_text(json.dumps(_card_grant(owner, agent.agent_line)), encoding="utf-8")
+    path.chmod(0o600)
+    monkeypatch.setenv("VOUCH_GRANT", str(path))
+    signed = sign_agent_card(agent, _page())
+    subject = _entry(signed)["params"]["vouchCredential"]["credentialSubject"]
+    assert "delegationChain" not in subject
+    assert not _under_a_root(owner, signed).allowed
+
+
 def test_an_old_credential_moved_in_the_params_is_refused(agent) -> None:
     page = _page()
     extensions = page.pop("capabilities")
@@ -421,7 +469,7 @@ def test_a_message_carries_one_call_once() -> None:
     store = MemoryJobStore()
     card = owner.job_card(
         "Look up customers",
-        to=lead.did,
+        to=lead.agent_line,
         tools=[{"name": "look_up", "arguments": ["customer_id"]}],
         limits="limited:\n  - look_up: { max: 5 }\n",
         target=URL,
@@ -450,9 +498,8 @@ def test_a_message_carries_one_call_once() -> None:
 
     call = worker.sign_call("look_up", customer_id="C1", target=URL)
     assert set(call) == {"action", "arguments", "credential"}
-    # A helper signs with Ed25519 alone, under the owner's card.
-    proof = call["credential"]["proof"]
-    assert isinstance(proof, dict) and proof["cryptosuite"] == "eddsa-jcs-2022"
+    suites = [proof["cryptosuite"] for proof in call["credential"]["proof"]]
+    assert suites == ["eddsa-jcs-2022", "mldsa44-jcs-2024"]
     changed = {**call, "arguments": {"customer_id": "C2"}}
     assert received(message(changed, "m-0")).allowed is False
     renamed = {**call, "action": "delete"}

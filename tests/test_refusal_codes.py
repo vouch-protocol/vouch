@@ -20,6 +20,7 @@ import dataclasses
 import importlib.util
 import inspect
 import io
+import itertools
 import json
 import logging
 import pickle
@@ -281,9 +282,15 @@ def test_the_table_check_refuses_a_code_in_the_wrong_place():
 # ---------------------------------------------------------------------------
 
 
+# Each credential signed here lasts ten seconds less than the one before it, so
+# a step signed after its grant never outlives it, even when the clock ticks
+# over to the next second between the two signatures.
+_WINDOWS = itertools.count(3600, -10)
+
+
 def _signed(signer: Any, **extra: Any) -> Dict[str, Any]:
     intent = {"action": "read_events", "target": TARGET, "resource": "calendar/work", **extra}
-    return signer.sign(intent)
+    return signer.sign(intent, valid_seconds=max(60, next(_WINDOWS)))
 
 
 def _without_id(signer: Any) -> Dict[str, Any]:
@@ -565,7 +572,7 @@ def test_the_decision_keeps_its_shape_and_its_code_through_a_copy():
     assert Decision(True, code="nonce_replay").code is None
     with pytest.raises(dataclasses.FrozenInstanceError):
         decision.code = "nonce_replay"  # type: ignore[misc]
-    # The fields are the ones from before the code was added.
+    # The first seven are the ones from before the code was added.
     assert [f.name for f in dataclasses.fields(Decision)] == [
         "allowed",
         "reason",
@@ -574,6 +581,7 @@ def test_the_decision_keeps_its_shape_and_its_code_through_a_copy():
         "rule_id",
         "issuer",
         "note",
+        "looked_in_body",
     ]
     assert Decision(False, "no credential", None, None, None, None, None).reason == "no credential"
 
@@ -598,10 +606,10 @@ def test_a_decision_copy_gets_the_code_of_its_own_words():
     assert dataclasses.replace(exact).code == code_for("credential did not verify", None)
     assert Decision(**vars(exact)) == exact
     assert Decision(**vars(exact)).code == code_for("credential did not verify", None)
-    # vars() holds the seven fields only, as before the code was added.
+    # vars() holds the fields only, and not the code.
     assert sorted(vars(exact)) == sorted(f.name for f in dataclasses.fields(Decision))
     # The constructor takes no hidden way in.
-    assert list(inspect.signature(Decision).parameters)[-1] == "code"
+    assert list(inspect.signature(Decision).parameters)[-2:] == ["code", "looked_in_body"]
     with pytest.raises(TypeError):
         Decision(False, "credential already used", _given_code="nonce_replay")  # type: ignore[call-arg]
 

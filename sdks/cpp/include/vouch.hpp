@@ -90,6 +90,14 @@ class VouchError : public std::runtime_error {
   std::string code_;
 };
 
+// A server answered, and what it sent is no DID document or log. The safe
+// fetches throw it. A guard refuses it, whatever keys are pinned: it is not a
+// fetch that failed.
+class UnusableAnswer : public VouchError {
+ public:
+  using VouchError::VouchError;
+};
+
 // Help for a refusal reason (and its detail) from the core's table. Returns an
 // empty string when there is none.
 inline std::string help_for(const std::string& reason, const std::string& detail = std::string()) {
@@ -561,8 +569,9 @@ inline void signed_span(const std::string& did, const std::string* action, const
     std::string intent;
     if (action) intent = "\"action\":\"" + json_escape(credential ? *action : std::string("<action>")) + "\"";
     if (delegatee) {
+      // An agent's line holds its keys after the =: a span shows the DID.
       if (!intent.empty()) intent += ",";
-      intent += "\"delegatee\":\"" + json_escape(credential ? *delegatee : std::string("<did>")) + "\"";
+      intent += "\"delegatee\":\"" + json_escape(credential ? delegatee->substr(0, delegatee->find('=')) : std::string("<did>")) + "\"";
     }
     std::string request =
         "{\"fn\":\"span\",\"kind\":\"sign\",\"did\":\"" + json_escape(did) + "\",\"intent\":{" + intent + "}";
@@ -772,22 +781,22 @@ struct HelperOptions {
   // the helper under. Empty: the chain this identity was made with, else the
   // grant VOUCH_GRANT names.
   std::string parent_credential;
-  // Sign the helper's grant with both keys, Ed25519 and ML-DSA. Off by
-  // default: a helper is made while the job runs, so no guard can pin its
-  // ML-DSA key. Its calls are let through with Ed25519 alone only under a card
-  // whose owner the guard pins with both keys. Turn it on for an agent whose
-  // ML-DSA key the guard pins.
-  bool post_quantum = false;
+  // Sign the helper's grant with both keys, Ed25519 and ML-DSA (the default).
+  // The grant names the helper's own ML-DSA key, so no guard has to be told of
+  // it. False signs the grant with Ed25519 alone and names no key. Such a
+  // helper's calls need false too, and a guard whose policy sets
+  // requirePostQuantum to false.
+  bool post_quantum = true;
 };
 
 // What AgentIdentity::sign_call can also say.
 struct SignCallOptions {
   std::string target;             // The guard's target. Empty: the card's.
   std::string parent_credential;  // As for HelperOptions::parent_credential.
-  // Sign the call with both keys, Ed25519 and ML-DSA. Off by default, as for
-  // HelperOptions::post_quantum. Turn it on for an agent whose ML-DSA key the
-  // guard pins: a pinned key always needs its proof.
-  bool post_quantum = false;
+  // Sign the call with both keys, Ed25519 and ML-DSA (the default). False signs
+  // with the Ed25519 key alone, for a guard whose policy sets
+  // requirePostQuantum to false and a card or grant that names no key.
+  bool post_quantum = true;
 };
 
 struct ReplicaOptions;
@@ -949,17 +958,23 @@ class AgentIdentity {
   // Heartbeats (include vouch_heartbeat.hpp). One signed heartbeat for the
   // vitals service `to` (its DID); vitals.check(heartbeat) gives the live
   // pass. With retry, the last heartbeat again with a fresh time.
-  std::string heartbeat(const std::string& to, bool retry = false) const;
+  // It has both signatures. post_quantum (new in 5.1.0) = false signs with
+  // the Ed25519 key alone, for a service on an older version.
+  std::string heartbeat(const std::string& to, bool retry = false,
+                        std::optional<bool> post_quantum = std::nullopt) const;
   // The same for several vitals services at once (a quorum).
-  std::string heartbeat_to(const std::vector<std::string>& to, bool retry = false) const;
+  std::string heartbeat_to(const std::vector<std::string>& to, bool retry = false,
+                           std::optional<bool> post_quantum = std::nullopt) const;
   // Send a heartbeat now and then every `every` seconds, on a thread of its
   // own, until stop_heartbeats(). on_problem hears each refusal or failed send.
   void start_heartbeats(const Vitals& vitals, double every = 60,
-                        std::function<void(const std::string&)> on_problem = {}) const;
+                        std::function<void(const std::string&)> on_problem = {},
+                        std::optional<bool> post_quantum = std::nullopt) const;
   // The same through your own sender: it takes the heartbeat and gives back
   // the service's answer.
   void start_heartbeats(const std::string& did, std::function<std::string(const std::string&)> send,
-                        double every = 60, std::function<void(const std::string&)> on_problem = {}) const;
+                        double every = 60, std::function<void(const std::string&)> on_problem = {},
+                        std::optional<bool> post_quantum = std::nullopt) const;
   // Stop the heartbeats. The next session follows the one that ended.
   void stop_heartbeats() const;
   // The latest live pass the timer got, while it is valid, or "".
@@ -981,10 +996,13 @@ class AgentIdentity {
   // job pass. "" before start_heartbeats_at(). New in 5.1.0.
   std::string session_proof(const std::string& credential) const;
 
-  // Give another agent (`to`, its DID) a permission: this action, at this
-  // service, on this and what is under it. Returns the grant, or under
-  // VOUCH_GRANT or the chain this identity holds (helper) the whole chain,
-  // ready to hand on.
+  // Give another agent a permission: this action, at this service, on this and
+  // what is under it. Returns the grant, or under VOUCH_GRANT or the chain this
+  // identity holds (helper) the whole chain, ready to hand on.
+  // `to` is the agent's line (agent_line). The grant then names its
+  // post-quantum key, and a server that trusts you takes the agent's calls with
+  // nothing more to set up. A DID alone works too: a server must then have the
+  // agent's ML-DSA key in its policy.
   std::string delegate(const std::string& to, const std::string& action, const std::string& target,
                        const std::string& resource, const DelegateOptions& options = DelegateOptions()) const {
     Json what = intent(action, target, resource);
@@ -1061,16 +1079,16 @@ class AgentIdentity {
       request.set("fn", Json::text("verifyStep"));
       request.set("credential", Json::text(credential_json));
       request.set("now", Json::text(detail::iso_now()));
-      Json own = Json::object();
-      own.set("did", Json::text(did_));
-      own.set("ed25519PublicKey", Json::text(public_b64_));
-      for (const char* name : {"mldsaPublicKey", "slhdsa128PublicKey"}) {
-        if (const Json* value = extra_->find(name)) own.set(name, *value);
-      }
-      request.set("own", own);
+      Json own = public_keys();
       Json trusted = Json::object();
       {
         std::lock_guard<std::mutex> lock(*mutex_);
+        // The core takes this identity's own DID in "own" only, so an ML-DSA
+        // key pinned for it goes there, when it holds none of its own.
+        const auto pinned = trusted_mldsa_->find(did_);
+        if (own.find("mldsaPublicKey") == nullptr && pinned != trusted_mldsa_->end()) {
+          own.set("mldsaPublicKey", Json::text(pinned->second.first));
+        }
         for (const auto& entry : *trusted_) {
           if (entry.first == did_) continue;
           Json key = Json::object();
@@ -1080,6 +1098,7 @@ class AgentIdentity {
           trusted.set(entry.first, key);
         }
       }
+      request.set("own", own);
       request.set("trusted", trusted);
       request.set("checkStatus", Json::boolean(true));
       request.set("requirePostQuantum", Json::boolean(options.require_post_quantum));
@@ -1165,6 +1184,18 @@ class AgentIdentity {
   std::string mldsa_public_key_b64() const {
     const Json* key = extra_->find("mldsaPublicKey");
     return key != nullptr && key->is_text() ? key->as_text() : std::string();
+  }
+
+  // The line this agent hands to whoever gives it permission: its DID and, for
+  // a did:key, every post-quantum key it signs with, as public text
+  // ("did:key:z6Mk...=uZg..."). `vouch whoami --keys` prints the same line.
+  // Give it to delegate as `to`, and a server that trusts the owner needs to be
+  // told nothing about this agent.
+  std::string agent_line() const {
+    Json request = Json::object();
+    request.set("fn", Json::text("agentLine"));
+    request.set("keys", public_keys());
+    return rules(request).at("line").as_text();
   }
 
   std::string sign(const std::string& action, const std::string& target,
@@ -1283,10 +1314,12 @@ class AgentIdentity {
         mldsa_keys += (mldsa_keys.empty() ? "\"" : ",\"") + detail::json_escape(did) + "\":\"" +
                       detail::json_escape(multikey) + "\"";
       };
+      // A key pinned for this identity's own DID counts too: its own key, when
+      // it holds one, comes first.
       const std::string own = mldsa_public_key_b64();
       if (!own.empty()) add_mldsa(did_, mldsa_multikey(own));
       for (const auto& entry : *trusted_mldsa_) {
-        if (entry.first != did_) add_mldsa(entry.first, entry.second.second);
+        if (own.empty() || entry.first != did_) add_mldsa(entry.first, entry.second.second);
       }
     }
     std::string lists;
@@ -1300,7 +1333,8 @@ class AgentIdentity {
     std::string request = "{\"credential\":\"" + detail::json_escape(credential_json) + "\",\"now\":\"" + now +
                           "\",\"clockSkewSeconds\":30,\"trustedKeys\":" + keys + ",\"mldsaKeys\":{" + mldsa_keys +
                           "},\"requirePostQuantum\":" + (require_post_quantum ? "true" : "false") +
-                          ",\"requireTrustedIssuer\":true,\"statusLists\":{" + lists +
+                          // No policy names anybody beside the trusted keys above.
+                          ",\"requireTrustedIssuer\":true,\"callersByName\":[],\"statusLists\":{" + lists +
                           "},\"checkStatus\":" + (status.by_caller_ ? "false" : "true") + "}";
     char* err = nullptr;
     std::string answer;
@@ -1434,14 +1468,30 @@ class AgentIdentity {
 
   // The identity's keys, as the core takes them: in standard base64, whatever
   // form of base64 the public key was given in.
+  // The keys without their secrets, as the core takes them.
+  Json public_keys() const {
+    Json out = Json::object();
+    out.set("did", Json::text(did_));
+    out.set("ed25519PublicKey", Json::text(standard_public_b64()));
+    for (const char* name : {"mldsaPublicKey", "slhdsa128PublicKey"}) {
+      if (const Json* value = extra_->find(name)) out.set(name, *value);
+    }
+    return out;
+  }
+
+  // The Ed25519 public key in standard base64, whatever form it was given in.
+  std::string standard_public_b64() const {
+    std::string standard = public_b64_;
+    for (char& c : standard) c = c == '-' ? '+' : c == '_' ? '/' : c;
+    while (standard.size() % 4 != 0) standard.push_back('=');
+    return standard;
+  }
+
   Json keys() const {
     Json out = *extra_;
     out.set("did", Json::text(did_));
     out.set("ed25519Seed", Json::text(seed_b64_));
-    std::string standard = public_b64_;
-    for (char& c : standard) c = c == '-' ? '+' : c == '_' ? '/' : c;
-    while (standard.size() % 4 != 0) standard.push_back('=');
-    out.set("ed25519PublicKey", Json::text(standard));
+    out.set("ed25519PublicKey", Json::text(standard_public_b64()));
     return out;
   }
 
@@ -1699,8 +1749,6 @@ class AgentIdentity {
   std::shared_ptr<Json> held_ = std::make_shared<Json>();
   // True when that chain is a job card it was given once.
   std::shared_ptr<bool> given_once_ = std::make_shared<bool>(false);
-  // True for an identity helper() made while the job runs.
-  bool is_helper_ = false;
 };
 
 // What AgentIdentity::issue_replica can also say.
@@ -1727,7 +1775,9 @@ inline std::pair<AgentIdentity, std::string> AgentIdentity::issue_replica(const 
   AgentIdentity replica = options.replica ? *options.replica : AgentIdentity::create();
   if (replica.did() == did_) throw IdentityError("a replica needs a DID of its own");
   Json sign = intent(action, target, resource);
-  sign.set("delegatee", Json::text(replica.did()));
+  // The grant names the copy's post-quantum key, so no server has to be told of
+  // a copy made a moment ago.
+  sign.set("delegatee", Json::text(options.post_quantum ? replica.agent_line() : replica.did()));
   sign.set("replicaOf", Json::text(did_));
   sign.set("validSeconds", Json::integer(options.valid_seconds));
   if (!options.credential_status.empty()) {
@@ -1802,10 +1852,9 @@ inline AgentIdentity AgentIdentity::helper(const std::vector<std::string>& actio
   what.set("action", list(names));
   what.set("target", own_member("target"));
   what.set("resource", own_member("resource"));
-  what.set("delegatee", Json::text(made_helper.did()));
+  what.set("delegatee", Json::text(options.post_quantum ? made_helper.agent_line() : made_helper.did()));
   const Json grant = Json::parse(made(what, 0, Amount(), chain.dump(), options.post_quantum));
   made_helper.hold(chain_with(chain, grant.is_list() ? grant.as_list().back() : grant));
-  made_helper.is_helper_ = true;
   keep(chain, options.parent_credential);
   return made_helper;
 }
@@ -1976,13 +2025,31 @@ inline std::string check_attached_authority_state(const std::string& state_json,
       err);
 }
 
-// Check a heartbeat equivocation proof against the agent's key (a did:key DID
-// or the raw key in base64). Returns JSON {valid, reason}.
+// Check a heartbeat equivocation proof against the agent's keys: `public_key`
+// (a did:key DID or the raw Ed25519 key in base64) and, new in 5.1.0, its
+// ML-DSA key as a Multikey ("u..."). Both signatures of both heartbeats are
+// needed; require_post_quantum = false checks the Ed25519 ones alone. Returns
+// JSON {valid, reason}.
 inline std::string verify_equivocation_proof(const std::string& proof_json,
-                                             const std::string& public_key) {
+                                             const std::string& public_key,
+                                             const std::string& mldsa_public_key = std::string(),
+                                             bool require_post_quantum = true) {
   char* err = nullptr;
-  return detail::take(
-      vouch_verify_equivocation_proof(detail::cstr(proof_json), detail::cstr(public_key), &err), err);
+  if (!require_post_quantum) {
+    detail::Json request = detail::Json::object();
+    request.set("fn", detail::Json::text("verifyEquivocationProof"));
+    request.set("proof", detail::Json::parse(proof_json, 600));
+    request.set("publicKey", detail::Json::text(public_key));
+    if (!mldsa_public_key.empty()) request.set("mldsaPublicKey", detail::Json::text(mldsa_public_key));
+    request.set("requirePostQuantum", detail::Json::boolean(require_post_quantum));
+    const std::string out = detail::take(vouch_lineage_rules(detail::cstr(request.dump()), &err), err);
+    return detail::Json::parse(out).at("ok").dump();
+  }
+  // With no ML-DSA key the core refuses, and its reason says the key is missing.
+  return detail::take(vouch_verify_equivocation_proof(
+                          detail::cstr(proof_json), detail::cstr(public_key),
+                          mldsa_public_key.empty() ? nullptr : detail::cstr(mldsa_public_key), &err),
+                      err);
 }
 
 // did:webvh (DIF did:webvh v1.0), offline: the core never fetches. Returns
@@ -2353,7 +2420,11 @@ inline std::string verify_with_keys(const std::string& credential_json, const Ve
   const std::string now = options.now.empty() ? detail::iso_now() : options.now;
   if (options.trusted_root.has_keys() || !options.mldsa_keys.empty()) {
     // One request carries every key: the roots and their keys, the grant
-    // issuers' ML-DSA keys and the post-quantum setting.
+    // issuers' ML-DSA keys and the post-quantum setting. The credential goes
+    // in only as one JSON object, read by the core first.
+    if (!detail::is_one_json_object(credential_json)) {
+      throw VouchError("credential_json must be one JSON object");
+    }
     std::string mldsa = "{";
     for (const auto& entry : options.mldsa_keys) {
       if (mldsa.size() > 1) mldsa.push_back(',');

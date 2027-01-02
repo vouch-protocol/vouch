@@ -23,7 +23,8 @@ A missed heartbeat cuts an agent off only where the guard requires a live pass.
 from vouch import AgentIdentity, Call, Vitals
 
 agent = AgentIdentity(persist=False)
-vitals = Vitals(AgentIdentity(persist=False))   # the vitals service has an identity of its own
+# The vitals service has an identity of its own, and knows the agent's two keys.
+vitals = Vitals(AgentIdentity(persist=False), agent_keys=[agent])
 
 live_pass = vitals.check(agent.heartbeat(to=vitals.did))
 call = Call(action="pay", resource="accounts/7", live_pass=live_pass)
@@ -90,6 +91,60 @@ Rust core and give the same refusals, and all eight check what it produces,
 such as live passes.
 `vouch.status.authority` is the exception: it ships in the Rust core and in
 Python, TypeScript and Go.
+
+### Two signatures, and the keys that check them
+
+Heartbeats, job pass requests, live passes, session proofs, count answers and
+reports of refused tries carry two signatures by default, Ed25519 and ML-DSA.
+Both are checked. The checker must already know the second key. It never takes
+it from the message.
+
+| Who checks | What | Where the second key comes from |
+|---|---|---|
+| The vitals service | An agent's heartbeats, pass requests and reports | `Vitals(identity, agent_keys=[agent])`, `vouch vitals --mldsa-key DID=KEY`, the policy's `trust.keys`, or the agent's DID document |
+| A guard | Live passes and job passes | `trust.keys` in its policy, for each service in `heartbeat.vitals` |
+| A guard that counts at a vitals service | Count answers, and the passes of that service | The job card, when its owner made it with `vitals_did="DID=KEY"` and the guard pins both of the owner's keys. Or `VitalsJobStore.of(url, card, mldsa_key="u...")`, or `trust.keys` |
+| An owner | The answers to a stop, a yes or a read | The job card, when it names the key. Or `vouch revoke CARD --vitals URL --vitals-did DID=KEY` |
+| The agent | The signed note that it was paused | `agent.start_heartbeats(..., vitals_keys={DID: "u..."})` |
+
+To name one more agent by its line (`vouch whoami --keys`), in every language:
+
+| Language | Name an agent | Sign with one key |
+|---|---|---|
+| Python | `Vitals(identity, agent_keys=[agent])` | `post_quantum=False` |
+| TypeScript | `vitals.trustAgent(agent)` | `postQuantum: false` |
+| Go | `vitals.TrustAgent(line)` | `PostQuantum: signer.Bool(false)` |
+| Rust | `vitals.trust_agent(did, &mldsa_key)` | `agent.open_heartbeats_with(&[did], false)` |
+| C++ | `vitals.trust_agent(line)` | `post_quantum = false` |
+| .NET | `vitals.TrustAgent(line)` | `postQuantum: false` |
+| Java | `vitals.trustAgent(line)` | `postQuantum` as `false` |
+| Swift | `try vitals.trustAgent(line)` | `postQuantum: false` |
+
+`vouch whoami --mldsa-key` prints an agent's key. `vouch vitals` prints its own
+when it starts, as `"keys": "DID=KEY"`, ready to paste.
+
+- `mldsa_key_missing` means the checker has no key for the second signature.
+  The message says where to put it.
+- `post_quantum_required` means the message has one signature.
+- Each session has its own ML-DSA key, made in memory. The opening heartbeat and
+  the job pass name it as `sessionMldsaKey`, beside `sessionKey`.
+
+**Release 5.0.0 on one side.** It signs once, and it can't read two signatures.
+Until both sides are upgraded, say so on the newer side:
+
+- Newer agent, 5.0.0 service: `agent.start_heartbeats(..., post_quantum=False)`.
+- 5.0.0 agent, newer service: `vouch vitals --no-require-post-quantum`.
+- 5.0.0 guards, newer service: `vouch vitals --no-post-quantum-passes`.
+- Newer guard, 5.0.0 service: `VitalsJobStore.of(..., require_post_quantum=False)`,
+  and `credential.requirePostQuantum: false` in the policy for its live passes.
+
+**Sizes.** A plain opening heartbeat is about 4.4 KB (it was 0.9 KB), a live pass
+4.6 KB, a job pass 6.5 KB and a session proof 3.8 KB. A call
+under a job card comes to about 26 KB with its job pass and its session proof.
+Send all three in the JSON body, in `vouchProtocol`, and no header limit applies.
+To keep them in headers, raise the limit: `--max-http-header-size=65536` for
+Node.js, `--h11-max-incomplete-event-size 65536` for uvicorn, and
+`large_client_header_buffers 4 64k;` in nginx. MCP has no such limit.
 
 ## Trust Entropy decay
 
@@ -250,7 +305,9 @@ authorities = {authority.did: {
     "ed25519": authority.get_public_key_multikey(),
     "mldsa": authority.public_key_mldsa_multikey(),
 }}
-vitals = HeartbeatVitals(vitals_did=vitals_key.did, trusted_authorities=authorities)
+vitals = HeartbeatVitals(
+    vitals_did=vitals_key.did, agent_keys=[agent], trusted_authorities=authorities
+)
 session = HeartbeatSession(
     subject_did=agent.did, signer=agent.signer, audience=vitals_key.did, authority_state=state5
 )
@@ -267,9 +324,11 @@ policy = {
     "target": "invoice:42",
     "trust": {
         "issuers": [agent.did],
-        # A did:key name holds one key of the two, so pin both.
+        # A did:key name holds one key of the two, so pin both, for the vitals service too.
         "keys": {agent.did: {"ed25519": agent.signer.get_public_key_multikey(),
-                             "mldsa": agent.signer.public_key_mldsa_multikey()}},
+                             "mldsa": agent.signer.public_key_mldsa_multikey()},
+                 vitals_key.did: {"ed25519": vitals_key.get_public_key_multikey(),
+                                  "mldsa": vitals_key.public_key_mldsa_multikey()}},
     },
     "rules": [{"did": agent.did, "allow": [{"action": "transfer", "resource": RESOURCE}]}],
     "heartbeat": {"vitals": [vitals_key.did]},
@@ -461,10 +520,27 @@ twice.
 - The vitals service freezes the agent for that key (`agent_frozen`) and shows both
   openings as a proof.
 - Anyone can check it with
-  `vouch.heartbeat.lineage.verify_equivocation_proof(proof, public_key)`.
+  `vouch.heartbeat.lineage.verify_equivocation_proof(proof, public_key, mldsa_public_key=second_key)`.
 - A guard whose authority source returns `AuthorityFacts(equivocations=[proof])`
   refuses that agent on every tier (`authority not fresh`, note
   `agent_equivocated`).
+
+**Very long openings.** An opening of up to 12,288 bytes is kept whole, and one
+with both signatures is about 4,400. A longer one is still accepted, and the log
+names the agent and the size.
+
+- For an agent on the operator's list, it is kept whole.
+- For any other agent, only its size is kept. A second opening after the same
+  session still freezes the agent. The proof then holds the second opening
+  alone, so other services can't check it for themselves.
+
+An honest agent never sends a first opening this long. When one comes, the
+answer's `warnings` says so, as `opening_too_long:` and the size in bytes.
+
+**Room for agents that aren't listed.** A vitals service remembers about 7,700 of
+them when their openings carry both signatures (32 MiB of openings). Past that it
+forgets the one it heard from longest ago. List the agents you rely on: a listed
+agent is never forgotten.
 
 **What doesn't count.** Two heartbeats of one session never count. The next
 interval, a copy without its audience and a resend are all fine. Two openings
@@ -662,7 +738,7 @@ from vouch.heartbeat.trust import compute_trust_at
 agent = Signer.from_keypair(generate_did_key_identity())
 vitals_key = Signer.from_keypair(generate_did_key_identity())
 
-vitals = HeartbeatVitals(vitals_did=vitals_key.did)
+vitals = HeartbeatVitals(vitals_did=vitals_key.did, agent_keys=[agent])
 session = HeartbeatSession(
     subject_did=agent.did,
     signer=agent,                    # the agent signs every heartbeat
@@ -676,7 +752,7 @@ result = vitals.validate(session.build_request().to_dict())
 result.ok                            # True
 live_pass = sign_live_pass(result.live_pass, vitals_key)
 
-verify_live_pass(live_pass, vitals_key.did)   # (True, 'live_pass_ok')
+verify_live_pass(live_pass, vitals_key)       # (True, 'live_pass_ok')
 compute_trust_at(live_pass)                            # about 0.99 just after issue
 ```
 
@@ -727,7 +803,8 @@ from vouch.identity.root_of_trust import generate_did_key_identity
 from vouch.heartbeat.live_pass import verify_live_pass
 
 URL = "http://127.0.0.1:8088"
-vitals_did = httpx.get(URL + "/healthz").json()["vitals"]
+# The two values `vouch vitals` prints when it starts: its DID and its ML-DSA key.
+vitals_did, vitals_mldsa = "did:key:z6Mk...", "u..."
 agent = Signer.from_keypair(generate_did_key_identity())
 session = HeartbeatSession(subject_did=agent.did, signer=agent, audience=vitals_did)
 
@@ -742,7 +819,8 @@ async def main():
     scheduler.start()
     await asyncio.sleep(5)           # ... the agent does its work ...
     live_pass = scheduler.latest_live_pass
-    print(verify_live_pass(live_pass, vitals_did))   # (True, 'live_pass_ok')
+    ok = verify_live_pass(live_pass, vitals_did, mldsa_public_key=vitals_mldsa)
+    print(ok)                        # (True, 'live_pass_ok')
     await scheduler.stop()
 
 asyncio.run(main())
@@ -1079,8 +1157,8 @@ live pass.
 - A verifier can require current live passes from at least 2 of the 3. It checks
   each one with `vouch.heartbeat.live_pass.verify_live_pass` and that
   vitals service's key.
-- Each vitals service's DID is on its `GET /healthz`. For a did:key vitals service the DID
-  is the key, so `verify_live_pass(live_pass, vitals_did)` is enough.
+- Each vitals service prints its DID and its ML-DSA key when it starts. Check its live
+  passes with both: `verify_live_pass(live_pass, vitals_did, mldsa_public_key=vitals_mldsa)`.
 - One live pass that several vitals services co-signed is checked with
   `verify_live_pass_quorum` (see Vitals service Quorum below).
 - Started in quorum mode (`heartbeat.vitalsService.quorumMembers` naming all three),
@@ -1108,7 +1186,7 @@ agent = Signer.from_keypair(generate_did_key_identity())
 keys = {r: Signer.from_keypair(generate_did_key_identity()) for r in ("policy", "behavioral", "budget")}
 
 def make(role):
-    return HeartbeatVitals(vitals_did=keys[role].did)
+    return HeartbeatVitals(vitals_did=keys[role].did, agent_keys=[agent])
 
 quorum = HeartbeatQuorum(
     vitals_services=[
@@ -1165,15 +1243,16 @@ from vouch.heartbeat.live_pass import verify_live_pass_quorum
 
 agent, a, b, c = (Signer.from_keypair(generate_did_key_identity()) for _ in range(4))
 members = [a.did, b.did, c.did]
-va = HeartbeatVitals(vitals_did=a.did, quorum_members=members)   # run by operator A
-vc = HeartbeatVitals(vitals_did=c.did, quorum_members=members)   # run by operator C
+va = HeartbeatVitals(vitals_did=a.did, agent_keys=[agent], quorum_members=members)   # run by operator A
+vc = HeartbeatVitals(vitals_did=c.did, agent_keys=[agent], quorum_members=members)   # run by operator C
 
 session = HeartbeatSession(subject_did=agent.did, signer=agent, audience=members)
 heartbeat = session.build_request().to_dict()       # sent to every vitals service
 copies = [sign_live_pass(va.validate(heartbeat).live_pass, a),
           sign_live_pass(vc.validate(heartbeat).live_pass, c)]
 
-verify_live_pass_quorum(copies, members, 2)   # (True, 'live_pass_ok'): 2 of 3
+trusted = {s.did: s for s in (a, b, c)}       # each service, with both its keys
+verify_live_pass_quorum(copies, trusted, 2)   # (True, 'live_pass_ok'): 2 of 3
 ```
 
 **With `vouch vitals`.** Start each one with the same policy file:

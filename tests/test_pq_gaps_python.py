@@ -661,9 +661,11 @@ def test_trust_pins_an_ml_dsa_key_under_a_root(home):
     root, root_key = _init(home, "root")
     agent, agent_key = _init(home, "agent")
     assert root != agent
-    assert _run(home, "server", "policy", "init", "--root", root)[0] == 0
+    code, out, _ = _run(home, "server", "policy", "init", "--root", root)
+    assert code == 0 and f"vouch trust --mldsa-key {root}=KEY" in out
     code, out, err = _run(home, "server", "trust", root, "--mldsa-key", f"{root}={root_key}")
     assert code == 0, err
+    assert "stay refused" not in out
     code, out, err = _run(home, "server", "trust", "--mldsa-key", f"{agent}={agent_key}")
     assert code == 0, err
     assert out.startswith("Pinned: the ML-DSA key of")

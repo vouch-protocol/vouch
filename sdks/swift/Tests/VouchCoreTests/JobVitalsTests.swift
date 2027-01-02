@@ -81,15 +81,16 @@ final class JobVitalsTests: XCTestCase {
         private let output = Pipe()
         private var buffer = Data()
         private let home: URL
-        var url = "", did = "", storeId = ""
+        var url = "", did = "", storeId = "", mldsa = ""
 
-        init(repo: URL, owner: String) throws {
+        /// `owner`: its DID, or its agent line with `--both-signatures` in `more`.
+        init(repo: URL, owner: String, more: [String] = []) throws {
             home = FileManager.default.temporaryDirectory.appendingPathComponent("vouch-vitals-swift-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
             process.executableURL = URL(fileURLWithPath: JobVitalsTests.python)
             process.arguments = JobVitalsTests.pythonArguments + [
                 repo.appendingPathComponent(JobVitalsTests.helper).path, owner,
-            ]
+            ] + more
             var env = ProcessInfo.processInfo.environment
             env["PYTHONPATH"] = repo.path
             env["HOME"] = home.path
@@ -103,6 +104,7 @@ final class JobVitalsTests: XCTestCase {
             url = started["url"]?.string ?? ""
             did = started["vitals"]?.string ?? ""
             storeId = started["storeId"]?.string ?? ""
+            mldsa = started["mldsa"]?.string ?? ""
         }
 
         private func line() throws -> Json {
@@ -140,7 +142,10 @@ final class JobVitalsTests: XCTestCase {
         let cardId: String
 
         func store(did: String? = nil, storeId: String? = nil) throws -> VitalsJobStore {
-            try VitalsJobStore(url: vitals.url, vitals: did ?? vitals.did, storeId: storeId ?? vitals.storeId)
+            // This service signs with the Ed25519 key alone.
+            try VitalsJobStore(
+                url: vitals.url, vitals: did ?? vitals.did, storeId: storeId ?? vitals.storeId,
+                requirePostQuantum: false)
         }
 
         func server(_ store: JobStore, root: String? = nil) throws -> Guard {
@@ -254,7 +259,8 @@ final class JobVitalsTests: XCTestCase {
             {"version":1,"target":"acme-dev","trust":{"roots":["\(owner)"]},"credential":{"requirePostQuantum":false},"checks":{"revocation":false},
              "rules":[{"did":"*","allow":[{"action":"*","resource":"**"}]}]}
             """
-        let store = try VitalsJobStore(url: try XCTUnwrap(made["url"]?.string), vitals: did, storeId: did)
+        let store = try VitalsJobStore(
+            url: try XCTUnwrap(made["url"]?.string), vitals: did, storeId: did, requirePostQuantum: false)
         let gate = try Guard(Policy.parse(policy), replayStore: MemoryReplayStore(), log: { _ in }, audit: .off, jobStore: store)
         let resource = try XCTUnwrap(made["card"]?["credentialSubject"]?["intent"]?["resource"]?.string)
         let stopped = Family(owner: f.owner, agent: f.agent, vitals: f.vitals, card: card, cardId: String(resource.dropFirst(4)))
@@ -273,9 +279,12 @@ final class JobVitalsTests: XCTestCase {
             .object([Json.Member("op", .string("vitalsCard")), Json.Member("agent", .string(f.agent.did))]))
         let url = try XCTUnwrap(made["url"]?.string)
         let did = try XCTUnwrap(made["vitals"]?.string)
-        let gate = try f.server(VitalsJobStore(url: url, vitals: did, storeId: did), root: made["owner"]?.string)
+        let gate = try f.server(
+            VitalsJobStore(url: url, vitals: did, storeId: did, requirePostQuantum: false),
+            root: made["owner"]?.string)
+        // The family's agent holds the Ed25519 key alone, so its helper and its calls sign with that key alone.
         let helper = try f.agent.helper(
-            ["run_tests"], options: HelperOptions(parentCredential: try XCTUnwrap(made["card"]).text))
+            ["run_tests"], options: HelperOptions(parentCredential: try XCTUnwrap(made["card"]).text, postQuantum: false))
         var code = ""
         let session = McpSession(
             listTools: { _ in
@@ -290,7 +299,7 @@ final class JobVitalsTests: XCTestCase {
                 return "{}"
             })
         func call() throws -> String {
-            _ = try helper.call(session, "run_tests")
+            _ = try helper.call(session, "run_tests", postQuantum: false)
             return code
         }
         XCTAssertEqual(try call(), "job_pass_missing")
@@ -303,6 +312,7 @@ final class JobVitalsTests: XCTestCase {
         XCTAssertEqual(pass, helper.jobPass())
         var here = SignToolsOptions()
         here.guard = gate
+        here.postQuantum = false
         let tools = VouchTools.signTools(helper, ["run_tests": { _, _ in "done" }], options: here)
         XCTAssertEqual(try tools["run_tests"]?("{}"), "done")
         // The next session goes on at once: it shows it follows the last one.
@@ -335,7 +345,8 @@ final class JobVitalsTests: XCTestCase {
             """
         XCTAssertThrowsError(
             try Guard(Policy.parse(policy), replayStore: MemoryReplayStore(), log: { _ in }, audit: .off, identity: watcher))
-        let store = try VitalsJobStore(url: try XCTUnwrap(made["url"]?.string), vitals: did, storeId: did)
+        let store = try VitalsJobStore(
+            url: try XCTUnwrap(made["url"]?.string), vitals: did, storeId: did, requirePostQuantum: false)
         // The guard's clock stands still, 2 seconds back: each report it sends carries that time.
         let fixed = Date(timeIntervalSince1970: (Date().timeIntervalSince1970 - 2).rounded(.down))
         let gate = try Guard(
@@ -448,6 +459,46 @@ final class JobVitalsTests: XCTestCase {
             XCTAssertEqual(store.counted, 1, look)
             XCTAssertEqual(store.looks, 1, look)
         }
+    }
+
+    /// The same counter with both signatures: the call, the count, the answers
+    /// and the last look. The guard takes the service's ML-DSA key from the
+    /// policy or from the store, and refuses an answer it has no key or another
+    /// key for.
+    func testCountsWithBothSignatures() throws {
+        let repo = try needPython()
+        let owner = try AgentIdentity.create()
+        let agent = try AgentIdentity.create()
+        let service = try PythonVitals(repo: repo, owner: try owner.agentLine(), more: ["--both-signatures"])
+        vitals = service
+        let card = try JobGuardTests.issue(owner, try agent.agentLine(), JobVitalsTests.body, storeId: service.storeId)
+        let resource = try XCTUnwrap(JsonReader.read(card)["credentialSubject"]?["intent"]?["resource"]?.string)
+        let cardId = String(resource.dropFirst(4))
+        func run(_ keys: String, _ key: String?) throws -> String {
+            let policy = """
+                {"version":1,"target":"acme-dev","trust":{"roots":["\(owner.did)"],"keys":\(keys)},"checks":{"revocation":false},
+                 "rules":[{"did":"*","allow":[{"action":"*","resource":"**"}]}]}
+                """
+            let store = try VitalsJobStore(
+                url: service.url, vitals: service.did, storeId: service.storeId, mldsaPublicKey: key)
+            let gate = try Guard(
+                Policy.parse(policy), replayStore: MemoryReplayStore(), log: { _ in }, audit: .off, jobStore: store)
+            let credential = try agent.sign(
+                action: "run_tests", target: "acme-dev", resource: Job.callResource(cardId: cardId, arguments: "{}"),
+                options: SignOptions(parentCredential: card))
+            let decision = gate.check(
+                credential, Call("run_tests", try Job.callResource(cardId: cardId, arguments: "{}"), arguments: "{}"))
+            return decision.allowed ? "allowed" : decision.code ?? decision.reason ?? "?"
+        }
+        let pins = try PinnedKeys.text(owner)
+        XCTAssertEqual(try run(pins, nil), "job_store_unavailable")
+        XCTAssertEqual(try run(pins, service.mldsa), "allowed")
+        let other = try Multikey.encodeMldsaPublic(try Vouch.generateMldsa().publicKey)
+        XCTAssertEqual(try run(pins, other), "job_store_unavailable")
+        let ed25519 = String(service.did.dropFirst("did:key:".count))
+        let pinned = String(pins.dropLast())
+            + ",\"\(service.did)\":{\"ed25519\":\"\(ed25519)\",\"mldsa\":\"\(service.mldsa)\"}}"
+        XCTAssertEqual(try run(pinned, nil), "allowed")
     }
 
     func testTakesOnlyAnAddressACountMayGoTo() throws {

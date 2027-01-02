@@ -79,6 +79,23 @@ internal static class TrustNative
         }
     }
 
+    // Caller text that goes into a request as one member: exactly one JSON
+    // object, read strictly (no name twice, nothing after it), or a
+    // VouchException naming the member.
+    internal static JsonObject ObjectPart(string? text, string name)
+    {
+        if (text is null || text.IndexOf('\0') >= 0) throw new VouchException(name + " must be a JSON object");
+        try
+        {
+            Take(vouch_check_json_no_duplicates(text, out IntPtr err), err);
+            if (JsonNode.Parse(text, null, new JsonDocumentOptions { MaxDepth = 256 }) is JsonObject read) return read;
+        }
+        catch (Exception e) when (e is VouchException or JsonException or ArgumentException)
+        {
+        }
+        throw new VouchException(name + " must be a JSON object");
+    }
+
     internal static JsonArray TextList(IEnumerable<string> values)
         => new(values.Select(v => (JsonNode?)JsonValue.Create(v)).ToArray());
 
@@ -472,12 +489,19 @@ public static class LivePass
     /// <summary>
     /// Check that a live pass is authentic and inside its window. The vitals service key
     /// is a did:key, a Multikey or a JWK; null means none was given.
+    /// A live pass has two signatures: give the service's ML-DSA key too
+    /// (<paramref name="vitalsMldsaKey"/>, "u...", new in 5.1.0).
+    /// <paramref name="requirePostQuantum"/> false checks the Ed25519 one alone.
     /// </summary>
     public static Check Verify(
         string livePassJson, string? vitalsKey, DateTimeOffset? at = null, long clockSkewSeconds = 30,
-        bool allowSelfIssued = false, string? subjectPublicKey = null)
+        bool allowSelfIssued = false, string? subjectPublicKey = null, string? vitalsMldsaKey = null,
+        bool requirePostQuantum = true)
     {
-        var request = new JsonObject { ["vitals"] = vitalsKey ?? "", ["allowSelfIssued"] = allowSelfIssued };
+        JsonNode vitals = vitalsKey is not null && vitalsMldsaKey is not null
+            ? BothKeys(vitalsKey, vitalsMldsaKey)
+            : JsonValue.Create(vitalsKey ?? "");
+        var request = new JsonObject { ["vitals"] = vitals, ["allowSelfIssued"] = allowSelfIssued, ["requirePostQuantum"] = requirePostQuantum };
         Check check = Ask(request, livePassJson, at, clockSkewSeconds, subjectPublicKey);
         return vitalsKey is null && check.Reason.StartsWith("live_pass_unverified:", StringComparison.Ordinal)
             ? new Check(false, "live_pass_unverified:no vitals service key supplied")
@@ -487,17 +511,28 @@ public static class LivePass
     /// <summary>At least <paramref name="threshold"/> of the vitals services (did:key DIDs) signed the live pass.</summary>
     public static Check VerifyQuorum(
         string livePassJson, IReadOnlyList<string> vitalsServices, long threshold, DateTimeOffset? at = null,
-        long clockSkewSeconds = 30, string? subjectPublicKey = null)
-        => Quorum(livePassJson, TrustNative.TextList(vitalsServices), vitalsServices.Count, threshold, at, clockSkewSeconds, subjectPublicKey);
+        long clockSkewSeconds = 30, string? subjectPublicKey = null, IReadOnlyDictionary<string, string>? mldsaKeys = null,
+        bool requirePostQuantum = true)
+    {
+        JsonNode services = TrustNative.TextList(vitalsServices);
+        if (mldsaKeys is not null)
+        {
+            var keys = new JsonObject();
+            foreach (string did in vitalsServices) keys[did] = ServiceKeys(did, did, mldsaKeys);
+            services = keys;
+        }
+        return Quorum(livePassJson, services, vitalsServices.Count, threshold, at, clockSkewSeconds, subjectPublicKey, requirePostQuantum);
+    }
 
     /// <summary>The same with a key for each vitals service DID.</summary>
     public static Check VerifyQuorum(
         string livePassJson, IReadOnlyDictionary<string, string> vitalsServices, long threshold, DateTimeOffset? at = null,
-        long clockSkewSeconds = 30, string? subjectPublicKey = null)
+        long clockSkewSeconds = 30, string? subjectPublicKey = null, IReadOnlyDictionary<string, string>? mldsaKeys = null,
+        bool requirePostQuantum = true)
     {
         var keys = new JsonObject();
-        foreach (var entry in vitalsServices) keys[entry.Key] = entry.Value;
-        return Quorum(livePassJson, keys, vitalsServices.Count, threshold, at, clockSkewSeconds, subjectPublicKey);
+        foreach (var entry in vitalsServices) keys[entry.Key] = ServiceKeys(entry.Key, entry.Value, mldsaKeys);
+        return Quorum(livePassJson, keys, vitalsServices.Count, threshold, at, clockSkewSeconds, subjectPublicKey, requirePostQuantum);
     }
 
     /// <summary>How much trust is left in a live pass, against a threshold.</summary>
@@ -519,12 +554,20 @@ public static class LivePass
     private static string Now(DateTimeOffset? at)
         => (at ?? DateTimeOffset.UtcNow).UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", CultureInfo.InvariantCulture);
 
+    private static JsonObject BothKeys(string ed25519, string mldsa) => new() { ["ed25519"] = ed25519, ["mldsa"] = mldsa };
+
+    // One service's key, with its ML-DSA key when one is named for its DID.
+    private static JsonNode ServiceKeys(string did, string ed25519, IReadOnlyDictionary<string, string>? mldsaKeys)
+        => mldsaKeys is not null && mldsaKeys.TryGetValue(did, out string? mldsa) ? BothKeys(ed25519, mldsa) : JsonValue.Create(ed25519)!;
+
     private static Check Quorum(
-        string livePassJson, JsonNode vitalsServices, int count, long threshold, DateTimeOffset? at, long skew, string? subject)
+        string livePassJson, JsonNode vitalsServices, int count, long threshold, DateTimeOffset? at, long skew, string? subject,
+        bool requirePostQuantum)
     {
         if (threshold < 1 || threshold > count)
             throw new VouchException($"threshold must be a whole number from 1 to {count}");
-        return Ask(new JsonObject { ["vitals"] = vitalsServices, ["threshold"] = threshold }, livePassJson, at, skew, subject);
+        var request = new JsonObject { ["vitals"] = vitalsServices, ["threshold"] = threshold, ["requirePostQuantum"] = requirePostQuantum };
+        return Ask(request, livePassJson, at, skew, subject);
     }
 
     private static Check Ask(JsonObject request, string livePassJson, DateTimeOffset? at, long skew, string? subject)
@@ -581,7 +624,11 @@ public static class RootOfTrust
         public string? ActionCredential { get; init; }
         public string? RootCredential { get; init; }
         public string RequiredAction { get; init; } = ActionIssueAgentIdentity;
-        /// <summary>DID to Ed25519 public key (base64): the keys you already hold.</summary>
+        /// <summary>
+        /// DID to Ed25519 public key (base64): the keys you already hold. A pinned
+        /// key only finds a DID's key and never makes that DID trusted: a chain of
+        /// grants the action carries must start at the trusted root.
+        /// </summary>
         public IReadOnlyDictionary<string, string>? PinnedKeys { get; init; }
         public long ClockSkewSeconds { get; init; } = 30;
         public Func<string, bool>? IsRevoked { get; init; }
@@ -736,8 +783,10 @@ public static class RootOfTrust
             }
             else if (kind == "action" && options.ActionCredential is not null)
             {
-                used = DecideAction(options, mldsaKeys);
-                request["action"] = new JsonObject { ["valid"] = used is not null, ["issuer"] = used?.Issuer };
+                used = DecideAction(trustedRoot, options, mldsaKeys, out string? refusal);
+                // The verifier's refusal goes with the verdict, so the core can tell a
+                // chain that does not start at the trusted root from a bad signature.
+                request["action"] = new JsonObject { ["valid"] = used is not null, ["issuer"] = used?.Issuer, ["reason"] = refusal };
             }
             else
             {
@@ -779,10 +828,16 @@ public static class RootOfTrust
     private sealed record Replayable(string Issuer, string Key, double ExpiresAt, bool SingleUse);
 
     // The core's decision on the action credential, null when it does not verify.
-    private static Replayable? DecideAction(ChainOptions options, JsonObject mldsaKeys)
+    // The pinned keys only find keys. A chain of grants the action carries must
+    // start at trustedRoot, never at a DID that is only pinned; an action with
+    // no chain is the agent's own and needs none.
+    private static Replayable? DecideAction(string trustedRoot, ChainOptions options, JsonObject mldsaKeys, out string? refusal)
     {
+        refusal = null;
         var request = new JsonObject
         {
+            ["trustedRoot"] = new JsonArray(trustedRoot ?? ""),
+            ["chainRequiredOutsideRoots"] = false,
             ["requirePostQuantum"] = options.RequirePostQuantum,
             ["mldsaKeys"] = mldsaKeys.DeepClone(),
             ["credential"] = options.ActionCredential,
@@ -790,6 +845,7 @@ public static class RootOfTrust
             ["clockSkewSeconds"] = options.ClockSkewSeconds,
             ["statusLists"] = new JsonObject(),
             ["checkStatus"] = true,
+            ["callersByName"] = new JsonArray(),
         };
         try
         {
@@ -804,7 +860,11 @@ public static class RootOfTrust
                 request["trustedKeys"] = keys;
             }
             JsonObject answer = JsonNode.Parse(TrustNative.Decision(request.ToJsonString(TrustNative.Writing)))!.AsObject();
-            if (!answer["valid"]!.GetValue<bool>()) return null;
+            if (!answer["valid"]!.GetValue<bool>())
+            {
+                refusal = answer["reason"] is JsonValue why && why.TryGetValue(out string? text) ? text : null;
+                return null;
+            }
             string? issuer = answer["passport"]?["issuer"]?.GetValue<string>();
             JsonObject replay = answer["replay"]!.AsObject();
             string? key = replay["key"]?.GetValue<string>();

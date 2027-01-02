@@ -1,1 +1,0 @@
-"use strict";(self.webpackChunk_N_E=self.webpackChunk_N_E||[]).push([[8715],{8715:function(s,e,c){s.exports=c.p+"static/media/vouch_core_wasm_bg.2b035280.wasm"}}]);

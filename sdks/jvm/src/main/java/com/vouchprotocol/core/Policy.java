@@ -237,6 +237,11 @@ public final class Policy {
         return core;
     }
 
+    /** The policy with its defaults filled in, as the core gave it. */
+    Map<String, Object> filled() {
+        return filled;
+    }
+
     /** {@code trust.roots}. */
     List<String> trustedRoot() {
         Object roots = JsonReader.member(filled.get("trust"), "roots");

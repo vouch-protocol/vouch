@@ -14,6 +14,8 @@
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! let agent = AgentIdentity::create()?;
 //! let vitals = Arc::new(Vitals::new(AgentIdentity::create()?)?);
+//! let key = agent.public_key_mldsa_multikey().ok_or("no ML-DSA key")?;
+//! vitals.trust_agent(agent.did(), &key)?;
 //!
 //! agent.start_heartbeats(&vitals, Duration::from_secs(60))?;
 //! assert!(agent.live_pass().is_some());
@@ -53,7 +55,12 @@ pub struct HeartbeatSession {
     state: AgentSession,
     chain: CanaryChain,
     sign: SignFunction,
+    /// The agent's ML-DSA key: the second signature of each heartbeat.
+    mldsa: Option<crate::pq::MlDsaKeyPair>,
 }
+
+/// How to sign heartbeats with one signature, as the error says it.
+const ONE_SIGNATURE: &str = "agent.open_heartbeats_with(&[to], false)";
 
 impl std::fmt::Debug for HeartbeatSession {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -63,13 +70,34 @@ impl std::fmt::Debug for HeartbeatSession {
 
 impl HeartbeatSession {
     /// A new session of `agent`, for the vitals services `to` (one DID or
-    /// several).
+    /// several). Each heartbeat is signed with both of the agent's keys.
     pub fn new(agent: &AgentIdentity, to: &[&str]) -> Result<Self> {
-        Self::following(agent, to, None)
+        Self::following(agent, to, None, true)
     }
 
-    fn following(agent: &AgentIdentity, to: &[&str], after: Option<&str>) -> Result<Self> {
+    /// [`Self::new`], with `post_quantum: false` to sign with the Ed25519 key
+    /// alone, for a vitals service on an older version.
+    pub fn new_with(agent: &AgentIdentity, to: &[&str], post_quantum: bool) -> Result<Self> {
+        Self::following(agent, to, None, post_quantum)
+    }
+
+    fn following(
+        agent: &AgentIdentity,
+        to: &[&str],
+        after: Option<&str>,
+        post_quantum: bool,
+    ) -> Result<Self> {
+        let mldsa = post_quantum
+            .then(|| agent.record_key("a heartbeat", ONE_SIGNATURE))
+            .transpose()?;
         let mut start = serde_json::Map::new();
+        match &mldsa {
+            Some(key) => start.insert(
+                "mldsaPublicKey".into(),
+                json!(crate::multikey::encode_mldsa_public(&key.public_key())?),
+            ),
+            None => start.insert("postQuantum".into(), json!(false)),
+        };
         start.insert("did".into(), json!(agent.did()));
         start.insert(
             "publicKey".into(),
@@ -87,6 +115,7 @@ impl HeartbeatSession {
             state: AgentSession::start(&start)?,
             chain: CanaryChain::new(),
             sign: agent.sign_function()?,
+            mldsa,
         })
     }
 
@@ -126,7 +155,11 @@ impl HeartbeatSession {
             .ok_or_else(|| no("no heartbeat waits for a signature"))?;
         let signature =
             (self.sign)(&input).map_err(|e| no(format!("the signer did not sign: {e}")))?;
-        let wire = next.signed(&signature)?;
+        let second = match (&self.mldsa, next.mldsa_signing_input()?) {
+            (Some(key), Some(input)) => Some(key.sign(&input)?),
+            _ => None,
+        };
+        let wire = next.signed_with(&signature, second.as_deref())?;
         self.state = next;
         Ok(Value::Object(wire).to_string())
     }
@@ -326,6 +359,10 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 fn beats_for(agent: &AgentIdentity, to: &[&str]) -> Result<Arc<Beats>> {
+    beats_with(agent, to, true)
+}
+
+fn beats_with(agent: &AgentIdentity, to: &[&str], post_quantum: bool) -> Result<Arc<Beats>> {
     let to_value = json!(to);
     vitals_dids(agent.did(), &to_value)?;
     let mut all = lock(table());
@@ -334,7 +371,7 @@ fn beats_for(agent: &AgentIdentity, to: &[&str]) -> Result<Arc<Beats>> {
         return Ok(beats.clone());
     }
     let after = lock(ended()).get(agent.did()).cloned();
-    let session = HeartbeatSession::following(agent, to, after.as_deref())?;
+    let session = HeartbeatSession::following(agent, to, after.as_deref(), post_quantum)?;
     let beats = Arc::new(Beats {
         session: Mutex::new(session),
         live_pass: Mutex::new(None),
@@ -413,6 +450,19 @@ impl AgentIdentity {
     /// live pass.
     pub fn heartbeat(&self, to: &str) -> Result<String> {
         self.heartbeat_to(&[to])
+    }
+
+    /// Open this agent's heartbeat session for the vitals services `to` now.
+    /// `post_quantum: false` signs its heartbeats with the Ed25519 key alone,
+    /// for a vitals service on an older version. [`Self::heartbeat`] and
+    /// [`Self::start_heartbeats`] go on with this session.
+    pub fn open_heartbeats_with(&self, to: &[&str], post_quantum: bool) -> Result<()> {
+        if lock(table()).contains_key(self.did()) {
+            return Err(no(
+                "This agent's heartbeat session is open. Call agent.stop_heartbeats() first.",
+            ));
+        }
+        beats_with(self, to, post_quantum).map(|_| ())
     }
 
     /// [`Self::heartbeat`] for several vitals services at once (a quorum).
@@ -626,10 +676,17 @@ impl AgentIdentity {
         };
         let base64 = &base64::engine::general_purpose::STANDARD;
         let signature = (self.sign_function()?)(&base64.decode(input)?)?;
-        let sent = job_rule(json!({
+        let mut send = json!({
             "fn": "job.passSend", "request": asked["request"], "card": job.card,
             "signature": base64.encode(signature),
-        }))?;
+        });
+        // A session with an ML-DSA session key asks with both signatures.
+        if asked["request"]["sessionMldsaKey"].is_string() {
+            let pair = self.record_key("a job pass request", ONE_SIGNATURE)?;
+            send["mldsaSecretKey"] = json!(base64.encode(pair.secret_key().as_slice()));
+            send["mldsaPublicKey"] = json!(base64.encode(pair.public_key()));
+        }
+        let sent = job_rule(send)?;
         let answer = (job.post)("/job-pass", &sent["body"])?;
         let taken = job_rule(json!({
             "fn": "job.passTake", "answer": answer, "agent": self.did(), "key": job.key,
@@ -658,12 +715,15 @@ impl AgentIdentity {
         let Some(beats) = lock(table()).get(self.did()).cloned() else {
             return Ok(None);
         };
-        let seed = match lock(&beats.job).as_ref() {
-            Some(job) if job.key.is_object() => job.key["sessionSeed"].clone(),
+        let key = match lock(&beats.job).as_ref() {
+            Some(job) if job.key.is_object() => job.key.clone(),
             _ => return Ok(None),
         };
         let mut made = job_rule(json!({
-            "fn": "job.sessionProofBuild", "call": call, "sessionSeed": seed, "created": now_iso(),
+            "fn": "job.sessionProofBuild", "call": call, "sessionSeed": key["sessionSeed"],
+            "created": now_iso(), "mldsaSecretKey": key["sessionMldsaSecretKey"],
+            "mldsaPublicKey": key["sessionMldsaPublicKey"],
+            "postQuantum": key["sessionMldsaKey"].is_string(),
         }))?;
         Ok(Some(made["sessionProof"].take()))
     }

@@ -30,7 +30,8 @@ import * as path from 'path';
 
 import { PrivateFileError, linkOwnerProblem, privateFileProblem, readPrivateFile } from './file-mode';
 import { parseKeyJson } from './key-json';
-import { loadJsonText } from './keystore';
+import { slhdsa128PublicKey } from './data-integrity-hybrid';
+import { loadJsonText, MLDSA_KEY_ID, SLHDSA128, SLHDSA128_KEY_ID, type StoredKey } from './keystore';
 import { mldsaKeysMatch } from './mldsa-check';
 import {
   ED25519_PRIV_PREFIX,
@@ -41,6 +42,7 @@ import {
   decode as decodeMultikey,
   encodeEd25519Public,
   encodeMLDSAPublic,
+  encodeSLHDSA128Public,
 } from './multikey';
 import { proofCall } from './proof-rules';
 import { expandHome } from './readfile';
@@ -97,14 +99,40 @@ export interface KeyFile {
   ed25519Seed: Uint8Array;
   /** The ML-DSA key (of any level), when the file holds one. */
   mldsa?: { publicKey: Uint8Array; secretKey: Uint8Array };
+  /** The SLH-DSA-SHA2-128s key, when the file holds one. */
+  slhdsa128?: { publicKey: Uint8Array; secretKey: Uint8Array };
 }
 
-/** A key read from `VOUCH_KEY`: the private JWK, and the DID its file names. */
+/** A key read from `VOUCH_KEY`: the private JWK, and the DID and the post-quantum keys its file holds. */
 export interface LoadedKey {
   privateKeyJwk: string;
   /** The DID the key file names, or undefined for a bare key. */
   did?: string;
   mldsa?: { publicKey: Uint8Array; secretKey: Uint8Array };
+  slhdsa128?: { publicKey: Uint8Array; secretKey: Uint8Array };
+}
+
+/** The post-quantum keys of a key read from `VOUCH_KEY`, as an identity keeps its further keys. */
+export function furtherKeysOf(key: LoadedKey): StoredKey[] {
+  const rows: StoredKey[] = [];
+  if (key.mldsa) {
+    const publicKey = encodeMLDSAPublic(key.mldsa.publicKey);
+    rows.push({
+      id: MLDSA_KEY_ID,
+      alg: decodeMultikey(publicKey).algorithm,
+      publicKey,
+      privateKey: key.mldsa.secretKey,
+    });
+  }
+  if (key.slhdsa128) {
+    rows.push({
+      id: SLHDSA128_KEY_ID,
+      alg: SLHDSA128,
+      publicKey: encodeSLHDSA128Public(key.slhdsa128.publicKey),
+      privateKey: key.slhdsa128.secretKey,
+    });
+  }
+  return rows;
 }
 
 const MAX_KEY_FILE_BYTES = 1024 * 1024;
@@ -262,8 +290,7 @@ function decodeSecret(value: unknown): { algorithm: string; raw: Uint8Array } {
     secretKeyMultibase: typeof value === 'string' ? value : null,
   });
   const raw = new Uint8Array(Buffer.from(answer.secretKey, 'base64'));
-  if (answer.algorithm !== 'Ed25519' && !(MLDSA_ALGORITHMS as readonly string[]).includes(answer.algorithm)) {
-    // This SDK reads a key file's Ed25519 and ML-DSA keys.
+  if (!['Ed25519', SLHDSA128, ...(MLDSA_ALGORITHMS as readonly string[])].includes(answer.algorithm)) {
     throw new KeyFileError('secretKeyMultibase carries an unknown key type');
   }
   return { algorithm: answer.algorithm, raw };
@@ -311,27 +338,20 @@ export function readKeyFile(text: string): KeyFile {
   if (!Array.isArray(methods) || methods.length === 0) {
     throw new KeyFileError('the key file\'s "verificationMethod" must be a list of Multikey objects');
   }
-  let seed: Uint8Array | undefined;
-  let pq: KeyFile['mldsa'];
+  const held: Partial<KeyFile> = {};
   methods.forEach((method, index) => {
     try {
-      [seed, pq] = readMethod(did, method, seed, pq);
+      readMethod(did, method, held);
     } catch (error) {
       throw new KeyFileError(`key ${index + 1} of the key file: ${(error as Error).message}`);
     }
   });
-  if (seed === undefined) throw new KeyFileError('the key file holds no Ed25519 key (#key-1)');
-  const out: KeyFile = { did, ed25519Seed: seed };
-  if (pq) out.mldsa = pq;
-  return out;
+  if (held.ed25519Seed === undefined) throw new KeyFileError('the key file holds no Ed25519 key (#key-1)');
+  return { did, ...held, ed25519Seed: held.ed25519Seed };
 }
 
-function readMethod(
-  did: string,
-  method: unknown,
-  seed: Uint8Array | undefined,
-  pq: KeyFile['mldsa'],
-): [Uint8Array | undefined, KeyFile['mldsa']] {
+/** Read one key of a key file into `held`. */
+function readMethod(did: string, method: unknown, held: Partial<KeyFile>): void {
   if (!method || typeof method !== 'object' || Array.isArray(method)) throw new KeyFileError('it is not an object');
   const m = method as Record<string, unknown>;
   const unknown = Object.keys(m).filter((k) => !METHOD_MEMBERS.has(k)).sort();
@@ -341,14 +361,30 @@ function readMethod(
   const { algorithm, raw } = decodeSecret(m.secretKeyMultibase);
   const publicText = m.publicKeyMultibase;
   if (algorithm === 'Ed25519') {
-    if (seed !== undefined) throw new KeyFileError('the key file holds two Ed25519 keys');
+    if (held.ed25519Seed !== undefined) throw new KeyFileError('the key file holds two Ed25519 keys');
     if (m.id !== `${did}#key-1`) throw new KeyFileError(`the Ed25519 key's id must be ${did}#key-1`);
     if (publicText !== encodeEd25519Public(ed25519PublicOf(raw))) {
       throw new KeyFileError('its publicKeyMultibase does not match its secret key');
     }
-    return [raw, pq];
+    held.ed25519Seed = raw;
+    return;
   }
-  if (pq !== undefined) throw new KeyFileError('the key file holds two ML-DSA keys');
+  if (algorithm === SLHDSA128) {
+    if (held.slhdsa128 !== undefined) throw new KeyFileError('the key file holds two SLH-DSA keys');
+    if (m.id !== `${did}#key-3`) throw new KeyFileError(`the SLH-DSA key's id must be ${did}#key-3`);
+    let publicKey: Uint8Array;
+    try {
+      publicKey = slhdsa128PublicKey(raw);
+    } catch {
+      throw new KeyFileError('its secret key does not hold its own public key');
+    }
+    if (publicText !== encodeSLHDSA128Public(publicKey)) {
+      throw new KeyFileError('its publicKeyMultibase does not match its secret key');
+    }
+    held.slhdsa128 = { publicKey, secretKey: raw };
+    return;
+  }
+  if (held.mldsa !== undefined) throw new KeyFileError('the key file holds two ML-DSA keys');
   if (m.id !== `${did}#key-2`) throw new KeyFileError(`the ML-DSA key's id must be ${did}#key-2`);
   let publicKey: Uint8Array = new Uint8Array();
   try {
@@ -363,7 +399,7 @@ function readMethod(
   if (!mldsaKeysMatch(publicKey, raw)) {
     throw new KeyFileError('its publicKeyMultibase does not match its secret key');
   }
-  return [seed, { publicKey, secretKey: raw }];
+  held.mldsa = { publicKey, secretKey: raw };
 }
 
 /** A key file's JSON text, as `vouch.keys.keyfile.dumps` writes it. */
@@ -387,6 +423,15 @@ export function keyFileText(keys: KeyFile): string {
       controller: keys.did,
       publicKeyMultibase: encodeMLDSAPublic(keys.mldsa.publicKey),
       secretKeyMultibase: encodeSecret(decodeMultikey(encodeMLDSAPublic(keys.mldsa.publicKey)).algorithm, keys.mldsa.secretKey),
+    });
+  }
+  if (keys.slhdsa128) {
+    methods.push({
+      id: `${keys.did}#key-3`,
+      type: 'Multikey',
+      controller: keys.did,
+      publicKeyMultibase: encodeSLHDSA128Public(keys.slhdsa128.publicKey),
+      secretKeyMultibase: encodeSecret(SLHDSA128, keys.slhdsa128.secretKey),
     });
   }
   return JSON.stringify({ id: keys.did, verificationMethod: methods }, null, 2) + '\n';
@@ -413,6 +458,7 @@ function fromKeyFileText(text: string, where: string): LoadedKey {
   }
   const out: LoadedKey = { privateKeyJwk: ed25519SeedToJwk(keys.ed25519Seed), did: keys.did };
   if (keys.mldsa) out.mldsa = keys.mldsa;
+  if (keys.slhdsa128) out.slhdsa128 = keys.slhdsa128;
   return out;
 }
 
@@ -489,7 +535,7 @@ export function didKeyFor(privateKeyJwk: string): string {
  * A Signer for the key `VOUCH_KEY` names (a key file or an inline key),
  * signing as `VOUCH_DID`, else the DID the key file names, else the key's
  * did:key. Null when `VOUCH_KEY` is not set or names an ephemeral key (the
- * caller makes one). A key file's ML-DSA key comes along.
+ * caller makes one). A key file's post-quantum keys come along.
  *
  * @throws KeySourceError `VOUCH_KEY` names no usable key, or a removed
  *   setting is still set.
@@ -507,5 +553,6 @@ export function signerFromVouchKey(
     did,
     defaultExpirySeconds: opts?.defaultExpirySeconds,
     mldsaKey: key.mldsa,
+    slhdsa128SecretKey: key.slhdsa128?.secretKey,
   });
 }

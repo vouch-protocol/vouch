@@ -21,10 +21,14 @@ import {
   CARD_MAX_BYTES,
   CARD_PATHS,
   DID_DOCUMENT_MAX_BYTES,
+  MAX_VALUES,
   NOT_JSON,
+  TOO_LARGE,
+  TOO_MANY_VALUES,
   STATUS_LIST_MAX_BYTES,
   didSignals,
   guardedFetchJson,
+  readTyped,
   scoreSignals,
 } from "./evidence.js";
 
@@ -42,12 +46,20 @@ export default {
     if (request.method === "OPTIONS") {
       return new Response(null, { headers: CORS });
     }
-    const domain = normalizeDomain(url.searchParams.get("domain"));
+    const typed = readTyped(url.searchParams.get("domain"));
+    const domain = typed?.domain;
     if (!domain) {
       return json({ error: "invalid_or_missing_domain" }, 400);
     }
 
-    const report = await grade(domain);
+    let report;
+    try {
+      report = await grade(domain);
+      if (typed.note) report.note = typed.note;
+    } catch {
+      // Never a bare error page: the form reads this answer, with CORS.
+      return json({ error: "grading_failed", domain }, 502);
+    }
 
     if (url.pathname === "/badge") {
       return new Response(badgeSvg(report), {
@@ -63,39 +75,34 @@ export default {
 };
 
 function json(body, status) {
+  // An answer about a domain may be kept for five minutes; an error never.
+  const cache = status === 200 ? "public, max-age=300" : "no-store";
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "public, max-age=300" },
+    headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": cache },
   });
-}
-
-/**
- * Accept only a plausible public hostname. Rejects IP literals, localhost, and
- * internal names so the worker cannot be pointed at private infrastructure.
- */
-function normalizeDomain(raw) {
-  if (!raw) return null;
-  let d = raw.trim().toLowerCase();
-  d = d.replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/:\d+$/, "");
-  if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(d)) return null;
-  if (d === "localhost" || d.endsWith(".local") || d.endsWith(".internal")) return null;
-  if (/^\d+\.\d+\.\d+\.\d+$/.test(d)) return null; // IPv4 literal
-  return d;
 }
 
 async function grade(domain) {
   const did = `did:web:${domain}`;
-  // No redirects for the DID document, as in did:web resolution.
-  const didDoc = await guardedFetchJson(`https://${domain}/.well-known/did.json`, {
-    maxBytes: DID_DOCUMENT_MAX_BYTES,
-    maxRedirects: 0,
-    notJson: NOT_JSON,
-  });
-  const cards = [];
-  for (const path of CARD_PATHS) {
-    cards.push(await guardedFetchJson(`https://${domain}${path}`, { maxBytes: CARD_MAX_BYTES }));
-  }
-  const fetchList = (u) => guardedFetchJson(u, { maxBytes: STATUS_LIST_MAX_BYTES });
+  // One DNS answer per host for the whole grade.
+  const dns = new Map();
+  // What every fetch refuses: a document larger or holding more values than
+  // the grader reads.
+  const limits = { tooLarge: TOO_LARGE, maxValues: MAX_VALUES, tooMany: TOO_MANY_VALUES, dns };
+  // No redirects for the DID document, as in did:web resolution. The document
+  // and the cards are fetched at the same time, so a slow host costs one
+  // deadline and not three.
+  const [didDoc, ...cards] = await Promise.all([
+    guardedFetchJson(`https://${domain}/.well-known/did.json`, {
+      maxBytes: DID_DOCUMENT_MAX_BYTES,
+      maxRedirects: 0,
+      notJson: NOT_JSON,
+      ...limits,
+    }),
+    ...CARD_PATHS.map((path) => guardedFetchJson(`https://${domain}${path}`, { maxBytes: CARD_MAX_BYTES, ...limits })),
+  ]);
+  const fetchList = (u) => guardedFetchJson(u, { maxBytes: STATUS_LIST_MAX_BYTES, ...limits });
   const signals = await didSignals(did, didDoc, cards, fetchList, new Date());
 
   return { domain, ...scoreSignals(signals), signals, fixes: fixIts(signals) };
