@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import AgentChat from './AgentChat';
+import { SHARED_GEM_URL } from '@/lib/shared-gem';
 
 // IMPORTANT: this MUST be `process.env.NEXT_PUBLIC_X` as a literal expression.
 // Next.js's DefinePlugin only substitutes the value at build time when it sees
@@ -183,7 +184,9 @@ function ComingSoonBody() {
                             into ChatGPT's GPT builder.
                         </li>
                         <li>
-                            <strong>Gemini Gem</strong>: paste the configuration from
+                            <strong>Gemini Gem</strong>: open the
+                            {' '}<a href={SHARED_GEM_URL} target="_blank" rel="noopener noreferrer" className="text-burgundy underline decoration-1 underline-offset-2 hover:text-burgundy-dark">shared Gem</a>,
+                            or build your own by pasting the configuration from
                             {' '}<a href="https://github.com/vouch-protocol/vouch/tree/main/gemini-gem" target="_blank" rel="noopener noreferrer" className="text-burgundy underline decoration-1 underline-offset-2 hover:text-burgundy-dark">gemini-gem/</a>{' '}
                             into Gemini's Gem creator.
                         </li>

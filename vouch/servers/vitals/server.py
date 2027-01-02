@@ -113,6 +113,8 @@ from typing import (
 )
 
 from vouch import _steady_math
+from vouch._durable import fsync_dir as _fsync_dir
+from vouch._durable import make_folders
 from vouch._extras import require as _require
 
 _require("vitals", "the vitals service server", "fastapi", "starlette")
@@ -1524,19 +1526,6 @@ REVOCATION_FILE_NAME = "revocations.json"
 LINEAGE_FILE_NAME = "lineage.jsonl"
 
 
-def _fsync_dir(path: str) -> None:
-    try:
-        fd = os.open(path, os.O_RDONLY)
-    except OSError:
-        return
-    try:
-        os.fsync(fd)
-    except OSError:
-        pass
-    finally:
-        os.close(fd)
-
-
 class RevocationNotSaved(Exception):
     """A revocation is enforced in memory but could not be written to the
     revocation file, so a restart would lose it."""
@@ -1933,7 +1922,9 @@ def _revocation_registry(data_dir: str) -> Tuple[RevocationRegistry, str]:
     The folder is checked and held for this process first: a second vitals
     service on the same folder is refused before it writes anything there."""
     try:
-        os.makedirs(data_dir, mode=0o700, exist_ok=True)
+        # Each new folder flushed in the one above, so a power cut cannot
+        # take the folder, and the revocations in it, away.
+        make_folders(os.path.abspath(data_dir))
     except OSError as e:
         raise VitalsSetupError(f"cannot use the data directory {data_dir}: {_short(e)}") from None
     if not os.path.isdir(data_dir):

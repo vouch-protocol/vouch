@@ -30,6 +30,20 @@ from test_session_key_attacks import (  # noqa: E402
 )
 
 
+@pytest.fixture(autouse=True)
+def _no_wait_on_the_disk(monkeypatch: Any) -> None:
+    """The vitals service flushes each freeze line, head and anchor to disk
+    (fsync) before it answers. These tests check what the log holds and what
+    a restart in the same process makes of it, which reads the same bytes
+    with or without the flush. On a test machine busy with other work, one
+    flush can take seconds, and a few of them outlast the test's 5 second
+    wait for the answer. So during these tests every Python disk flush
+    (os.fsync) in this process, the test's and the served vitals service's
+    alike, does nothing; the Rust core's own flushes still run.
+    test_signed_log checks that each part is flushed, in order."""
+    monkeypatch.setattr(os, "fsync", lambda fd: None)
+
+
 def _anchor(path: str) -> str:
     """The job counter's folder for a freeze log at ``path``: the vitals
     service keeps a signed copy of the log's head there."""

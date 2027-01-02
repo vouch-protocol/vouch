@@ -872,9 +872,10 @@ driver skeleton in `examples/hardware_drivers/`.
 ### "What is the Vouch Verified Contributor badge, and how do I get one?"
 
 Land a merged pull request on the repository and an automated workflow mints you a
-signed Vouch Verified Contributor credential: a real `eddsa-jcs-2022` Verifiable
-Credential issued by `did:web:vouch-protocol.com:contributors` and chained to the
-project root identity `did:web:vouch-protocol.com`. It publishes a certificate page
+signed Vouch Verified Contributor credential: a real Verifiable Credential with
+both signatures (`eddsa-jcs-2022` and `mldsa44-jcs-2024`), issued by `did:web:vouch-protocol.org:contributors` and chained to the
+project root identity `did:web:vouch-protocol.org` (badges issued before the move to .org name
+the same issuer and root under their earlier `.com` names, and keep verifying). It publishes a certificate page
 at `vouch-protocol.org/c/<login>/<pr>`, lists the contributor at
 `vouch-protocol.org/contributors`, and comments the badge on the PR. It verifies
 like any other Vouch credential. See `reference/verified-contributor.md`.

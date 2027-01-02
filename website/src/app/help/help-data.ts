@@ -716,12 +716,12 @@ Pick your platform. Each section installs a package, puts some JSON in canonical
 
 ### Install
 
-VouchCore comes through Swift Package Manager, from its own repository, \`vouch-protocol/vouch-swift\`. The native code comes ready-built (an XCFramework on the \`swift-v5.1.0\` release), so you don't build the Rust core yourself.
+VouchCore comes through Swift Package Manager, from its own repository, \`vouch-protocol/vouch-swift\`. The native code comes ready-built (an XCFramework on the \`swift-v5.1.1\` release), so you don't build the Rust core yourself.
 
 In Xcode, choose File, then Add Package Dependencies, and paste \`https://github.com/vouch-protocol/vouch-swift.git\`. Or add it to your \`Package.swift\`:
 
 \`\`\`swift
-.package(url: "https://github.com/vouch-protocol/vouch-swift", from: "5.1.0"),
+.package(url: "https://github.com/vouch-protocol/vouch-swift", from: "5.1.1"),
 // then depend on the product:
 .product(name: "VouchCore", package: "vouch-swift"),
 \`\`\`
@@ -3734,7 +3734,7 @@ For the same call, \`vouch verify --json\` gives the reason \`scope_exceeds_pare
 | \`job_no_card\` | The call names a job, and no job card is in its chain. |
 | \`job_card_misplaced\` | A job card sits somewhere other than the first grant of the chain. |
 | \`job_wrong_store\` | The server counts the job in another place than the one the card names. |
-| \`job_store_unavailable\` | The job's counter could not be read or written. |
+| \`job_store_unavailable\` | The job's counter could not be read or written, or gave no answer in time. |
 | \`job_stopped\` | The owner stopped the job. |
 | \`job_already_used\` | This signed call was counted once already. |
 | \`job_pass_missing\` | The call came with no job pass from the card's vitals service, or with a pass that is not for this card. |
@@ -9775,7 +9775,7 @@ Four AI assistants already know Vouch Protocol. They share one knowledge base, s
 
 - **Claude skill**: for Claude Code. It reads your repo, edits files and runs commands, so it suits hands-on integration work.
 - **OpenAI custom GPT**: a configuration you paste into ChatGPT's GPT builder.
-- **Gemini Gem**: a configuration for Google Gemini, handy next to Docs, Sheets and Gmail.
+- **Gemini Gem**: a ready-made Gem for Google Gemini, handy next to Docs, Sheets and Gmail. You can also build your own.
 - **The Vouch Protocol AI Assistant**: the chat helper on this website. It signs real credentials as it works, and you can run your own copy.
 
 ## Installing the Claude skill {#claude-skill-install}
@@ -9897,20 +9897,24 @@ Build your own custom GPT from the configuration in \`openai-gpt/\` in the repo.
 
 A custom GPT belongs to one OpenAI account, and it can't be forked. With the source in the repo, your team builds a copy it owns, can check, and can update.
 
+Want a ready-made GPT? [Ask for one](https://github.com/vouch-protocol/vouch/discussions/new?category=ideas&title=Shared%20Vouch%20Protocol%20GPT&body=I%20would%20like%20a%20ready-made%20Vouch%20Protocol%20GPT%20that%20I%20can%20open%20in%20ChatGPT.%0A%0AWhat%20I%20want%20to%20use%20it%20for%3A%20).
+
 ### Updating
 
 When Vouch Protocol changes an SDK or ships a new cryptosuite, pull the latest \`openai-gpt/\` from the repo. In the GPT editor, replace the knowledge files (the builder matches them by filename), and bump the version note in the Instructions.
 
 ## Creating the Gemini Gem {#gemini-gem-create}
 
-### Build steps
+### Open the shared Gem
 
-You need Gemini Advanced or Google AI Pro for all ten knowledge files. The free tier takes fewer files.
+Open the [Vouch Protocol Helper in Gemini](https://gemini.google.com/gem/1uzc1aCAhxcRN9TCjPnQbw8WYPGPO4XSI?usp=sharing) and ask your question. There's nothing to build.
+
+### Build your own
 
 1. Open https://gemini.google.com/gems/create.
 2. Click New Gem.
 3. Paste \`gemini-gem/name.txt\`, \`description.txt\`, and \`instructions.md\`.
-4. Upload all files in \`gemini-gem/knowledge/\`.
+4. Upload \`gemini-gem/knowledge/vouch-knowledge.md\`. It is one file with a section for every topic.
 5. Add the prompts from \`examples.md\` as the Gem's Examples.
 6. Click Preview and run a test prompt.
 7. Save & share (Private / Anyone with the link / Workspace org).
@@ -9924,7 +9928,7 @@ Gems live inside Gemini, so they can use Google Workspace tools. The Vouch Proto
 
 ### Free tier vs Advanced
 
-On the free tier, upload four files: \`overview.md\`, \`quickstart.md\`, \`credential-format.md\` and \`troubleshooting.md\`. Gemini Advanced and Workspace plans take all ten files and longer conversations.
+On the free tier, Gems take less knowledge. If the file is too large, keep the overview, quickstart, credential format and troubleshooting sections. Gemini Advanced and Workspace plans take the full file.
 
 ### Sharing inside your Workspace org
 
@@ -10164,8 +10168,9 @@ When a pull request of yours is merged on the [repository](https://github.com/vo
 
 ## The credential
 
-- It's signed with the \`eddsa-jcs-2022\` cryptosuite, the same default format every Vouch Protocol SDK produces.
-- It's issued by \`did:web:vouch-protocol.com:contributors\`, which links back to the project's root identity \`did:web:vouch-protocol.com\`.
+- It carries two signatures, \`eddsa-jcs-2022\` (Ed25519) and \`mldsa44-jcs-2024\` (ML-DSA-44), the same default format every Vouch Protocol SDK produces.
+- It's issued by \`did:web:vouch-protocol.org:contributors\`, which links back to the project's root identity \`did:web:vouch-protocol.org\`.
+- Badges issued before the move to .org name the project's earlier identity, \`did:web:vouch-protocol.com:contributors\` under the root \`did:web:vouch-protocol.com\`. It's the same issuer with the same keys, and those badges keep verifying. A verifier checks each badge against the DID it names, so a signature made as one name never passes as the other.
 - It names the author of the merged commits. So credit stays with the right person, even when a maintainer passes on a contribution for someone else.
 
 ## Verify it
@@ -10175,18 +10180,25 @@ It's a normal Vouch Protocol credential, so anyone can check it with the SDK or 
 \`\`\`python
 import vouch
 
-# The issuer's key comes from the contributor DID document.
-is_valid, passport = vouch.verify(credential)
+# Trust the project root under both of its names.
+is_valid, passport = vouch.verify(
+    credential,
+    trusted_root=["vouch-protocol.org", "vouch-protocol.com"],
+)
 print(is_valid, passport.sub if is_valid else None)
 \`\`\`
 
-Badges issued after the project root's grants are re-minted carry a chain back to the root. They verify with \`vouch.verify(credential, trusted_root=["vouch-protocol.com"])\`. Until then, badges are issued without the chain, and verify against the contributor issuer's DID, as above.
+The badge carries a chain back to the root, so it checks out against either name of the root and nowhere else. It carries two signatures, Ed25519 and ML-DSA-44, and so does the root's grant inside it, and both are checked. An older badge that names vouch-protocol.com carries the Ed25519 signature alone, so check that one with \`require_post_quantum=False\` added.
 
 Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can't be used twice. Long-lived ones, such as badges, are meant to be shown many times. The contributor credential is long-lived, so it verifies every time it's shown.
 
 ## Getting started
 
 New to the project? Pick up a [good first issue](https://github.com/vouch-protocol/vouch/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22). The badge is offered, never required.
+
+## Bugs, ideas and feedback
+
+The badge is for merged pull requests. You can also help without writing code. [Report a bug](https://github.com/vouch-protocol/vouch/issues/new?template=bug_report.yml), [request a feature](https://github.com/vouch-protocol/vouch/issues/new?template=feature_request.yml), [share feedback](https://github.com/vouch-protocol/vouch/discussions/new?category=general) or [ask a question](https://github.com/vouch-protocol/vouch/discussions/new?category=q-a). Report a security problem [privately](https://github.com/vouch-protocol/vouch/security/advisories/new), never in a public issue.
 `,
       },
     ],

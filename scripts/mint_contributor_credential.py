@@ -16,12 +16,18 @@ Two kinds of contribution can be attested, and the credential says which:
           does NOT claim they authored the commits. Minted deliberately, by a
           maintainer, because no automatic signal identifies this contribution.
 
-The issuer key is read from the environment:
-  VOUCH_KEY  Ed25519 private key JWK (JSON string)
-  VOUCH_DID          Issuer DID, e.g. did:web:vouch-protocol.com
+The issuer keys are read from the environment:
+  VOUCH_KEY                       Ed25519 private key JWK (JSON string)
+  VOUCH_CONTRIBUTOR_MLDSA_SECRET  base64 of the issuer's ML-DSA-44 secret key.
+                                  Needed once the issuer's DID document lists
+                                  #key-2: the badge then carries both proofs.
+
+The issuer DID is the one the --parent grant names as its delegatee
+(did:web:vouch-protocol.org:contributors, or the .com name for a grant signed
+before the move to .org), and did:web:vouch-protocol.org:contributors with no
+grant.
 
 Examples:
-  export VOUCH_DID='did:web:vouch-protocol.com'
   export VOUCH_KEY='{"kty":"OKP","crv":"Ed25519",...}'
 
   # A merged pull request's author.
@@ -46,7 +52,17 @@ import json
 import os
 import sys
 
-from vouch import Signer
+SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
+if SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, SCRIPTS_DIR)
+
+import verify_root_chain as checks  # noqa: E402
+from vouch import Signer  # noqa: E402
+
+KIND = "contributors"
+MLDSA_SECRET_ENV = "VOUCH_CONTRIBUTOR_MLDSA_SECRET"
+# Where the issuer's DID document is read from (a test points it elsewhere).
+REPO = checks.REPO_ROOT
 
 
 # A contributor badge attests a past fact, so it does not meaningfully expire.
@@ -78,6 +94,7 @@ def mint_credential(
     parent_credential: dict | list | None = None,
     contribution_type: str = CONTRIBUTION_CODE,
     contribution: str = "",
+    mldsa_keypair: tuple | None = None,
 ) -> dict:
     """Return a signed Vouch Credential attesting a contribution.
 
@@ -88,7 +105,9 @@ def mint_credential(
     pull request under `implementedIn`, and it never claims authorship.
 
     If `parent_credential` (the root -> contributor delegation) is provided, it
-    is attached so the badge traces back to the root authority.
+    is attached so the badge traces back to the root authority. With the
+    issuer's ML-DSA-44 `mldsa_keypair` (public, secret) the badge carries both
+    proofs; without it, the Ed25519 proof alone.
     """
     if contribution_type not in VALID_CONTRIBUTION_TYPES:
         raise ValueError(
@@ -99,7 +118,7 @@ def mint_credential(
             "a design contribution must describe what was contributed (--contribution)"
         )
 
-    signer = Signer(private_key=private_key, did=did)
+    signer = Signer(private_key=private_key, did=did, mldsa_keypair=mldsa_keypair)
     number = int(pr_number) if pr_number.isdigit() else pr_number
     intent = {
         "action": "attest",
@@ -123,6 +142,7 @@ def mint_credential(
         intent=intent,
         valid_seconds=valid_days * 86400,
         parent_credential=parent_credential,
+        post_quantum=mldsa_keypair is not None,
     )
 
 
@@ -158,12 +178,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     private_key = os.getenv("VOUCH_KEY")
-    did = os.getenv("VOUCH_DID")
-    if not private_key or not did:
-        print(
-            "VOUCH_KEY and VOUCH_DID must be set to mint a credential.",
-            file=sys.stderr,
-        )
+    if not private_key:
+        print("VOUCH_KEY must be set to mint a credential.", file=sys.stderr)
         return 1
 
     parent_credential = None
@@ -172,6 +188,7 @@ def main(argv: list[str] | None = None) -> int:
             parent_credential = json.load(handle)
 
     try:
+        did = checks.badge_issuer(parent_credential, KIND)
         credential = mint_credential(
             subject=args.subject,
             pr_url=args.pr_url,
@@ -182,6 +199,7 @@ def main(argv: list[str] | None = None) -> int:
             parent_credential=parent_credential,
             contribution_type=args.contribution_type,
             contribution=args.contribution,
+            mldsa_keypair=checks.issuer_mldsa(did, MLDSA_SECRET_ENV, REPO),
         )
     except ValueError as exc:
         print(str(exc), file=sys.stderr)

@@ -52,6 +52,7 @@ from __future__ import annotations
 import json
 import math
 import secrets
+import socket
 import time
 import urllib.error
 import urllib.parse
@@ -65,6 +66,9 @@ from vouch.job.store import JobStore
 MAX_ANSWER_BYTES = 64 * 1024
 #: How long a guard waits for the vitals service by default, in seconds.
 DEFAULT_TIMEOUT = 2.0
+#: The longest a guard may wait for each try, in seconds. The vitals service
+#: makes a copy of a request still being counted wait this long for its answer.
+MOST_TIMEOUT = 30.0
 #: The most seconds of waiting an answer's check counts (the core's
 #: ``MOST_WAITED_SECONDS``): two tries at the longest wait, 30 seconds.
 MOST_WAITED_SECONDS = 120
@@ -151,8 +155,8 @@ class VitalsJobStore(JobStore):
             )
         if not isinstance(vitals, str) or not vitals.startswith("did:key:"):
             raise ValueError("vitals must be the vitals service's did:key")
-        if not 0 < timeout <= 30:
-            raise ValueError("timeout must be more than 0 and at most 30 seconds")
+        if not 0 < timeout <= MOST_TIMEOUT:
+            raise ValueError(f"timeout must be more than 0 and at most {MOST_TIMEOUT:g} seconds")
         self.url = urllib.parse.urlunsplit((parts.scheme, parts.netloc, "", "", ""))
         self.vitals = vitals
         self.store_id = store_id
@@ -549,6 +553,8 @@ class VitalsJobStore(JobStore):
         frozen.
 
         Raises:
+          NotConfirmed: no answer came in time, so the freeze may be lifted
+            or not: ask again with :meth:`frozen`.
           ValueError: the vitals service refused the word or could not be
             reached, or the freeze is still there after it.
         """
@@ -569,11 +575,17 @@ class VitalsJobStore(JobStore):
         )
         try:
             said = self._post("/job-unfreeze", {"did": did, "card": dict(card), "word": word})
+        except _NoReplyInTime as e:
+            raise NotConfirmed(_MAY_HAVE_HAPPENED.format(e)) from None
         except _NoAnswer as e:
             raise ValueError(str(e)) from None
         if said.get("ok") is not True:
             raise ValueError(f"the vitals service refused the unfreeze: {said.get('reasons')}")
-        if self.frozen(did)["frozen"]:
+        try:
+            still = self.frozen(did)["frozen"]
+        except ValueError as e:
+            raise NotConfirmed(f"{e}, so the freeze is lifted but not checked again") from None
+        if still:
             raise ValueError("the vitals service still shows the agent frozen")
         return True
 
@@ -585,6 +597,8 @@ class VitalsJobStore(JobStore):
         asked = time.monotonic()
         try:
             reply = self._post(path, body)
+        except _NoReplyInTime as e:
+            raise NotConfirmed(_MAY_HAVE_HAPPENED.format(e)) from None
         except _NoAnswer as e:
             raise ValueError(str(e)) from None
         if reply.get("ok") is not True:
@@ -656,8 +670,16 @@ class VitalsJobStore(JobStore):
             finally:
                 e.close()
         except Exception as e:  # noqa: BLE001 - down, slow or cut off: no answer
-            raise _NoReply(
-                f"the vitals service could not be reached ({type(e).__name__})"
+            if _never_sent(e):
+                raise _NoReply(
+                    f"the vitals service could not be reached ({type(e).__name__})"
+                ) from None
+            if _timed_out(e):
+                raise _NoReplyInTime(
+                    f"the vitals service gave no answer within {self.timeout:g} seconds"
+                ) from None
+            raise _NoReplyInTime(
+                f"the vitals service's answer was cut off ({type(e).__name__})"
             ) from None
         if len(raw) > MAX_ANSWER_BYTES:
             raise _NoAnswer("the vitals service's answer is too large")
@@ -693,6 +715,33 @@ class _NoAnswer(Exception):
 
 class _NoReply(_NoAnswer):
     """Nothing came back in time: down, slow or cut off."""
+
+
+class _NoReplyInTime(_NoReply):
+    """The request may have gone out, and no whole answer came: the wait ran
+    out, or the connection was cut. The vitals service may have done what it
+    asked."""
+
+
+#: The words for an owner's change sent, with no answer in time.
+_MAY_HAVE_HAPPENED = "{}, so the change may have been made there"
+
+
+def _never_sent(e: BaseException) -> bool:
+    """Whether ``e`` says the request never reached the vitals service: the
+    connection was refused, or its name did not resolve. Anything else (a
+    reset, a closed connection, a broken pipe, a wait that ran out) may come
+    after the service got the request."""
+    reason = getattr(e, "reason", None)
+    return any(isinstance(x, (ConnectionRefusedError, socket.gaierror)) for x in (e, reason))
+
+
+def _timed_out(e: BaseException) -> bool:
+    """Whether ``e`` is a wait that ran out, not a service that is down."""
+    reason = getattr(e, "reason", None)
+    return isinstance(e, (TimeoutError, socket.timeout)) or isinstance(
+        reason, (TimeoutError, socket.timeout)
+    )
 
 
 __all__ = [

@@ -38,7 +38,7 @@ from vouch.heartbeat.job_freezes import (  # noqa: E402
 )
 from vouch.heartbeat.session import HeartbeatSession  # noqa: E402
 from vouch.job._rules import issue_card, new_ids  # noqa: E402
-from vouch.job.vitals import VitalsJobStore  # noqa: E402
+from vouch.job.vitals import MOST_TIMEOUT, VitalsJobStore  # noqa: E402
 
 pytestmark = pytest.mark.post_quantum_default
 
@@ -69,7 +69,9 @@ def test_the_vitals_service_starts_again_after_a_freeze_and_an_unfreeze(home):  
         first = _beats._beats[lead.did].session.session_id
         for _ in range(2):
             _second_holder(lead, service.url, vitals, first)
-        store = VitalsJobStore.of(service.url, card)
+        # The owner's store, waiting as `vouch job unfreeze` does: the vitals
+        # service writes the unfreeze to disk before it answers.
+        store = VitalsJobStore.of(service.url, card, timeout=MOST_TIMEOUT)
         assert store.frozen(lead.did)["frozen"] is True
         lead.stop_heartbeats()
         service.stop()

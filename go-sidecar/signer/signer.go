@@ -525,6 +525,17 @@ func DecryptVault(vault *SensitiveVault, recipientDK *mlkem.DecapsulationKey768)
 		return nil, fmt.Errorf("GCM init failed: %w", err)
 	}
 
+	// AES-GCM's Open panics when the nonce is not exactly gcm.NonceSize()
+	// bytes, and a vault can keep a valid KEM ciphertext while carrying a
+	// malformed nonce. Reject that length here so a bad vault always comes
+	// back as an error instead of taking the caller down.
+	if len(nonce) != gcm.NonceSize() {
+		return nil, fmt.Errorf(
+			"invalid nonce length: got %d bytes, want %d",
+			len(nonce), gcm.NonceSize(),
+		)
+	}
+
 	plaintext, err := gcm.Open(nil, nonce, sealed, nil)
 	if err != nil {
 		return nil, fmt.Errorf("decryption failed (tampered or wrong key): %w", err)

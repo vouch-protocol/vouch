@@ -668,6 +668,18 @@ impl LockFile {
     fn still_ours(&self) -> bool {
         matches!(read_lock(&self.path), LockText::Is(text) if text == self.ours)
     }
+
+    /// Mark it as worked under now (its change time), while it is still
+    /// ours: those who wait see a holder that works, and a lock being worked
+    /// under is never taken for one left behind. Best effort: a mark that
+    /// cannot be made only leaves the lock looking idle.
+    pub(crate) fn touch(&self) {
+        if self.still_ours() {
+            if let Ok(file) = OpenOptions::new().write(true).open(&self.path) {
+                let _ = file.set_modified(SystemTime::now());
+            }
+        }
+    }
 }
 
 impl Drop for LockFile {
@@ -808,6 +820,9 @@ pub(crate) fn one_at_a_time(
     Ok(held)
 }
 
+/// The longest pause between two tries at the folder's `flock`.
+const FLOCK_PAUSE: Duration = Duration::from_millis(2);
+
 fn lock_folder(folder: &Path, until: Instant) -> core::result::Result<Locked, String> {
     let lock = folder.join(LOCK_NAME);
     let busy = |hint: String| {
@@ -823,6 +838,11 @@ fn lock_folder(folder: &Path, until: Instant) -> core::result::Result<Locked, St
     };
     // No such folder, or not readable: what follows says so.
     if let (true, Ok(opened)) = (cfg!(unix), File::open(folder)) {
+        // Tried again soon, then less often. A program that changes the
+        // file again and again lets go of the lock for only a moment between
+        // two changes: a long pause misses each such moment, and waits out
+        // its whole time while that program goes on.
+        let mut pause = Duration::from_micros(200);
         held._folder = loop {
             match opened.try_lock() {
                 Ok(()) => break Some(Flock(opened)),
@@ -832,7 +852,8 @@ fn lock_folder(folder: &Path, until: Instant) -> core::result::Result<Locked, St
             if Instant::now() >= until {
                 return Err(busy(String::new())); // its program runs
             }
-            std::thread::sleep(Duration::from_millis(50));
+            std::thread::sleep(pause);
+            pause = (pause * 2).min(FLOCK_PAUSE);
         };
     }
     let flock = held._folder.is_some();

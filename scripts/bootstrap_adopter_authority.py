@@ -9,7 +9,7 @@ issuance.
 It is run once by the bootstrap-adopter-authority workflow, which supplies the
 root key from the VOUCH_PRIVATE_KEY repository secret, so the root key never
 leaves CI. It can also be run locally if you prefer. It:
-  1. Generates a fresh Ed25519 keypair for did:web:vouch-protocol.com:adopters.
+  1. Generates a fresh Ed25519 keypair for did:web:vouch-protocol.org:adopters.
   2. Writes the public DID document to website/public/adopters/did.json.
   3. Signs a root -> adopter-authority delegation to adopters/delegation.json,
      using the root key supplied in the environment.
@@ -18,7 +18,7 @@ leaves CI. It can also be run locally if you prefer. It:
 
 The root key is read from the environment and never written anywhere:
   VOUCH_ROOT_PRIVATE_KEY  Ed25519 private key JWK (JSON string) for the root DID
-  VOUCH_ROOT_DID          Root issuer DID (default did:web:vouch-protocol.com)
+  VOUCH_ROOT_DID          Root issuer DID (default did:web:vouch-protocol.org)
 """
 
 from __future__ import annotations
@@ -31,8 +31,8 @@ from datetime import datetime, timedelta, timezone
 
 from vouch import Signer, Verifier, generate_identity
 
-ADOPTER_DID = "did:web:vouch-protocol.com:adopters"
-ADOPTER_DOMAIN = "vouch-protocol.com:adopters"
+ADOPTER_DID = "did:web:vouch-protocol.org:adopters"
+ADOPTER_DOMAIN = "vouch-protocol.org:adopters"
 # The namespace the adopter authority may attest under. Every integration
 # certificate binds its resource beneath this URI, so the delegation never
 # widens to broader authority than issuing adopter records.
@@ -122,7 +122,7 @@ def main() -> int:
     args = parser.parse_args()
 
     root_private_key = os.getenv("VOUCH_ROOT_PRIVATE_KEY")
-    root_did = os.getenv("VOUCH_ROOT_DID") or "did:web:vouch-protocol.com"
+    root_did = os.getenv("VOUCH_ROOT_DID") or "did:web:vouch-protocol.org"
     if not root_private_key:
         print(
             "VOUCH_ROOT_PRIVATE_KEY (and optionally VOUCH_ROOT_DID) must be set "
@@ -177,9 +177,9 @@ def main() -> int:
     print()
     print("Next steps:")
     print(f"  1. Commit {DID_DOC_PATH} and {DELEGATION_PATH}.")
-    print("  2. Store two repository secrets:")
-    print(f"       VOUCH_ADOPTER_DID          = {ADOPTER_DID}")
-    print(f"       VOUCH_ADOPTER_PRIVATE_KEY  = contents of {PRIVATE_KEY_PATH}")
+    print(
+        f"  2. Store the repository secret: gh secret set VOUCH_ADOPTER_PRIVATE_KEY < {PRIVATE_KEY_PATH}"
+    )
     print(f"  3. Delete {PRIVATE_KEY_PATH} once the secret is stored.")
     print("  4. Run the 'Issue adopter certificate' workflow for each adopter.")
     return 0

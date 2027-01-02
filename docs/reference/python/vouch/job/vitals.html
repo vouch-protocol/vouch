@@ -764,6 +764,8 @@ frozen.</p>
 <h6 id="raises">Raises:</h6>
 
 <ul>
+<li><strong>NotConfirmed:</strong>  no answer came in time, so the freeze may be lifted
+or not: ask again with <code><a href="#VitalsJobStore.frozen">frozen()</a></code>.</li>
 <li><strong>ValueError:</strong>  the vitals service refused the word or could not be
 reached, or the freeze is still there after it.</li>
 </ul>

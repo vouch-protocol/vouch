@@ -198,12 +198,12 @@ const th = await transcriptHash(session, honest);
 const credential = buildConformanceCredential({
   implementation,
   level: deriveLevel(checks),
-  issuerDid: "did:web:vouch-protocol.com:conformance",
+  issuerDid: "did:web:vouch-protocol.org:conformance",
   nowIso: now,
   validUntilIso: "2027-07-03T00:00:00Z",
   transcriptHash: th,
 });
-const signed = mint(core, credential, issuer.seed_b64, "did:web:vouch-protocol.com:conformance#key-1", now);
+const signed = mint(core, credential, issuer.seed_b64, "did:web:vouch-protocol.org:conformance#key-1", now);
 ok("minted badge credential verifies", core.verifyProof(JSON.stringify(signed), issuer.public_b64) === true);
 
 const cheat = honest.map((r) =>
@@ -289,7 +289,7 @@ try {
 ok("a did:key that is not the registered key is refused", refused);
 const webSession = buildSession(core, { ...implementation, did: "did:web:somebody-else.example" }, now);
 const webMinted = buildConformanceCredential({
-  implementation: webSession.implementation, level: "L1", issuerDid: "did:web:vouch-protocol.com:conformance",
+  implementation: webSession.implementation, level: "L1", issuerDid: "did:web:vouch-protocol.org:conformance",
   nowIso: now, validUntilIso: "2027-07-03T00:00:00Z", transcriptHash: "0",
 });
 ok("a did:web that cannot be checked is left out of the minted subject", webMinted.credentialSubject.id === "git:vouch-protocol/vouch@abc123");

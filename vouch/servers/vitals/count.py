@@ -38,6 +38,7 @@ from vouch.job._owner_proofs import owner_pin, pin_the_mldsa_key, proofs_hold
 from vouch.job._rules import now_text, rule
 from vouch.timefmt import parse_protocol_time
 from vouch.job.store import JobStore
+from vouch.job.vitals import MOST_TIMEOUT
 
 logger = logging.getLogger("vouch.vitals")
 
@@ -55,6 +56,17 @@ MAX_LISTED = 50
 KEEP_SECONDS = 30
 #: The most count answers kept at once.
 MAX_KEPT = 10_000
+#: The most copies of count requests from one caller that may wait at once
+#: for their first to be counted. The caller is the DID that signed the call,
+#: checked before a copy waits. A guard sends a copy only once, and the same
+#: signed call may come through a few servers, so a handful is honest; many
+#: are not. Callers whose signature cannot be checked here (no did:key) share
+#: one such allowance.
+MAX_COPIES_OF_ONE = 8
+#: The most copies of count requests, over all, that may wait at once. Each
+#: holds a worker for as long as a guard may wait, so past this a copy is
+#: refused at once.
+MAX_COPIES_WAITING = 64
 #: The most family members noted, over all cards, for refusing live passes
 #: after a stop.
 MAX_FAMILY_NOTED = 100_000
@@ -483,6 +495,9 @@ class VitalsCounter:
         self._guards_lock = threading.Lock()
         self._kept: "OrderedDict[str, _Kept]" = OrderedDict()
         self._kept_lock = threading.Lock()
+        self._copies_waiting = 0
+        #: How many copies wait now, by the caller that signed them.
+        self._copies_of: Dict[str, int] = {}
         #: The family view (``vouch.servers.vitals.family.FamilyWatch``),
         #: told of each count and stop. It never changes an answer.
         self.family: Any = None
@@ -672,15 +687,46 @@ class VitalsCounter:
                     break  # still being counted: kept until it is done
                 self._kept.popitem(last=False)
             held = self._kept.get(key)
-            mine = held is None
+            mine, waits = held is None, False
             if mine:
                 held = _Kept(now + KEEP_SECONDS)
                 if len(self._kept) < MAX_KEPT:
                     self._kept[key] = held
         assert held is not None
+        caller = ""
+        if not mine and not held.done.is_set():
+            # A copy that is to wait: who signed it, checked first, so a
+            # copied body or one caller cannot take every waiting place.
+            # Anyone who saw a caller's signed call can send copies of it,
+            # and those use that caller's places: at worst its own honest
+            # copies are refused, with the first still counted once. They
+            # never take another caller's places, or more than this one's
+            # share of all of them.
+            caller = _signed_by(body.get("credential"))
+            with self._kept_lock:
+                if (
+                    self._copies_of.get(caller, 0) >= MAX_COPIES_OF_ONE
+                    or self._copies_waiting >= MAX_COPIES_WAITING
+                ):
+                    return 503, _no("counter_unavailable")
+                self._copies_of[caller] = self._copies_of.get(caller, 0) + 1
+                self._copies_waiting += 1
+                waits = True
         if not mine:
-            if not held.done.wait(10) or held.reply is None:
-                return 503, _no("counter_unavailable")
+            # As long as a guard may wait for it: a copy given up on sooner
+            # is refused while its first is still counted, and that slot used.
+            try:
+                if not held.done.wait(MOST_TIMEOUT) or held.reply is None:
+                    return 503, _no("counter_unavailable")
+            finally:
+                if waits:
+                    with self._kept_lock:
+                        self._copies_waiting -= 1
+                        left = self._copies_of[caller] - 1
+                        if left:
+                            self._copies_of[caller] = left
+                        else:
+                            del self._copies_of[caller]
             return held.reply
         try:
             held.reply = self.answer("count", body)
@@ -1198,6 +1244,29 @@ def _job_of(card: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     from vouch.job._rules import job_of
 
     return job_of(card)
+
+
+def _signed_by(credential: Any) -> str:
+    """The did:key that signed ``credential`` (its Ed25519 proof, naming its
+    issuer, checks out), or "" when that cannot be checked here: another
+    kind of DID, or a signature that does not check out."""
+    from vouch.crypto.data_integrity import proof_names_issuer, verify_proof
+    from vouch.verifier import _resolve_did_key
+
+    if not isinstance(credential, dict):
+        return ""
+    issuer = _issuer(credential)
+    key = _resolve_did_key(issuer)
+    proof = credential.get("proof")
+    proofs = proof if isinstance(proof, list) else [proof]
+    ed = [p for p in proofs if isinstance(p, dict) and p.get("cryptosuite") == "eddsa-jcs-2022"]
+    if key is None or len(ed) != 1 or not proof_names_issuer(ed[0], issuer):
+        return ""
+    try:
+        return str(issuer) if verify_proof(dict(credential, proof=ed[0]), key) else ""
+    except (TypeError, ValueError):
+        # A document that cannot even be checked is nobody's.
+        return ""
 
 
 def _issuer(doc: Mapping[str, Any]) -> Any:

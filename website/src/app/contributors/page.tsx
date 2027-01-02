@@ -86,8 +86,10 @@ export default function ContributorsPage() {
                         <li>Land your first merged pull request.</li>
                         <li>A signed credential is minted automatically and posted on your PR.</li>
                         <li>
-                            It is issued by <code>did:web:vouch-protocol.com:contributors</code> and
-                            chained to the root identity <code>did:web:vouch-protocol.com</code>.
+                            It is issued by <code>did:web:vouch-protocol.org:contributors</code> and
+                            chained to the root identity <code>did:web:vouch-protocol.org</code>.
+                            Badges issued before the move to .org name the same issuer and root under their
+                            earlier <code>.com</code> names, and keep verifying.
                         </li>
                         <li>Verify it any time with the Vouch verifier or the SDK.</li>
                     </ul>

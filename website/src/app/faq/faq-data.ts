@@ -2641,12 +2641,24 @@ To see it sooner, shorten the cache (\`StatusListFetcher(cache_ttl_seconds=60)\`
 Run it with \`--verbose\` to see the startup details.`,
       },
       {
+        q: 'How do I report a bug or ask for a feature?',
+        a: `Pick the link that fits. You need a free GitHub account.
+
+- [Report a bug](https://github.com/vouch-protocol/vouch/issues/new?template=bug_report.yml)
+- [Request a feature](https://github.com/vouch-protocol/vouch/issues/new?template=feature_request.yml)
+- [Share feedback](https://github.com/vouch-protocol/vouch/discussions/new?category=general)
+- [Ask a question](https://github.com/vouch-protocol/vouch/discussions/new?category=q-a)
+
+For a security problem, [report it privately](https://github.com/vouch-protocol/vouch/security/advisories/new). Never put it in a public issue.`,
+        helpLinks: [{ label: 'Support', href: '/support/#tell-us' }],
+      },
+      {
         q: 'How do I report a security issue?',
         a: `Privately, through the process in [SECURITY.md](https://github.com/vouch-protocol/vouch/blob/main/SECURITY.md). Please don't open a public GitHub issue for a vulnerability.`,
       },
       {
         q: 'Where can I ask questions?',
-        a: `- [GitHub issues](https://github.com/vouch-protocol/vouch/issues) for questions about the specification or the code
+        a: `- [GitHub Discussions](https://github.com/vouch-protocol/vouch/discussions/new?category=q-a) for questions about the specification or the code
 - [Discord](https://discord.gg/mMqx5cG9Y) for quick questions and community chat`,
       },
       {
@@ -2693,7 +2705,7 @@ For your own computer, \`http://localhost:4000\` is fine when your policy lists 
 
 - **Claude skill** for Claude Code: \`/plugin marketplace add vouch-protocol/vouch\`, then \`/plugin install vouch-protocol@vouch\`. Codex reads the same skill: copy its folder to \`~/.agents/skills\`.
 - **OpenAI custom GPT**: paste the files from \`openai-gpt/\` into ChatGPT's GPT builder.
-- **Gemini Gem**: paste the files from \`gemini-gem/\` into a new Gem.
+- **Gemini Gem**: open the [shared Gem](https://gemini.google.com/gem/1uzc1aCAhxcRN9TCjPnQbw8WYPGPO4XSI?usp=sharing), or paste the files from \`gemini-gem/\` into a new Gem of your own.
 - **The Vouch Protocol AI Assistant** on this site. It signs real credentials as it works. Its DID is \`did:web:agent.vouch-protocol.com\`, so you can check what it signs with \`vouch.verify(credential)\`.
 
 For other AI assistants, [llms.txt](https://vouch-protocol.org/llms.txt) is a plain-text map of the protocol.`,
@@ -2786,6 +2798,23 @@ The first sweep, from the public Model Context Protocol registry on 10 June 2026
 3. Adds you to the [contributors page](https://vouch-protocol.org/contributors).
 
 The badge is a real signed credential, so anyone can check it. New to the project? Start with a [good first issue](https://github.com/vouch-protocol/vouch/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).`,
+        helpLinks: [{ label: 'The Verified Contributor badge', href: '/help/#verified-contributor' }],
+      },
+      {
+        q: 'My certificate says vouch-protocol.com. Is it still good?',
+        a: `Yes. The project signs its certificates as \`did:web:vouch-protocol.org\` now. Contributor, adopter and conformance certificates issued before the move to .org name the earlier identity, \`did:web:vouch-protocol.com\`.
+
+It's the same signer with the same keys, so those certificates keep verifying. Nothing needs to be re-issued.
+
+To check any certificate, old or new, trust the project root under both names:
+
+\`\`\`python
+vouch.verify(credential, trusted_root=["vouch-protocol.org", "vouch-protocol.com"])
+\`\`\`
+
+An older contributor or adopter certificate carries one signature (Ed25519), so add \`require_post_quantum=False\` when you check one of those.
+
+Each certificate is still checked against the identity it names. One signed as .com never passes as .org, or the other way round.`,
         helpLinks: [{ label: 'The Verified Contributor badge', href: '/help/#verified-contributor' }],
       },
       {

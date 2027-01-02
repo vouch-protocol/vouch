@@ -185,6 +185,7 @@ https://github.com/vouch-protocol/vouch
 
 - Discord: https://discord.gg/mMqx5cG9Y
 - Issues: https://github.com/vouch-protocol/vouch/issues
+- Bugs, feature requests, feedback and questions: https://vouch-protocol.org/support/#tell-us (report a security problem privately at https://github.com/vouch-protocol/vouch/security/advisories/new, never in a public issue)
 
 ### Accountable-autonomy runtime
 
@@ -1826,7 +1827,7 @@ The job refusal codes:
 | `job_card_misplaced` | job card in the wrong place | A job card sits somewhere other than the first grant of the chain. |
 | `job_arguments_mismatch` | arguments do not match the credential | The call's arguments are not the ones its credential signed. |
 | `job_wrong_store` | job counted elsewhere | The server counts the job in another place than the one the card names. |
-| `job_store_unavailable` | job counter unavailable | The job's counter could not be read or written, or this guard has none for the card. |
+| `job_store_unavailable` | job counter unavailable | The job's counter could not be read or written, gave no answer in time, or this guard has none for the card. A call that got no answer may still have used one slot: the owner can check with `vouch job watch`. |
 
 ### Devices that count on their own
 
@@ -9959,30 +9960,31 @@ The badge is offered, never required. Add it to your profile or site if you want
 
 It's a normal Vouch Protocol credential:
 
-- It's a Verifiable Credential signed with the `eddsa-jcs-2022` cryptosuite (Ed25519 over JCS-canonicalized bytes). That's the same default format every Vouch Protocol SDK produces.
-- It's issued by `did:web:vouch-protocol.com:contributors`.
-- That issuer gets its authority from the project root, `did:web:vouch-protocol.com`, through a delegation (a signed grant). So a verifier can walk from the badge back to the root identity.
+- It's a Verifiable Credential with two signatures: `eddsa-jcs-2022` (Ed25519) and `mldsa44-jcs-2024` (ML-DSA-44, which resists quantum computers). That's the same default format every Vouch Protocol SDK produces.
+- It's issued by `did:web:vouch-protocol.org:contributors`.
+- That issuer gets its authority from the project root, `did:web:vouch-protocol.org`, through a delegation (a signed grant). So a verifier can walk from the badge back to the root identity.
+- Badges issued before the move to .org name the project's earlier identity, `did:web:vouch-protocol.com:contributors` under the root `did:web:vouch-protocol.com`. It's the same issuer with the same keys, and those badges keep verifying. Each DID document names its twin under `alsoKnownAs`, but a verifier always checks a badge against the DID it names, so a signature made as one name never passes as the other.
 - The subject is you, the author of the merged commits. So the credit stays correct even when a maintainer relays a contribution for someone else.
 
 ### Verifying the badge
 
 Anyone can check the badge with the SDK or the hosted verifier, the same way as any other Vouch Protocol credential.
 
-The issuer's public key is published in the DID document at `https://vouch-protocol.com/contributors/did.json`. In Python:
+The issuer's public keys are published in the DID document at `https://vouch-protocol.org/contributors/did.json`. For an older badge it's `https://vouch-protocol.com/contributors/did.json`, with the same Ed25519 key. In Python:
 
 ```python
 import vouch
 
 # `credential` is the JSON from the pull request comment or the
-# certificate page. The issuer's key comes from the contributor DID
-# document.
-is_valid, passport = vouch.verify(credential)
+# certificate page. Trust the project root under both of its names.
+is_valid, passport = vouch.verify(
+    credential,
+    trusted_root=["vouch-protocol.org", "vouch-protocol.com"],
+)
 print(is_valid, passport.sub if is_valid else None)
 ```
 
-Badges issued after the project root's grants are re-minted carry a chain back to the root. Those verify with `vouch.verify(credential, trusted_root=["vouch-protocol.com"])`.
-
-Until then, badges are issued without the chain. They verify against the contributor issuer's DID, as above.
+The badge carries a chain back to the root, so it checks out against either name of the root and nowhere else. It carries two signatures, Ed25519 and ML-DSA-44, and so does the root's grant inside it, and both are checked. An older badge that names vouch-protocol.com carries the Ed25519 signature alone, so check that one with `require_post_quantum=False` added.
 
 The certificate page checks the same credential against the published contributor DID document before it shows it.
 
@@ -10492,7 +10494,7 @@ that code too, when it stops such a call before it is sent.
 | `job_no_card` | The call names a job, and no job card is in its chain. |
 | `job_card_misplaced` | A job card sits somewhere other than the first grant of the chain. |
 | `job_wrong_store` | The server counts the job in another place than the one the card names. |
-| `job_store_unavailable` | The job's counter could not be read or written. |
+| `job_store_unavailable` | The job's counter could not be read or written, or gave no answer in time. |
 | `job_stopped` | The owner stopped the job. |
 | `job_already_used` | This signed call was counted once already. |
 | `job_pass_missing` | The call came with no job pass from the card's vitals service, or with a pass that is not for this card. |
@@ -16670,6 +16672,8 @@ It uses Google Workspace tools when they help: Docs, Sheets, Gmail, Calendar,
 Search.
 
 #### Build steps
+
+The ready-made Gem, the Vouch Protocol Helper, is at https://gemini.google.com/gem/1uzc1aCAhxcRN9TCjPnQbw8WYPGPO4XSI?usp=sharing. To build your own:
 
 1. Open https://gemini.google.com/gems/create and click New Gem.
 2. Paste: Name (from `gemini-gem/name.txt`), Description, Instructions

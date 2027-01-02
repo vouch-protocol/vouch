@@ -443,6 +443,48 @@ def test_the_owner_approves_and_stops_at_the_vitals_from_the_command_line(
     assert cli.main(["revoke", "--vitals", "http://127.0.0.1:1"]) == 1
 
 
+def test_a_yes_with_no_answer_in_time_says_how_to_check_it(owner_home, monkeypatch, capsys):
+    """The vitals service keeps the yes, then answers too late: the command
+    says the yes may have been kept, and the check is the inbox, which lists
+    a request only while it still waits for a yes."""
+    import time
+
+    from vouch import cli
+    from vouch.job import vitals as vitals_client
+
+    job, card_path = owner_home
+    real = job.counter.answer
+
+    def late(name, body):
+        said = real(name, body)
+        if name == "approve":
+            time.sleep(1.5)
+        return said
+
+    monkeypatch.setattr(job.counter, "answer", late)
+    monkeypatch.setattr("builtins.input", lambda _prompt="": "y")
+    with serving(job.app) as url:
+        assert check(job.guard(url), job.sign("deploy", env="prod"), "deploy", env="prod").code == (
+            "job_ask"
+        )
+        # The command's wait, cut short so the test need not wait 30 seconds.
+        monkeypatch.setattr(vitals_client, "MOST_TIMEOUT", 1.0)
+        pinned = ["--vitals-did", job.vitals.did]
+        with pytest.raises(SystemExit) as said:
+            cli.main(["job", "approve", "1", "--vitals", url, "--card", card_path, *pinned])
+        words = str(said.value)
+        assert "The yes is NOT confirmed" in words
+        assert "the change may have been made there" in words
+        inbox = f"vouch job inbox --vitals {url} --card {card_path} --vitals-did {job.vitals.did}"
+        assert words.endswith(f"Check again with: {inbox}")
+        # It was kept: the inbox no longer lists request 1.
+        time.sleep(0.6)
+        monkeypatch.setattr(vitals_client, "MOST_TIMEOUT", 30.0)
+        capsys.readouterr()
+        assert cli.main(["job", "inbox", "--vitals", url, "--card", card_path, *pinned]) == 0
+        assert "Nothing waits for you" in capsys.readouterr().out
+
+
 def test_a_long_list_of_requests_still_reads(monkeypatch):
     import vouch.servers.vitals.count as count
 
