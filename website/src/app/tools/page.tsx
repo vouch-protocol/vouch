@@ -381,9 +381,9 @@ const GROUPS: Group[] = [
             },
             {
                 name: 'OpenAI Custom GPT',
-                blurb: 'The same knowledge inside ChatGPT. Open the shared GPT and ask it to wire Vouch Protocol into your code.',
+                blurb: 'The same knowledge inside ChatGPT. Build your own GPT from openai-gpt/ in the GPT builder, then ask it to wire Vouch Protocol into your code.',
                 href: '/help/#openai-gpt-build',
-                hrefLabel: 'How to use →',
+                hrefLabel: 'Build guide →',
             },
             {
                 name: 'Gemini Gem',
