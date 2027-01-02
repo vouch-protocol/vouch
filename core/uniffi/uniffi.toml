@@ -1,0 +1,4 @@
+# The Kotlin binding loads the native library by this name. It must match the
+# [lib] name in Cargo.toml. Without it UniFFI guesses "uniffi_vouch_core".
+[bindings.kotlin]
+cdylib_name = "vouch_core_uniffi"

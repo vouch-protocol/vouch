@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - File labels need BPF LSM in the kernel. Without it, `vouch run` refuses to start. With `--kernel-optional` it runs with the breaker off, and says so.
   - `vouch run --breaker-start` says what the agent's input and output already carry. By default it is worked out from them: a terminal counts as nothing, and a pipe or a socket counts. A file, folder or device handed in, as in `vouch run ... < /data/customers.csv`, also counts the labels the grant gives its path, the same as if the agent had opened it. One that can't be tied to one path, such as a deleted file or one with a second name, or that lies on a path the grant doesn't reach, counts as `private_data`. A shell here-string or here-document (`<<<` or `<<`) often comes in as a deleted file, so it counts as `private_data` too, and `vouch run` says so and names the `--breaker-start` override. `vouch run` names each stream and what it counted, and `--breaker-start none` says they carry nothing.
 
+### Fixed
+
+- Kotlin code that uses the generated binding now finds the native library by itself. You no longer need to set `uniffi.component.vouch_core.libraryOverride`.
+
 ## [5.1.1] - 2027-01-02
 
 Package numbers: PyPI `vouch-protocol` 5.1.1, npm `@vouch-protocol-official/sdk` 6.1.1 and `core-wasm` 5.1.1, crates.io `vouch-core` and `vouch-core-uniffi` 5.1.1, NuGet `VouchProtocol.Core` 5.1.1, Swift 5.1.1, Java 5.1.1 (built from source) and the Go sidecar 1.1.1. The other packages did not change, so their numbers stay the same.
