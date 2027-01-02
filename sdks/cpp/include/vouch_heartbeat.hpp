@@ -6,13 +6,19 @@
 //
 //   vouch::AgentIdentity agent = vouch::AgentIdentity::create();
 //   vouch::Vitals vitals(vouch::AgentIdentity::create());
+//   vitals.trust_agent(agent.agent_line());
 //   std::string live_pass = vitals.check(agent.heartbeat(vitals.did()));
 //   agent.stop_heartbeats();
 //
 // Every rule runs in the shared Rust core, so the answers are the ones every
 // other SDK gives. This header keeps the host's jobs: the clock, randomness,
-// signing with the agent's key, and the timer. Heartbeats, live passes and
+// signing with the agent's keys, and the timer. Heartbeats, live passes and
 // answers are JSON text. Build with -pthread.
+//
+// New in 5.1.0: a heartbeat and a live pass each carry two signatures,
+// Ed25519 and ML-DSA. The vitals service checks the second one with the
+// agent's ML-DSA key, which you give it beforehand (Options::agent_keys or
+// trust_agent). post_quantum = false signs with the Ed25519 key alone.
 #ifndef VOUCH_HEARTBEAT_HPP
 #define VOUCH_HEARTBEAT_HPP
 
@@ -78,9 +84,16 @@ inline Json heartbeat_rules(const Json& request) {
   return Json::parse(out, kHeartbeatDepth);
 }
 
+// The clock to the millisecond: a vitals service keeps when each heartbeat
+// came, and at a beat every 250 ms whole seconds would lapse a session early.
 inline std::string heartbeat_now() {
   const auto since = std::chrono::system_clock::now().time_since_epoch();
-  return format_protocol_time(std::chrono::duration_cast<std::chrono::seconds>(since).count());
+  const int64_t ms = std::chrono::duration_cast<std::chrono::milliseconds>(since).count();
+  std::string text = format_protocol_time(ms / 1000);
+  char fraction[8];
+  std::snprintf(fraction, sizeof fraction, ".%03d", static_cast<int>(ms % 1000));
+  text.insert(text.size() - 1, fraction);
+  return text;
 }
 
 inline std::string new_session_uuid() {
@@ -111,6 +124,29 @@ struct HeartbeatAccess {
     if (agent.backend_) return agent.backend_(input);
     char* err = nullptr;
     return take(vouch_ed25519_sign(cstr(agent.seed_b64_), cstr(input), &err), err);
+  }
+  // The agent's ML-DSA key as a Multikey. Throws, saying what to do, when
+  // the agent holds none here.
+  static std::string mldsa_multikey(const AgentIdentity& agent) {
+    const std::string public_b64 = agent.mldsa_public_key_b64();
+    if (agent.backend_ || public_b64.empty() || secret_of(agent).empty()) {
+      throw VouchError(agent.did() +
+                       (agent.backend_ ? " has its key held elsewhere" : " holds no ML-DSA key") +
+                       ", so it cannot sign with both signatures. Add one: vouch init --add-post-quantum-key, "
+                       "and load that identity, or set post_quantum = false to sign with the Ed25519 key alone");
+    }
+    return AgentIdentity::mldsa_multikey(public_b64);
+  }
+  // The ML-DSA key pair a "signed" event takes: the core makes the second
+  // signature with it.
+  static void add_mldsa_keys(const AgentIdentity& agent, Json& event) {
+    mldsa_multikey(agent);  // says what is missing
+    event.set("mldsaSecretKey", Json::text(secret_of(agent)));
+    event.set("mldsaPublicKey", Json::text(agent.mldsa_public_key_b64()));
+  }
+  static std::string secret_of(const AgentIdentity& agent) {
+    const Json* key = agent.extra_->find("mldsaSecretKey");
+    return key != nullptr && key->is_text() ? key->as_text() : std::string();
   }
 };
 
@@ -194,15 +230,17 @@ class CanaryChain {
 };
 
 // One agent's heartbeat session: it makes each heartbeat, signs it with the
-// agent's key and keeps the canary chain going. A signer that fails moves
+// agent's keys and keeps the canary chain going. A signer that fails moves
 // nothing: the next build() makes the same heartbeat.
 class HeartbeatSession {
  public:
   // to: the vitals service's DID, or the DIDs of several (a quorum). follow:
-  // the session this one follows, when it is known.
+  // the session this one follows, when it is known. post_quantum (new in
+  // 5.1.0) = false signs with the Ed25519 key alone, for a vitals service on
+  // an older version. Otherwise an agent with no ML-DSA key is refused.
   HeartbeatSession(const AgentIdentity& agent, const std::vector<std::string>& to,
-                   const std::string& follow = std::string())
-      : agent_(agent) {
+                   const std::string& follow = std::string(), bool post_quantum = true)
+      : agent_(agent), post_quantum_(post_quantum) {
     detail::Json start = detail::Json::object();
     start.set("fn", detail::Json::text("agentStart"));
     start.set("did", detail::Json::text(agent.did()));
@@ -210,6 +248,11 @@ class HeartbeatSession {
     start.set("sessionId", detail::Json::text(detail::new_session_uuid()));
     start.set("to", detail::json_texts(to));
     start.set("asText", detail::Json::boolean(true));
+    if (post_quantum) {
+      start.set("mldsaPublicKey", detail::Json::text(detail::HeartbeatAccess::mldsa_multikey(agent)));
+    } else {
+      start.set("postQuantum", detail::Json::boolean(false));
+    }
     if (!follow.empty()) {
       detail::Json before = detail::Json::object();
       before.set("session", detail::Json::text(follow));
@@ -217,8 +260,12 @@ class HeartbeatSession {
     }
     state_ = detail::heartbeat_rules(start).at("agent").as_text();
   }
-  HeartbeatSession(const AgentIdentity& agent, const std::string& to, const std::string& follow = std::string())
-      : HeartbeatSession(agent, std::vector<std::string>{to}, follow) {}
+  HeartbeatSession(const AgentIdentity& agent, const std::string& to, const std::string& follow = std::string(),
+                   bool post_quantum = true)
+      : HeartbeatSession(agent, std::vector<std::string>{to}, follow, post_quantum) {}
+
+  // Whether this session signs with both keys (new in 5.1.0).
+  bool post_quantum() const { return post_quantum_; }
 
   std::string session_id() const {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -372,12 +419,16 @@ class HeartbeatSession {
     detail::Json event = event_of("signed");
     event.set("signature", detail::Json::text(detail::HeartbeatAccess::sign(
                                agent_, sign->at("signingInput").as_text())));
+    if (const detail::Json* second = sign->find("mldsaSigningInput"); second != nullptr && second->is_text()) {
+      detail::HeartbeatAccess::add_mldsa_keys(agent_, event);
+    }
     const detail::Json done = step_of(out.at("agent").as_text(), std::move(event));
     state_ = done.at("agent").as_text();
     return done.at("request").dump();
   }
 
   AgentIdentity agent_;
+  bool post_quantum_ = true;
   std::string state_;
   CanaryChain chain_;
   mutable std::mutex mutex_;
@@ -394,12 +445,25 @@ class Vitals {
     // Other settings as a JSON object, by name: maxMissed,
     // livePassValidity, sessionLineage, agents and the rest.
     std::string settings = "{}";
+    // New in 5.1.0. The agents whose heartbeats this service takes, as their
+    // lines (agent.agent_line(), what `vouch whoami --keys` prints): the
+    // ML-DSA key in a line checks the second signature of each heartbeat.
+    // trust_agent adds one later.
+    std::vector<std::string> agent_keys;
+    // New in 5.1.0. false signs live passes with the Ed25519 key alone, for
+    // guards on an older version. Left out, both.
+    std::optional<bool> post_quantum;
+    // New in 5.1.0. false takes heartbeats with one signature, from agents on
+    // an older version. Left out, both are needed.
+    std::optional<bool> require_post_quantum;
   };
 
+  // Throws VouchError when a setting cannot be used, or the identity holds
+  // no ML-DSA key and post_quantum is not false.
   explicit Vitals(const AgentIdentity& identity) : Vitals(identity, Options()) {}
   Vitals(const AgentIdentity& identity, const Options& options) {
     detail::Json settings = detail::Json::parse(options.settings, detail::kHeartbeatDepth);
-    for (const char* own : {"did", "ownKey", "refuseOwn", "verificationMethod"}) {
+    for (const char* own : {"did", "ownKey", "ownMldsaKey", "refuseOwn", "verificationMethod"}) {
       if (settings.find(own) != nullptr) {
         throw VouchError(std::string("a vitals service takes ") + own + " from its identity: leave it out");
       }
@@ -411,6 +475,15 @@ class Vitals {
     if (settings.find("requireAudience") == nullptr) {
       settings.set("requireAudience", detail::Json::boolean(true));
     }
+    const auto chosen = [&settings](const char* name, const std::optional<bool>& option) {
+      if (option) settings.set(name, detail::Json::boolean(*option));
+      if (settings.find(name) == nullptr) settings.set(name, detail::Json::boolean(true));
+      return settings.at(name).dump() != "false";
+    };
+    chosen("requirePostQuantum", options.require_post_quantum);
+    if (chosen("postQuantum", options.post_quantum)) {
+      settings.set("ownMldsaKey", detail::Json::text(detail::HeartbeatAccess::mldsa_multikey(identity)));
+    }
     settings.set("did", detail::Json::text(identity.did()));
     settings.set("ownKey", detail::Json::text(detail::HeartbeatAccess::multikey(identity)));
     settings.set("refuseOwn", detail::Json::boolean(true));
@@ -420,6 +493,48 @@ class Vitals {
     start.set("now", detail::Json::text(detail::heartbeat_now()));
     start.set("asText", detail::Json::boolean(true));
     held_ = std::make_shared<Held>(identity, detail::heartbeat_rules(start).at("vitals").as_text());
+    for (const std::string& line : options.agent_keys) trust_agent(line);
+  }
+
+  // Know one more agent (new in 5.1.0): its line (agent.agent_line(), what
+  // `vouch whoami --keys` prints). Take it from the agent's owner, never from
+  // a heartbeat.
+  void trust_agent(const std::string& agent_line) const {
+    detail::Json request = detail::Json::object();
+    request.set("fn", detail::Json::text("readAgentLine"));
+    request.set("text", detail::Json::text(agent_line));
+    char* err = nullptr;
+    const detail::Json out = detail::Json::parse(
+        detail::take(vouch_grant_chain_rules(detail::cstr(request.dump()), &err), err));
+    if (const detail::Json* why = out.find("error")) throw VouchError(why->as_text());
+    const detail::Json& read = out.at("ok");
+    const std::string did = read.at("did").as_text();
+    const detail::Json* keys = read.find("delegateeKeys");
+    const detail::Json* mldsa = keys != nullptr && !keys->is_null() ? keys->find("mldsa") : nullptr;
+    if (mldsa == nullptr || !mldsa->is_text()) {
+      throw VouchError(did + " names no ML-DSA key: give the agent's line (vouch whoami --keys), or its keys");
+    }
+    trust_agent(did, mldsa->as_text());
+  }
+
+  // The same for an agent's identity in this program.
+  void trust_agent(const AgentIdentity& agent) const {
+    const bool both = !agent.mldsa_public_key_b64().empty();
+    trust_agent(agent.did(), both ? detail::HeartbeatAccess::mldsa_multikey(agent) : std::string(),
+                detail::HeartbeatAccess::multikey(agent));
+  }
+
+  // The same from the keys themselves, as Multikeys: the ML-DSA key ("u...",
+  // what `vouch whoami --mldsa-key` prints), and the Ed25519 key too for a DID
+  // that is not a did:key.
+  void trust_agent(const std::string& did, const std::string& mldsa,
+                   const std::string& ed25519 = std::string()) const {
+    detail::Json keys = detail::Json::object();
+    if (!mldsa.empty()) keys.set("mldsa", detail::Json::text(mldsa));
+    if (!ed25519.empty()) keys.set("ed25519", detail::Json::text(ed25519));
+    detail::Json event = about("trustAgent", did);
+    event.set("keys", std::move(keys));
+    step(std::move(event));
   }
 
   // The service's DID: what agents name in agent.heartbeat(to).
@@ -446,6 +561,9 @@ class Vitals {
       signed_event.set("livePass", answer.at("livePass"));
       signed_event.set("proof", sign->at("proof"));
       signed_event.set("signature", detail::Json::text(signature));
+      if (const detail::Json* second = sign->find("mldsaSigningInput"); second != nullptr && second->is_text()) {
+        detail::HeartbeatAccess::add_mldsa_keys(held_->identity, signed_event);
+      }
       out.set("livePass", step(std::move(signed_event)).at("livePass"));
     }
     return out.dump();
@@ -608,15 +726,22 @@ struct HeartbeatBeats {
     return *all;
   }
 
-  static std::shared_ptr<HeartbeatBeats> of(const AgentIdentity& agent, const std::vector<std::string>& to) {
+  static std::shared_ptr<HeartbeatBeats> of(const AgentIdentity& agent, const std::vector<std::string>& to,
+                                            const std::optional<bool>& post_quantum) {
     Table& all = table();
     std::lock_guard<std::mutex> lock(all.mutex);
     auto found = all.by_did.find(agent.did());
     if (found != all.by_did.end()) {
+      const bool opened = found->second->session->post_quantum();
+      if (post_quantum && *post_quantum != opened) {
+        throw VouchError(std::string("This agent's heartbeat session was opened with post_quantum = ") +
+                         (opened ? "true" : "false") + ". Call agent.stop_heartbeats() first.");
+      }
       found->second->session->check_to(to);
       return found->second;
     }
-    auto session = std::make_shared<HeartbeatSession>(agent, to, all.ended[agent.did()]);
+    auto session =
+        std::make_shared<HeartbeatSession>(agent, to, all.ended[agent.did()], post_quantum.value_or(true));
     auto beats = std::make_shared<HeartbeatBeats>(std::move(session));
     all.by_did.emplace(agent.did(), beats);
     return beats;
@@ -683,9 +808,10 @@ struct HeartbeatBeats {
   }
 
   static void start(const AgentIdentity& agent, const std::string& did, Send send, double every,
-                    OnProblem on_problem, std::unique_ptr<JobBeats> job = nullptr) {
+                    OnProblem on_problem, const std::optional<bool>& post_quantum,
+                    std::unique_ptr<JobBeats> job = nullptr) {
     detail::check_every(every);
-    std::shared_ptr<HeartbeatBeats> beats = of(agent, {did});
+    std::shared_ptr<HeartbeatBeats> beats = of(agent, {did}, post_quantum);
     {
       std::lock_guard<std::mutex> lock(beats->mutex);
       if (beats->timed) throw VouchError("This agent's heartbeats already run on a timer");
@@ -778,12 +904,14 @@ struct HeartbeatBeats {
 
 }  // namespace detail
 
-inline std::string AgentIdentity::heartbeat(const std::string& to, bool retry) const {
-  return heartbeat_to({to}, retry);
+inline std::string AgentIdentity::heartbeat(const std::string& to, bool retry,
+                                            std::optional<bool> post_quantum) const {
+  return heartbeat_to({to}, retry, post_quantum);
 }
 
-inline std::string AgentIdentity::heartbeat_to(const std::vector<std::string>& to, bool retry) const {
-  std::shared_ptr<detail::HeartbeatBeats> beats = detail::HeartbeatBeats::of(*this, to);
+inline std::string AgentIdentity::heartbeat_to(const std::vector<std::string>& to, bool retry,
+                                               std::optional<bool> post_quantum) const {
+  std::shared_ptr<detail::HeartbeatBeats> beats = detail::HeartbeatBeats::of(*this, to, post_quantum);
   {
     std::lock_guard<std::mutex> lock(beats->mutex);
     if (beats->timed) {
@@ -796,18 +924,20 @@ inline std::string AgentIdentity::heartbeat_to(const std::vector<std::string>& t
 }
 
 inline void AgentIdentity::start_heartbeats(const Vitals& vitals, double every,
-                                    std::function<void(const std::string&)> on_problem) const {
+                                    std::function<void(const std::string&)> on_problem,
+                                    std::optional<bool> post_quantum) const {
   const Vitals service = vitals;
   detail::HeartbeatBeats::start(
       *this, service.did(), [service](const std::string& hb) { return service.answer(hb); }, every,
-      std::move(on_problem));
+      std::move(on_problem), post_quantum);
 }
 
 inline void AgentIdentity::start_heartbeats(const std::string& did,
                                     std::function<std::string(const std::string&)> send, double every,
-                                    std::function<void(const std::string&)> on_problem) const {
+                                    std::function<void(const std::string&)> on_problem,
+                                    std::optional<bool> post_quantum) const {
   if (!send) throw VouchError("start_heartbeats needs a function that sends");
-  detail::HeartbeatBeats::start(*this, did, std::move(send), every, std::move(on_problem));
+  detail::HeartbeatBeats::start(*this, did, std::move(send), every, std::move(on_problem), post_quantum);
 }
 
 inline void AgentIdentity::stop_heartbeats() const { detail::HeartbeatBeats::stop(did_); }

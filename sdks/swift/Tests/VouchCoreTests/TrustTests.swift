@@ -142,7 +142,9 @@ final class TrustTests: XCTestCase {
             let key = try text(c, "key")
             let got = try LivePass.verify(
                 at(c, "livePass").text, vitalsKey: key.isEmpty ? nil : key,
-                at: ProtocolTime.parseProtocolTime(text(c, "now")).date)
+                at: ProtocolTime.parseProtocolTime(text(c, "now")).date,
+                // The shared live passes have the Ed25519 signature alone.
+                requirePostQuantum: false)
             guard case .bool(let ok) = try at(c, "ok") else { return XCTFail() }
             let name = try text(c, "name")
             XCTAssertEqual(got, LivePass.Check(ok: ok, reason: try text(c, "reason")), name)
@@ -152,9 +154,15 @@ final class TrustTests: XCTestCase {
         let livePass = try at(q, "livePass").text
         let now = try ProtocolTime.parseProtocolTime(text(q, "now")).date
         XCTAssertEqual(
-            try LivePass.verifyQuorum(livePass, vitalsServices: dids, threshold: 2, at: now),
+            try LivePass.verifyQuorum(
+                livePass, vitalsServices: dids, threshold: 2, at: now, requirePostQuantum: false),
             LivePass.Check(ok: false, reason: try text(q, "reason")))
-        XCTAssertTrue(try LivePass.verifyQuorum(livePass, vitalsServices: dids, threshold: 1, at: now).ok)
+        XCTAssertTrue(
+            try LivePass.verifyQuorum(
+                livePass, vitalsServices: dids, threshold: 1, at: now, requirePostQuantum: false
+            ).ok)
+        // By default both signatures are asked for, and these have one.
+        XCTAssertFalse(try LivePass.verifyQuorum(livePass, vitalsServices: dids, threshold: 1, at: now).ok)
         refuses("threshold must be a whole number from 1 to 2") {
             _ = try LivePass.verifyQuorum(livePass, vitalsServices: dids, threshold: 3)
         }

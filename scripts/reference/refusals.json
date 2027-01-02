@@ -283,10 +283,6 @@
     "meaning": "The log of the signer's did:webvh DID says that its owner has deactivated it. Keys pinned on the server do not change that.",
     "fix": "Use the agent's new identity: trust its new DID, and make its grants and cards again for that DID."
   },
-  "the signer's DID document could not be fetched, so its ML-DSA key is not known": {
-    "meaning": "The call is under a job card, its signer (did:web or did:webvh) publishes its keys in a DID document, and the server could not read that document.",
-    "fix": "Make the document reachable from the server (network.didResolution), or pin both keys of the signer in trust.keys."
-  },
   "the chain's starting point is not trusted: run `vouch trust <root DID>`": {
     "meaning": "The credential carries a delegation chain, and no trusted roots were given, so nothing says where a chain may start.",
     "fix": "Trust the chain's root: run the vouch trust command shown, or add the root to trust.roots."

@@ -87,10 +87,10 @@ Vouch Protocol provides cryptographic identity for AI agents. This document just
 
 | CWE | Weakness | How Countered |
 |-----|----------|---------------|
-| CWE-327 | Use of Broken Crypto | Only Ed25519 - no MD5, SHA1, DES, etc. |
+| CWE-327 | Use of Broken Crypto | Only Ed25519 and ML-DSA signatures - no MD5, SHA1, DES, etc. |
 | CWE-330 | Insufficient Randomness | Uses OS-provided CSPRNG via `cryptography` |
 | CWE-347 | Improper Verification | All tokens verified before processing |
-| CWE-757 | Algorithm Downgrade | No algorithm negotiation - Ed25519 only |
+| CWE-757 | Algorithm Downgrade | No algorithm negotiation. A check needs both signatures, Ed25519 and ML-DSA, unless the verifier itself turns the second off |
 | CWE-798 | Hardcoded Credentials | Keys stored externally in encrypted keystore |
 | CWE-916 | Weak Password Hashing | Scrypt with high cost parameters for key derivation |
 

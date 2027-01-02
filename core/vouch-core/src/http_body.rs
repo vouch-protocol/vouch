@@ -58,7 +58,8 @@ pub const DETAIL_BODY_NOT_READ: &str =
 pub enum BodyProofs {
     /// The body is not a JSON object with [`BODY_MEMBER`] at its top.
     None,
-    /// The proofs, each as an object, and the canonical text of the other
+    /// The proofs, each as an object (a session proof may be a list of
+    /// two), and the canonical text of the other
     /// members: what the credential's resource hashes.
     Found {
         /// The members of [`BODY_MEMBER`].
@@ -96,7 +97,12 @@ pub fn read(body: &str) -> core::result::Result<BodyProofs, &'static str> {
         return Err(DETAIL_BODY_MEMBER);
     };
     let known = |name: &str| BODY_PROOFS.iter().any(|(known, _)| *known == name);
-    if !proofs.iter().all(|(name, v)| known(name) && v.is_object()) {
+    // A session proof with two signatures is a list of two proofs.
+    let fits = |name: &str, v: &Value| match name {
+        "sessionProof" => crate::session_proof::is_proof(v),
+        _ => v.is_object(),
+    };
+    if !proofs.iter().all(|(name, v)| known(name) && fits(name, v)) {
         return Err(DETAIL_BODY_MEMBER);
     }
     if crate::audit_trail::first_wide_float(&value).is_some() {

@@ -138,32 +138,84 @@ public final class Job {
         return call(request);
     }
 
+    /** How a session proof is signed (new in 5.1.0). */
+    public static final class SessionProofOptions {
+        private String mldsaSecretKey;
+        private String mldsaPublicKey;
+        private boolean postQuantum = true;
+
+        /**
+         * The session's own ML-DSA key pair, which makes the second signature,
+         * both in standard base64 (as {@link Vouch#generateMldsa()} gives
+         * them). Make it with each session key, keep it in memory, and never
+         * write it down.
+         */
+        public SessionProofOptions mldsaKey(String secretKeyB64, String publicKeyB64) {
+            mldsaSecretKey = secretKeyB64;
+            mldsaPublicKey = publicKeyB64;
+            return this;
+        }
+
+        /** False signs with the Ed25519 session key alone, for a guard on an older version. */
+        public SessionProofOptions postQuantum(boolean value) {
+            postQuantum = value;
+            return this;
+        }
+    }
+
     /**
      * The session proof of a call, made now.
      *
      * @param callJson the signed call credential, as JSON text
      * @param sessionSeed the session key's 32-byte Ed25519 seed
      * @return the session proof, as JSON text
-     * @see #sessionProof(String, byte[], String)
+     * @see #sessionProof(String, byte[], String, SessionProofOptions)
      */
     public static String sessionProof(String callJson, byte[] sessionSeed) {
         return sessionProof(callJson, sessionSeed, time(Instant.now()));
     }
 
     /**
-     * The session proof of a call by the session key its job pass names. It
-     * travels beside the call: as {@code _meta} member
-     * {@link #SESSION_PROOF_META_KEY} in MCP, or in {@link Call#sessionProof}.
+     * {@link #sessionProof(String, byte[], String, SessionProofOptions)} with
+     * the default options. A session proof has two signatures, and these have
+     * no ML-DSA key, so this is refused: pass the options.
      *
      * @param callJson the signed call credential, as JSON text
      * @param sessionSeed the session key's 32-byte Ed25519 seed
      * @param created when it is made, {@code YYYY-MM-DDTHH:MM:SSZ}
      * @return the session proof, as JSON text
-     * @throws IllegalArgumentException when the seed is not 32 bytes
-     * @throws Vouch.VouchException when the core refuses the request
+     * @throws Vouch.VouchException always, naming the fix
      */
     public static String sessionProof(String callJson, byte[] sessionSeed, String created) {
-        Object proof = buildSessionProof(LimitRules.object(callJson, "call"), sessionSeed, created)
+        return sessionProof(callJson, sessionSeed, created, new SessionProofOptions());
+    }
+
+    /**
+     * The session proof of a call by the session keys its job pass names (new
+     * in 5.1.0): the Ed25519 key of this seed, and the ML-DSA key in
+     * {@code options}. It is a list of two proofs, or the Ed25519 proof alone
+     * with {@code postQuantum(false)}. It travels beside the call: as
+     * {@code _meta} member {@link #SESSION_PROOF_META_KEY} in MCP, or in
+     * {@link Call#sessionProof}.
+     *
+     * @param callJson the signed call credential, as JSON text
+     * @param sessionSeed the session key's 32-byte Ed25519 seed
+     * @param created when it is made, {@code YYYY-MM-DDTHH:MM:SSZ}
+     * @param options the session's ML-DSA key pair, or the opt-out
+     * @return the session proof, as JSON text
+     * @throws IllegalArgumentException when the seed is not 32 bytes
+     * @throws Vouch.VouchException when two signatures are asked for and there is
+     *     no ML-DSA key, or the core refuses the request
+     */
+    public static String sessionProof(String callJson, byte[] sessionSeed, String created,
+            SessionProofOptions options) {
+        SessionProofOptions o = options == null ? new SessionProofOptions() : options;
+        if (o.postQuantum && (o.mldsaSecretKey == null || o.mldsaPublicKey == null)) {
+            throw new Vouch.VouchException("a session proof has two signatures: give mldsaKey, the session's ML-DSA "
+                    + "key pair (Vouch.generateMldsa()), in Job.SessionProofOptions, or postQuantum(false) to sign "
+                    + "with the Ed25519 key alone");
+        }
+        Object proof = buildSessionProof(LimitRules.object(callJson, "call"), sessionSeed, created, o)
                 .get("sessionProof");
         return GuardNative.write(proof);
     }
@@ -177,11 +229,14 @@ public final class Job {
      * @throws IllegalArgumentException when the seed is not 32 bytes
      */
     public static String sessionKeyOf(byte[] sessionSeed) {
-        return (String) buildSessionProof("{}", sessionSeed, "1970-01-01T00:00:00Z").get("sessionKey");
+        return (String) buildSessionProof("{}", sessionSeed, "1970-01-01T00:00:00Z",
+                new SessionProofOptions().postQuantum(false)).get("sessionKey");
     }
 
     /**
-     * Why a proof is not the session key's proof of a call now.
+     * Why a proof is not the session key's proof of a call now. Both signatures
+     * are asked for, and this form has no ML-DSA key: use
+     * {@link #sessionProofProblem(String, String, String, String, RecordChecking)}.
      *
      * @param proofJson the session proof, as JSON text
      * @param callJson the signed call credential, as JSON text
@@ -193,7 +248,7 @@ public final class Job {
     }
 
     /**
-     * Why a proof is not the session key's proof of a call at {@code now}.
+     * {@link #sessionProofProblem(String, String, String)} at {@code now}.
      *
      * @param proofJson the session proof, as JSON text
      * @param callJson the signed call credential, as JSON text
@@ -203,13 +258,51 @@ public final class Job {
      * @throws Vouch.VouchException when the core refuses the request
      */
     public static String sessionProofProblem(String proofJson, String callJson, String sessionKey, String now) {
-        String request = "{\"fn\":\"job.sessionProofVerify\",\"sessionProof\":"
-                + LimitRules.object(proofJson, "sessionProof") + ",\"call\":" + LimitRules.object(callJson, "call")
-                + ",\"sessionKey\":" + GuardNative.write(sessionKey) + ",\"now\":" + GuardNative.write(now) + "}";
+        return sessionProofProblem(proofJson, callJson, sessionKey, now, null);
+    }
+
+    /**
+     * Why a proof is not the session keys' proof of a call at {@code now} (new in
+     * 5.1.0).
+     *
+     * @param proofJson the session proof, as JSON text
+     * @param callJson the signed call credential, as JSON text
+     * @param sessionKey the session key the job pass names
+     * @param now the time of the check, {@code YYYY-MM-DDTHH:MM:SSZ}
+     * @param checking the {@code sessionMldsaKey} the verified job pass names, as
+     *     {@link RecordChecking#mldsaPublicKey}, or
+     *     {@code requirePostQuantum(false)} to check the Ed25519 signature alone;
+     *     null for the defaults
+     * @return the problem, or null when the proof holds
+     * @throws Vouch.VouchException when the core refuses the request
+     */
+    public static String sessionProofProblem(String proofJson, String callJson, String sessionKey, String now,
+            RecordChecking checking) {
+        String request = "{\"fn\":\"job.sessionProofVerify\",\"sessionProof\":" + proofText(proofJson)
+                + ",\"call\":" + LimitRules.object(callJson, "call")
+                + ",\"sessionKey\":" + GuardNative.write(sessionKey) + ",\"now\":" + GuardNative.write(now)
+                + ",\"sessionMldsaKey\":" + GuardNative.write(checking == null ? null : checking.key())
+                + ",\"requirePostQuantum\":" + (checking == null || checking.both()) + "}";
         return (String) JsonReader.objectStrict(call(request)).get("problem");
     }
 
-    private static Map<String, Object> buildSessionProof(String call, byte[] sessionSeed, String created) {
+    // A session proof is one proof, or the list of two.
+    private static String proofText(String json) {
+        if (json == null) return "null";
+        Object read;
+        try {
+            read = JsonReader.parseStrict(json);
+        } catch (RuntimeException e) {
+            read = null;
+        }
+        if (!(read instanceof Map) && !(read instanceof java.util.List)) {
+            throw new IllegalArgumentException("sessionProof is not a JSON object or a list of two");
+        }
+        return json;
+    }
+
+    private static Map<String, Object> buildSessionProof(String call, byte[] sessionSeed, String created,
+            SessionProofOptions options) {
         if (sessionSeed == null || sessionSeed.length != 32) {
             throw new IllegalArgumentException("the session seed must be 32 bytes");
         }
@@ -217,8 +310,12 @@ public final class Job {
         for (byte b : sessionSeed) {
             hex.append(Character.forDigit((b >> 4) & 0xf, 16)).append(Character.forDigit(b & 0xf, 16));
         }
+        String second = options.postQuantum
+                ? ",\"mldsaSecretKey\":" + GuardNative.write(options.mldsaSecretKey) + ",\"mldsaPublicKey\":"
+                        + GuardNative.write(options.mldsaPublicKey)
+                : ",\"postQuantum\":false";
         String request = "{\"fn\":\"job.sessionProofBuild\",\"call\":" + call + ",\"sessionSeed\":\"" + hex
-                + "\",\"created\":" + GuardNative.write(created) + "}";
+                + "\",\"created\":" + GuardNative.write(created) + second + "}";
         return JsonReader.objectStrict(call(request));
     }
 

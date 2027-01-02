@@ -44,7 +44,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = HeartbeatSession.self
         _ = HttpGuard.check(_:_:)
         _ = LiveCosign.build(authority:epoch:status:nonce:created:sign:)
-        _ = LivePass.verify(_:vitalsKey:at:clockSkewSeconds:allowSelfIssued:subjectPublicKey:)
+        _ = LivePass.verify(_:vitalsKey:at:clockSkewSeconds:allowSelfIssued:subjectPublicKey:mldsaPublicKey:requirePostQuantum:)
         _ = MemoryReplayStore.self
         _ = Multikey.encodeEd25519Public(_:)
         _ = Pacing.buildCensus(_:enrollments:publicKeys:)

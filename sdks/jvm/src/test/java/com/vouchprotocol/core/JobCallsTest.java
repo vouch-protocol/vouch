@@ -98,9 +98,14 @@ class JobCallsTest {
             this("");
         }
 
-        /** {@code more}: more members of the policy, each with a comma in front. */
-        Family(String more) {
-            Policy policy = Policy.fromJson(pinned(owner) + PinnedKeys.text(owner) + "},\"checks\":{\"revocation\":false},"
+        /**
+         * {@code more}: more members of the policy, each with a comma in front.
+         * {@code pinned}: others whose keys trust.keys pins.
+         */
+        Family(String more, AgentIdentity... pinned) {
+            AgentIdentity[] known = java.util.stream.Stream.concat(java.util.stream.Stream.of(owner),
+                    java.util.stream.Stream.of(pinned)).toArray(AgentIdentity[]::new);
+            Policy policy = Policy.fromJson(pinned(owner) + PinnedKeys.text(known) + "},\"checks\":{\"revocation\":false},"
                     + "\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]" + more
                     + "}");
             guard = new Guard(policy, new Guard.Options().replayStore(new MemoryReplayStore()).audit(Audit.off())
@@ -133,13 +138,13 @@ class JobCallsTest {
         AgentIdentity old = f.lead.helper(List.of("crm_lookup"),
                 new AgentIdentity.HelperOptions().parentCredential(f.card).postQuantum(false));
         refused(f, old.signCall("crm_lookup", args), asks + "a grant in its chain");
-        // A card for a DID alone names no key: its Ed25519 proof is checked.
+        // A card for a DID alone names no key: the call is refused, and the note says which key is missing.
         AgentIdentity lead = AgentIdentity.create(null);
         String card = JobGuardTest.issueCard(f.owner, lead.did(), BODY, f.store.storeId());
         Decision alone = f.guard.checkCall(
                 lead.signCall("crm_lookup", args, new AgentIdentity.SignCallOptions().parentCredential(card)));
-        assertTrue(alone.allowed(), alone.log());
-        assertEquals("only the Ed25519 signature was checked for " + lead.did(), alone.note());
+        assertFalse(alone.allowed(), alone.log());
+        assertTrue(alone.note().startsWith("a grant does not name the ML-DSA key of " + lead.did()), alone.log());
     }
 
     private static void refused(Family f, String request, String note) {
@@ -387,9 +392,10 @@ class JobCallsTest {
 
     @Test
     void theLivePassThatCameWithTheCallIsChecked() {
-        String vitals = AgentIdentity.create(null).did();
+        AgentIdentity service = AgentIdentity.create(null);
+        String vitals = service.did();
         Family f = new Family(",\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},"
-                + "\"heartbeat\":{\"vitals\":[\"" + vitals + "\"]}");
+                + "\"heartbeat\":{\"vitals\":[\"" + vitals + "\"]}", service);
         AgentIdentity helper = f.helper("crm_lookup");
         Decision none = f.guard.checkCall(helper.signCall("crm_lookup", "{\"customer_id\":\"C1\"}"));
         assertFalse(none.allowed());

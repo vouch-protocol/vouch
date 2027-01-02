@@ -900,10 +900,29 @@ fn freeze_records(did: &str, body: &Value, line: &str, keys: &Keys) -> Vec<Recor
             .map(|b| short(b.get("session_id").unwrap_or(&Value::Null), 40))
             .collect();
         let got = match agent_key {
-            Some(key) => crate::lineage::verify_equivocation_proof(proof, &key),
-            None => crate::lineage::verify_equivocation_proof_text_key(proof, frozen_key),
+            Some(key) => {
+                let rule = keys.second.with_key(keys.mldsa.get(did).map(Vec::as_slice));
+                crate::lineage::verify_equivocation_proof_with(proof, &key, rule)
+            }
+            // No key of the agent's own was given, so this only asks whether
+            // the proof holds together.
+            None => crate::lineage::verify_equivocation_proof_text_key_with(
+                proof,
+                frozen_key,
+                SecondProof::Skipped.with_key(None),
+            ),
+        };
+        let lacks = |problem| {
+            let rule = keys.second.with_key(keys.mldsa.get(did).map(Vec::as_slice));
+            post_quantum_verdict(problem, rule).expect("a second signature")
         };
         let (status, reason) = match (got.valid, agent_key) {
+            (false, _) if got.reason == crate::record_proof::POST_QUANTUM_REQUIRED => {
+                lacks(ProofProblem::PostQuantumRequired)
+            }
+            (false, _) if got.reason == crate::record_proof::MLDSA_KEY_MISSING => {
+                lacks(ProofProblem::MldsaKeyMissing)
+            }
             (false, _) => verdict(FAILED, &got.reason),
             (true, Some(_)) => (VERIFIED, None),
             (true, None) => verdict(UNVERIFIABLE, "no_key_for_agent"),
@@ -994,6 +1013,23 @@ fn lineage_records(did: &str, at: &str, text: &str, keys: &Keys) -> Vec<Record> 
             _ => {}
         }
     }
+    // Each opening is written once, so the other line of its session holds
+    // none: that line is shown only when no line holds the opening.
+    let spare: Vec<usize> = openings
+        .iter()
+        .filter(|((session, text), _)| {
+            text.is_none()
+                && openings
+                    .keys()
+                    .any(|(other, held)| other == session && held.is_some())
+        })
+        .map(|(_, at)| *at)
+        .collect();
+    let mut at = 0;
+    out.retain(|_| {
+        at += 1;
+        !spare.contains(&(at - 1))
+    });
     out
 }
 
@@ -1033,17 +1069,33 @@ fn live_pass_records(did: &str, files: &[(&str, &str)], keys: &Keys) -> Result<V
                 (None, _) => verdict(UNVERIFIABLE, "vitals_not_given"),
                 (Some(_), None) => verdict(FAILED, "live_pass_malformed"),
                 (Some(key), Some(at_us)) => {
-                    let key = json!(crate::multikey::encode_ed25519_public(&key)?);
-                    let answer = crate::live_pass::verify_live_pass(
+                    let signer = issuers.iter().find(|i| keys.given(Some(i)).is_some());
+                    let mldsa = signer.and_then(|i| keys.mldsa.get(*i));
+                    let pin = json!({
+                        "ed25519": crate::multikey::encode_ed25519_public(&key)?,
+                        "mldsa": mldsa.map(|k| crate::multikey::encode_mldsa_public(k)).transpose()?,
+                    });
+                    let answer = crate::live_pass::verify_live_pass_with(
                         &live_pass,
-                        Some(&key),
+                        Some(&pin),
+                        keys.second,
                         at_us,
                         0,
                         false,
                         None,
                     )?;
+                    let lacks = |problem| {
+                        let rule = keys.second.with_key(mldsa.map(Vec::as_slice));
+                        post_quantum_verdict(problem, rule).expect("a second signature")
+                    };
                     match answer {
                         Ok(()) => (VERIFIED, None),
+                        Err(why) if why == crate::record_proof::POST_QUANTUM_REQUIRED => {
+                            lacks(ProofProblem::PostQuantumRequired)
+                        }
+                        Err(why) if why == crate::record_proof::MLDSA_KEY_MISSING => {
+                            lacks(ProofProblem::MldsaKeyMissing)
+                        }
                         Err(why) => verdict(FAILED, why.split(':').next().unwrap_or_default()),
                     }
                 }

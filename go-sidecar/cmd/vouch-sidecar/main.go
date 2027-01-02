@@ -273,7 +273,9 @@ func main() {
 				fatal(err)
 			}
 		}
+		target.requirePostQuantum = settings.policy.RequirePostQuantum
 		beats = newSidecarBeats(s, target, store, time.Duration(settings.policy.ClientInterval)*time.Second, logger)
+		beats.postQuantum = settings.hybrid
 		if err := beats.check(); err != nil {
 			fatal(err)
 		}

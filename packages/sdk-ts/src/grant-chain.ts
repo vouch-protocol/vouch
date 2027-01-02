@@ -155,6 +155,14 @@ export function agentLine(did: string, keys: DelegateeKeys = {}): string {
 /**
  * The DID and the keys (or null) in an agent's line. A DID alone is a line too.
  *
+ * @example
+ * ```ts
+ * import { AgentIdentity, readAgentLine } from '@vouch-protocol-official/sdk';
+ *
+ * const agent = await AgentIdentity.create(undefined, { persist: false });
+ * console.log(readAgentLine(agent.agentLine).did === agent.did); // true
+ * ```
+ *
  * @throws Error it is neither.
  *
  * @example

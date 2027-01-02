@@ -47,6 +47,7 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Seque
 
 from vouch.crypto.record_proofs import (
     MLDSA_KEY_MISSING,
+    POST_QUANTUM_REASONS,
     POST_QUANTUM_REQUIRED,
     READ_ONE_SIGNATURE,
     check_rule,
@@ -896,6 +897,10 @@ def _lineage(did: str, directory: str, keys: _Keys) -> List[HistoryRecord]:
     # the same opening is shown once, with what it follows when the journal
     # says. A different opening text for the same session is its own record.
     openings: Dict[Any, HistoryRecord] = {}
+    # Each opening is written once, so the other line of its session holds
+    # none: that line is shown only when no line holds the opening.
+    with_opening = set()
+    without: List[Tuple[str, HistoryRecord]] = []
     for ref, entry in _json_items(path):
         if not isinstance(entry, dict):
             out.append(
@@ -951,6 +956,10 @@ def _lineage(did: str, directory: str, keys: _Keys) -> List[HistoryRecord]:
             out.append(shown)
             if known:
                 openings[(session, text)] = shown
+                if text is None:
+                    without.append((session, shown))
+                else:
+                    with_opening.add(session)
         elif op == "freeze" and isinstance(record, dict) and isinstance(record.get("keys"), dict):
             agent_key = keys.get(did)
             for frozen_key, proof in record["keys"].items():
@@ -961,10 +970,21 @@ def _lineage(did: str, directory: str, keys: _Keys) -> List[HistoryRecord]:
                 sessions = [_short(b.get("session_id"), 40) for b in beats]
                 summary = "key held twice: sessions " + " and ".join(sessions)
                 if agent_key is not None:
-                    ok, why = verify_equivocation_proof(proof, agent_key)
+                    ok, why = verify_equivocation_proof(
+                        proof,
+                        agent_key,
+                        mldsa_public_key=keys.mldsa(did),
+                        require_post_quantum=keys.require_post_quantum,
+                    )
                     status, reason = (VERIFIED, None) if ok else (FAILED, why)
+                    if why in POST_QUANTUM_REASONS:
+                        status, reason = _post_quantum_verdict(why, keys.mldsa(did))
                 else:
-                    ok, why = verify_equivocation_proof(proof, frozen_key)
+                    # No key of the agent's own was given, so this only asks
+                    # whether the proof holds together.
+                    ok, why = verify_equivocation_proof(
+                        proof, frozen_key, require_post_quantum=False
+                    )
                     status = UNVERIFIABLE if ok else FAILED
                     reason = "no_key_for_agent" if ok else why
                 out.append(
@@ -996,6 +1016,9 @@ def _lineage(did: str, directory: str, keys: _Keys) -> List[HistoryRecord]:
                     ref,
                 )
             )
+    for session, shown in without:
+        if session in with_opening:
+            out.remove(shown)
     return out
 
 
@@ -1049,8 +1072,12 @@ def _live_passes(did: str, paths: Sequence[str], keys: _Keys) -> List[HistoryRec
                         clock_skew_seconds=0,
                         allow_self_issued=False,
                         subject_public_key=None,
+                        mldsa_public_key=keys.mldsa(issuer),
+                        require_post_quantum=keys.require_post_quantum,
                     )
                     status, reason = (VERIFIED, None) if ok else (FAILED, why.split(":", 1)[0])
+                    if why in POST_QUANTUM_REASONS:
+                        status, reason = _post_quantum_verdict(why, keys.mldsa(issuer))
                 summary = f"from {_short(', '.join(issuers) or '?', 60)}"
                 session = subject.get("sessionId")
                 if isinstance(session, str):

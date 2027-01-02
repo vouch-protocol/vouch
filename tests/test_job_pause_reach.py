@@ -364,13 +364,16 @@ def test_the_freeze_route_needs_the_count_token():
     counted = CountJob(token=COUNT_TOKEN)
     with serving(counted.app) as url:
         did = AgentIdentity(persist=False).did
-        request = urllib.request.Request(url + "/job-freezes/" + did, method="GET")
+        request = urllib.request.Request(
+            url + "/job-freezes/" + did + "?nonce=" + "n" * 32, method="GET"
+        )
         with pytest.raises(urllib.error.HTTPError) as refused:
             urllib.request.urlopen(request, timeout=10)
         assert refused.value.code == 401
         request.add_header("Authorization", "Bearer " + COUNT_TOKEN)
         with urllib.request.urlopen(request, timeout=10) as answer:
-            assert json.loads(answer.read())["frozen"] is False
+            said = json.loads(answer.read())["answer"]["credentialSubject"]
+            assert said["did"] == did and said["frozen"] is False
 
 
 # -- S-24: a paused heartbeat answer counts only when the vitals service signed it

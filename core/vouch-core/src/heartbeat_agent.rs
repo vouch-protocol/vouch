@@ -365,6 +365,11 @@ pub struct AgentSession {
     /// The agent's Ed25519 public key, as a multikey.
     pub public_key: String,
     pub verification_method: String,
+    /// The agent's ML-DSA public key ("u" Multikey), which makes the second
+    /// signature of each heartbeat. None: the session signs with the Ed25519
+    /// key alone, as it was asked to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mldsa_public_key: Option<String>,
     pub session_id: String,
     pub interval_index: u64,
     pub audience: Value,
@@ -404,31 +409,42 @@ pub struct AgentSession {
     pub ending: bool,
 }
 
+/// A session that signs with both keys names both session keys.
+const NO_SESSION_MLDSA_KEY: &str = "give sessionMldsaKey beside sessionKey: the session's \
+     proofs have two signatures. Or start the session with postQuantum: false";
+
 /// The job members of a new session as the host gives them: `sessionKey`
 /// (an Ed25519 Multikey), `restartCommitment` and `predecessorReveal`
 /// (canary values). A restart commitment needs a session key.
 fn job_opening(members: &Map<String, Value>) -> Result<Map<String, Value>> {
     let mut out = Map::new();
-    for name in ["sessionKey", "restartCommitment", "predecessorReveal"] {
+    for name in [
+        "sessionKey",
+        "sessionMldsaKey",
+        "restartCommitment",
+        "predecessorReveal",
+    ] {
         let Some(value) = members.get(name).filter(|v| !v.is_null()) else {
             continue;
         };
-        let fits = if name == "sessionKey" {
-            crate::lineage::is_session_key(value)
-        } else {
-            crate::lineage::is_canary_value(value)
+        let (fits, what) = match name {
+            "sessionKey" => (crate::lineage::is_session_key(value), "an Ed25519 Multikey"),
+            "sessionMldsaKey" => (
+                crate::lineage::is_session_mldsa_key(value),
+                "an ML-DSA Multikey",
+            ),
+            _ => (crate::lineage::is_canary_value(value), "a canary value"),
         };
         if !fits {
-            return Err(no(if name == "sessionKey" {
-                "sessionKey must be an Ed25519 Multikey".to_string()
-            } else {
-                format!("{name} must be a canary value")
-            }));
+            return Err(no(format!("{name} must be {what}")));
         }
         out.insert(name.into(), value.clone());
     }
     if out.contains_key("restartCommitment") != out.contains_key("sessionKey") {
         return Err(no("a session key and a restart commitment go together"));
+    }
+    if out.contains_key("sessionMldsaKey") && !out.contains_key("sessionKey") {
+        return Err(no("sessionMldsaKey comes beside a sessionKey"));
     }
     Ok(out)
 }
@@ -512,6 +528,31 @@ impl AgentSession {
             None | Some(Value::Null) => crate::verification_method::ed25519_method(&did),
             Some(_) => text("verificationMethod")?,
         };
+        let both = match members.get("postQuantum") {
+            None | Some(Value::Null) => true,
+            Some(Value::Bool(b)) => *b,
+            Some(_) => return Err(no("postQuantum must be true or false")),
+        };
+        let mldsa_public_key = match members.get("mldsaPublicKey") {
+            _ if !both => None,
+            None | Some(Value::Null) => {
+                return Err(no(
+                    "a heartbeat has two signatures: give mldsaPublicKey, the agent's ML-DSA \
+                     key (vouch init --add-post-quantum-key makes one), or postQuantum: false to \
+                     sign with the Ed25519 key alone",
+                ))
+            }
+            Some(key) if crate::lineage::is_session_mldsa_key(key) => {
+                key.as_str().map(str::to_string)
+            }
+            Some(_) => return Err(no("mldsaPublicKey must be an ML-DSA Multikey")),
+        };
+        if both
+            && members.get("sessionKey").is_some_and(|v| !v.is_null())
+            && members.get("sessionMldsaKey").is_none_or(Value::is_null)
+        {
+            return Err(no(NO_SESSION_MLDSA_KEY));
+        }
         let session_id = text("sessionId")?;
         session_id_ok(&session_id)?;
         let mut audience = members.get("audience").cloned().unwrap_or(Value::Null);
@@ -552,6 +593,7 @@ impl AgentSession {
             did: did.clone(),
             public_key,
             verification_method,
+            mldsa_public_key,
             session_id,
             interval_index: 0,
             audience,
@@ -925,17 +967,61 @@ impl AgentSession {
         Ok(true)
     }
 
-    /// The heartbeat that waits, with the host's signature: checked under
-    /// the agent's key, then ready to send.
+    /// [`Self::signed_with`] for a session that signs with the Ed25519 key
+    /// alone.
     pub fn signed(&mut self, signature: &[u8]) -> Result<Map<String, Value>> {
+        self.signed_with(signature, None)
+    }
+
+    fn mldsa_signer(&self) -> Result<Option<heartbeat_request::MldsaSigner>> {
+        let Some(key) = &self.mldsa_public_key else {
+            return Ok(None);
+        };
+        let public_key = crate::decision::mldsa_key_from_json(&json!(key))
+            .ok_or_else(|| no("the agent's ML-DSA key cannot be read"))?;
+        let level = crate::pq::MlDsaLevel::of_public_len(public_key.len())
+            .ok_or_else(|| no("the agent's ML-DSA key cannot be read"))?;
+        Ok(Some(heartbeat_request::MldsaSigner {
+            public_key,
+            level,
+            verification_method: format!("{}#key-2", self.did),
+        }))
+    }
+
+    /// The heartbeat that waits, with the host's signatures: checked under
+    /// the agent's keys, then ready to send. A session that signs with both
+    /// keys needs `mldsa_signature` too; without it nothing moves.
+    pub fn signed_with(
+        &mut self,
+        signature: &[u8],
+        mldsa_signature: Option<&[u8]>,
+    ) -> Result<Map<String, Value>> {
+        let second = match (self.mldsa_signer()?, mldsa_signature) {
+            (Some(signer), Some(given)) => Some((signer, given)),
+            (Some(_), None) => {
+                return Err(no(
+                    "this heartbeat needs its ML-DSA signature too: give mldsaSignature, or \
+                     start the session with postQuantum: false",
+                ))
+            }
+            (None, Some(_)) => {
+                return Err(no("this session signs with the Ed25519 key alone"));
+            }
+            (None, None) => None,
+        };
         let signing = self
             .signing
             .take()
             .ok_or_else(|| no("no heartbeat waits for a signature"))?;
         let raw = crate::multikey::decode(&self.public_key)?.raw_key;
         let body = unsigned_body(&signing.request);
-        let mut wire =
-            heartbeat_request::attach_signature(&body, &self.verification_method, signature, &raw)?;
+        let method = &self.verification_method;
+        let mut wire = match &second {
+            None => heartbeat_request::attach_signature(&body, method, signature, &raw)?,
+            Some((signer, given)) => heartbeat_request::attach_both_signatures(
+                &body, method, signature, &raw, signer, given,
+            )?,
+        };
         for sidecar in ["authorityState", "lineage"] {
             if let Some(v) = signing.request.get(sidecar) {
                 wire.insert(sidecar.into(), v.clone());
@@ -1049,7 +1135,9 @@ impl AgentSession {
         let Ok(key) = crate::multikey::decode(&self.public_key) else {
             return "unproven";
         };
-        if !crate::lineage::verify_equivocation_proof(proof, &key.raw_key).valid {
+        // What the Ed25519 key signed is enough to say that it was copied.
+        let rule = crate::record_proof::SecondProof::Skipped.with_key(None);
+        if !crate::lineage::verify_equivocation_proof_with(proof, &key.raw_key, rule).valid {
             return "unproven";
         }
         if self.opening_digests.is_empty() {
@@ -1130,6 +1218,12 @@ impl AgentSession {
     pub fn set_job_key(&mut self, members: &Map<String, Value>) -> Result<()> {
         if self.interval_index != 0 || !self.pending.is_null() || self.signing.is_some() {
             return Err(no("the session already built its first heartbeat"));
+        }
+        if self.mldsa_public_key.is_some()
+            && members.get("sessionKey").is_some_and(|v| !v.is_null())
+            && members.get("sessionMldsaKey").is_none_or(Value::is_null)
+        {
+            return Err(no(NO_SESSION_MLDSA_KEY));
         }
         self.job_opening = job_opening(members)?;
         Ok(())
@@ -1450,21 +1544,40 @@ impl AgentSession {
         Ok(Some(prepared.signing_input))
     }
 
+    /// The bytes the agent's ML-DSA key signs for the heartbeat that waits,
+    /// or None: nothing waits, or the session signs with the Ed25519 key alone.
+    pub fn mldsa_signing_input(&self) -> Result<Option<Vec<u8>>> {
+        let (Some(signing), Some(signer)) = (&self.signing, self.mldsa_signer()?) else {
+            return Ok(None);
+        };
+        let body = unsigned_body(&signing.request);
+        Ok(Some(
+            heartbeat_request::prepare_second_signature(&body, &signer)?.1,
+        ))
+    }
+
     fn signing_answer(&self) -> Result<Value> {
         Ok(match self.signing_input()? {
             None => Value::Null,
-            Some(input) => json!({
-                "signingInput": STANDARD.encode(input),
-                "verificationMethod": self.verification_method,
-            }),
+            Some(input) => {
+                let mut answer = json!({
+                    "signingInput": STANDARD.encode(input),
+                    "verificationMethod": self.verification_method,
+                });
+                if let Some(second) = self.mldsa_signing_input()? {
+                    answer["mldsaSigningInput"] = json!(STANDARD.encode(second));
+                }
+                answer
+            }
         })
     }
 }
 
-/// A new agent session: `{"did", "publicKey", "verificationMethod"?,
+/// A new agent session: `{"did", "publicKey", "mldsaPublicKey" (the agent's
+/// ML-DSA "u" Multikey) or "postQuantum": false, "verificationMethod"?,
 /// "sessionId", "to"? (the vitals service DIDs) or "audience"?, "earlierReveals"?, "predecessor"?,
 /// "authorityState"?, "authorityEpoch"?, "lineage"?: {"file": text|null,
-/// "create": bool}, "sessionKey"?, "restartCommitment"?, "predecessorReveal"?}` to `{"agent", "lineageFile"}`. The host keeps `agent`
+/// "create": bool}, "sessionKey"?, "sessionMldsaKey"?, "restartCommitment"?, "predecessorReveal"?}` to `{"agent", "lineageFile"}`. The host keeps `agent`
 /// as private as the agent's key and saves `lineageFile` when it is text.
 pub(crate) fn agent_start_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
@@ -1474,6 +1587,8 @@ pub(crate) fn agent_start_json(request: &Value) -> Result<Value> {
             "fn",
             "did",
             "publicKey",
+            "mldsaPublicKey",
+            "postQuantum",
             "verificationMethod",
             "sessionId",
             "to",
@@ -1484,6 +1599,7 @@ pub(crate) fn agent_start_json(request: &Value) -> Result<Value> {
             "authorityEpoch",
             "lineage",
             "sessionKey",
+            "sessionMldsaKey",
             "restartCommitment",
             "predecessorReveal",
             "asText",
@@ -1497,15 +1613,56 @@ pub(crate) fn agent_start_json(request: &Value) -> Result<Value> {
     Ok(json!({"agent": agent, "lineageFile": session.lineage_file()}))
 }
 
+/// The ML-DSA signature of a `signed` event: `mldsaSignature`, or one made here
+/// with the event's `mldsaSecretKey` and `mldsaPublicKey` (standard base64)
+/// over `input`, the bytes the rule itself asks to have signed. None when the
+/// event has neither.
+pub(crate) fn second_signature(
+    event: &Map<String, Value>,
+    input: impl FnOnce() -> Result<Option<Vec<u8>>>,
+) -> Result<Option<Vec<u8>>> {
+    let given = |name: &str| event.get(name).filter(|v| !v.is_null());
+    let mut pair = Map::new();
+    for name in ["mldsaSecretKey", "mldsaPublicKey"] {
+        if let Some(key) = given(name) {
+            pair.insert(name.into(), key.clone());
+        }
+    }
+    let signature = given("mldsaSignature");
+    if pair.is_empty() {
+        return match signature {
+            None => Ok(None),
+            Some(Value::String(text)) => STANDARD
+                .decode(text)
+                .map(Some)
+                .map_err(|_| no("mldsaSignature must be base64")),
+            Some(_) => Err(no("event.mldsaSignature must be text")),
+        };
+    }
+    if signature.is_some() {
+        return Err(no("give mldsaSignature or the ML-DSA key pair, not both"));
+    }
+    let key = crate::hybrid::record_signer(&Value::Object(pair), true)?
+        .ok_or_else(|| no("give mldsaSecretKey and mldsaPublicKey together"))?;
+    match input()? {
+        Some(input) => key.sign(&input).map(Some),
+        None => Err(no(
+            "one signature is asked for here (postQuantum: false), so the ML-DSA key has no use",
+        )),
+    }
+}
+
 /// One event of the session: `{"agent", "event"}` to `{"agent", ...}`.
 ///
 /// Events: `record` `{"actions"?, "leafHashes"?, "calls"?, "tokens"?,
 /// "resources"?, "now"?}` (`now`: when the calls were made); `build` `{"now", "commitment", "reveal", "end"?}` (the host's canary step; `end`: the session's signed last heartbeat), `resend` `{"now"}`
 /// and `openingResend` `{"now"}` answer `{"sign": {"signingInput"}}` (`sign`
 /// is null when there is no opening to send again); `signed`
-/// `{"signature"}` (base64) answers `{"request"}` to send; `newSession`
+/// `{"signature", "mldsaSignature"?}` (base64; the second one when `sign`
+/// holds `mldsaSigningInput`; or `"mldsaSecretKey"` and `"mldsaPublicKey"`,
+/// and the core makes it) answers `{"request"}` to send; `newSession`
 /// `{"sessionId", "follow"?}`; `follow` `{"sessionId"}`; `jobKey`
-/// `{"sessionKey", "restartCommitment", "predecessorReveal"?}` (before the
+/// `{"sessionKey", "sessionMldsaKey"?, "restartCommitment", "predecessorReveal"?}` (before the
 /// session's first heartbeat; a new session drops the last one's); `answer`
 /// `{"answer", "newSessionId"}` (one vitals service's answer to the
 /// heartbeat sent last) answers `{"outcome", "resend", "problem",
@@ -1554,7 +1711,8 @@ pub(crate) fn agent_step_json(request: &Value) -> Result<Value> {
             let signature = STANDARD
                 .decode(text("signature")?)
                 .map_err(|_| no("signature must be base64"))?;
-            let wire = session.signed(&signature)?;
+            let second = second_signature(event, || session.mldsa_signing_input())?;
+            let wire = session.signed_with(&signature, second.as_deref())?;
             answer.insert("request".into(), Value::Object(wire));
         }
         Some("newSession") => {
@@ -1570,6 +1728,7 @@ pub(crate) fn agent_step_json(request: &Value) -> Result<Value> {
                 &[
                     "type",
                     "sessionKey",
+                    "sessionMldsaKey",
                     "restartCommitment",
                     "predecessorReveal",
                 ],

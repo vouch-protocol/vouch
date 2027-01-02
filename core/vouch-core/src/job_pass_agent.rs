@@ -3,14 +3,19 @@
 //! answer.
 //!
 //! A host holds one session key as the core gives it, `{"sessionId",
-//! "sessionSeed", "sessionKey", "restart"}`, in memory only:
+//! "sessionSeed", "sessionKey", "restart"}`, in memory only. A session whose
+//! heartbeats carry two signatures has an ML-DSA session key too:
+//! `"sessionMldsaKey"` (its Multikey) and `"sessionMldsaSecretKey"` and
+//! `"sessionMldsaPublicKey"` (base64, as `job.sessionProofBuild` takes them).
 //!
 //! 1. Before a heartbeat is built, `job.sessionKeyFor` gives the session its
 //!    key and the `jobKey` event for the heartbeat rules.
 //! 2. Before a call under the card, `job.passAsk` gives the pass held, or a
-//!    request to sign. `job.passSend` puts the signature in, and the host posts
-//!    the body to `/job-pass`. `job.passTake` reads the answer.
-//! 3. `job.sessionProofBuild` signs the call with `sessionSeed`.
+//!    request to sign. `job.passSend` puts the signature in, with the agent's
+//!    ML-DSA key for the second one, and the host posts the body to
+//!    `/job-pass`. `job.passTake` reads the answer.
+//! 3. `job.sessionProofBuild` signs the call with `sessionSeed`, and with the
+//!    session's ML-DSA key when it has one.
 
 use serde_json::{json, Value};
 
@@ -84,9 +89,19 @@ fn session_key_for(request: &Value) -> Result<Value> {
         }
     }
     let seed: String = seed.iter().map(|b| format!("{b:02x}")).collect();
-    let key = json!({
+    let mut key = json!({
         "sessionId": id, "sessionSeed": seed, "sessionKey": session_key, "restart": *restart,
     });
+    // A session whose heartbeats carry two signatures names two session keys.
+    if session.mldsa_public_key.is_some() {
+        use base64::engine::general_purpose::STANDARD;
+        let pair = crate::pq::MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44)?;
+        let named = crate::multikey::encode_mldsa_public(&pair.public_key())?;
+        event["sessionMldsaKey"] = json!(named);
+        key["sessionMldsaKey"] = json!(named);
+        key["sessionMldsaSecretKey"] = json!(STANDARD.encode(pair.secret_key().as_slice()));
+        key["sessionMldsaPublicKey"] = json!(STANDARD.encode(pair.public_key()));
+    }
     Ok(json!({"key": key, "event": event}))
 }
 
@@ -154,23 +169,40 @@ fn pass_ask(request: &Value) -> Result<Value> {
             return Ok(json!({ "jobPass": pass }));
         }
     }
-    let (unsigned, input) = crate::job_pass_issue::request_to_sign(
+    let asked = crate::job_pass_issue::AskedPass {
         agent,
-        text(key.get("sessionId"), "sessionId")?,
+        session_id: text(key.get("sessionId"), "sessionId")?,
         session_key,
-        &card.1,
-        now,
-    )?;
+        session_mldsa_key: key["sessionMldsaKey"].as_str(),
+        card: &card.1,
+    };
+    let (unsigned, input) = crate::job_pass_issue::ed25519_part_to_sign(&asked, now)?;
     let input = base64::engine::general_purpose::STANDARD.encode(input);
     Ok(json!({"request": unsigned, "signingInput": input}))
 }
 
 /// `{"request": what `job.passAsk` gave, "signature": the agent's signature of
-/// its `signingInput`, in base64, "card"}` to `{"body"}`, what is posted to
-/// `/job-pass`.
+/// its `signingInput`, in base64, "card", "mldsaSecretKey"?, "mldsaPublicKey"?}`
+/// to `{"body"}`, what is posted to `/job-pass`. A request that names the
+/// session's ML-DSA key has two signatures: the agent's ML-DSA key (base64)
+/// makes the second.
 fn pass_send(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
-    let m = object(request, &["fn", "request", "signature", "card"])?;
+    let m = object(
+        request,
+        &[
+            "fn",
+            "request",
+            "signature",
+            "card",
+            "mldsaSecretKey",
+            "mldsaPublicKey",
+        ],
+    )?;
+    let both = m
+        .get("request")
+        .is_some_and(|r| r["sessionMldsaKey"].is_string());
+    let mldsa = crate::hybrid::record_signer(request, both)?;
     let signature = base64::engine::general_purpose::STANDARD
         .decode(text(m.get("signature"), "signature")?)
         .map_err(|_| bad("\"signature\" must be base64"))?;
@@ -178,7 +210,11 @@ fn pass_send(request: &Value) -> Result<Value> {
     let signed = crate::job_pass_issue::request_attach_json(&json!({
         "fn": "job.passRequestAttach", "request": m.get("request"), "signature": signature,
     }))?;
-    Ok(json!({"body": {"request": signed["request"], "jobCard": m.get("card")}}))
+    let signed = match &mldsa {
+        Some(pair) => crate::job_pass_issue::add_mldsa_proof(&signed["request"], pair)?,
+        None => signed["request"].clone(),
+    };
+    Ok(json!({"body": {"request": signed, "jobCard": m.get("card")}}))
 }
 
 /// `{"answer": what `/job-pass` answered, "agent", "key", "card"}` to
@@ -278,5 +314,53 @@ mod tests {
         ] {
             assert_eq!(take(&bad), Value::Null, "{bad}");
         }
+    }
+
+    /// A session with an ML-DSA session key asks with two signatures: the
+    /// agent's Ed25519 one, which the host makes, and its ML-DSA one, which
+    /// the core makes with the key the host gives. Without that key nothing
+    /// is sent.
+    #[test]
+    fn a_request_that_names_the_sessions_mldsa_key_has_two_signatures() {
+        use base64::engine::general_purpose::STANDARD;
+        let ed = crate::keys::Ed25519KeyPair::from_seed_slice(&[7u8; 32]).unwrap();
+        let agent = crate::keys::ed25519_to_did_key(&ed.public_key()).unwrap();
+        let pair = crate::pq::MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
+        let session = crate::pq::MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
+        let mut key = key();
+        key["sessionMldsaKey"] =
+            json!(crate::multikey::encode_mldsa_public(&session.public_key()).unwrap());
+        let asked = ask(json!({"agent": agent, "key": key}));
+        assert_eq!(asked["request"]["sessionMldsaKey"], key["sessionMldsaKey"]);
+        let input = STANDARD
+            .decode(asked["signingInput"].as_str().unwrap())
+            .unwrap();
+        let signature = STANDARD.encode(ed.sign(&input));
+        let send = |more: Value| {
+            let mut request = json!({"fn": "job.passSend", "request": asked["request"],
+                "signature": signature, "card": card("one")});
+            for (name, value) in more.as_object().unwrap() {
+                request[name] = value.clone();
+            }
+            pass_send(&request)
+        };
+        assert!(send(json!({})).is_err());
+        let sent = send(json!({
+            "mldsaSecretKey": STANDARD.encode(pair.secret_key().as_slice()),
+            "mldsaPublicKey": STANDARD.encode(pair.public_key()),
+        }))
+        .unwrap();
+        let signed = &sent["body"]["request"];
+        assert_eq!(signed["proof"].as_array().map(Vec::len), Some(2));
+        let verify = |mldsa: &crate::pq::MlDsaKeyPair| {
+            crate::job_pass_issue::request_verify_json(&json!({
+                "fn": "job.passRequestVerify", "request": signed, "now": NOW,
+                "agentMldsaKey": crate::multikey::encode_mldsa_public(&mldsa.public_key()).unwrap(),
+            }))
+            .unwrap()
+        };
+        assert_eq!(verify(&pair)["ok"], true, "{}", verify(&pair));
+        // Adversarial: checked against another ML-DSA key, it does not hold.
+        assert_eq!(verify(&session)["ok"], false);
     }
 }

@@ -33,7 +33,7 @@ fn did() -> String {
 
 fn start(session: &str, predecessor: Option<&str>) -> Value {
     let mut request = json!({
-        "fn": "agentStart", "did": did(), "publicKey": multikey(),
+        "fn": "agentStart", "postQuantum": false, "did": did(), "publicKey": multikey(),
         "sessionId": session, "audience": VITALS,
     });
     match predecessor {
@@ -231,7 +231,7 @@ fn a_head_signed_by_an_unknown_key_is_no_key_copy() {
     let other = Ed25519KeyPair::from_seed_slice(&[9; 32]).unwrap();
     let other_multikey = vouch_core::multikey::encode_ed25519_public(&other.public_key()).unwrap();
     let stranger = rules_json(&json!({
-        "fn": "agentStart", "did": "did:web:agent.example.com", "publicKey": other_multikey,
+        "fn": "agentStart", "postQuantum": false, "did": "did:web:agent.example.com", "publicKey": other_multikey,
         "sessionId": sid(7), "audience": VITALS, "predecessor": "genesis",
     }))
     .unwrap()["agent"]
@@ -409,7 +409,7 @@ fn beat_on(agent: &Value, reveal: Option<&str>) -> (Value, Value, String) {
 #[test]
 fn only_the_opening_names_the_session_key_and_a_new_session_drops_it() {
     let mut request = json!({
-        "fn": "agentStart", "did": did(), "publicKey": multikey(),
+        "fn": "agentStart", "postQuantum": false, "did": did(), "publicKey": multikey(),
         "sessionId": sid(1), "audience": VITALS,
         "sessionKey": session_key(1), "restartCommitment": commitment_of(&new_secret()),
     });

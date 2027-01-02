@@ -141,7 +141,7 @@ import argparse, sys
 from vouch.servers.vitals import server as vitals_server
 parser = argparse.ArgumentParser()
 vitals_server.add_arguments(parser)
-args = parser.parse_args(["--dev", "--did", "did:web:holder.localhost", "--data-dir", sys.argv[1], "--policy", sys.argv[2]])
+args = parser.parse_args(["--dev", "--did", "did:web:holder.localhost", "--data-dir", sys.argv[1], "--policy", sys.argv[2], "--no-post-quantum-passes"])
 vitals_server.build_vitals(args)
 print("started", flush=True)
 sys.stdin.read()

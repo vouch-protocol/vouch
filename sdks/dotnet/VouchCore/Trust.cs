@@ -489,12 +489,19 @@ public static class LivePass
     /// <summary>
     /// Check that a live pass is authentic and inside its window. The vitals service key
     /// is a did:key, a Multikey or a JWK; null means none was given.
+    /// A live pass has two signatures: give the service's ML-DSA key too
+    /// (<paramref name="vitalsMldsaKey"/>, "u...", new in 5.1.0).
+    /// <paramref name="requirePostQuantum"/> false checks the Ed25519 one alone.
     /// </summary>
     public static Check Verify(
         string livePassJson, string? vitalsKey, DateTimeOffset? at = null, long clockSkewSeconds = 30,
-        bool allowSelfIssued = false, string? subjectPublicKey = null)
+        bool allowSelfIssued = false, string? subjectPublicKey = null, string? vitalsMldsaKey = null,
+        bool requirePostQuantum = true)
     {
-        var request = new JsonObject { ["vitals"] = vitalsKey ?? "", ["allowSelfIssued"] = allowSelfIssued };
+        JsonNode vitals = vitalsKey is not null && vitalsMldsaKey is not null
+            ? BothKeys(vitalsKey, vitalsMldsaKey)
+            : JsonValue.Create(vitalsKey ?? "");
+        var request = new JsonObject { ["vitals"] = vitals, ["allowSelfIssued"] = allowSelfIssued, ["requirePostQuantum"] = requirePostQuantum };
         Check check = Ask(request, livePassJson, at, clockSkewSeconds, subjectPublicKey);
         return vitalsKey is null && check.Reason.StartsWith("live_pass_unverified:", StringComparison.Ordinal)
             ? new Check(false, "live_pass_unverified:no vitals service key supplied")
@@ -504,17 +511,28 @@ public static class LivePass
     /// <summary>At least <paramref name="threshold"/> of the vitals services (did:key DIDs) signed the live pass.</summary>
     public static Check VerifyQuorum(
         string livePassJson, IReadOnlyList<string> vitalsServices, long threshold, DateTimeOffset? at = null,
-        long clockSkewSeconds = 30, string? subjectPublicKey = null)
-        => Quorum(livePassJson, TrustNative.TextList(vitalsServices), vitalsServices.Count, threshold, at, clockSkewSeconds, subjectPublicKey);
+        long clockSkewSeconds = 30, string? subjectPublicKey = null, IReadOnlyDictionary<string, string>? mldsaKeys = null,
+        bool requirePostQuantum = true)
+    {
+        JsonNode services = TrustNative.TextList(vitalsServices);
+        if (mldsaKeys is not null)
+        {
+            var keys = new JsonObject();
+            foreach (string did in vitalsServices) keys[did] = ServiceKeys(did, did, mldsaKeys);
+            services = keys;
+        }
+        return Quorum(livePassJson, services, vitalsServices.Count, threshold, at, clockSkewSeconds, subjectPublicKey, requirePostQuantum);
+    }
 
     /// <summary>The same with a key for each vitals service DID.</summary>
     public static Check VerifyQuorum(
         string livePassJson, IReadOnlyDictionary<string, string> vitalsServices, long threshold, DateTimeOffset? at = null,
-        long clockSkewSeconds = 30, string? subjectPublicKey = null)
+        long clockSkewSeconds = 30, string? subjectPublicKey = null, IReadOnlyDictionary<string, string>? mldsaKeys = null,
+        bool requirePostQuantum = true)
     {
         var keys = new JsonObject();
-        foreach (var entry in vitalsServices) keys[entry.Key] = entry.Value;
-        return Quorum(livePassJson, keys, vitalsServices.Count, threshold, at, clockSkewSeconds, subjectPublicKey);
+        foreach (var entry in vitalsServices) keys[entry.Key] = ServiceKeys(entry.Key, entry.Value, mldsaKeys);
+        return Quorum(livePassJson, keys, vitalsServices.Count, threshold, at, clockSkewSeconds, subjectPublicKey, requirePostQuantum);
     }
 
     /// <summary>How much trust is left in a live pass, against a threshold.</summary>
@@ -536,12 +554,20 @@ public static class LivePass
     private static string Now(DateTimeOffset? at)
         => (at ?? DateTimeOffset.UtcNow).UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", CultureInfo.InvariantCulture);
 
+    private static JsonObject BothKeys(string ed25519, string mldsa) => new() { ["ed25519"] = ed25519, ["mldsa"] = mldsa };
+
+    // One service's key, with its ML-DSA key when one is named for its DID.
+    private static JsonNode ServiceKeys(string did, string ed25519, IReadOnlyDictionary<string, string>? mldsaKeys)
+        => mldsaKeys is not null && mldsaKeys.TryGetValue(did, out string? mldsa) ? BothKeys(ed25519, mldsa) : JsonValue.Create(ed25519)!;
+
     private static Check Quorum(
-        string livePassJson, JsonNode vitalsServices, int count, long threshold, DateTimeOffset? at, long skew, string? subject)
+        string livePassJson, JsonNode vitalsServices, int count, long threshold, DateTimeOffset? at, long skew, string? subject,
+        bool requirePostQuantum)
     {
         if (threshold < 1 || threshold > count)
             throw new VouchException($"threshold must be a whole number from 1 to {count}");
-        return Ask(new JsonObject { ["vitals"] = vitalsServices, ["threshold"] = threshold }, livePassJson, at, skew, subject);
+        var request = new JsonObject { ["vitals"] = vitalsServices, ["threshold"] = threshold, ["requirePostQuantum"] = requirePostQuantum };
+        return Ask(request, livePassJson, at, skew, subject);
     }
 
     private static Check Ask(JsonObject request, string livePassJson, DateTimeOffset? at, long skew, string? subject)

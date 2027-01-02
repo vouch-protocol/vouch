@@ -432,7 +432,9 @@ final class GuardExtrasTests: XCTestCase {
     private func checkLivePass(_ item: Json) throws -> LivePass.Check {
         try LivePass.verify(
             item["livePass"]!.text, vitalsKey: item["vitalsKey"]!.string!,
-            at: ProtocolTime.parseProtocolTime(item["now"]!.string!).date)
+            at: ProtocolTime.parseProtocolTime(item["now"]!.string!).date,
+            // The shared live pass has the Ed25519 signature alone.
+            requirePostQuantum: false)
     }
 
     // MARK: Ways round, on the real core

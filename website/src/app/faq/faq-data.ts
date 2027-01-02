@@ -2037,11 +2037,11 @@ A helper gets both keys when it is made, and its grant names them. Your job card
 
 The guard reads all other keys from the card and the grants. Make twenty helpers, and no server has to be told of one of them.
 
-A helper made with 5.0.0 has no second key in its grant, and a card for a DID alone names none either. Under a card whose owner is pinned with both keys, the guard then checks that agent's Ed25519 signature. The log and the answer (\`one_signature\`, \`oneSignature\` in TypeScript) name the agent. Make the helper or the card again, and both signatures are checked. When the owner is not pinned this way, the guard refuses the call.
+A helper made with 5.0.0 has no second key in its grant. The guard refuses its calls, and its log says what to make again.
 
-A key that a grant does name always needs its signature, also when the card above it names none. An agent with a \`did:web\` or \`did:webvh\` name publishes its keys in a DID document: when your server cannot get that document, the call is refused, unless you pin both of the agent's keys. An answer that is not the agent's own document is always refused, also when both keys are pinned. A \`did:webvh\` log that fails its checks, or that says the DID is deactivated, is refused in the same way.
+An agent with a \`did:web\` or \`did:webvh\` name publishes its keys in a DID document: when your server cannot get that document, the call is refused, unless you pin both of the agent's keys. An answer that is not the agent's own document is always refused, also when both keys are pinned. A \`did:webvh\` log that fails its checks, or that says the DID is deactivated, is refused in the same way.
 
-Do you want one signature for every call? Say so in the policy, with \`"credential": {"requirePostQuantum": false}\`. Then make the card for the agent's DID alone, and pass \`post_quantum=False\` to \`helper\` and \`sign_call\` (\`postQuantum: false\` in TypeScript).`,
+Do you want one signature? Say so in the policy, with \`"credential": {"requirePostQuantum": false}\`. Then make the card for the agent's DID alone, and pass \`post_quantum=False\` to \`helper\` and \`sign_call\` (\`postQuantum: false\` in TypeScript).`,
         helpLinks: [{ label: 'Job cards and post-quantum', href: '/help/#hybrid-pq' }],
       },
       {
@@ -2071,9 +2071,9 @@ To check someone else's record, give their two public keys, for example \`verify
       },
       {
         q: 'Which messages stay Ed25519?',
-        a: `Count answers, live passes, vitals answers and sidecar heartbeats. They last seconds and are checked within seconds. Post-quantum signatures protect records that must stay trustworthy for years.
+        a: `Only the entries of a did:webvh log. Heartbeats, live passes, session proofs and the answers of a vitals service carry two signatures by default, like every other signed message.
 
-The entries of a did:webvh log stay Ed25519 too, because the did:webvh standard allows only that there. The DID document inside the log can list your ML-DSA key, so your credentials still carry both signatures.`,
+The did:webvh standard allows only Ed25519 in its log. The DID document inside the log can list your ML-DSA key, so your credentials still carry both signatures.`,
         helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
       },
       {

@@ -147,6 +147,9 @@ from vouch.status.registry import (
     RevocationUnavailable,
 )
 from vouch.credential import sign_live_pass
+from vouch.crypto.ed25519_check import raw_public_key
+from vouch.crypto.multikey import encode_ed25519_public
+from vouch.crypto.record_proofs import POST_QUANTUM_REASONS, check_signer
 from vouch.policy._revoked import RevokedList, refused_by
 from vouch.heartbeat.job_freezes import UNFREEZE_ACTION as _UNFREEZE_ACTION
 
@@ -545,6 +548,7 @@ def create_vitals_app(
     allowed_hosts: Optional[Sequence[str]] = None,
     counter: Optional[Any] = None,
     count_token: Optional[str] = None,
+    post_quantum: bool = True,
 ) -> FastAPI:
     """
     Build the vitals service FastAPI app.
@@ -584,6 +588,9 @@ def create_vitals_app(
       count_token: a shared secret; every counter route then requires
         ``Authorization: Bearer <count_token>``. ``vouch vitals`` requires it
         when it listens beyond this machine.
+      post_quantum: sign each live pass with both of the signer's keys,
+        Ed25519 and ML-DSA. False signs with the Ed25519 key alone, for
+        guards on an older version.
 
     With neither `revoke_token` nor `revoke_authorizer`, POST /revoke is
     disabled and answers 403.
@@ -630,6 +637,8 @@ def create_vitals_app(
         if any(extra.did == known.did for known in signers):
             raise ValueError(f"two signers for one vitals service: {extra.did}")
         signers.append(extra)
+    for each in signers:
+        check_signer(each, post_quantum)
     # A vitals service never gives a pass to its own identity: a heartbeat
     # signed as its own DID, or with its own key under another DID, is refused.
     for vitals in _vitals_of(coordinator):
@@ -710,7 +719,7 @@ def create_vitals_app(
         signed = live_pass
         for each in signers:
             if each.did in issuer_list:
-                signed = sign_live_pass(signed, each, co_sign=True)
+                signed = sign_live_pass(signed, each, co_sign=True, post_quantum=post_quantum)
         return signed
 
     def _validate(body: Dict[str, Any]) -> Dict[str, Any]:
@@ -831,7 +840,15 @@ def create_vitals_app(
                 # Signed, so the agent beats again sooner on this word alone.
                 from vouch.heartbeat._paused_note import sign_paused_note
 
-                note = sign_paused_note(signer, did, session_id, _coordinator_now(coordinator))
+                # Two signatures: in a worker thread, off the event loop.
+                note = await run_in_threadpool(
+                    sign_paused_note,
+                    signer,
+                    did,
+                    session_id,
+                    _coordinator_now(coordinator),
+                    post_quantum=post_quantum,
+                )
                 return JSONResponse(
                     {"ok": False, "reasons": [stopped], "paused": note}, status_code=403
                 )
@@ -843,6 +860,23 @@ def create_vitals_app(
             refusal["reasons"] = ["this_vitals_did_not_approve"]
             return JSONResponse(refusal, status_code=422)
         return JSONResponse(signed, status_code=200)
+
+    def _read_pass_request(asked: Any, now: str) -> Dict[str, Any]:
+        """The job pass request, checked with the keys this service has for
+        the agent it names."""
+        from vouch.job._rules import rule
+
+        member = _vitals_of(coordinator)[0]
+        did = asked.get("agent") if isinstance(asked, dict) else None
+        key, mldsa = member.keys_of(did) if isinstance(did, str) else (None, None)
+        return rule(
+            "job.passRequestVerify",
+            request=asked,
+            now=now,
+            agentKey=None if key is None else encode_ed25519_public(raw_public_key(key)),
+            agentMldsaKey=mldsa,
+            requirePostQuantum=member.require_post_quantum,
+        )
 
     def _no_count_token(request: Request) -> Optional[JSONResponse]:
         """The refusal when a counter route lacks the count token, or None."""
@@ -866,9 +900,10 @@ def create_vitals_app(
             return refused
         if not _is_json(request):
             return _refused("content_type_must_be_application_json", 415)
-        from vouch.servers.vitals.count import MAX_COUNT_BYTES
+        from vouch.servers.vitals.count import MAX_COUNT_BYTES, MAX_REPORT_BYTES
 
-        raw, status = await _read_limited(request, MAX_COUNT_BYTES)
+        limit = MAX_REPORT_BYTES if name == "report" else MAX_COUNT_BYTES
+        raw, status = await _read_limited(request, limit)
         if status == 413:
             return _refused("body_too_large", 413)
         if status:
@@ -1020,11 +1055,14 @@ def create_vitals_app(
             return _refused("job_pass_request_invalid")
         now = _coordinator_now(coordinator)
         try:
-            read = rule("job.passRequestVerify", request=body["request"], now=now_text(now))
+            read = await run_in_threadpool(_read_pass_request, body["request"], now_text(now))
         except ValueError:
             return _refused("job_pass_request_invalid")
         if not read.get("ok"):
-            return _refused("job_pass_request_invalid")
+            problem = read.get("problem")
+            return _refused(
+                problem if problem in POST_QUANTUM_REASONS else "job_pass_request_invalid"
+            )
         digest, elsewhere = await run_in_threadpool(counter._card_here, body["jobCard"])
         if elsewhere is not None:
             return JSONResponse(elsewhere[1], status_code=elsewhere[0])
@@ -1056,7 +1094,9 @@ def create_vitals_app(
         opened, why = looked(did, session_id)
         if opened is None:
             return _refused(why, 409 if why == "job_session_key_conflict" else 403)
-        if opened["sessionKey"] != read["sessionKey"]:
+        if opened["sessionKey"] != read["sessionKey"] or opened.get("sessionMldsaKey") != read.get(
+            "sessionMldsaKey"
+        ):
             return _refused("job_session_key_not_opened", 403)
         wait = opened.get("waitFor")
         if (
@@ -1078,6 +1118,7 @@ def create_vitals_app(
                 subject=did,
                 sessionId=session_id,
                 sessionKey=read["sessionKey"],
+                sessionMldsaKey=read.get("sessionMldsaKey"),
                 card=card,
                 now=now_text(now),
                 validSeconds=left,
@@ -1088,7 +1129,7 @@ def create_vitals_app(
             )["livePass"]
         except (ValueError, KeyError):
             return _refused("job_pass_not_built", 503)
-        signed = await run_in_threadpool(sign_live_pass, built, signer)
+        signed = await run_in_threadpool(sign_live_pass, built, signer, post_quantum=post_quantum)
         return JSONResponse({"ok": True, "jobPass": signed})
 
     def _frozen_at() -> List[Any]:
@@ -1110,7 +1151,9 @@ def create_vitals_app(
     async def job_freeze(did: str, request: Request) -> JSONResponse:
         # Whether an agent's job passes are frozen, and the digest of what
         # froze it: the owner's unfreeze word names that digest. A counter
-        # route: it needs the count token.
+        # route: it needs the count token. The answer is signed for this one
+        # read (``?nonce=``), as every other answer to the owner is, so an
+        # old "not frozen" cannot be sent again.
         from vouch.heartbeat.job_freezes import proof_digest
 
         if counter is None:
@@ -1118,18 +1161,30 @@ def create_vitals_app(
         refused = _no_count_token(request)
         if refused is not None:
             return refused
+        nonce = request.query_params.get("nonce")
+        if (
+            not isinstance(did, str)
+            or not did.startswith("did:")
+            or len(did) > 512
+            or not isinstance(nonce, str)
+            or not 16 <= len(nonce) <= 64
+            or not nonce.isascii()
+            or not nonce.isalnum()
+        ):
+            return _refused("not_a_freeze_read")
 
-        def _said() -> Dict[str, Any]:
+        def _said() -> Tuple[int, Dict[str, Any]]:
             # In a worker thread: the freeze list waits while a freeze is
             # being written to disk, and the event loop must not.
             frozen = any(one.job_frozen(did) for one in _frozen_at())
             proof = _freeze_proof(did)
             said: Dict[str, Any] = {"did": did, "frozen": frozen}
             if proof is not None:
-                said.update(kind=proof.get("kind"), proofDigest=proof_digest(proof))
-            return said
+                said.update(proofKind=proof.get("kind"), proofDigest=proof_digest(proof))
+            return counter._signed("freeze", {"did": did, "nonce": nonce}, said, None)
 
-        return JSONResponse(await run_in_threadpool(_said))
+        status, reply = await run_in_threadpool(_said)
+        return JSONResponse(reply, status_code=status)
 
     @app.post("/job-unfreeze")
     async def job_unfreeze(request: Request) -> JSONResponse:
@@ -1208,7 +1263,10 @@ def create_vitals_app(
             return _refused("freeze_changed", 409)
         except OSError:
             return _refused("unfreeze_not_saved", 503)
-        return JSONResponse({"ok": True, "unfrozen": lifted})
+        status, reply = await run_in_threadpool(
+            counter._signed, "unfreeze", body, {"answer": "unfrozen", "lifted": lifted}, None
+        )
+        return JSONResponse(reply, status_code=status)
 
     async def _revoke_allowed(
         request: Request, disabled: str = "revocation_not_enabled"
@@ -2008,6 +2066,18 @@ def _fetch_did_document(did: str) -> Any:
         raise _KeyFetchError("the DID document is malformed") from None
 
 
+def _keys_from_document(did: str, document: Any) -> Any:
+    """The agent's keys from its DID document: its #key-1, and beside it the
+    ML-DSA key the document lists, as a pin. None when it has no #key-1."""
+    from vouch.crypto.record_proofs import signer_keys
+
+    key = _key_from_document(did, document)
+    if key is None:
+        return None
+    _, mldsa = signer_keys(document, None, did)
+    return key if mldsa is None else {"ed25519": key, "mldsa": mldsa}
+
+
 def _key_from_document(did: str, document: Any) -> Optional[str]:
     """The agent's #key-1 from its DID document, or None when it has none."""
     for method in document.verification_methods:
@@ -2047,7 +2117,7 @@ class _AgentKeys:
         self._fetch = fetch
         self._clock = clock
         self._lock = threading.Lock()
-        self._good: Dict[str, Tuple[float, str]] = {}
+        self._good: Dict[str, Tuple[float, Any]] = {}
         self._failed_at: Dict[str, float] = {}
         self._inflight: Dict[str, threading.Event] = {}
         self._waiting: Set[str] = set()
@@ -2065,7 +2135,7 @@ class _AgentKeys:
         self._waiting.add(did)
         return done
 
-    def _wait(self, did: str, done: threading.Event) -> Optional[str]:
+    def _wait(self, did: str, done: threading.Event) -> Any:
         try:
             done.wait(_KEY_WAIT_SECONDS)
         finally:
@@ -2074,7 +2144,7 @@ class _AgentKeys:
                 good = self._good.get(did)
         return good[1] if good is not None else None
 
-    def __call__(self, did: str) -> Optional[str]:
+    def __call__(self, did: str) -> Any:
         if did not in self._accepted:
             return None
         now = self._clock()
@@ -2175,7 +2245,7 @@ class _AgentKeys:
                     else f"trying again in {_KEY_RETRY_SECONDS:g} s",
                 )
                 return
-            key = _key_from_document(did, document)
+            key = _keys_from_document(did, document)
             with self._lock:
                 if key is None:
                     # The controller took the key out of its document: stop using it.
@@ -2271,8 +2341,9 @@ class _AcceptedAgents(HeartbeatVitals):
         # vitals service (SessionLimitError becomes a refusal).
         result = super().validate(request)
         renew = getattr(self.key_resolver, "renew", None)
-        if listed and result.reasons == ["signature_invalid"] and renew and renew(subject):
-            # The agent rotated its key: check once more with the new one.
+        stale = result.reasons in (["signature_invalid"], ["mldsa_key_missing"])
+        if listed and stale and renew and renew(subject):
+            # The agent rotated its key, or added one: check once more with the new one.
             # The first check stopped at the signature, so nothing changed.
             result = super().validate(request)
         return result
@@ -2501,35 +2572,67 @@ def _trusted_authorities(entries: Sequence[str]) -> Dict[str, Optional[str]]:
     return out
 
 
+def _mldsa_key_of(signer: Any) -> Optional[str]:
+    """The signer's ML-DSA public key, or None when it holds none."""
+    try:
+        return signer.public_key_mldsa_multikey()
+    except ValueError:
+        return None
+
+
+def _mldsa_entries(entries: Sequence[str]) -> Dict[str, str]:
+    """The --mldsa-key values, DID=KEY, as ``{DID: KEY}``."""
+    out: Dict[str, str] = {}
+    for entry in entries:
+        did, sep, key = entry.strip().partition("=")
+        if not sep or not did.startswith("did:") or not key:
+            raise VitalsSetupError(
+                f"--mldsa-key {entry!r}: give DID=KEY, the DID of an agent or an owner and the "
+                "ML-DSA key that `vouch whoami --mldsa-key` prints for it"
+            )
+        if out.setdefault(did, key) != key:
+            raise VitalsSetupError(
+                f"--mldsa-key names {did} twice, with two different keys (a key the policy pins "
+                "in trust.keys counts as one)"
+            )
+    return out
+
+
+def _pinned_agents(
+    entries: Sequence[str], trusted: Any, agents: Sequence[str], any_did_key: bool
+) -> Dict[str, Dict[str, str]]:
+    """The --mldsa-key values as the agents' pins. A DID that is no accepted
+    agent and no owner is a mistake, so it stops the start."""
+    out: Dict[str, Dict[str, str]] = {}
+    for did, key in _mldsa_entries(entries).items():
+        if did in agents or (any_did_key and did.startswith("did:key:")):
+            out[did] = {"mldsa": key}
+        elif did not in trusted:
+            raise VitalsSetupError(
+                f"--mldsa-key {did}: this is no agent this service takes (--agent) and no "
+                "owner it trusts (--trusted-authority)"
+            )
+    return out
+
+
 def _owner_keys(
     entries: Sequence[str], trusted: Mapping[str, Optional[str]]
 ) -> Dict[str, Dict[str, str]]:
-    """--mldsa-key values (DID=KEY) as the counter's owner pins: each
-    owner's Ed25519 key from its --trusted-authority, and the ML-DSA key
-    given here.
+    """The --mldsa-key values (DID=KEY) of the owners, as the counter's pins:
+    each owner's Ed25519 key from its --trusted-authority, and the ML-DSA key
+    given here. The values for agents are left to :func:`_pinned_agents`.
 
     Raises:
-      VitalsSetupError: a value is not DID=KEY, or names a DID that is not a
-        --trusted-authority, or names one DID twice.
+      VitalsSetupError: a value is not DID=KEY, or names one DID twice.
     """
     from vouch.crypto import multikey
     from vouch.servers.vitals.count import _owner_pins
     from vouch.status.authority import trusted_authority_keys
 
     out: Dict[str, Dict[str, str]] = {}
-    for entry in entries:
-        did, sep, key = entry.strip().partition("=")
-        if not sep or not did.startswith("did:") or not key:
-            raise VitalsSetupError(
-                f"--mldsa-key {entry!r}: give DID=KEY, the owner's DID and the ML-DSA key "
-                "that `vouch whoami --mldsa-key` prints for it"
-            )
+    for did, key in _mldsa_entries(entries).items():
         if did not in trusted:
-            raise VitalsSetupError(
-                f"--mldsa-key {did}: pin the key of a job card owner, given as --trusted-authority"
-            )
-        if did in out and out[did]["mldsa"] != key:
-            raise VitalsSetupError(f"--mldsa-key names {did} twice, with two different keys")
+            continue
         raw = trusted_authority_keys({did: trusted[did]})[did].public_bytes_raw()
         out[did] = {"ed25519": multikey.encode_ed25519_public(raw), "mldsa": key}
     try:
@@ -2607,7 +2710,25 @@ def build_vitals(args: Any) -> Tuple[FastAPI, str]:
         quorum_members = sorted(set(quorum_listed))
     agent_keys = _AgentKeys(agents)
     trusted = _trusted_authorities(getattr(args, "trusted_authorities", None) or [])
-    pinned = _owner_keys(getattr(args, "mldsa_keys", None) or [], trusted)
+    named = list(getattr(args, "mldsa_keys", None) or [])
+    # The ML-DSA keys the policy pins for the same agents and owners count too.
+    for known, pin in policy.trust.keys.items():
+        if pin.mldsa and (known in agents or known in trusted):
+            named.append(f"{known}={pin.mldsa}")
+    pinned = _owner_keys(named, trusted)
+    agent_pins = _pinned_agents(named, trusted, agents, any_did_key)
+    both = getattr(args, "require_post_quantum", True)
+    if both:
+        for agent in agents:
+            if agent.startswith("did:key:") and agent not in agent_pins:
+                logger.warning(
+                    "vouch vitals: heartbeats of %s are refused until its ML-DSA key is given: "
+                    "add --mldsa-key %s=KEY, with the key that `vouch whoami --mldsa-key` prints "
+                    "for that agent (or pin it in the policy's trust.keys), or start with "
+                    "--no-require-post-quantum",
+                    agent,
+                    agent,
+                )
     try:
         lineage = LineageRegistry(
             path=os.path.join(data_dir, LINEAGE_FILE_NAME), exempt=list(agents)
@@ -2618,6 +2739,8 @@ def build_vitals(args: Any) -> Tuple[FastAPI, str]:
         vitals = _AcceptedAgents(
             vitals_did=did,
             key_resolver=agent_keys,
+            agent_keys=agent_pins,
+            require_post_quantum=both,
             interval_seconds=float(interval),
             max_missed_intervals=settings.max_missed,
             live_pass_valid_seconds=live_pass_seconds,
@@ -2685,7 +2808,9 @@ def build_vitals(args: Any) -> Tuple[FastAPI, str]:
         allowed_hosts=allowed_hosts,
         counter=counter,
         count_token=count_token,
+        post_quantum=getattr(args, "post_quantum_passes", True),
     )
+    app.state.mldsa_key = _mldsa_key_of(signer)
     app.state.agent_keys = agent_keys
     app.state.accepts = _accepts_text(agents, any_did_key)
     app.state.created_identity = created
@@ -2788,6 +2913,12 @@ def _counter(
             pauses_file=folder + ".job-pauses.jsonl",
             post_quantum_logs=getattr(args, "post_quantum_logs", True),
             require_post_quantum_logs=getattr(args, "require_post_quantum_logs", True),
+            post_quantum=getattr(args, "post_quantum_passes", True),
+            require_post_quantum=getattr(args, "require_post_quantum", True),
+            agent_keys={
+                key_did: {"mldsa": key}
+                for key_did, key in _mldsa_entries(getattr(args, "mldsa_keys", None) or []).items()
+            },
         )
         # The agents that get no job pass, kept next to the counter so a
         # restart never lifts a freeze.
@@ -2866,6 +2997,14 @@ def run(args: Any) -> int:
                 "msg": "vitals service listening",
                 "address": f"{args.host}:{args.port}",
                 "vitals": did,
+                # What a guard, an agent or a job card is given to check this
+                # service's second signature.
+                # As a job card's "counted at" line and --vitals-did take them.
+                **(
+                    {"mldsaKey": app.state.mldsa_key, "keys": f"{did}={app.state.mldsa_key}"}
+                    if app.state.mldsa_key
+                    else {}
+                ),
                 "accepts": app.state.accepts,
                 "revocations": app.state.revocation_file,
                 **(

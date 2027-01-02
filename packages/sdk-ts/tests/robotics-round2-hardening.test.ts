@@ -416,7 +416,8 @@ describe('geoscoped grants end in time', () => {
         region: r,
         physicalScope,
         parentGrantId: grantId === 'p' ? undefined : 'p',
-        validSeconds: 3600,
+        // A sub-grant ends before its parent, also when the clock ticks between the two.
+        validSeconds: grantId === 'p' ? 3600 : 1800,
       });
     const parent = await grant('p', region, { maxForceN: 10 });
     expect(dtn.verifyGeoscopedGrant(parent, keys)).toBeDefined();

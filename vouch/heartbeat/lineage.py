@@ -53,6 +53,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import os
 import threading
 from collections import OrderedDict
@@ -62,11 +63,14 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from vouch import _forksafe
 from vouch._durable import fsync_dir, make_folders
 
+logger = logging.getLogger(__name__)
+
 GENESIS = "genesis"
 MAX_LINEAGE_LINKS = 4
-# An opening is kept (as JCS text) for proofs and links only when it is at
-# most this long.
-MAX_OPENING_BYTES = 4096
+# An opening with both signatures is about 4.4 KB, and at most about 9 KB with
+# the largest ML-DSA keys and 16 vitals services. An opening past this cap is
+# still taken: see `LineageRegistry` for what is kept of it.
+MAX_OPENING_BYTES = 12_288
 EQUIVOCATION_TYPE = "VouchHeartbeatEquivocation"
 
 LINEAGE_OFF = "off"
@@ -100,8 +104,26 @@ DEFAULT_MAX_HEADS = 20_000
 # those agents).
 DEFAULT_MAX_UNLISTED_BYTES = 32 * 1024 * 1024
 DEFAULT_MAX_UNLISTED_FREEZES = 5_000
+# How many freezes of unlisted agents keep a heartbeat past MAX_OPENING_BYTES
+# in their proof. Past it the freeze is kept, with the heartbeat's size alone.
+MAX_LONG_PROOFS = 32
 MAX_SUCCESSORS_PER_AGENT = 8
 MAX_SESSION_ID_LENGTH = 256
+
+
+def _later(seen: str, kept: Any) -> bool:
+    """Whether `seen` is after `kept`, both protocol times. They are compared
+    as times, never as text: "12:00:01Z" and "12:00:01.5Z" sort the wrong way
+    as text. A kept time that cannot be read never holds a new one back."""
+    from vouch.timefmt import ProtocolTimeError, parse_protocol_time_ns
+
+    if not isinstance(kept, str):
+        return True
+    try:
+        before = parse_protocol_time_ns(kept)
+    except ProtocolTimeError:
+        return True
+    return parse_protocol_time_ns(seen) > before
 
 
 class LineageError(Exception):
@@ -143,15 +165,28 @@ def strip_sidecars(heartbeat: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def opening_text(heartbeat: Dict[str, Any]) -> Optional[str]:
-    """An opening as JCS text (sidecars left out), when it is small enough
-    to keep."""
+    """An opening as JCS text (sidecars left out), whatever its size. None when
+    it has no JCS form."""
     from vouch.crypto import jcs
 
     try:
         raw = jcs.canonicalize(strip_sidecars(heartbeat))
     except (ValueError, TypeError, RecursionError):
         return None
-    return raw.decode("utf-8") if len(raw) <= MAX_OPENING_BYTES else None
+    return raw.decode("utf-8")
+
+
+def _bytes_of(text: Optional[str]) -> int:
+    return len(text.encode("utf-8")) if text is not None else 0
+
+
+def _too_long(text: Optional[str]) -> bool:
+    return _bytes_of(text) > MAX_OPENING_BYTES
+
+
+def _shown_did(did: str) -> str:
+    """``did`` for one log line."""
+    return "".join(c if c.isprintable() else "?" for c in did[:256])
 
 
 def key_fingerprint(public_key: Any) -> Optional[str]:
@@ -196,8 +231,14 @@ def _key_text(public_key: Any) -> Optional[str]:
     return base64.b64encode(raw).decode("ascii")
 
 
-def verify_equivocation_proof(proof: Any, public_key: Any) -> Tuple[bool, str]:
-    """Check an equivocation proof against the agent's public key.
+def verify_equivocation_proof(
+    proof: Any,
+    public_key: Any,
+    *,
+    mldsa_public_key: Any = None,
+    require_post_quantum: bool = True,
+) -> Tuple[bool, str]:
+    """Check an equivocation proof against the agent's public keys.
 
     It holds when both heartbeats are well-formed heartbeats of `agent`, both
     are signed by `public_key` for assertionMethod (proof method of the
@@ -205,6 +246,13 @@ def verify_equivocation_proof(proof: Any, public_key: Any) -> Tuple[bool, str]:
     their session ids differ. Two heartbeats of one session never prove
     anything, and neither do two openings that both name "genesis": an
     honest agent that starts again without its lineage file sends those.
+
+    Each heartbeat needs both the agent's signatures. Give its ML-DSA key as
+    `mldsa_public_key`, or give `public_key` as {"ed25519": key, "mldsa":
+    "u..."}, the agent's identity or its DID document. With one signature the
+    reason is `post_quantum_required`, and with no ML-DSA key
+    `mldsa_key_missing`. `require_post_quantum=False` checks the Ed25519
+    signatures alone, for heartbeats made with an older version.
     The check runs in the Rust core, as in every SDK.
 
     Returns:
@@ -212,18 +260,33 @@ def verify_equivocation_proof(proof: Any, public_key: Any) -> Tuple[bool, str]:
     """
     if not isinstance(proof, dict) or proof.get("type") != EQUIVOCATION_TYPE:
         return False, "proof_malformed:type"
-    key = _key_text(public_key)
+    from vouch.crypto.record_proofs import check_rule, note, signer_keys
+
+    ed25519, mldsa = signer_keys(public_key, mldsa_public_key, proof.get("agent"))
+    key = _key_text(ed25519)
     if key is None:
         return False, "proof_key_unusable"
+    check_rule(require_post_quantum)
     try:
-        verdict = _lineage_rule("verifyEquivocationProof", proof=proof, publicKey=key)
+        verdict = _lineage_rule(
+            "verifyEquivocationProof",
+            proof=proof,
+            publicKey=key,
+            mldsaPublicKey=mldsa,
+            requirePostQuantum=require_post_quantum,
+        )
     except (TypeError, ValueError):
         return False, "proof_malformed:heartbeat"
+    note(verdict["reason"], proof.get("agent"))
     return bool(verdict["valid"]), verdict["reason"]
 
 
 def proof_applies_to(proofs: Any, did: str, public_key: Any) -> Optional[Dict[str, Any]]:
     """The first proof in `proofs` that holds for `did` under `public_key`.
+
+    It is evidence against an agent, so the Ed25519 signatures alone are
+    enough here: a second signature that is missing or cannot be checked never
+    lets a copied key through.
 
     Proofs for other DIDs are skipped first; at most MAX_PROOFS_CHECKED
     proofs that name `did` are checked, wherever they sit in the list."""
@@ -259,6 +322,13 @@ class LineageDecision:
     # here, {"session": id, "opening": the signed opening or None}, so the
     # agent can tell its own head from another key holder's.
     head: Optional[Dict[str, Any]] = None
+
+
+def long_opening(decision: LineageDecision) -> Optional[int]:
+    """The size of the longest opening `decision` records past
+    MAX_OPENING_BYTES, or None when each one fits."""
+    sizes = [_bytes_of(text) for _, _, text in decision.successions if _too_long(text)]
+    return max(sizes) if sizes else None
 
 
 def _head_view(head: Dict[str, Any]) -> Dict[str, Any]:
@@ -328,6 +398,12 @@ def _opening_bytes(record: Any) -> int:
 class LineageRegistry:
     """A vitals service's lineage records: chain heads, successions, freezes with
     their proofs, and the authority records of authority state by reference.
+
+    An opening longer than MAX_OPENING_BYTES is never dropped without a word:
+    the log names the agent and the size. A listed agent's is kept whole with
+    its succession. For another agent the size is kept (`bytes`), so a second
+    opening that follows the same session still freezes the DID, with the
+    signed opening that came last as its proof.
 
     Memory only, or kept in a journal file (`path`, in the vitals service's data
     directory) written and fsynced before the vitals service answers. A line torn
@@ -420,7 +496,7 @@ class LineageRegistry:
             if did in self._exempt or did in self._heads:
                 return True
             text = opening_text(opening) if opening is not None else None
-            return self._evict_plan(did, len(text or ""))[1]
+            return self._evict_plan(did, 0 if _too_long(text) else len(text or ""))[1]
 
     def touch_head(self, did: str, session_id: str, seen: str) -> None:
         """Record that `did`'s head session `session_id` was still beating at
@@ -432,8 +508,7 @@ class LineageRegistry:
             head = self._heads.get(did)
             if head is None or head.get("session") != session_id:
                 return
-            kept = head.get("seen")
-            if isinstance(kept, str) and kept >= seen:
+            if not _later(seen, head.get("seen")):
                 return
             fd = self._write(
                 [{"op": "head", "did": did, "entry": dict(head, seen=seen)}], sync=False
@@ -659,8 +734,21 @@ class LineageRegistry:
     def head(self, did: str) -> Optional[Dict[str, Any]]:
         """The chain head kept for `did`: {"session", "key", "opening"}."""
         with self._lock:
-            entry = self._heads.get(did)
-            return dict(entry) if entry is not None else None
+            return self._head_locked(did)
+
+    def _head_locked(self, did: str) -> Optional[Dict[str, Any]]:
+        """The head of `did` with its opening, which is kept once: with the
+        head, or with the succession that made it one."""
+        entry = self._heads.get(did)
+        if entry is None:
+            return None
+        head = dict(entry)
+        if head.get("opening") is None:
+            for record in self._succ.get(did, {}).values():
+                text = record.get("opening")
+                if record["session"] == head["session"] and not _too_long(text):
+                    head["opening"] = text
+        return head
 
     def frozen(self, did: str, key: Optional[str]) -> Optional[Dict[str, Any]]:
         """The equivocation proof that freezes `did` for `key`, or None. Only
@@ -697,11 +785,15 @@ class LineageRegistry:
         links: Optional[List[Any]],
         head_state: Callable[[str], Optional[str]],
         lapse_requires_reset: bool = False,
+        mldsa_key: Optional[str] = None,
+        require_post_quantum: bool = True,
     ) -> LineageDecision:
         """The lineage verdict for the first heartbeat this vitals service sees of
         session `session_id`. `opening` is the heartbeat when it is an opening
         (it carries `predecessor`), else None. `head_state(session)` says
         whether a session is "lapsed", "broken", "superseded" or live (None).
+        Each of `links` needs both signatures of the agent: `key` checks the
+        first and `mldsa_key` (its ML-DSA Multikey) the second.
         Nothing is recorded here: call `apply` once the heartbeat is accepted
         (and `freeze` at once for a proof).
 
@@ -709,15 +801,16 @@ class LineageRegistry:
         proof (an honest agent that lost its lineage file sends one): it is
         answered `predecessor_mismatch` with the head, and a real second key
         holder is caught at its next succession."""
+        second = (mldsa_key, require_post_quantum)
         with self._lock:
             text = opening_text(opening) if opening is not None else None
-            head = self._heads.get(did)
+            head = self._head_locked(did)
             pk = predecessor_key(predecessor) if predecessor is not None else None
             if pk is None and links and key is not None:
                 # A later heartbeat of a session whose opening this vitals service
                 # missed, sent with that opening beside it.
                 for link in links[: MAX_LINEAGE_LINKS + 1]:
-                    parsed = _checked_link(link, did, key)
+                    parsed = _checked_link(link, did, key, second)
                     if parsed is not None and parsed[1] == session_id:
                         pk, text = parsed[0], parsed[2]
                         break
@@ -751,7 +844,7 @@ class LineageRegistry:
                     successions=[(pk, session_id, text)],
                     new_head=(session_id, text),
                 )
-            path = self._link_path(did, key, head_key, pk, links)
+            path = self._link_path(did, key, head_key, pk, links, second)
             if path is None:
                 return LineageDecision(
                     accept=False, reason=REASON_PREDECESSOR_MISMATCH, head=_head_view(head)
@@ -784,10 +877,20 @@ class LineageRegistry:
             or prior.get("session") == session_id
             or key is None
             or prior.get("key") != key
-            or not prior.get("opening")
             or text is None
         ):
             return None
+        if not prior.get("opening"):
+            if "bytes" not in prior:
+                return None
+            # This vitals service checked the earlier opening's signature when it
+            # came, and it was too long to keep.
+            return {
+                "type": EQUIVOCATION_TYPE,
+                "agent": did,
+                "heartbeats": [strip_sidecars(json.loads(text))],
+                "notKept": [{"session": prior["session"], "bytes": prior["bytes"]}],
+            }
         return build_equivocation_proof(did, json.loads(prior["opening"]), json.loads(text))
 
     def _link_path(
@@ -797,6 +900,7 @@ class LineageRegistry:
         head_key: str,
         target: str,
         links: Optional[List[Any]],
+        second: Tuple[Optional[str], bool],
     ) -> Optional[List[Tuple[str, str, Optional[str]]]]:
         """The earlier openings in `links` that lead from the head to the
         session `target` names, each checked as a signed opening of `did`
@@ -805,7 +909,7 @@ class LineageRegistry:
             return None
         checked: Dict[str, Tuple[str, Optional[str]]] = {}
         for link in links[: MAX_LINEAGE_LINKS + 1]:
-            parsed = _checked_link(link, did, key)
+            parsed = _checked_link(link, did, key, second)
             if parsed is None:
                 continue
             link_pred, link_session, link_text = parsed
@@ -829,17 +933,25 @@ class LineageRegistry:
         given, is kept with a new head as the time its session started."""
         with self._lock:
             entries: List[Dict[str, Any]] = []
+            listed = did in self._exempt
             for pred, session, text in decision.successions:
-                entries.append(
-                    {
-                        "op": "succ",
-                        "did": did,
-                        "pred": pred,
-                        "entry": {"session": session, "key": key, "opening": text},
-                    }
-                )
+                kept: Dict[str, Any] = {"session": session, "key": key, "opening": text}
+                if _too_long(text):
+                    kept["bytes"] = _bytes_of(text)
+                    if not listed:
+                        kept["opening"] = None
+                    logger.warning(
+                        "the opening of a session of %s is %d bytes, over the %d kept: %s",
+                        _shown_did(did),
+                        kept["bytes"],
+                        MAX_OPENING_BYTES,
+                        "kept whole, since the agent is listed" if listed else "its size is kept",
+                    )
+                entries.append({"op": "succ", "did": did, "pred": pred, "entry": kept})
             if decision.new_head is not None:
                 session, text = decision.new_head
+                if _too_long(text) or any(s == session and t for _, s, t in decision.successions):
+                    text = None  # its succession keeps it
                 record: Dict[str, Any] = {"session": session, "key": key, "opening": text}
                 if at is not None:
                     record["at"] = at
@@ -888,13 +1000,44 @@ class LineageRegistry:
             keys = dict(existing["keys"]) if existing is not None else {}
             if key in keys:
                 return
-            keys[key] = proof
+            keys[key] = self._proof_to_keep(did, proof)
             entries = [{"op": "freeze", "did": did, "entry": {"keys": keys}}]
             if did not in self._exempt and existing is None:
                 unlisted = [d for d in self._freezes if d not in self._exempt and d != did]
                 while len(unlisted) + 1 > self._max_unlisted_freezes and unlisted:
                     entries.append({"op": "unfreeze", "did": unlisted.pop(0)})
             self._write(entries)
+
+    def _proof_to_keep(self, did: str, proof: Dict[str, Any]) -> Dict[str, Any]:
+        """`proof`, without its heartbeats past MAX_OPENING_BYTES when `did` is
+        not listed and MAX_LONG_PROOFS such proofs are kept already."""
+        beats = proof.get("heartbeats") or []
+        sizes = [_bytes_of(opening_text(b)) for b in beats]
+        if did in self._exempt or all(size <= MAX_OPENING_BYTES for size in sizes):
+            return proof
+        held = sum(
+            1
+            for other, entry in self._freezes.items()
+            if other not in self._exempt
+            for kept in entry["keys"].values()
+            if kept.get("long") is True
+        )
+        if held < MAX_LONG_PROOFS:
+            return dict(proof, long=True)
+        logger.warning(
+            "the proof that freezes %s holds a heartbeat of %d bytes and there is no room for "
+            "it: the freeze is kept without it",
+            _shown_did(did),
+            max(sizes),
+        )
+        gone = list(proof.get("notKept") or [])
+        short = []
+        for beat, size in zip(beats, sizes):
+            if size <= MAX_OPENING_BYTES:
+                short.append(beat)
+            else:
+                gone.append({"session": beat.get("session_id"), "bytes": size})
+        return dict(proof, heartbeats=short, notKept=gone)
 
     def rotate_key(self, did: str, new_key: str) -> bool:
         """The operator's reset after a key rotation: openings signed with
@@ -959,15 +1102,22 @@ class LineageRegistry:
 
 
 def _checked_link(
-    link: Any, did: str, key: str, *, any_name: bool = False
+    link: Any,
+    did: str,
+    key: str,
+    second: Tuple[Optional[str], bool],
+    *,
+    any_name: bool = False,
 ) -> Optional[Tuple[str, str, Optional[str]]]:
     """(predecessor key, session id, text) of a lineage link that is a
-    well-formed opening of `did` signed with `key`, else None. The proof names
+    well-formed opening of `did` signed with `key`, else None. `second` is the
+    agent's ML-DSA key and whether its signature is asked for. The proof names
     the key the way it is published, as a vitals service asks of a heartbeat. With
     `any_name`, any name under `did` will do: an agent reads what a vitals service
     shows it that way, since only its key can have signed it."""
-    from vouch.crypto import data_integrity
+    from vouch.crypto.record_proofs import proofs_of, signature_problem
     from vouch.heartbeat.session import HeartbeatError, HeartbeatRequest, _first_heartbeat_problem
+    from vouch.crypto import data_integrity
     from vouch.crypto.multikey import decode
 
     if not isinstance(link, dict):
@@ -982,23 +1132,29 @@ def _checked_link(
         return None
     if request.subject_did != did or request.predecessor is None:
         return None
-    signature = signed.get("proof")
-    if not isinstance(signature, dict):
+    signatures = proofs_of(signed)
+    if not signatures or not all(isinstance(p, dict) for p in signatures):
         return None
     if any_name:
-        method = signature.get("verificationMethod")
-        if not isinstance(method, str) or method.split("#", 1)[0] != did:
+        methods = [p.get("verificationMethod") for p in signatures]
+        if any(not isinstance(m, str) or m.split("#", 1)[0] != did for m in methods):
             return None
     # The vitals service's own rule: a proof for assertionMethod naming the agent.
-    elif _first_heartbeat_problem(request) is not None or not data_integrity._proof_bound_to_issuer(
-        signature, did
+    elif _first_heartbeat_problem(request) is not None or not all(
+        data_integrity._proof_bound_to_issuer(p, did) for p in signatures
     ):
         return None
     try:
         from vouch.crypto.ed25519_check import public_key_from_bytes
 
         alg, raw = decode(key)
-        if alg != "Ed25519" or not data_integrity.verify_proof(signed, public_key_from_bytes(raw)):
+        if alg != "Ed25519" or signature_problem(
+            signed,
+            did,
+            public_key_from_bytes(raw),
+            mldsa_public_key=second[0],
+            require_post_quantum=second[1],
+        ):
             return None
     except Exception:  # noqa: BLE001 - a link that does not verify is no link
         return None
@@ -1188,7 +1344,15 @@ def opening_digest(heartbeat: Dict[str, Any]) -> Optional[str]:
         return None
 
 
-def freeze_verdict(proof: Any, did: str, public_key: Any, own_digests: List[str]) -> str:
+def freeze_verdict(
+    proof: Any,
+    did: str,
+    public_key: Any,
+    own_digests: List[str],
+    *,
+    mldsa_public_key: Any = None,
+    require_post_quantum: bool = True,
+) -> str:
     """An agent's reading of a freeze answer: "key_copy_proven" when the
     proof holds and one of its openings is not one this agent signed,
     "lineage_bug" when the proof holds but both openings are its own (it
@@ -1197,7 +1361,12 @@ def freeze_verdict(proof: Any, did: str, public_key: Any, own_digests: List[str]
     key holder, or this agent lost its lineage file), "unproven" otherwise."""
     if not isinstance(proof, dict) or proof.get("agent") != did:
         return "unproven"
-    ok, _ = verify_equivocation_proof(proof, public_key)
+    ok, _ = verify_equivocation_proof(
+        proof,
+        public_key,
+        mldsa_public_key=mldsa_public_key,
+        require_post_quantum=require_post_quantum,
+    )
     if not ok:
         return "unproven"
     mine = set(own_digests)
@@ -1209,7 +1378,15 @@ def freeze_verdict(proof: Any, did: str, public_key: Any, own_digests: List[str]
     return "key_copy_proven"
 
 
-def foreign_head_opening(head: Any, did: str, public_key: Any, own_digests: List[str]) -> bool:
+def foreign_head_opening(
+    head: Any,
+    did: str,
+    public_key: Any,
+    own_digests: List[str],
+    *,
+    mldsa_public_key: Any = None,
+    require_post_quantum: bool = True,
+) -> bool:
     """True when a vitals service's chain head (`{"session", "opening"}` from a
     `predecessor_mismatch` answer) is an opening signed with this agent's key
     that this agent never signed: only another holder of the key can have
@@ -1221,7 +1398,10 @@ def foreign_head_opening(head: Any, did: str, public_key: Any, own_digests: List
     if not isinstance(opening, dict):
         return False
     key = key_fingerprint(_coerce_key(public_key))
-    if key is None or _checked_link(opening, did, key, any_name=True) is None:
+    from vouch.crypto.record_proofs import mldsa_multikey
+
+    second = (mldsa_multikey(mldsa_public_key), require_post_quantum)
+    if key is None or _checked_link(opening, did, key, second, any_name=True) is None:
         return False
     digest = opening_digest(opening)
     return digest is not None and digest not in set(own_digests)

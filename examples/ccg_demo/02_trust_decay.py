@@ -36,13 +36,15 @@ def did_key_signer() -> Signer:
     kp = generate_identity()
     raw = base64.urlsafe_b64decode(json.loads(kp.public_key_jwk)["x"] + "==")
     return Signer(
-        private_key=kp.private_key_jwk, did="did:key:" + multikey.encode_ed25519_public(raw)
+        private_key=kp.private_key_jwk,
+        did="did:key:" + multikey.encode_ed25519_public(raw),
+        mldsa_keypair=kp.mldsa_keypair(),
     )
 
 
 agent = did_key_signer()
 vitals_key = did_key_signer()
-vitals = HeartbeatVitals(vitals_did=vitals_key.did, clock=lambda: T0)
+vitals = HeartbeatVitals(vitals_did=vitals_key.did, agent_keys=[agent], clock=lambda: T0)
 
 session = HeartbeatSession(subject_did=agent.did, signer=agent)
 result = vitals.validate(session.build_request(now=T0).to_dict())
@@ -63,7 +65,12 @@ results = []
 print()
 for t in (0, 10, 30, 70, 120):
     at = T0 + timedelta(seconds=t)
-    ok, why = verify_live_pass(live_pass, vitals_key.get_public_key_multikey(), at_time=at)
+    ok, why = verify_live_pass(
+        live_pass,
+        vitals_key.get_public_key_multikey(),
+        mldsa_public_key=vitals_key.public_key_mldsa_multikey(),
+        at_time=at,
+    )
     trust = compute_trust_at(live_pass, at)
     expected_trust = math.exp(-0.01 * t)
     verdicts = []

@@ -185,14 +185,14 @@ describe('a credential in the body', () => {
     }
   });
 
-  it('brings the live pass and the session proof along', async () => {
+  it.each([['one proof', { b: 2 }], ['two proofs', [{ b: 2 }, { c: 3 }]]])('brings the live pass and the session proof along: %s', async (_name, sessionProof) => {
     const { guard, forBody } = await shop();
     const check = vi.spyOn(guard, 'check');
-    const held = { credential: await forBody({}), livePass: { a: 1 }, sessionProof: { b: 2 } };
+    const held = { credential: await forBody({}), livePass: { a: 1 }, sessionProof };
     const decision = await checkRequest(guard, post({ vouchProtocol: held }), { action: 'charge' });
     // The guard reads that pass, and it is none.
     expect(decision.reason).toBe('no live session');
-    expect(check.mock.calls[0][1]).toMatchObject({ livePass: { a: 1 }, sessionProof: { b: 2 } });
+    expect(check.mock.calls[0][1]).toMatchObject({ livePass: { a: 1 }, sessionProof });
   });
 });
 

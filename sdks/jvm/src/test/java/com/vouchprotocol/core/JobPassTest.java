@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -73,23 +74,33 @@ class JobPassTest {
         Map<String, Object> vector = load("session-proof.json");
         byte[] seed = HexFormat.of().parseHex((String) vector.get("sessionSeed"));
         String call = json(vector.get("call"));
-        String proof = Job.sessionProof(call, seed, (String) vector.get("created"));
-        same(vector.get("sessionProof"), proof, "session proof");
+        String created = (String) vector.get("created");
+        Job.SessionProofOptions one = new Job.SessionProofOptions().postQuantum(false);
+        String proof = Job.sessionProof(call, seed, created, one);
+        same(vector.get("oneSignature"), proof, "session proof");
         assertEquals(vector.get("sessionKey"), Job.sessionKeyOf(seed));
         byte[] shortSeed = Arrays.copyOf(seed, 31);
-        assertThrows(IllegalArgumentException.class, () -> Job.sessionProof(call, shortSeed));
+        assertThrows(IllegalArgumentException.class, () -> Job.sessionProof(call, shortSeed, created, one));
         assertThrows(IllegalArgumentException.class, () -> Job.sessionKeyOf(shortSeed));
-        // Made and checked at the clock's time.
-        assertNull(Job.sessionProofProblem(Job.sessionProof(call, seed), call, Job.sessionKeyOf(seed)));
+        // Made and checked at the clock's time, with both signatures.
+        Job.SessionProofOptions both = new Job.SessionProofOptions().mldsaKey(
+                (String) vector.get("mldsaSecretKey"), (String) vector.get("mldsaPublicKey"));
+        String now = Job.time(Instant.now());
+        assertNull(Job.sessionProofProblem(Job.sessionProof(call, seed, now, both), call, Job.sessionKeyOf(seed), now,
+                new RecordChecking().mldsaPublicKey((String) vector.get("sessionMldsaKey"))));
+        // Without the session's ML-DSA key it is refused, naming the fix.
+        String said = assertThrows(Vouch.VouchException.class, () -> Job.sessionProof(call, seed)).getMessage();
+        assertTrue(said.contains("postQuantum(false)") && said.contains("mldsaKey"), said);
     }
 
     @Test
     void eachSessionProofCheck() throws Exception {
         Map<String, Object> vector = load("session-proof.json");
+        RecordChecking checking = new RecordChecking().mldsaPublicKey((String) vector.get("sessionMldsaKey"));
         for (Object c : list(vector.get("checks"))) {
             Map<String, Object> check = map(c);
             String problem = Job.sessionProofProblem(json(check.get("sessionProof")), json(check.get("call")),
-                    (String) vector.get("sessionKey"), (String) check.get("now"));
+                    (String) vector.get("sessionKey"), (String) check.get("now"), checking);
             assertEquals(check.get("ok"), problem == null, (String) check.get("what"));
         }
     }

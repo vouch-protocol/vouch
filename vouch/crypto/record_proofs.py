@@ -82,18 +82,35 @@ def sign_record(
       ValueError: ``record`` holds a value no signature can cover, such as a
         whole number outside the 64-bit range.
     """
-    if post_quantum is not True and post_quantum is not False:
-        raise error("post_quantum is True or False")
+    check_signer(signer, post_quantum, error)
     raw = getattr(signer, "_raw_priv", None)
-    key = raw if raw is not None else getattr(signer, "_sign_func", None)
-    if key is None:
-        raise error("signer cannot sign: no private key or sign callback available")
     if not post_quantum:
+        key = raw if raw is not None else signer._sign_func
         record = dict(record)
         record["proof"] = data_integrity.build_proof(
             record, key, signer.verification_method_id(), created=created
         )
         return record
+    return data_integrity_hybrid.sign_proof_set(
+        record,
+        ed25519_private_key=raw,
+        ed25519_verification_method=signer.verification_method_id(),
+        mldsa_secret_key=signer._mldsa_secret,
+        mldsa_verification_method=signer.mldsa_verification_method_id(),
+        created=created,
+    )
+
+
+def check_signer(signer: Any, post_quantum: Any, error: Type[Exception] = ValueError) -> None:
+    """Refuse a signer that cannot sign as asked: :func:`sign_record`'s own
+    refusals of the signer's keys, before there is a record to sign."""
+    if post_quantum is not True and post_quantum is not False:
+        raise error("post_quantum is True or False")
+    raw = getattr(signer, "_raw_priv", None)
+    if raw is None and getattr(signer, "_sign_func", None) is None:
+        raise error("signer cannot sign: no private key or sign callback available")
+    if not post_quantum:
+        return
     if raw is None:
         raise error(
             f"the key of {signer.did} is held elsewhere, so this identity signs with "
@@ -103,14 +120,6 @@ def sign_record(
         signer._ensure_mldsa_keypair()  # no key: says how to add one, or to opt out
     except ValueError as exc:
         raise error(str(exc)) from None
-    return data_integrity_hybrid.sign_proof_set(
-        record,
-        ed25519_private_key=raw,
-        ed25519_verification_method=signer.verification_method_id(),
-        mldsa_secret_key=signer._mldsa_secret,
-        mldsa_verification_method=signer.mldsa_verification_method_id(),
-        created=created,
-    )
 
 
 def need_keypair(did: str, post_quantum: Any, mldsa_keypair: Any, error: Type[Exception]) -> None:

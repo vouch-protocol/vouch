@@ -1095,7 +1095,7 @@ class Pay:
                 {"action": "search", "max": 2},
             ],
         }
-        card = issue_card(owner, lead.did, body, store_id=store.store_id, target="shop")
+        card = issue_card(owner, lead.agent_line, body, store_id=store.store_id, target="shop")
         self.helper = lead.helper(actions=["pay", "search"], parent_credential=card)
         rules = Rules(target="shop", roots=[owner.did]).trust_key(owner)
         for action in ("pay", "search"):

@@ -133,16 +133,21 @@ static void status_lists(const Json& vectors) {
 static void live_passes(const Json& vectors) {
   const Json& v = vectors.at("livePass");
   for (const Json& c : v.at("cases").as_list()) {
-    const auto got = vouch::LivePass::verify(c.at("livePass").dump(), c.at("key").as_text(), c.at("now").as_text());
+    // The vectors carry the Ed25519 signature alone.
+    const auto got = vouch::LivePass::verify(c.at("livePass").dump(), c.at("key").as_text(), c.at("now").as_text(), 30,
+                                             false, "", "", false);
     CHECK(got.ok == c.at("ok").as_boolean());
     CHECK(got.reason == c.at("reason").as_text());
   }
   const Json& q = v.at("quorum");
   std::vector<std::string> dids;
   for (const Json& d : q.at("vitals").as_list()) dids.push_back(d.as_text());
-  const auto got = vouch::LivePass::verify_quorum(q.at("livePass").dump(), dids, 2, q.at("now").as_text());
+  const auto got =
+      vouch::LivePass::verify_quorum(q.at("livePass").dump(), dids, 2, q.at("now").as_text(), 30, "", {}, false);
   CHECK(!got.ok && got.reason == q.at("reason").as_text());
-  CHECK(vouch::LivePass::verify_quorum(q.at("livePass").dump(), dids, 1, q.at("now").as_text()).ok);
+  CHECK(vouch::LivePass::verify_quorum(q.at("livePass").dump(), dids, 1, q.at("now").as_text(), 30, "", {}, false).ok);
+  // By default both signatures are needed.
+  CHECK(!vouch::LivePass::verify_quorum(q.at("livePass").dump(), dids, 1, q.at("now").as_text()).ok);
   CHECK(refusal([&] { vouch::LivePass::verify_quorum(q.at("livePass").dump(), dids, 3); }) ==
         "threshold must be a whole number from 1 to 2");
   CHECK(vouch::LivePass::verify("{", dids[0]).reason == "live_pass_malformed:not plain JSON");

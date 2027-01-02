@@ -276,36 +276,41 @@ def quorum_live_pass_id(heartbeat_digest: str, vitals_dids: List[str]) -> str:
 
 
 def sign_live_pass(
-    live_pass: Dict[str, Any], signer: Any, *, co_sign: bool = False
+    live_pass: Dict[str, Any],
+    signer: Any,
+    *,
+    co_sign: bool = False,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
-    Sign a LivePass with one vitals service's `eddsa-jcs-2022` proof.
+    Sign a LivePass with both keys of one vitals service: an Ed25519
+    (`eddsa-jcs-2022`) proof and an ML-DSA one. `post_quantum=False` signs with
+    the Ed25519 key alone, for guards on an older version.
 
     The signer's DID must be one of the live pass's issuers. The input is not
     modified; a new dict is returned.
 
-    By default the new proof replaces any proof the live pass already carried.
-    With `co_sign=True` it is added to them instead (a proof set: every proof
+    By default the new proofs replace any proof the live pass already carried.
+    With `co_sign=True` they are added to them instead (a proof set: every proof
     signs the live pass without its proofs), so the approving vitals services of a
-    quorum each add their own proof to one live pass. A proof this signer made
-    before is replaced, so signing twice never counts twice. A verifier
-    checks one proof with `vouch.heartbeat.live_pass.verify_live_pass` and M of N
+    quorum each add their own proofs to one live pass. Proofs this signer made
+    before are replaced, so signing twice never counts twice. A verifier
+    checks one service with `vouch.heartbeat.live_pass.verify_live_pass` and M of N
     with `vouch.heartbeat.live_pass.verify_live_pass_quorum`.
+
+    Raises:
+      ValueError: the signer is not an issuer of this live pass, or it holds
+        no ML-DSA key and `post_quantum` is not False.
     """
-    from vouch.crypto import data_integrity
+    from vouch.crypto.record_proofs import proofs_of, sign_record
 
     issuers = live_pass.get("issuer")
     issuer_list = issuers if isinstance(issuers, list) else [issuers]
     if signer.did not in issuer_list:
         raise ValueError(f"signer {signer.did!r} is not an issuer of this live pass")
-    key = getattr(signer, "_raw_priv", None) or getattr(signer, "_sign_func", None)
-    if key is None:
-        raise ValueError("signer cannot sign: no private key or sign callback available")
     unsigned = {k: v for k, v in live_pass.items() if k != "proof"}
-    proof = data_integrity.build_proof(unsigned, key, signer.verification_method_id())
-    signed = dict(unsigned)
+    signed = sign_record(signer, unsigned, post_quantum=post_quantum)
     if not co_sign:
-        signed["proof"] = proof
         return signed
     existing = live_pass.get("proof")
     if existing is None:
@@ -324,7 +329,8 @@ def sign_live_pass(
             and p["verificationMethod"].split("#", 1)[0] == mine
         )
     ]
-    signed["proof"] = kept + [proof] if kept else proof
+    if kept:
+        signed["proof"] = kept + proofs_of(signed)
     return signed
 
 

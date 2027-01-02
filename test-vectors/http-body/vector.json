@@ -29,6 +29,26 @@
    }
   },
   {
+   "name": "a session proof with two signatures",
+   "body": "{\"vouchProtocol\": {\"credential\": {}, \"livePass\": {}, \"sessionProof\": [{\"a\": 1}, {\"b\": 2}]}, \"amount\": 5}",
+   "expect": {
+    "proofs": {
+     "credential": {},
+     "livePass": {},
+     "sessionProof": [
+      {
+       "a": 1
+      },
+      {
+       "b": 2
+      }
+     ]
+    },
+    "rest": "{\"amount\":5}",
+    "resource": "POST https://api.example/charge#sha256:7e84cbf0f7a7c92c037058665d66152f8eb8580ab2534e52c877bccceb9cc7bf"
+   }
+  },
+  {
    "name": "nothing beside it",
    "body": "{\"vouchProtocol\": {\"credential\": {}}}",
    "expect": {
@@ -245,6 +265,34 @@
   {
    "name": "a member that is a list",
    "body": "{\"vouchProtocol\": []}",
+   "expect": {
+    "problem": "vouchProtocol in the body holds credential, livePass and sessionProof, each a JSON object"
+   }
+  },
+  {
+   "name": "a credential that is a list",
+   "body": "{\"vouchProtocol\": {\"credential\": [{}, {}]}}",
+   "expect": {
+    "problem": "vouchProtocol in the body holds credential, livePass and sessionProof, each a JSON object"
+   }
+  },
+  {
+   "name": "a session proof that is a list of one",
+   "body": "{\"vouchProtocol\": {\"credential\": {}, \"sessionProof\": [{}]}}",
+   "expect": {
+    "problem": "vouchProtocol in the body holds credential, livePass and sessionProof, each a JSON object"
+   }
+  },
+  {
+   "name": "a session proof that is a list of three",
+   "body": "{\"vouchProtocol\": {\"credential\": {}, \"sessionProof\": [{}, {}, {}]}}",
+   "expect": {
+    "problem": "vouchProtocol in the body holds credential, livePass and sessionProof, each a JSON object"
+   }
+  },
+  {
+   "name": "a session proof that is a list of texts",
+   "body": "{\"vouchProtocol\": {\"credential\": {}, \"sessionProof\": [\"a\", \"b\"]}}",
    "expect": {
     "problem": "vouchProtocol in the body holds credential, livePass and sessionProof, each a JSON object"
    }

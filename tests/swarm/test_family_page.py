@@ -186,6 +186,7 @@ def test_the_page_shows_nothing_from_a_service_that_is_not_the_vitals_service(tm
             said = {"event": {"seq": 1, "name": "snapshot", "data": view}}
             answer = rule(
                 "job.countAnswer",
+                postQuantum=False,
                 vitals=liar.vitals,
                 seed=liar._seed,
                 kind="family",

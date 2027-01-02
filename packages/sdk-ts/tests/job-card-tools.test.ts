@@ -70,7 +70,7 @@ async function job(body: Obj = BODY) {
   const owner = await newAgent();
   const lead = await newAgent();
   const store = new MemoryJobStore();
-  const card = await issueJobCard(owner, lead.did, body as never, { storeId: store.storeId, target: TARGET });
+  const card = await issueJobCard(owner, lead.agentLine, body as never, { storeId: store.storeId, target: TARGET });
   // The default policy, with only the owner's two keys pinned.
   const pin = { ed25519: await owner.signer.getPublicKeyMultikey(), mldsa: owner.signer.publicKeyMLDSAMultikey() };
   const policy = (action: string) => policyFromObject(
@@ -674,17 +674,20 @@ async function countedAtVitals() {
   const owner = await newAgent();
   const agent = await newAgent();
   running.push(agent);
-  const card = await issueJobCard(owner, agent.did, { ...BODY, vitals: vitals.did } as never, {
+  vitals.trustAgent(agent.agentLine);
+  const agentMldsaKey = agent.signer.publicKeyMLDSAMultikey();
+  const card = await issueJobCard(owner, agent.agentLine, { ...BODY, vitals: vitals.did } as never, {
     storeId: newJobIds().storeId,
     target: TARGET,
   });
   const askJobPass = async (request: Obj) => {
-    const read = jobRule<Obj>('job.passRequestVerify', { request, now: jobTime() });
+    const read = jobRule<Obj>('job.passRequestVerify', { request, now: jobTime(), agentMldsaKey });
     const { livePass } = jobRule<{ livePass: Obj }>('job.passBuild', {
       vitals: vitals.did,
       subject: read.agent,
       sessionId: read.sessionId,
       sessionKey: read.sessionKey,
+      sessionMldsaKey: read.sessionMldsaKey,
       card: read.card,
       now: jobTime(),
       validSeconds: 30,
@@ -702,8 +705,9 @@ async function countedAtVitals() {
 
 describe('a card counted at a vitals service', () => {
   const holds = (pass: unknown, proof: unknown, credential: unknown) => {
-    const key = (pass as { credentialSubject: { sessionKey: string } }).credentialSubject.sessionKey;
-    expect(sessionProofProblem(proof, credential as Obj, key, jobTime())).toBeNull();
+    const subject = (pass as { credentialSubject: { sessionKey: string; sessionMldsaKey: string } }).credentialSubject;
+    const { sessionKey, sessionMldsaKey } = subject;
+    expect(sessionProofProblem(proof, credential as Obj, sessionKey, jobTime(), { sessionMldsaKey })).toBeNull();
   };
 
   it.each(Object.entries(WRAPPERS))('%s gives the guard the job pass and the session proof', async (_name, wrap) => {

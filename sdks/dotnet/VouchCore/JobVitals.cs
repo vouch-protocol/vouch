@@ -30,6 +30,19 @@ public interface ISignedCallCounter
     string LastLook(string credentialJson, string? now);
 }
 
+/// <summary>A counter elsewhere whose signed answers carry two signatures.</summary>
+internal interface IVitalsKeyed : IJobStore, ISignedCallCounter
+{
+    /// <summary>The counter's did:key.</summary>
+    string Vitals { get; }
+
+    /// <summary>Its ML-DSA key, or null when nobody named it.</summary>
+    string? MldsaKey { get; }
+
+    /// <summary>This store, holding the counter's ML-DSA key too.</summary>
+    IVitalsKeyed WithMldsaKey(string key);
+}
+
 /// <summary>
 /// Count a job card at a vitals service, for guards on many servers. A card's limits hold for
 /// the whole family of agents, so every guard counts in one place: the vitals service the card
@@ -60,13 +73,17 @@ public interface ISignedCallCounter
 /// Plain http goes only to this machine; use https for any other. The rules are the core's, so
 /// this is the same store as Python's, TypeScript's, Go's, C++'s, Java's and Swift's.
 /// </para>
+/// <para>
+/// Each answer carries two signatures, Ed25519 and ML-DSA (new in 5.1.0). A guard takes the service's ML-DSA
+/// key from the store (mldsaKey), from the policy's trust.keys, or from a card whose owner the policy pins.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code>
 /// var guard = new Guard(policy, new GuardOptions { JobStore = new VitalsJobStore("http://127.0.0.1:8088", vitalsDid, storeId) });
 /// </code>
 /// </example>
-public sealed class VitalsJobStore : IJobStore, ISignedCallCounter
+public sealed class VitalsJobStore : IJobStore, ISignedCallCounter, IVitalsKeyed
 {
     private readonly string _url;
     private readonly string _vitals;
@@ -80,9 +97,16 @@ public sealed class VitalsJobStore : IJobStore, ISignedCallCounter
     /// <param name="token">The count token (VOUCH_VITALS_COUNT_TOKEN), sent as Authorization: Bearer, or null.</param>
     /// <param name="timeout">How long one try may take, at most 30 seconds. Left out, 2 seconds.</param>
     /// <param name="network">How to connect; left out, this computer's network.</param>
+    /// <param name="mldsaKey">The vitals service's ML-DSA key ("u...", <c>vouch vitals</c> prints it when it starts), which checks the second signature of its answers (new in 5.1.0).</param>
+    /// <param name="requirePostQuantum">False takes an answer on its Ed25519 signature alone, for a vitals service on an older version.</param>
     /// <exception cref="ArgumentException">An address a count may not go to, or a vitals DID that is no did:key.</exception>
-    public VitalsJobStore(string url, string vitals, string storeId, string? token = null, TimeSpan? timeout = null, VouchNetwork? network = null)
+    public VitalsJobStore(string url, string vitals, string storeId, string? token = null, TimeSpan? timeout = null, VouchNetwork? network = null,
+        string? mldsaKey = null, bool requirePostQuantum = true)
     {
+        if (mldsaKey is not null && !Multikey.AlgorithmOf(mldsaKey).StartsWith("ML-DSA", StringComparison.Ordinal))
+            throw new ArgumentException("mldsaKey must be the vitals service's ML-DSA key (u...)", nameof(mldsaKey));
+        MldsaKey = mldsaKey;
+        _requirePostQuantum = requirePostQuantum;
         ArgumentNullException.ThrowIfNull(url);
         if (vitals is null || !vitals.StartsWith("did:key:", StringComparison.Ordinal))
             throw new ArgumentException("vitals must be the vitals service's did:key", nameof(vitals));
@@ -101,6 +125,21 @@ public sealed class VitalsJobStore : IJobStore, ISignedCallCounter
     /// <inheritdoc/>
     public string StoreId { get; }
 
+    private readonly bool _requirePostQuantum;
+
+    string IVitalsKeyed.Vitals => _vitals;
+
+    string? IVitalsKeyed.MldsaKey => MldsaKey;
+
+    IVitalsKeyed IVitalsKeyed.WithMldsaKey(string key)
+    {
+        var copy = (VitalsJobStore)MemberwiseClone();
+        copy.MldsaKey = key;
+        return copy;
+    }
+
+    private string? MldsaKey { get; set; }
+
     /// <inheritdoc/>
     public string Count(string credentialJson, string argumentsJson, string? livePassJson, string? sessionProofJson, string? now)
     {
@@ -108,7 +147,7 @@ public sealed class VitalsJobStore : IJobStore, ISignedCallCounter
         {
             JsonObject made = Job.Ask("job.countRequest",
                 ("credential", Parse(credentialJson)), ("arguments", Parse(argumentsJson) ?? new JsonObject()),
-                ("livePass", ObjectOrNull(livePassJson)), ("sessionProof", ObjectOrNull(sessionProofJson)));
+                ("livePass", ObjectOrNull(livePassJson)), ("sessionProof", ProofOrNull(sessionProofJson)));
             JsonObject body = (JsonObject)made["request"]!;
             long asked = Stopwatch.GetTimestamp();
             JsonObject reply = PostOnceMore("/count", body);
@@ -210,6 +249,21 @@ public sealed class VitalsJobStore : IJobStore, ISignedCallCounter
         }
     }
 
+    // A session proof as it goes in a request: one proof, or the list of two.
+    private static JsonNode? ProofOrNull(string? json)
+    {
+        if (string.IsNullOrEmpty(json)) return null;
+        try
+        {
+            JsonNode? read = JsonNode.Parse(json);
+            return read is JsonObject or JsonArray ? read : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>The most seconds of waiting an answer's check counts (the core's MOST_WAITED_SECONDS): two tries at the longest wait, 30 seconds.</summary>
     private const long MostWaitedSeconds = 120;
 
@@ -227,8 +281,13 @@ public sealed class VitalsJobStore : IJobStore, ISignedCallCounter
             double seconds = (double)(Stopwatch.GetTimestamp() - asked) / Stopwatch.Frequency;
             waited = Math.Min(MostWaitedSeconds, Math.Max(0, (long)Math.Ceiling(seconds)));
         }
+        if (_requirePostQuantum && MldsaKey is null)
+            throw new VouchException("mldsa_key_missing: the ML-DSA key of the vitals service " + _vitals
+                + " is not known, so the second signature of its answer cannot be checked. Give the one "
+                + "`vouch vitals` prints when it starts: mldsaKey. For a service on an older version, set requirePostQuantum: false");
         return (JsonObject)Job.Ask("job.countVerify",
             ("answer", signedAnswer.DeepClone()), ("vitals", _vitals), ("kind", kind), ("request", sent.DeepClone()),
+            ("mldsaPublicKey", MldsaKey), ("requirePostQuantum", _requirePostQuantum),
             ("store", StoreId), ("now", Job.Time(now)), ("waited", waited))["said"]!;
     }
 

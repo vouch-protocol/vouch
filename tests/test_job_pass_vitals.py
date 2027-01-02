@@ -303,6 +303,7 @@ def test_a_job_pass_request_is_the_agents_own(job: Any) -> None:
     # Signed by another key for the lead's DID: refused.
     request = rule(
         "job.passRequestBuild",
+        postQuantum=False,
         agent=stranger.did,
         agentSeed=_agent_seed(stranger).hex(),
         sessionId="urn:uuid:x",
@@ -363,6 +364,7 @@ def test_a_session_key_other_than_the_one_the_session_opened_with_gets_no_pass(j
     job.beat(job.lead)
     request = rule(
         "job.passRequestBuild",
+        postQuantum=False,
         agent=job.lead.did,
         agentSeed=_agent_seed_hex(job.lead),
         sessionId=_session_of(job.lead).session_id,
@@ -436,6 +438,7 @@ def _ask(job: Any, session: Any) -> Any:
     session_id, _, key = session.job_session()
     request = rule(
         "job.passRequestBuild",
+        postQuantum=False,
         agent=job.lead.did,
         agentSeed=_agent_seed_hex(job.lead),
         sessionId=session_id,
@@ -602,6 +605,7 @@ def test_an_honest_restart_gets_a_job_pass_at_once(job: Any) -> None:
     for session_id in (old_id, new_id):
         request = rule(
             "job.passRequestBuild",
+            postQuantum=False,
             agent=job.lead.did,
             agentSeed=_agent_seed_hex(job.lead),
             sessionId=session_id,
@@ -653,6 +657,15 @@ def _unfreeze(job: Any, word: Any, card: Any = None) -> Any:
     return httpx.post(f"{job.url}/job-unfreeze", json=body, timeout=WAIT)
 
 
+def _lifted_said(reply: Dict[str, Any]) -> bool:
+    """Whether a reply is the vitals service's signed word that it lifted the
+    freeze (it is checked by the owner's store; here only what it says)."""
+    said = (reply.get("answer") or {}).get("credentialSubject") or {}
+    return (
+        reply.get("ok") is True and said.get("answer") == "unfrozen" and said.get("lifted") is True
+    )
+
+
 def _freezes_file(job: Any, tmp_path: Any) -> str:
     from vouch.heartbeat.job_freezes import JobFreezes
 
@@ -681,7 +694,7 @@ def test_a_freeze_outlives_a_restart_and_only_the_owners_word_lifts_it(
     for signer, code in ((AgentIdentity(persist=False), 403), (job.lead, 403), (job.owner, 200)):
         answer = _unfreeze(job, _word(job, signer))
         assert answer.status_code == code, answer.json()
-    assert answer.json() == {"ok": True, "unfrozen": True}
+    assert _lifted_said(answer.json())
     word = _word(job, job.owner) if job.coordinator.job_freezes.proof(job.lead.did) else None
     assert word is None
     restarted = JobFreezes(path, signer=job.vitals._signer, anchor_folder=path + ".store")
@@ -761,7 +774,7 @@ def test_a_word_for_one_freeze_never_lifts_a_freeze_that_came_after_its_check(
     assert job.coordinator.job_frozen(did)
     assert job.coordinator.job_freezes.proof(did) == later
     assert _unfreeze(job, first).status_code == 403
-    assert _unfreeze(job, _word(job, job.owner)).json() == {"ok": True, "unfrozen": True}
+    assert _lifted_said(_unfreeze(job, _word(job, job.owner)).json())
 
 
 def test_the_owner_lifts_a_freeze_with_one_call(job: Any, tmp_path: Any) -> None:
@@ -795,7 +808,9 @@ def test_a_freeze_being_written_holds_up_no_other_request(job: Any, tmp_path: An
                 target=ask,
                 args=(
                     "freezes",
-                    lambda: httpx.get(f"{job.url}/job-freezes/{job.lead.did}", timeout=WAIT),
+                    lambda: httpx.get(
+                        f"{job.url}/job-freezes/{job.lead.did}?nonce={'n' * 32}", timeout=WAIT
+                    ),
                 ),
             ),
         ]
@@ -812,6 +827,232 @@ def test_a_freeze_being_written_holds_up_no_other_request(job: Any, tmp_path: An
         one.join(WAIT)
     assert answers["unfreeze"].status_code == 200
     assert answers["freezes"].status_code == 200
+
+
+def test_a_slow_disk_under_an_unfreeze_holds_up_no_heartbeat(job: Any, tmp_path: Any) -> None:
+    """The line that lifts a freeze is signed and written with no lock of the
+    vitals service held: other agents' heartbeats are answered meanwhile."""
+    import threading
+
+    _freezes_file(job, tmp_path)
+    _freeze_the_lead(job)
+    word = _word(job, job.owner)
+    log = job.coordinator.job_freezes._log  # noqa: SLF001
+    writing, go_on = threading.Event(), threading.Event()
+    append = log.append
+
+    def slow(body: Any) -> None:
+        writing.set()
+        go_on.wait(WAIT)
+        append(body)
+
+    log.append = slow
+    answers: Dict[str, Any] = {}
+    lifting = threading.Thread(target=lambda: answers.update(unfreeze=_unfreeze(job, word)))
+    lifting.start()
+    try:
+        assert writing.wait(WAIT)
+        started = time.monotonic()
+        job.beat(job.helper())
+        assert time.monotonic() - started < 5
+        assert not answers
+    finally:
+        go_on.set()
+        lifting.join(WAIT)
+    assert answers["unfreeze"].status_code == 200
+    assert job.lead.did not in job.coordinator.job_freezes
+
+
+def test_a_freeze_that_comes_while_a_lift_is_written_holds(job: Any, tmp_path: Any) -> None:
+    """New evidence of two holders that comes while the owner's word is being
+    written is not lost to the lift: the agent stays frozen by it, its
+    sessions keep their mark, and a restart reads the same."""
+    import threading
+
+    from vouch.heartbeat.job_freezes import JobFreezes, proof_digest
+
+    path = _freezes_file(job, tmp_path)
+    _freeze_the_lead(job)
+    did = job.lead.did
+    word = _word(job, job.owner)
+    freezes = job.coordinator.job_freezes
+    log = freezes._log  # noqa: SLF001
+    writing, go_on = threading.Event(), threading.Event()
+    append = log.append
+
+    def slow(body: Any) -> None:
+        if "word" in body:
+            writing.set()
+            go_on.wait(WAIT)
+        append(body)
+
+    log.append = slow
+    answers: Dict[str, Any] = {}
+    lifting = threading.Thread(target=lambda: answers.update(unfreeze=_unfreeze(job, word)))
+    lifting.start()
+    second = {"kind": "two_sessions_follow_one", "second": True}
+    try:
+        assert writing.wait(WAIT)
+        # What a heartbeat does when it sees two holders again.
+        with job.coordinator._lock:  # noqa: SLF001
+            job.coordinator._freeze_job_passes(did, second)  # noqa: SLF001
+        assert did in freezes
+    finally:
+        go_on.set()
+        lifting.join(WAIT)
+    # What the heartbeat does next: its answer waits for the line.
+    freezes.flush()
+    assert answers["unfreeze"].status_code == 200
+    assert did in freezes and freezes.proof(did) == second
+    assert job.coordinator.job_frozen(did)
+    marks = {
+        job.coordinator._load_state(did, sid).get("job_frozen")  # noqa: SLF001
+        for sid in job.coordinator._job_sessions_of(did)  # noqa: SLF001
+    }
+    assert marks == {proof_digest(second)}
+    # On disk in the same order: the lift, then the new freeze.
+    again = JobFreezes(path, signer=job.vitals._signer, anchor_folder=path + ".store")
+    assert again.proof(did) == second
+
+
+def _blocked_lift(job: Any, fail: bool) -> Any:
+    """Start lifting the lead's freeze with its unfreeze line held back, and
+    give (the thread, let it go on, its result)."""
+    import threading
+
+    freezes = job.coordinator.job_freezes
+    log = freezes._log  # noqa: SLF001
+    writing, go_on = threading.Event(), threading.Event()
+    append = log.append
+
+    def slow(body: Any) -> None:
+        if "word" in body:
+            writing.set()
+            go_on.wait(WAIT)
+            if fail:
+                raise OSError("disk full")
+        append(body)
+
+    log.append = slow
+    proof = freezes.proof(job.lead.did)
+    word = _word(job, job.owner)
+    got: Dict[str, Any] = {}
+
+    def lift() -> None:
+        from vouch.heartbeat.job_freezes import proof_digest
+
+        try:
+            got["lifted"] = freezes.unfreeze(job.lead.did, word, "0" * 64, proof_digest(proof))
+        except OSError as e:
+            got["error"] = e
+
+    thread = threading.Thread(target=lift)
+    thread.start()
+    assert writing.wait(WAIT)
+    return thread, go_on, got
+
+
+def test_a_freeze_that_came_during_a_lift_that_failed_holds(job: Any, tmp_path: Any) -> None:
+    """The lift is not made, and the freeze that came meanwhile, the newer
+    evidence, is the one that holds: a word for the old freeze lifts nothing."""
+    from vouch.heartbeat.job_freezes import FreezeChanged, JobFreezes, proof_digest
+
+    path = _freezes_file(job, tmp_path)
+    _freeze_the_lead(job)
+    did = job.lead.did
+    freezes = job.coordinator.job_freezes
+    first = freezes.proof(did)
+    second = {"kind": "two_sessions_follow_one", "second": True}
+    thread, go_on, got = _blocked_lift(job, fail=True)
+    try:
+        assert freezes.add(did, second, write=False) == proof_digest(second)
+    finally:
+        go_on.set()
+        thread.join(WAIT)
+    assert isinstance(got.get("error"), OSError)
+    assert freezes.proof(did) == second
+    with pytest.raises(FreezeChanged):
+        freezes.unfreeze(did, _word(job, job.owner), "0" * 64, proof_digest(first))
+    again = JobFreezes(path, signer=job.vitals._signer, anchor_folder=path + ".store")
+    assert again.proof(did) == second
+
+
+def test_a_flush_waits_for_a_freeze_that_came_during_a_lift(job: Any, tmp_path: Any) -> None:
+    """The answer to the heartbeat that froze the agent again goes out only
+    once that freeze is on disk, after the unfreeze line."""
+    import threading
+
+    from vouch.heartbeat.job_freezes import JobFreezes
+
+    path = _freezes_file(job, tmp_path)
+    _freeze_the_lead(job)
+    did = job.lead.did
+    freezes = job.coordinator.job_freezes
+    second = {"kind": "two_sessions_follow_one", "second": True}
+    thread, go_on, got = _blocked_lift(job, fail=False)
+    flushed = threading.Event()
+    try:
+        freezes.add(did, second, write=False)
+        flushing = threading.Thread(target=lambda: (freezes.flush(), flushed.set()))
+        flushing.start()
+        assert not flushed.wait(1)
+    finally:
+        go_on.set()
+        thread.join(WAIT)
+    assert flushed.wait(WAIT) and got.get("lifted") is True
+    again = JobFreezes(path, signer=job.vitals._signer, anchor_folder=path + ".store")
+    assert again.proof(did) == second
+
+
+def test_a_lift_of_a_freeze_whose_line_failed_writes_the_freeze_first(
+    job: Any, tmp_path: Any
+) -> None:
+    """A freeze line that could not be written goes on disk ahead of the line
+    that lifts it, so the log never lifts a freeze it does not hold."""
+    from vouch.heartbeat.job_freezes import JobFreezes
+
+    path = _freezes_file(job, tmp_path)
+    freezes = job.coordinator.job_freezes
+    log = freezes._log  # noqa: SLF001
+    append = log.append
+
+    def full(body: Any) -> None:
+        raise OSError("disk full")
+
+    log.append = full
+    _freeze_the_lead(job)
+    assert job.lead.did in freezes
+    log.append = append
+    assert _unfreeze(job, _word(job, job.owner)).status_code == 200
+    again = JobFreezes(path, signer=job.vitals._signer, anchor_folder=path + ".store")
+    assert job.lead.did not in again
+
+
+def test_a_lift_the_log_does_not_hold_keeps_the_service_up_and_the_freeze(
+    job: Any, tmp_path: Any, caplog: Any
+) -> None:
+    """A log from an older version can lift a freeze whose own line failed.
+    Such a line lifts nothing: the service starts, what is frozen stays, and
+    the owner is told how to lift it."""
+    from vouch.heartbeat.job_freezes import JobFreezes
+
+    path = _freezes_file(job, tmp_path)
+    _freeze_the_lead(job)
+    freezes = job.coordinator.job_freezes
+    did = job.lead.did
+    stray = job.owner.sign(
+        action="unfreeze_job_passes", target=job.vitals.did, resource=f"agents/{did}/" + "0" * 64
+    )
+    freezes._log.append({"did": did, "at": "2027-01-02T00:00:00Z", "word": stray, "card": "c"})  # noqa: SLF001
+    freezes._log.append(  # noqa: SLF001
+        {"did": "did:key:z6MkNeverFrozen", "at": "2027-01-02T00:00:00Z", "word": stray, "card": "c"}
+    )
+    with caplog.at_level("WARNING", logger="vouch.vitals"):
+        again = JobFreezes(path, signer=job.vitals._signer, anchor_folder=path + ".store")
+    assert did in again and "did:key:z6MkNeverFrozen" not in again
+    assert again.word_used(stray.get("id"))
+    said = caplog.text
+    assert "lifts nothing" in said and f"vouch job unfreeze {did}" in said
 
 
 def test_a_count_answer_that_came_slowly_within_the_wait_is_used(
@@ -1071,6 +1312,7 @@ def test_a_job_pass_is_only_for_a_card_this_vitals_counts_from_a_trusted_owner(j
         digest = named or pass_context(job.card)["cardDigest"]
         request = rule(
             "job.passRequestBuild",
+            postQuantum=False,
             agent=job.lead.did,
             agentSeed=_agent_seed(job.lead).hex(),
             sessionId=sid,

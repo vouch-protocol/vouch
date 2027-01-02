@@ -9,6 +9,10 @@ Every key, clock, session id and canary secret is fixed, so a run changes
 nothing unless the Python code changed. `--digests` prints one line for each
 case, so two versions of the code can be compared case by case.
 
+heartbeat-vitals/both-signatures.json is the exception: an ML-DSA key and
+signature differ each time, so it is made with `--only
+heartbeat-vitals/both-signatures`, and `--check` plays its cases again instead.
+
 The files and what they hold are described in test-vectors/heartbeat-*/README.md
 and test-vectors/conformance-receipt/README.md.
 """
@@ -64,6 +68,18 @@ class _PinnedDateTime(datetime):
     @classmethod
     def now(cls, tz=None):  # noqa: A003 - mirrors datetime.now
         return CLOCK.now if tz is None else CLOCK.now.astimezone(tz)
+
+
+def _both_signer(k: "Key") -> Any:
+    """`k`'s signer with an ML-DSA key too: a new one each run."""
+    from vouch import Signer
+    from vouch.crypto.data_integrity_hybrid import generate_mldsa_keypair
+
+    return Signer(
+        private_key=k.jwk,
+        did=k.did,
+        mldsa_keypair=generate_mldsa_keypair(),
+    )
 
 
 def _uuid_counter() -> Callable[[], uuid.UUID]:
@@ -122,7 +138,8 @@ class Key:
         raw = private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
         self.multikey = encode_ed25519_public(raw)
         self.did = did or "did:key:" + self.multikey
-        self.signer = Signer(private_key=jwk.JWK.from_pyca(private).export_private(), did=self.did)
+        self.jwk = jwk.JWK.from_pyca(private).export_private()
+        self.signer = Signer(private_key=self.jwk, did=self.did)
 
     def table(self) -> Dict[str, str]:
         return {"did": self.did, "publicKey": self.multikey, "seed": self.seed.hex()}
@@ -145,6 +162,13 @@ def iso(moment: datetime) -> str:
     from vouch.timefmt import format_protocol_time
 
     return format_protocol_time(moment)
+
+
+def step_iso(moment: datetime) -> str:
+    """A step's clock: whole seconds as `iso`, with a fraction when it has one."""
+    from vouch.heartbeat.vitals import _seen_iso
+
+    return _seen_iso(moment)
 
 
 def jcs_text(value: Any) -> str:
@@ -247,6 +271,7 @@ class Agent:
             predecessor=predecessor,
             earlier_reveals=earlier_reveals,
             authority_state=authority_state,
+            post_quantum=False,
         )
 
     def _secret(self, size: int) -> bytes:
@@ -308,6 +333,9 @@ VITALS_DEFAULTS: Dict[str, Any] = {
     "maxAuthorityStateSeconds": 3600,
     "lapseRequiresReset": False,
     "maxSessions": 20_000,
+    # The heartbeats here carry the Ed25519 signature alone, as 5.0.0 signs
+    # them. Those with both are in both-signatures.json.
+    "requirePostQuantum": False,
 }
 
 
@@ -327,7 +355,10 @@ def make_vitals(
     members = sorted(set(s["quorumMembers"])) or None
     vitals = server._AcceptedAgents(
         vitals_did=s["did"],
-        key_resolver=lambda did: agent_keys.get(did),
+        key_resolver=lambda did: (
+            None if isinstance(agent_keys.get(did), dict) else agent_keys.get(did)
+        ),
+        agent_keys={did: k for did, k in agent_keys.items() if isinstance(k, dict)},
         interval_seconds=float(s["interval"]),
         max_missed_intervals=s["maxMissed"],
         live_pass_valid_seconds=int(s["livePassValidity"]),
@@ -343,6 +374,7 @@ def make_vitals(
         trusted_authorities=dict(s["trustedAuthorities"]) or None,
         max_authority_state_seconds=int(s["maxAuthorityStateSeconds"]),
         require_post_quantum_authority_states=s.get("requirePostQuantumAuthorityStates", True),
+        require_post_quantum=s["requirePostQuantum"],
         session_lineage=s["sessionLineage"],
         lapse_requires_reset=bool(s["lapseRequiresReset"]),
         lineage=LineageRegistry(path=lineage_path, exempt=agents, background_compaction=False),
@@ -457,7 +489,7 @@ class Script:
         ) as (vitals, _):  # fmt: skip
             for when, event in self.steps:
                 CLOCK.now = when
-                step: Dict[str, Any] = {"now": iso(when), "event": event}
+                step: Dict[str, Any] = {"now": step_iso(when), "event": event}
                 step.update(_run_event(vitals, event))
                 steps.append(step)
         what = self.what or (
@@ -698,6 +730,47 @@ def vitals_scripts() -> List[Script]:
         Script("late_within_limit", "Two intervals late by the clock is still taken.", base)
         .heartbeat(at(0), h0)
         .heartbeat(at(179), h1)
+    )
+    # A beat every 250 ms, with maxMissed 3, lapses after 1.25 s of quiet. The
+    # vitals service keeps when each beat came to the microsecond: in whole
+    # seconds, the beat at 2.25 s would look 1.25 s after the one at 1.95 s.
+    quarter = {"did": val.did, "interval": 0.25, "maxMissed": 3}
+    g = agent()
+    s = Script(
+        "quarter_second_beats",
+        "A beat every 250 ms, one of them 50 ms late, keeps the session with "
+        "maxMissed 3: when a beat came is kept to the microsecond.",
+        quarter,
+    )
+    for t in (0.95, 1.2, 1.45, 1.7, 1.95, 2.25):
+        s.heartbeat(at(t), g.beat(at(t)))
+    out.append(s)
+    g = agent()
+    h0, h1 = g.beat(at(0.95)), g.beat(at(2.25))
+    out.append(
+        Script(
+            "quarter_second_beats_quiet",
+            "A beat every 250 ms with maxMissed 3: a beat 1.3 s after the last "
+            "one lapses the session.",
+            quarter,
+        )
+        .heartbeat(at(0.95), h0)
+        .heartbeat(at(2.25), h1)
+    )
+    # 1.0 s at a 0.1 s interval is ten intervals, so nine were missed. Python's
+    # `1.0 // 0.1` is 9.0 and its plain division is 10.0: every language counts
+    # with the division, floor(elapsed / interval).
+    g = agent()
+    h0, h1 = g.beat(at(0)), g.beat(at(1))
+    out.append(
+        Script(
+            "missed_count_at_an_exact_boundary",
+            "A beat every 100 ms with maxMissed 8: a beat 1.0 s after the last one "
+            "missed nine, and lapses the session.",
+            {"did": val.did, "interval": 0.1, "maxMissed": 8},
+        )
+        .heartbeat(at(0), h0)
+        .heartbeat(at(1), h1)
     )
     g = agent(earlier_reveals=0)
     h0 = g.beat(at(0))
@@ -3306,6 +3379,7 @@ def play_route(case: Dict[str, Any]) -> List[Dict[str, Any]]:
         else _NoAnswerRegistry()
     )
     app = server.create_vitals_app(
+        post_quantum=False,
         coordinator=vitals,
         signer=key(config["signer"]).signer,
         revocation=registry,
@@ -3845,6 +3919,7 @@ def agent_case(
             "predecessor": None if store is not None else predecessor,
             "earlierReveals": earlier,
             "authorityState": state,
+            "postQuantum": False,
         },
         "lineageStore": store,
     }
@@ -3900,6 +3975,7 @@ def play_agent(
             earlier_reveals=spec["earlierReveals"],
             authority_state=spec["authorityState"],
             lineage_store=lineage,
+            post_quantum=spec["postQuantum"],
         )
         for step in case["steps"]:
             do = step["do"]
@@ -4324,6 +4400,169 @@ def build_vitals_random() -> Tuple[str, List[Dict[str, Any]]]:
     )
 
 
+def both_scripts() -> List[Script]:
+    """Heartbeats with both signatures, and what is refused of them."""
+    from vouch.crypto.data_integrity_hybrid import generate_mldsa_keypair
+    from vouch.crypto.multikey import encode_mldsa_public
+    from vouch.crypto.record_proofs import sign_record
+
+    val, a = key("vitals-1"), key("agent-1")
+    web = key("agent-web", "did:web:agent.example.com")
+    signers = {a.did: _both_signer(a), web.did: _both_signer(web)}
+    mldsa = {did: s.public_key_mldsa_multikey() for did, s in signers.items()}
+    other = encode_mldsa_public(generate_mldsa_keypair()[0])
+    session_mldsa = encode_mldsa_public(generate_mldsa_keypair()[0])
+    base = {"did": val.did, "requirePostQuantum": True}
+    known = {a.did: {"mldsa": mldsa[a.did]}}
+
+    def both(body: Dict[str, Any], **changes: Any) -> Dict[str, Any]:
+        from vouch.heartbeat.lineage import SIDECAR_FIELDS
+        from vouch.timefmt import parse_protocol_time
+
+        out = edited(body, **changes)
+        unsigned = {k: v for k, v in out.items() if k != "proof" and k not in SIDECAR_FIELDS}
+        signed = sign_record(
+            signers[out["subject_did"]], unsigned, created=parse_protocol_time(out["issued_at"])
+        )
+        out["proof"] = signed["proof"]
+        return out
+
+    def beats(k: Key = a, n: int = 1, count: int = 1, **kw: Any) -> List[Dict[str, Any]]:
+        g = Agent(k, sid(n), audience=val.did, **kw)
+        return [g.beat(at(60 * i)) for i in range(count)]
+
+    out: List[Script] = []
+
+    def one(name: str, what: str, *requests: Any, settings: Any = None, keys: Any = None) -> None:
+        s = Script(
+            name, what, dict(base, **(settings or {})), agent_keys=known if keys is None else keys
+        )
+        for i, request in enumerate(requests):
+            s.heartbeat(at(60 * i), request)
+        out.append(s)
+
+    h0, h1 = beats(count=2)
+    b0, b1 = both(h0), both(h1)
+    one("both_signatures_accepted", "Each heartbeat carries both signatures.", b0, b1)
+    one("one_signature_refused", "A heartbeat with the Ed25519 signature alone.", h0)
+    one(
+        "no_mldsa_key",
+        "The agent's ML-DSA key is not known, so nothing is checked in its place.",
+        b0,
+        keys={},
+    )
+    one(
+        "another_mldsa_key",
+        "The ML-DSA key known for the agent is another one.",
+        b0,
+        keys={a.did: {"mldsa": other}},
+    )
+    one(
+        "one_signature_read_by_choice",
+        "With requirePostQuantum false the Ed25519 signature is enough, and the second is not looked at.",
+        b0,
+        h1,
+        settings={"requirePostQuantum": False},
+        keys={},
+    )
+    stripped = dict(b0, proof=b0["proof"][0])
+    one("second_signature_taken_off", "The ML-DSA proof was taken off on the way.", stripped)
+    one(
+        "first_signature_taken_off",
+        "The Ed25519 proof was taken off on the way.",
+        dict(b0, proof=[b0["proof"][1]]),
+    )
+    one(
+        "one_signature_twice",
+        "The same Ed25519 proof twice is not two signatures.",
+        dict(b0, proof=[b0["proof"][0]] * 2),
+    )
+    one(
+        "signatures_of_two_heartbeats",
+        "The ML-DSA proof is of another heartbeat.",
+        dict(b0, proof=[b0["proof"][0], b1["proof"][1]]),
+    )
+    one(
+        "changed_after_signing",
+        "A member was changed after both signatures.",
+        dict(b0, canaryCommitment=b1["canaryCommitment"]),
+    )
+    w0 = both(beats(web)[0])
+    pin = {"ed25519": web.multikey, "mldsa": mldsa[web.did]}
+    one(
+        "did_web_agent_with_both_keys",
+        "The keys of a did:web agent come from outside its DID.",
+        w0,
+        settings={"agents": [web.did]},
+        keys={web.did: pin},
+    )
+    session = {"sessionKey": key("session-1").multikey}
+    named = both(h0, sessionMldsaKey=session_mldsa, **session)
+    one("session_with_both_keys", "The opening names both keys of the session.", named, b1)
+    one(
+        "session_with_one_key",
+        "The opening names the session's Ed25519 key alone. The heartbeat is accepted; a job pass is not given.",
+        both(h0, **session),
+    )
+    one(
+        "session_mldsa_key_alone",
+        "sessionMldsaKey comes beside a sessionKey.",
+        both(h0, sessionMldsaKey=session_mldsa),
+    )
+    one(
+        "session_mldsa_key_later",
+        "Only a session's first heartbeat names its session keys.",
+        b0,
+        both(h1, sessionMldsaKey=session_mldsa, **session),
+    )
+    one(
+        "session_mldsa_key_malformed",
+        "sessionMldsaKey is not an ML-DSA Multikey.",
+        both(h0, sessionMldsaKey=session["sessionKey"], **session),
+    )
+    # Two sessions that follow the same one: the proof holds both openings.
+    second = both(beats(n=2, predecessor=predecessor_of(1))[0])
+    third = both(beats(n=3, predecessor=predecessor_of(1))[0])
+    one(
+        "two_successors_freeze",
+        "Two sessions follow the same one, so the key is held twice.",
+        b0,
+        second,
+        third,
+    )
+    # A session whose opening was missed comes with that opening beside it.
+    chained = both(beats(n=3, predecessor=predecessor_of(2))[0])
+    one(
+        "missed_opening_beside_it",
+        "The opening between them has both signatures.",
+        b0,
+        dict(chained, lineage=[second]),
+        settings={"sessionLineage": "enforce"},
+    )
+    weak = dict(second, proof=second["proof"][0])
+    one(
+        "missed_opening_with_one_signature",
+        "The opening between them has one signature, so it does not count.",
+        b0,
+        dict(chained, lineage=[weak]),
+        settings={"sessionLineage": "enforce"},
+    )
+    return out
+
+
+def predecessor_of(n: int) -> Any:
+    """How an opening names session `n` as the one it follows."""
+    return {"session": sid(n)}
+
+
+def build_both_vector() -> Tuple[str, List[Dict[str, Any]]]:
+    return (
+        "Heartbeats with both signatures, Ed25519 and ML-DSA, and what is refused of them. The "
+        "same form as vector.json; agentKeys holds each agent's keys, as a policy pins them.",
+        _run_scripts(both_scripts),
+    )
+
+
 def serialize(vector: Dict[str, Any]) -> str:
     """The vector as text: one case on each line, so a change shows as one line."""
     head = {k: v for k, v in vector.items() if k != "cases"}
@@ -4350,6 +4589,27 @@ FILES: List[Tuple[str, Builder]] = [
     ("heartbeat-agent/vector.json", build_agent_vector),
     ("conformance-receipt/vector.json", build_receipt_vector),
 ]
+
+
+#: Made on request only: its ML-DSA keys and signatures differ each run.
+BOTH_FILE = "heartbeat-vitals/both-signatures.json"
+
+
+def replay_problems(path: str) -> List[str]:
+    """The cases of a vitals vector that this code answers in another way."""
+    vector = json.loads((VECTORS / path).read_text(encoding="utf-8"))
+    out = []
+    from vouch.timefmt import parse_protocol_time
+
+    for case in vector["cases"]:
+        with pinned(), vitals_of(case) as (vitals, _):
+            for step in case["steps"]:
+                CLOCK.now = parse_protocol_time(step["now"])
+                got = json.loads(json.dumps(_run_event(vitals, step["event"])))
+                if got != {k: step[k] for k in ("expect", "session", "lineage") if k in step}:
+                    out.append(case["name"])
+                    break
+    return out
 
 
 def build(path: str, builder: Builder) -> Dict[str, Any]:
@@ -4379,6 +4639,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--only", help="make the files whose path starts with this only")
     args = parser.parse_args(argv)
     stale = []
+    if args.only and args.only.startswith(BOTH_FILE[:-5]) and not (args.check or args.digests):
+        vector = build(BOTH_FILE, build_both_vector)
+        (VECTORS / BOTH_FILE).write_text(serialize(vector), encoding="utf-8")
+        print(f"wrote test-vectors/{BOTH_FILE}: {len(vector['cases'])} cases")
+        return 0
+    if args.check and replay_problems(BOTH_FILE):
+        stale.append(BOTH_FILE)
     for path, builder in FILES:
         if args.only and not path.startswith(args.only):
             continue

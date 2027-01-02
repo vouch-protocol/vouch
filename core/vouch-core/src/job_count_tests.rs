@@ -25,6 +25,50 @@ fn call() -> Value {
            "proof": {"type": "DataIntegrityProof", "proofValue": "z1"}})
 }
 
+#[test]
+fn an_answer_carries_both_signatures_and_both_are_checked() {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let v = who(7);
+    let keys = || crate::pq::MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
+    let (ml, other) = (keys(), keys());
+    let multikey = |key: &crate::pq::MlDsaKeyPair| {
+        json!(crate::multikey::encode_mldsa_public(&key.public_key()).unwrap())
+    };
+    let mut sign = json!({
+        "fn": "job.countAnswer", "vitals": v.did, "seed": v.seed, "kind": "count",
+        "request": count_body(), "store": STORE, "said": {"answer": "allowed"}, "now": NOW,
+    });
+    // One key signs only when it is said.
+    let err = answer_json(&sign).unwrap_err().to_string();
+    assert!(err.contains("postQuantum false"), "{err}");
+    sign["mldsaSecretKey"] = json!(STANDARD.encode(ml.secret_key().as_slice()));
+    sign["mldsaPublicKey"] = json!(STANDARD.encode(ml.public_key()));
+    let answer = answer_json(&sign).unwrap()["answer"].clone();
+    assert_eq!(answer["proof"].as_array().unwrap().len(), 2);
+    let ask = |answer: &Value, key: Value, both: Value| {
+        verify_json(&json!({
+            "fn": "job.countVerify", "answer": answer, "vitals": v.did, "kind": "count",
+            "request": count_body(), "store": STORE, "now": NOW,
+            "mldsaPublicKey": key, "requirePostQuantum": both,
+        }))
+        .map_err(|e| e.to_string())
+    };
+    assert!(ask(&answer, multikey(&ml), Value::Null).is_ok());
+    let err = ask(&answer, Value::Null, Value::Null).unwrap_err();
+    assert!(err.contains("mldsa_key_missing"), "{err}");
+    let err = ask(&answer, multikey(&other), json!(true)).unwrap_err();
+    assert!(err.contains("does not verify"), "{err}");
+    let mut one = answer.clone();
+    one["proof"] = answer["proof"][0].clone();
+    let err = ask(&one, multikey(&ml), json!(true)).unwrap_err();
+    assert!(err.contains("post_quantum_required"), "{err}");
+    assert!(ask(&one, Value::Null, json!(false)).is_ok());
+    let mut changed = answer.clone();
+    changed["credentialSubject"]["answer"] = json!("full");
+    assert!(ask(&changed, multikey(&ml), json!(true)).is_err());
+    assert!(ask(&changed, Value::Null, json!(false)).is_err());
+}
+
 const STORE: &str = "st_hub";
 
 fn count_body() -> Value {
@@ -42,7 +86,7 @@ fn stop_body() -> Value {
 
 fn signed(vitals: &Who, kind: &str, body: &Value, said: Value, now: &str) -> Result<Value> {
     answer_json(&json!({
-        "fn": "job.countAnswer", "vitals": vitals.did, "seed": vitals.seed, "kind": kind,
+        "fn": "job.countAnswer", "vitals": vitals.did, "seed": vitals.seed, "postQuantum": false, "kind": kind,
         "request": body, "store": STORE, "said": said, "now": now,
     }))
     .map(|v| v["answer"].clone())
@@ -61,7 +105,7 @@ fn check_as(
     now: &str,
 ) -> Result<Value> {
     verify_json(&json!({
-        "fn": "job.countVerify", "answer": answer, "vitals": vitals, "kind": kind,
+        "fn": "job.countVerify", "requirePostQuantum": false, "answer": answer, "vitals": vitals, "kind": kind,
         "request": body, "store": store, "now": now,
     }))
     .map(|v| v["said"].clone())
@@ -272,7 +316,7 @@ fn a_slow_answer_that_came_within_the_wait_is_fresh_when_it_came() {
     let asked = "2026-12-28T09:59:50Z";
     let verify_waited = |waited: Value| {
         verify_json(&json!({
-            "fn": "job.countVerify", "answer": a, "vitals": v.did, "kind": "count",
+            "fn": "job.countVerify", "requirePostQuantum": false, "answer": a, "vitals": v.did, "kind": "count",
             "request": count_body(), "store": STORE, "now": asked, "waited": waited,
         }))
     };
@@ -302,7 +346,7 @@ fn a_slow_answer_that_came_within_the_wait_is_fresh_when_it_came() {
 fn the_seed_must_be_the_vitals_services() {
     let v = who(7);
     let err = answer_json(&json!({
-        "fn": "job.countAnswer", "vitals": v.did, "seed": who(8).seed, "kind": "count",
+        "fn": "job.countAnswer", "vitals": v.did, "seed": who(8).seed, "postQuantum": false, "kind": "count",
         "request": count_body(), "store": STORE, "said": {"answer": "allowed"}, "now": NOW,
     }))
     .unwrap_err();
@@ -341,7 +385,7 @@ fn a_request_carries_a_fresh_nonce() {
 fn the_rules_are_in_the_job_table() {
     let v = who(7);
     let out = crate::job::rules_json(&json!({
-        "fn": "job.countAnswer", "vitals": v.did, "seed": v.seed, "kind": "count",
+        "fn": "job.countAnswer", "vitals": v.did, "seed": v.seed, "postQuantum": false, "kind": "count",
         "request": count_body(), "store": STORE, "said": {"answer": "allowed"}, "now": NOW,
     }))
     .unwrap();
@@ -515,6 +559,7 @@ fn pause_resume_and_report_answers_say_only_their_words() {
 #[test]
 fn a_family_answer_holds_one_view_event_or_code_and_checks_like_any_other() {
     let v = who(7);
+    let one = SecondProof::Skipped.with_key(None);
     let body = json!({"card": {"id": "urn:x"}, "read": {"id": "urn:read"}});
     for said in [
         json!({"family": {"members": [], "count": 0}}),
@@ -522,14 +567,14 @@ fn a_family_answer_holds_one_view_event_or_code_and_checks_like_any_other() {
         json!({"code": "abc123"}),
     ] {
         let answer = signed(&v, "family", &body, said.clone(), NOW).unwrap();
-        let back = verify(&answer, &v.did, "family", &body, STORE, NOW, 0).unwrap();
+        let back = verify(&answer, &v.did, one, "family", &body, STORE, NOW, 0).unwrap();
         assert_eq!(back, said);
         // The same answer is no answer to another read, nor of another kind.
         let other = json!({"card": {"id": "urn:x"}, "read": {"id": "urn:other"}});
-        assert!(verify(&answer, &v.did, "family", &other, STORE, NOW, 0).is_err());
-        assert!(verify(&answer, &v.did, "requests", &body, STORE, NOW, 0).is_err());
-        assert!(verify(&answer, &v.did, "family", &body, "st_other", NOW, 0).is_err());
-        assert!(verify(&answer, &who(8).did, "family", &body, STORE, NOW, 0).is_err());
+        assert!(verify(&answer, &v.did, one, "family", &other, STORE, NOW, 0).is_err());
+        assert!(verify(&answer, &v.did, one, "requests", &body, STORE, NOW, 0).is_err());
+        assert!(verify(&answer, &v.did, one, "family", &body, "st_other", NOW, 0).is_err());
+        assert!(verify(&answer, &who(8).did, one, "family", &body, STORE, NOW, 0).is_err());
     }
     for bad in [
         json!({}),
@@ -545,4 +590,127 @@ fn a_family_answer_holds_one_view_event_or_code_and_checks_like_any_other() {
             "{bad}"
         );
     }
+}
+
+/// Both halves of a session proof travel: a proof alone or a list of two,
+/// and nothing else.
+#[test]
+fn a_count_request_carries_a_session_proof_of_two() {
+    let make = |proof: Value| {
+        request_json(
+            &json!({"fn": "job.countRequest", "credential": {"proof": {}},
+            "arguments": {}, "sessionProof": proof}),
+        )
+    };
+    for proof in [json!({"a": 1}), json!([{"a": 1}, {"b": 2}])] {
+        let made = make(proof.clone()).unwrap();
+        assert_eq!(made["request"]["sessionProof"], proof);
+    }
+    for proof in [
+        json!([]),
+        json!([{"a": 1}]),
+        json!([{}, {}, {}]),
+        json!([{}, 1]),
+        json!("x"),
+    ] {
+        assert!(make(proof).is_err());
+    }
+}
+
+fn freeze_body() -> Value {
+    json!({"did": "did:key:z6Mkagent", "nonce": NONCE})
+}
+
+fn unfreeze_body() -> Value {
+    json!({"did": "did:key:z6Mkagent", "card": {"id": "urn:uuid:card"},
+           "word": {"id": "urn:uuid:word", "proof": {"proofValue": "z4"}}})
+}
+
+#[test]
+fn a_freeze_answer_is_good_for_one_read_of_one_agent() {
+    let v = who(7);
+    let said = json!({"did": "did:key:z6Mkagent", "frozen": true,
+                      "proofKind": "two_sessions_follow_one", "proofDigest": "sha256:ab"});
+    let a = signed(&v, "freeze", &freeze_body(), said.clone(), NOW).unwrap();
+    assert_eq!(
+        check_as(&a, &v.did, "freeze", &freeze_body(), STORE, NOW).unwrap(),
+        said
+    );
+    assert_eq!(a["credentialSubject"]["nonce"], NONCE);
+    // Another read (another nonce) cannot take it: an old "not frozen" is no answer now.
+    let mut again = freeze_body();
+    again["nonce"] = json!("9Ld6nMnFzTpTqYz8uY1yLJ");
+    assert!(check_as(&a, &v.did, "freeze", &again, STORE, NOW).is_err());
+    // Nor a read of another agent, nor an answer of another kind.
+    let mut other = freeze_body();
+    other["did"] = json!("did:key:z6Mkother");
+    assert!(check_as(&a, &v.did, "freeze", &other, STORE, NOW).is_err());
+    assert!(check_as(&a, &v.did, "unfreeze", &freeze_body(), STORE, NOW).is_err());
+    // An answer about another agent than the one read is never signed.
+    let wrong = json!({"did": "did:key:z6Mkother", "frozen": false});
+    assert!(signed(&v, "freeze", &freeze_body(), wrong, NOW).is_err());
+    // A read with no nonce, or more than {did, nonce}, is no freeze read.
+    let bare = json!({"did": "did:key:z6Mkagent"});
+    assert!(signed(
+        &v,
+        "freeze",
+        &bare,
+        json!({"did": "did:key:z6Mkagent", "frozen": false}),
+        NOW
+    )
+    .is_err());
+    let mut more = freeze_body();
+    more["extra"] = json!(1);
+    assert!(signed(
+        &v,
+        "freeze",
+        &more,
+        json!({"did": "did:key:z6Mkagent", "frozen": false}),
+        NOW
+    )
+    .is_err());
+    // A changed "frozen" does not verify.
+    let mut changed = a.clone();
+    changed["credentialSubject"]["frozen"] = json!(false);
+    assert!(check_as(&changed, &v.did, "freeze", &freeze_body(), STORE, NOW).is_err());
+}
+
+#[test]
+fn an_unfreeze_answer_is_good_for_that_word_alone() {
+    let v = who(7);
+    let a = signed(
+        &v,
+        "unfreeze",
+        &unfreeze_body(),
+        json!({"answer": "unfrozen", "lifted": true}),
+        NOW,
+    )
+    .unwrap();
+    assert_eq!(
+        check_as(&a, &v.did, "unfreeze", &unfreeze_body(), STORE, NOW).unwrap(),
+        json!({"answer": "unfrozen", "lifted": true})
+    );
+    let mut other_word = unfreeze_body();
+    other_word["word"]["id"] = json!("urn:uuid:other");
+    assert!(check_as(&a, &v.did, "unfreeze", &other_word, STORE, NOW).is_err());
+    assert!(check_as(&a, &v.did, "stop", &unfreeze_body(), STORE, NOW).is_err());
+    assert!(signed(
+        &v,
+        "unfreeze",
+        &unfreeze_body(),
+        json!({"answer": "stopped", "lifted": true}),
+        NOW
+    )
+    .is_err());
+    assert!(signed(
+        &v,
+        "unfreeze",
+        &unfreeze_body(),
+        json!({"answer": "unfrozen"}),
+        NOW
+    )
+    .is_err());
+    let mut changed = a.clone();
+    changed["credentialSubject"]["lifted"] = json!(false);
+    assert!(check_as(&changed, &v.did, "unfreeze", &unfreeze_body(), STORE, NOW).is_err());
 }

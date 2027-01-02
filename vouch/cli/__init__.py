@@ -3874,7 +3874,13 @@ def cmd_revoke(args: argparse.Namespace) -> int:
         if getattr(args, "vitals", None):
             from vouch.cli._job import stop_at_vitals
 
-            at = stop_at_vitals(args.what, args.vitals, args.vitals_did, card=checked_card)
+            at = stop_at_vitals(
+                args.what,
+                args.vitals,
+                args.vitals_did,
+                args.require_post_quantum,
+                card=checked_card,
+            )
             print(
                 f"Stopped the job {at} at {args.vitals}: every server that counts there refuses "
                 "its calls, by the agent and every helper it made, from the next one on."
@@ -8207,9 +8213,16 @@ def _run_command(argv: "list[str] | None") -> int:
     )
     p_revoke.add_argument(
         "--vitals-did",
-        metavar="DID",
-        help="With --vitals, when the card does not name its vitals service: the did:key "
-        "`vouch vitals` prints when it starts. Its answers must be signed by this DID",
+        metavar="DID=KEY",
+        help="With --vitals: the vitals service's did:key and its ML-DSA key, as `vouch vitals` "
+        'prints them ("keys") when it starts. Its answers must be signed with both',
+    )
+    p_revoke.add_argument(
+        "--no-require-post-quantum",
+        dest="require_post_quantum",
+        action="store_false",
+        help="With --vitals: take the vitals service's answers on one signature, for a service on "
+        "an older version. Every answer needs two by default",
     )
     p_revoke.add_argument("--undo", action="store_true", help="Take it off the list again")
     p_revoke.add_argument(

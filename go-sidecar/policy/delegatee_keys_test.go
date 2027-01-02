@@ -397,8 +397,8 @@ func TestOnePinnedCompanyIsEnough(t *testing.T) {
 	}
 	// A grant to a DID alone says what to do about it.
 	if d := guard.Check(lead.act(t, owner.grant(t, lead.DID(), nil)), readDocs); d.Allowed ||
-		!strings.Contains(lines[3], "a grant does not name the ML-DSA key of "+lead.DID()+". Have the agent") {
-		t.Errorf("a grant that names no key: %+v, %q", d, lines[3])
+		!strings.Contains(lines[len(lines)-1], "a grant does not name the ML-DSA key of "+lead.DID()+". Have the agent") {
+		t.Errorf("a grant that names no key: %+v, %q", d, lines[len(lines)-1])
 	}
 }
 
@@ -443,16 +443,21 @@ func TestANamedCallerNeedsAKeyOfItsOwn(t *testing.T) {
 	}
 	did := l.known.DID()
 	for name, document := range map[string]map[string]any{
-		"rules":  trusting(t, l.owner, nil, nil, block(did, "")),
-		"key":    trusting(t, l.owner, nil, map[string]any{did: l.known.pin(t, false)}),
-		"vitals": trusting(t, l.owner, map[string]any{"heartbeat": map[string]any{"vitals": []any{did}}, "freshness": noSessions}, nil),
+		"rules": trusting(t, l.owner, nil, nil, block(did, "")),
+		"key":   trusting(t, l.owner, nil, map[string]any{did: l.known.pin(t, false)}),
+		// A vitals service has both its keys pinned, as its live passes carry
+		// two signatures. The lent key then fails against the pinned one.
+		"vitals": trusting(t, l.owner, map[string]any{"heartbeat": map[string]any{"vitals": []any{did}}, "freshness": noSessions},
+			map[string]any{did: l.known.pin(t, true)}),
 		"issuer": trusting(t, l.owner, map[string]any{"trust": map[string]any{
 			"roots": []any{l.owner.DID()}, "issuers": []any{did}, "keys": map[string]any{l.owner.DID(): l.owner.pin(t, true)},
 		}}, nil),
 	} {
 		t.Run(name, func(t *testing.T) {
 			guard := guardFrom(t, document, fresh())
-			if d := openly(guard, l.call, signer.GuardCall{}); d.Allowed || !strings.Contains(d.Note, did) {
+			// A pinned key refuses the lent one at its signature, before
+			// the note that names the caller.
+			if d := openly(guard, l.call, signer.GuardCall{}); d.Allowed || (name != "vitals" && !strings.Contains(d.Note, did)) {
 				t.Errorf("a lent key: %+v", d)
 			}
 			if d := openly(guard, l.middle, signer.GuardCall{}); d.Allowed {
@@ -627,10 +632,10 @@ func TestAHasuraRoleForOneDIDIsForThatAgentAlone(t *testing.T) {
 
 func TestAStricterTierHoldsForWhoeverActsUnderIt(t *testing.T) {
 	realPQDefaults(t)
-	owner, strict, below := newParty(t), newParty(t), newParty(t)
+	owner, strict, below, vitals := newParty(t), newParty(t), newParty(t), newParty(t)
 	guard := guardFrom(t, trusting(t, owner, map[string]any{
-		"heartbeat": map[string]any{"vitals": []any{newParty(t).DID()}}, "freshness": noSessions,
-	}, nil, block(strict.DID(), "critical")))
+		"heartbeat": map[string]any{"vitals": []any{vitals.DID()}}, "freshness": noSessions,
+	}, map[string]any{vitals.DID(): vitals.pin(t, true)}, block(strict.DID(), "critical")))
 	under := strict.grant(t, below.line(t), owner.grant(t, strict.line(t), nil))
 	if d := guard.Check(below.act(t, under), readDocs); d.Allowed {
 		t.Errorf("under the stricter agent: %+v", d)

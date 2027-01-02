@@ -1,7 +1,7 @@
 """A Python vitals service counting one store, for the TypeScript tests.
 
 Run it with the owner's DID; it prints one JSON line, ``{url, vitals,
-storeId}``, then answers one JSON command per line on stdin. It signs and asks
+storeId, mldsa}``, then answers one JSON command per line on stdin. It signs and asks
 for Ed25519 alone, as the tests that start it do. With ``--both-signatures``
 after the owner's agent line (``DID=KEY``) it signs and asks for both, and a
 card names its agent's keys when ``agent`` is an agent line.
@@ -112,7 +112,16 @@ class Service:
     def store_at_vitals(self) -> Any:
         from vouch.job.vitals import VitalsJobStore
 
-        return VitalsJobStore(self.url, vitals=self.identity.did, store_id=self.store.store_id)
+        return VitalsJobStore(
+            self.url,
+            vitals=self.identity.did,
+            store_id=self.store.store_id,
+            mldsa_key=self.mldsa(),
+        )
+
+    def mldsa(self) -> Optional[str]:
+        """The service's ML-DSA key, when it signs with both keys."""
+        return self.identity._signer.public_key_mldsa_multikey() if self.pins else None
 
     def check(self, command: Dict[str, Any]) -> Dict[str, Any]:
         from vouch.guard import Call, Guard
@@ -293,7 +302,12 @@ def main() -> int:
     service.up()
     print(
         json.dumps(
-            {"url": service.url, "vitals": service.identity.did, "storeId": service.store.store_id}
+            {
+                "url": service.url,
+                "vitals": service.identity.did,
+                "storeId": service.store.store_id,
+                "mldsa": service.mldsa(),
+            }
         ),
         flush=True,
     )

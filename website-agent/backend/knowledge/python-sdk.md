@@ -306,7 +306,7 @@ Then:
 - Run it with `HeartbeatSession(subject_did=..., signer=..., audience=<vitals DID>)`. The agent signs every heartbeat request.
 - Validate with `HeartbeatVitals`.
 - A vitals service signs the live pass it issues with `vouch.credential.sign_live_pass`.
-- A verifier checks it with `verify_live_pass(live_pass, vitals_public_key)`.
+- A verifier checks it with both of the service's keys: `verify_live_pass(live_pass, vitals_public_key, mldsa_public_key=vitals_mldsa)`.
 
 The pieces live in `vouch.heartbeat.session`, `.scheduler`, `.vitals`, `.live_pass` and `.trust`.
 

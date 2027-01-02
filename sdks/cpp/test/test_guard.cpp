@@ -1961,6 +1961,8 @@ static void test_telemetry_vector(const Json& vector) {
       request.set("vitals", given.at("vitalsKey"));
       request.set("now", given.at("now"));
       request.set("clockSkewSeconds", Json::integer(30));
+      // The vector's passes carry the Ed25519 signature alone.
+      request.set("requirePostQuantum", Json::parse("false"));
       vouch::verify_live_pass(request.dump());
     } else {
       continue;  // guard spans are checked through the guard
@@ -1988,6 +1990,7 @@ static void test_telemetry_vector(const Json& vector) {
     request.set("vitals", given.at("vitalsKey"));
     request.set("now", given.at("now"));
     request.set("clockSkewSeconds", Json::integer(30));
+    request.set("requirePostQuantum", Json::parse("false"));
     spans.clear();
     vouch::verify_live_pass(request.dump());
     check(spans.size() == 1 && Json::parse(spans[0]).at("name").as_text() == "vouch.live_pass.verify",

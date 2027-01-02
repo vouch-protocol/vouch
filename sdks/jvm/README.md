@@ -169,7 +169,7 @@ Guard gate = new Guard(Policy.load(), new Guard.Options().jobStore(store));     
 - The agent signs each call under the card for `Job.callResource(cardId, argumentsJson)`. `Job.rule(fn, requestJson)` runs any of the core's job rules.
 - A guard with no `jobStore` counts in the folder the card names. Without a store or that folder, every call under a card is refused.
 - Sign your yes to a waiting call with `owner.signJobApproval(card, request)` and keep it with `store.approve(n, approval, card, null)`. `owner.signJobStop(card)` signs a stop of that card, for `store.stop(stop, card, null)`.
-- Guards on several servers count one card at the vitals service it names (`vouch vitals --counter`): `new Guard.Options().jobStore(new VitalsJobStore("http://127.0.0.1:8088", vitalsDid, storeId))`, where `storeId` is the card's `countedAt.store`, or the vitals DID when the card names `countedAt.vitals`. The guard sends each signed call to the vitals service, which checks it again, counts it and signs its answer. The guard believes only that service's answer to that very call, and asks once more, right before it allows the call, whether the job was stopped. Plain http goes only to this machine; use https for any other. When the counter cannot be reached, every call under the card is refused. A call can use a slot and still be refused, when its answer comes too late or the job was stopped in between, so a limit is never passed.
+- Guards on several servers count one card at the vitals service it names (`vouch vitals --counter`): `new Guard.Options().jobStore(new VitalsJobStore("http://127.0.0.1:8088", vitalsDid, storeId, new RecordChecking().mldsaPublicKey(vitalsMldsaKey)))`. The service's answers have two signatures (new in 5.1.0), and `vouch vitals` prints the second key when it starts. A guard whose policy pins that key in `trust.keys` needs none here. In that call, `storeId` is the card's `countedAt.store`, or the vitals DID when the card names `countedAt.vitals`. The guard sends each signed call to the vitals service, which checks it again, counts it and signs its answer. The guard believes only that service's answer to that very call, and asks once more, right before it allows the call, whether the job was stopped. Plain http goes only to this machine; use https for any other. When the counter cannot be reached, every call under the card is refused. A call can use a slot and still be refused, when its answer comes too late or the job was stopped in between, so a limit is never passed.
 - When the owner's key has an ML-DSA part, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44, and the guard checks both.
 
 Helpers and calls take one line each. The agent makes a helper for some of the card's tools, the helper signs a call, and the tool's server checks it:
@@ -293,7 +293,8 @@ An agent proves every interval that it is still running and still itself. A vita
 
 ```java
 AgentIdentity agent = AgentIdentity.create((String) null);
-Vitals vitals = new Vitals(AgentIdentity.create((String) null));    // runs apart from the agent
+// The service runs apart from the agent. It is told the agent's second key beforehand.
+Vitals vitals = new Vitals(AgentIdentity.create((String) null), new Vitals.Options().agentKeys(agent));
 
 // One heartbeat at a time
 String livePass = vitals.check(agent.heartbeat(vitals.did()));
@@ -303,6 +304,8 @@ agent.startHeartbeats(vitals, 60, problem -> System.err.println(problem));
 String latest = agent.livePass();    // null when there is no valid pass
 agent.stopHeartbeats();
 ```
+
+A heartbeat and a live pass each have two signatures, Ed25519 and ML-DSA (new in 5.1.0), and a check asks for both. The service takes the agent's ML-DSA key from you: `agentKeys` or `trustAgent`, with the identity, the line `agent.agentLine()` prints, or the DID and the key. It never takes it from a heartbeat. A guard checks a live pass with both of the service's keys, pinned in its policy's `trust.keys`. To work with an older version, sign with one signature (`agent.heartbeat(to, false, false)`, `new Vitals.Options().postQuantum(false)`) and accept one (`requirePostQuantum(false)`).
 
 `check` throws `HeartbeatRefused` when the service says no; its message says why. A vitals service never gives a live pass to a heartbeat from its own DID or key. For a service somewhere else, call `agent.startHeartbeats(did, send)` with your own function that sends the heartbeat and gives back the answer, both as JSON. `HeartbeatSession` and `CanaryChain` are there when you want to run the steps yourself.
 
@@ -651,10 +654,12 @@ String answer = Vouch.checkCredentialStatus(credentialJson, statusListsJson, nul
 // a live pass, checked with the key of the service that issued it
 LivePass.Options at = new LivePass.Options();
 at.at = ProtocolTime.parseProtocolTime(now);       // leave it out to use the clock
+at.mldsaPublicKey = vitalsMldsaKey;                // the service's second key, "u..."
 LivePass.Check live = LivePass.verify(livePassJson, vitalsKey, at);
 
 // proof that one key signed two different things for the same step
-String equivocation = Vouch.verifyEquivocationProof(proofJson, agentKey);
+String equivocation = Vouch.verifyEquivocationProof(proofJson, agentKey,
+    new RecordChecking().mldsaPublicKey(agentMldsaKey));
 
 // an authority state: the signed record of what a DID may do now, from an authority you trust
 String request = "{\"trustedAuthorities\":" + trustedAuthoritiesJson

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pqdefault"
 )
 
 // LivePassOptions are the settings of VerifyLivePass.
@@ -20,12 +21,22 @@ type LivePassOptions struct {
 	Now time.Time
 	// ClockSkewSeconds is the allowed clock drift, 0 to 120 (default 30).
 	ClockSkewSeconds *int64
+	// MLDSAKeys is {vitals DID: its ML-DSA key ("u..." Multikey)}, which
+	// checks the second signature of its live passes. The service prints it
+	// with `vouch whoami --mldsa-key` (new in 5.1.0).
+	MLDSAKeys map[string]string
+	// RequirePostQuantum nil, the default, means true: a live pass needs
+	// both signatures. Bool(false) checks the Ed25519 signature alone, for a
+	// vitals service on an older version (new in 5.1.0).
+	RequirePostQuantum *bool
 }
 
 // LivePassVerdict is a live pass check's answer: OK with reason
 // "live_pass_ok", or the refusal (live_pass_malformed:..., live_pass_unverified:...,
 // live_pass_signature_invalid, live_pass_copies_differ, live_pass_self_issued,
-// live_pass_quorum_not_met:..., live_pass_expired, live_pass_not_yet_valid).
+// live_pass_quorum_not_met:..., live_pass_expired, live_pass_not_yet_valid,
+// post_quantum_required when one signature came, mldsa_key_missing when no
+// ML-DSA key was given to check the second one).
 type LivePassVerdict struct {
 	OK     bool   `json:"ok"`
 	Reason string `json:"reason"`
@@ -65,11 +76,7 @@ func verifyLivePass(livePass any, vitalsServices map[string]string, opts LivePas
 	}
 	keys := map[string]any{}
 	for did, key := range vitalsServices {
-		if key == "" {
-			keys[did] = nil
-		} else {
-			keys[did] = key
-		}
+		keys[did] = vitalsKeyOf(key, opts.MLDSAKeys[did])
 	}
 	threshold := opts.Threshold
 	if threshold == 0 {
@@ -89,11 +96,12 @@ func verifyLivePass(livePass any, vitalsServices map[string]string, opts LivePas
 		livePass = nil
 	}
 	request := map[string]any{
-		"livePass":         livePass,
-		"vitals":           keys,
-		"threshold":        threshold,
-		"now":              formatProtocolTime(now),
-		"clockSkewSeconds": skew,
+		"livePass":           livePass,
+		"vitals":             keys,
+		"threshold":          threshold,
+		"now":                formatProtocolTime(now),
+		"clockSkewSeconds":   skew,
+		"requirePostQuantum": pqdefault.Resolve(opts.RequirePostQuantum),
 	}
 	if opts.SubjectKey != "" {
 		request["subjectKey"] = opts.SubjectKey
@@ -109,6 +117,9 @@ func verifyLivePass(livePass any, vitalsServices map[string]string, opts LivePas
 			key = did
 		}
 		request["vitals"] = key
+		if second := opts.MLDSAKeys[did]; second != "" {
+			request["vitals"] = map[string]any{"ed25519": key, "mldsa": second}
+		}
 	}
 	delete(request, "threshold")
 	one, err := askLivePass(request)
@@ -120,6 +131,19 @@ func verifyLivePass(livePass any, vitalsServices map[string]string, opts LivePas
 		return LivePassVerdict{Reason: "live_pass_signature_invalid"}, nil
 	}
 	return one, nil
+}
+
+// vitalsKeyOf is one vitals service's keys as the core reads them: its
+// Ed25519 key (nil for a did:key, whose key is in the DID), or both keys.
+func vitalsKeyOf(ed25519Key, mldsaKey string) any {
+	var ed any
+	if ed25519Key != "" {
+		ed = ed25519Key
+	}
+	if mldsaKey == "" {
+		return ed
+	}
+	return map[string]any{"ed25519": ed, "mldsa": mldsaKey}
 }
 
 func askLivePass(request map[string]any) (LivePassVerdict, error) {

@@ -23,7 +23,7 @@ use serde_json::{Map, Value};
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 
-use crate::data_integrity;
+use crate::record_proof::{signature_problem, ProofRule, SecondProof};
 
 pub const GENESIS: &str = "genesis";
 pub const EQUIVOCATION_TYPE: &str = "VouchHeartbeatEquivocation";
@@ -294,6 +294,14 @@ pub fn heartbeat_request_problem(d: &Value) -> Option<String> {
     if d.get("sessionKey").is_some_and(|k| !is_session_key(k)) {
         return Some("sessionKey must be an Ed25519 Multikey".into());
     }
+    if let Some(key) = d.get("sessionMldsaKey") {
+        if !d.contains_key("sessionKey") {
+            return Some("sessionMldsaKey comes beside a sessionKey".into());
+        }
+        if !is_session_mldsa_key(key) {
+            return Some("sessionMldsaKey must be an ML-DSA Multikey".into());
+        }
+    }
     if d.get("sessionEnd").is_some_and(|v| v != &Value::Bool(true)) {
         return Some("sessionEnd must be true".into());
     }
@@ -320,8 +328,12 @@ pub fn heartbeat_request_problem(d: &Value) -> Option<String> {
             return Some("actionLeafHashes must be a list of multibase strings".into());
         }
     }
-    if d.get("proof").is_some_and(|p| !p.is_object()) {
-        return Some("proof must be an object".into());
+    let proof_ok = |p: &Value| match p {
+        Value::Array(set) => set.len() == 2 && set.iter().all(Value::is_object),
+        one => one.is_object(),
+    };
+    if d.get("proof").is_some_and(|p| !proof_ok(p)) {
+        return Some("proof must be an object, or a list of two".into());
     }
     if let Some(v) = d.get("authorityStateDigest") {
         if !v.as_str().is_some_and(is_authority_digest) {
@@ -340,7 +352,23 @@ pub fn heartbeat_request_problem(d: &Value) -> Option<String> {
     None
 }
 
-/// Check an equivocation proof against the agent's raw Ed25519 public key.
+/// Whether `value` is a session's ML-DSA public key: a "u" Multikey.
+pub(crate) fn is_session_mldsa_key(value: &Value) -> bool {
+    value
+        .as_str()
+        .is_some_and(|t| t.starts_with('u') && t.len() <= 4096)
+        && crate::decision::mldsa_key_from_json(value).is_some()
+}
+
+/// [`verify_equivocation_proof_with`] for both signatures and no ML-DSA key:
+/// it never holds, and says what is missing.
+pub fn verify_equivocation_proof(proof: &Value, public_key: &[u8]) -> EquivocationVerdict {
+    crate::nesting::deep_guard!(EquivocationVerdict { valid: false, reason: crate::nesting::TOO_DEEP.into() }; proof);
+    verify_equivocation_proof_with(proof, public_key, SecondProof::Required.with_key(None))
+}
+
+/// Check an equivocation proof against the agent's raw Ed25519 public key,
+/// and its ML-DSA key as `rule` asks.
 ///
 /// It holds when both heartbeats are well-formed heartbeats of `agent`, both
 /// are signed by `public_key` for assertionMethod (a verification method of
@@ -351,11 +379,16 @@ pub fn heartbeat_request_problem(d: &Value) -> Option<String> {
 /// `proof_malformed:agent`, `proof_malformed:two heartbeats are needed`,
 /// `proof_key_unusable`, then for each heartbeat `proof_malformed:heartbeat`,
 /// `proof_subject_mismatch`, `proof_signature_invalid`,
+/// (or `post_quantum_required`, `mldsa_key_missing`),
 /// `proof_not_an_opening`, then `proof_predecessors_differ`,
 /// `proof_same_session`, `proof_genesis_openings` (two openings that both
 /// name "genesis" are what an honest agent sends when it starts again
 /// without its lineage file); `equivocation_proven` when it holds.
-pub fn verify_equivocation_proof(proof: &Value, public_key: &[u8]) -> EquivocationVerdict {
+pub fn verify_equivocation_proof_with(
+    proof: &Value,
+    public_key: &[u8],
+    rule: ProofRule<'_>,
+) -> EquivocationVerdict {
     crate::nesting::deep_guard!(EquivocationVerdict { valid: false, reason: crate::nesting::TOO_DEEP.into() }; proof);
     let Some(p) = proof
         .as_object()
@@ -377,9 +410,12 @@ pub fn verify_equivocation_proof(proof: &Value, public_key: &[u8]) -> Equivocati
     else {
         return no("proof_malformed:two heartbeats are needed");
     };
-    if public_key.len() != 32 || crate::keys::strict_verifying_key(public_key).is_err() {
+    let Some(key) = <&[u8; 32]>::try_from(public_key)
+        .ok()
+        .filter(|k| crate::keys::strict_verifying_key(&k[..]).is_ok())
+    else {
         return no("proof_key_unusable");
-    }
+    };
     let mut openings: Vec<(String, String)> = Vec::with_capacity(2);
     for beat in beats {
         let Some(beat) = beat.as_object() else {
@@ -392,19 +428,19 @@ pub fn verify_equivocation_proof(proof: &Value, public_key: &[u8]) -> Equivocati
         if signed["subject_did"].as_str() != Some(agent) {
             return no("proof_subject_mismatch");
         }
-        let Some(sig) = signed.get("proof").and_then(Value::as_object) else {
-            return no("proof_signature_invalid");
-        };
-        let method_ok = sig
-            .get("verificationMethod")
-            .and_then(Value::as_str)
-            .is_some_and(|m| crate::verification_method::ed25519_method_names(m, agent));
-        if !method_ok || sig.get("proofPurpose").and_then(Value::as_str) != Some("assertionMethod")
-        {
-            return no("proof_signature_invalid");
+        if let Some(sig) = signed.get("proof").and_then(Value::as_object) {
+            let method_ok = sig
+                .get("verificationMethod")
+                .and_then(Value::as_str)
+                .is_some_and(|m| crate::verification_method::ed25519_method_names(m, agent));
+            if !method_ok
+                || sig.get("proofPurpose").and_then(Value::as_str) != Some("assertionMethod")
+            {
+                return no("proof_signature_invalid");
+            }
         }
-        if !matches!(data_integrity::verify_proof(&signed, public_key), Ok(true)) {
-            return no("proof_signature_invalid");
+        if let Some(problem) = signature_problem(&signed, agent, key, rule) {
+            return no(problem.reason("proof_signature_invalid"));
         }
         let Some(pred) = signed.get("predecessor") else {
             return no("proof_not_an_opening");
@@ -445,6 +481,18 @@ pub fn public_key_from_text(key: &str) -> Option<Vec<u8>> {
     STANDARD.decode(key).ok().filter(|k| k.len() == 32)
 }
 
+/// [`verify_equivocation_proof_with`] with the Ed25519 key as text
+/// ([`public_key_from_text`]).
+pub fn verify_equivocation_proof_text_key_with(
+    proof: &Value,
+    public_key: &str,
+    rule: ProofRule<'_>,
+) -> EquivocationVerdict {
+    crate::nesting::deep_guard!(EquivocationVerdict { valid: false, reason: crate::nesting::TOO_DEEP.into() }; proof);
+    let key = public_key_from_text(public_key).unwrap_or_default();
+    verify_equivocation_proof_with(proof, &key, rule)
+}
+
 /// [`verify_equivocation_proof`] with the key as text
 /// ([`public_key_from_text`]): a key that is neither is `proof_key_unusable`,
 /// after the proof's own shape is checked, as the reference orders it.
@@ -466,7 +514,9 @@ impl EquivocationVerdict {
 /// [`MAX_PROOFS_CHECKED`] proofs that name `did` are checked, wherever they
 /// sit in the list. A verifier that holds such a proof for a caller, or for
 /// a DID in the caller's delegation chain, refuses the call
-/// (`agent_equivocated`).
+/// (`agent_equivocated`). It is evidence against an agent, so the Ed25519
+/// signatures are enough: a second one that is missing or cannot be checked
+/// never lets a copied key through.
 pub fn proof_applies_to<'a>(
     proofs: &'a [Value],
     did: &str,
@@ -477,7 +527,10 @@ pub fn proof_applies_to<'a>(
         .iter()
         .filter(|proof| proof.get("agent").and_then(Value::as_str) == Some(did))
         .take(MAX_PROOFS_CHECKED)
-        .find(|proof| verify_equivocation_proof(proof, public_key).valid)
+        .find(|proof| {
+            let rule = SecondProof::Skipped.with_key(None);
+            verify_equivocation_proof_with(proof, public_key, rule).valid
+        })
 }
 
 /// The lineage rules a binding calls, as one JSON request: `{"fn", ...arguments}`
@@ -491,7 +544,8 @@ pub fn proof_applies_to<'a>(
 /// - `stripSidecars` (`heartbeat`): the heartbeat without the fields that
 ///   ride beside its signed body;
 /// - `verifyEquivocationProof` (`proof`, `publicKey`: a did:key DID or the raw
-///   key in base64): `{valid, reason}`;
+///   key in base64, `mldsaPublicKey`? ("u" Multikey), `requirePostQuantum`?
+///   (true)): `{valid, reason}`;
 /// - `proofAppliesTo` (`proofs`, `did`, `publicKey`): the index of the first
 ///   proof that holds for `did`, or -1.
 pub fn rules_json(request: &Value) -> crate::error::Result<Value> {
@@ -511,7 +565,11 @@ pub fn rules_json(request: &Value) -> crate::error::Result<Value> {
             None => arg("heartbeat").clone(),
         },
         "verifyEquivocationProof" => {
-            verify_equivocation_proof_text_key(arg("proof"), &text("publicKey")).to_json()
+            let mldsa = crate::hybrid::mldsa_public_of(request, "mldsaPublicKey")?;
+            let second = SecondProof::from_json(request.get("requirePostQuantum"))?;
+            let rule = second.with_key(mldsa.as_deref());
+            verify_equivocation_proof_text_key_with(arg("proof"), &text("publicKey"), rule)
+                .to_json()
         }
         "proofAppliesTo" => {
             let items: Vec<Value> = match arg("proofs") {

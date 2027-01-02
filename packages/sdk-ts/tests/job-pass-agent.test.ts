@@ -55,7 +55,7 @@ async function setUp(answer: (read: Json, vitalsDid: string) => Json) {
     send: (heartbeat: Json) => vitals.answer(heartbeat) as Promise<Json>,
     askJobPass: async (request: Json) => {
       asked.push(request);
-      const read = jobRule<Json>('job.passRequestVerify', { request, now: jobTime() });
+      const read = jobRule<Json>('job.passRequestVerify', { request, now: jobTime(), requirePostQuantum: false });
       if (read.ok !== true) return { ok: false, reasons: ['job_pass_request_invalid'] };
       return answer(read, vitals.did);
     },
@@ -93,7 +93,7 @@ describe('the job pass', () => {
     // It is kept while it lasts: one request only.
     expect(await agent.jobPass()).toEqual(pass);
     expect(asked).toHaveLength(1);
-    const read = jobRule<Json>('job.passRequestVerify', { request: asked[0], now: jobTime() });
+    const read = jobRule<Json>('job.passRequestVerify', { request: asked[0], now: jobTime(), requirePostQuantum: false });
     expect(read).toMatchObject({ ok: true, agent: agent.did, sessionKey: subject.sessionKey });
   });
 
@@ -136,7 +136,7 @@ describe('the session key', () => {
         return vitals.answer(heartbeat) as Promise<Json>;
       },
       askJobPass: async (request: Json) => {
-        const read = jobRule<Json>('job.passRequestVerify', { request, now: jobTime() });
+        const read = jobRule<Json>('job.passRequestVerify', { request, now: jobTime(), requirePostQuantum: false });
         return honest(read, vitals.did);
       },
     };

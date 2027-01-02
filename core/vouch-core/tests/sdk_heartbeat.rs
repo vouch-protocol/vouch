@@ -11,7 +11,8 @@ use base64::Engine as _;
 use serde_json::{json, Value};
 
 use vouch_core::heartbeat::rules_json;
-use vouch_core::live_pass::verify_live_pass;
+use vouch_core::live_pass::verify_live_pass_with;
+use vouch_core::record_proof::SecondProof;
 use vouch_core::sdk::{
     AgentIdentity, HeartbeatRefused, HeartbeatSession, HeartbeatTarget, Vitals, VitalsOptions,
 };
@@ -25,6 +26,96 @@ fn now_us() -> i128 {
 
 fn vitals() -> Vitals {
     Vitals::new(AgentIdentity::create().unwrap()).unwrap()
+}
+
+/// A vitals service that knows the agent's ML-DSA key.
+fn vitals_for(agent: &AgentIdentity) -> Vitals {
+    let v = vitals();
+    let key = agent.public_key_mldsa_multikey().unwrap();
+    v.trust_agent(agent.did(), &key).unwrap();
+    v
+}
+
+/// A vitals service that checks and signs with Ed25519 alone.
+fn one_signature_vitals() -> Vitals {
+    let settings = json!({"requirePostQuantum": false, "postQuantum": false});
+    Vitals::with_options(
+        AgentIdentity::create().unwrap(),
+        VitalsOptions {
+            every: None,
+            settings: settings.as_object().unwrap().clone(),
+        },
+    )
+    .unwrap()
+}
+
+/// How a guard pins a vitals service: both its keys.
+fn pin_of(identity: &AgentIdentity) -> Value {
+    json!({
+        "ed25519": vouch_core::multikey::encode_ed25519_public(&identity.public_key()).unwrap(),
+        "mldsa": identity.public_key_mldsa_multikey().unwrap(),
+    })
+}
+
+#[test]
+fn heartbeats_and_live_passes_carry_both_signatures() {
+    let agent = AgentIdentity::create().unwrap();
+    let service = AgentIdentity::create().unwrap();
+    let (did, pin) = (service.did().to_string(), pin_of(&service));
+    let v = Vitals::new(service).unwrap();
+    let mut session = HeartbeatSession::new(&agent, &[&did]).unwrap();
+    let first = session.build().unwrap();
+    let sent: Value = serde_json::from_str(&first).unwrap();
+    assert_eq!(sent["proof"].as_array().unwrap().len(), 2);
+    // No ML-DSA key for the agent: refused, and both fixes are named.
+    let e = refused(v.check(&first));
+    assert_eq!(e.reasons, vec!["mldsa_key_missing"]);
+    assert!(e.message.contains("vouch whoami --mldsa-key"));
+    assert!(e.message.contains("requirePostQuantum"));
+    // Another agent's key does not check it.
+    let other = AgentIdentity::create().unwrap();
+    let wrong = other.public_key_mldsa_multikey().unwrap();
+    v.trust_agent(agent.did(), &wrong).unwrap();
+    assert_eq!(refused(v.check(&first)).reasons, vec!["signature_invalid"]);
+    let key = agent.public_key_mldsa_multikey().unwrap();
+    v.trust_agent(agent.did(), &key).unwrap();
+    // The second signature taken off.
+    let one = edit(&first, |b| b["proof"] = b["proof"][0].clone());
+    assert_eq!(
+        refused(v.check(&one)).reasons,
+        vec!["post_quantum_required"]
+    );
+    let pass: Value = serde_json::from_str(&v.check(&first).unwrap()).unwrap();
+    let check = |pass: &Value, second| {
+        verify_live_pass_with(pass, Some(&pin), second, now_us(), 30, false, None).unwrap()
+    };
+    assert_eq!(check(&pass, SecondProof::Required), Ok(()));
+    let mut stripped = pass.clone();
+    stripped["proof"] = pass["proof"][0].clone();
+    let refusal = check(&stripped, SecondProof::Required);
+    assert_eq!(refusal, Err("post_quantum_required".into()));
+    assert_eq!(check(&stripped, SecondProof::Skipped), Ok(()));
+}
+
+#[test]
+fn one_signature_is_only_by_choice() {
+    let real = AgentIdentity::create().unwrap();
+    // The seed alone: this identity has no ML-DSA key.
+    let agent = AgentIdentity::load(real.did(), &real.seed().unwrap()).unwrap();
+    let v = one_signature_vitals();
+    let e = agent.heartbeat(v.did()).unwrap_err().to_string();
+    assert!(e.contains("vouch init --add-post-quantum-key"), "{e}");
+    assert!(e.contains("open_heartbeats_with"), "{e}");
+    let e = Vitals::new(AgentIdentity::load(real.did(), &real.seed().unwrap()).unwrap());
+    let e = e.unwrap_err().to_string();
+    assert!(e.contains("postQuantum"), "{e}");
+    agent.open_heartbeats_with(&[v.did()], false).unwrap();
+    let heartbeat = agent.heartbeat(v.did()).unwrap();
+    let sent: Value = serde_json::from_str(&heartbeat).unwrap();
+    assert!(sent["proof"].is_object());
+    let pass: Value = serde_json::from_str(&v.check(&heartbeat).unwrap()).unwrap();
+    assert!(pass["proof"].is_object());
+    agent.stop_heartbeats();
 }
 
 fn refused(result: Result<String, HeartbeatRefused>) -> HeartbeatRefused {
@@ -43,12 +134,20 @@ fn edit(heartbeat: &str, change: impl FnOnce(&mut Value)) -> String {
 #[test]
 fn a_heartbeat_gets_a_live_pass_that_verifies() {
     let agent = AgentIdentity::create().unwrap();
-    let v = vitals();
+    let v = vitals_for(&agent);
     let pass = v.check(&agent.heartbeat(v.did()).unwrap()).unwrap();
     let pass: Value = serde_json::from_str(&pass).unwrap();
     assert_eq!(pass["credentialSubject"]["id"], json!(agent.did()));
-    let verdict =
-        verify_live_pass(&pass, Some(&json!(v.did())), now_us(), 30, false, None).unwrap();
+    let verdict = verify_live_pass_with(
+        &pass,
+        Some(&json!(v.did())),
+        SecondProof::Skipped,
+        now_us(),
+        30,
+        false,
+        None,
+    )
+    .unwrap();
     assert_eq!(verdict, Ok(()));
     // The next heartbeat goes on from it.
     assert!(v.check(&agent.heartbeat(v.did()).unwrap()).is_ok());
@@ -58,12 +157,12 @@ fn a_heartbeat_gets_a_live_pass_that_verifies() {
 #[test]
 fn a_changed_heartbeat_is_refused() {
     let agent = AgentIdentity::create().unwrap();
-    let v = vitals();
+    let v = vitals_for(&agent);
     let heartbeat = agent.heartbeat(v.did()).unwrap();
     for change in [
         |b: &mut Value| b["behavioralDigest"]["apiCalls"] = json!(99),
         |b: &mut Value| b["session_id"] = json!("urn:uuid:00000000-0000-4000-8000-000000000099"),
-        |b: &mut Value| b["proof"]["proofValue"] = json!("z3nope"),
+        |b: &mut Value| b["proof"][0]["proofValue"] = json!("z3nope"),
     ] {
         let e = refused(v.check(&edit(&heartbeat, change)));
         assert_eq!(e.reasons, vec!["signature_invalid"], "{}", e.message);
@@ -78,7 +177,7 @@ fn a_changed_heartbeat_is_refused() {
 #[test]
 fn the_same_heartbeat_twice_is_refused() {
     let agent = AgentIdentity::create().unwrap();
-    let v = vitals();
+    let v = vitals_for(&agent);
     let heartbeat = agent.heartbeat(v.did()).unwrap();
     assert!(v.check(&heartbeat).is_ok());
     let e = refused(v.check(&heartbeat));
@@ -95,7 +194,7 @@ fn the_same_heartbeat_twice_is_refused() {
 fn a_heartbeat_under_another_agents_name_is_refused() {
     let agent = AgentIdentity::create().unwrap();
     let other = AgentIdentity::create().unwrap();
-    let v = vitals();
+    let v = vitals_for(&agent);
     let heartbeat = agent.heartbeat(v.did()).unwrap();
     let e = refused(v.check(&edit(&heartbeat, |b| b["subject_did"] = json!(other.did()))));
     assert_eq!(e.reasons.len(), 1);
@@ -106,7 +205,7 @@ fn a_heartbeat_under_another_agents_name_is_refused() {
 #[test]
 fn a_heartbeat_for_another_vitals_service_is_refused() {
     let agent = AgentIdentity::create().unwrap();
-    let (a, b) = (vitals(), vitals());
+    let (a, b) = (vitals_for(&agent), vitals_for(&agent));
     let e = refused(b.check(&agent.heartbeat(a.did()).unwrap()));
     assert_eq!(e.reasons, vec!["audience_mismatch"]);
     // And the agent keeps to the first service it named.
@@ -123,10 +222,21 @@ fn an_agent_is_never_its_own_vitals_service() {
 
     // A heartbeat made by hand under the service's own DID and key.
     let seed = agent.seed().unwrap();
-    let v = Vitals::new(AgentIdentity::load(agent.did(), &seed).unwrap()).unwrap();
+    let v = Vitals::with_options(
+        AgentIdentity::load(agent.did(), &seed).unwrap(),
+        VitalsOptions {
+            every: None,
+            settings: json!({"requirePostQuantum": false, "postQuantum": false})
+                .as_object()
+                .unwrap()
+                .clone(),
+        },
+    )
+    .unwrap();
     let key = vouch_core::keys::Ed25519KeyPair::from_seed_slice(&seed).unwrap();
     let start = rules_json(&json!({
         "fn": "agentStart",
+        "postQuantum": false,
         "did": agent.did(),
         "publicKey": vouch_core::multikey::encode_ed25519_public(&key.public_key()).unwrap(),
         "sessionId": "urn:uuid:00000000-0000-4000-8000-000000000001",
@@ -154,7 +264,7 @@ fn an_agent_is_never_its_own_vitals_service() {
 #[test]
 fn heartbeats_out_of_order_are_refused() {
     let agent = AgentIdentity::create().unwrap();
-    let v = vitals();
+    let v = vitals_for(&agent);
     let mut session = HeartbeatSession::new(&agent, &[v.did()]).unwrap();
     let first = session.build().unwrap();
     let second = session.build().unwrap();
@@ -183,6 +293,8 @@ fn a_session_that_missed_too_many_heartbeats_lapses() {
         },
     )
     .unwrap();
+    let mldsa = agent.public_key_mldsa_multikey().unwrap();
+    v.trust_agent(agent.did(), &mldsa).unwrap();
     let mut session = HeartbeatSession::new(&agent, &[v.did()]).unwrap();
     let first = session.build().unwrap();
     let _lost = session.build().unwrap();
@@ -199,7 +311,7 @@ fn a_session_that_missed_too_many_heartbeats_lapses() {
 #[test]
 fn a_retry_is_answered_again() {
     let agent = AgentIdentity::create().unwrap();
-    let v = vitals();
+    let v = vitals_for(&agent);
     let mut session = HeartbeatSession::new(&agent, &[v.did()]).unwrap();
     let first = session.build().unwrap();
     assert!(v.check(&first).is_ok());
@@ -211,7 +323,7 @@ fn a_retry_is_answered_again() {
 #[test]
 fn the_timer_keeps_a_live_pass() {
     let agent = AgentIdentity::create().unwrap();
-    let v = Arc::new(vitals());
+    let v = Arc::new(vitals_for(&agent));
     agent
         .start_heartbeats(&v, Duration::from_millis(50))
         .unwrap();
@@ -266,8 +378,8 @@ fn a_signer_that_fails_moves_nothing() {
         },
     )
     .unwrap();
-    let v = vitals();
-    let mut session = HeartbeatSession::new(&agent, &[v.did()]).unwrap();
+    let v = one_signature_vitals();
+    let mut session = HeartbeatSession::new_with(&agent, &[v.did()], false).unwrap();
     assert!(v.check(&session.build().unwrap()).is_ok());
     *fail.lock().unwrap() = true;
     assert!(session.build().is_err());
@@ -289,8 +401,8 @@ fn a_signer_that_signs_with_another_key_is_found_before_sending() {
         move |m: &[u8]| Ok(other.sign(m).to_vec()),
     )
     .unwrap();
-    let v = vitals();
-    let mut session = HeartbeatSession::new(&agent, &[v.did()]).unwrap();
+    let v = one_signature_vitals();
+    let mut session = HeartbeatSession::new_with(&agent, &[v.did()], false).unwrap();
     let e = session.build().unwrap_err().to_string();
     assert!(e.contains("does not verify under the agent's key"), "{e}");
     assert_eq!(session.interval_index(), 0);
@@ -316,7 +428,12 @@ fn beats_against(answer: Value) -> Vec<(String, u64)> {
     agent
         .start_heartbeats_with(target, Duration::from_millis(30), None)
         .unwrap();
-    std::thread::sleep(Duration::from_millis(140));
+    for _ in 0..200 {
+        std::thread::sleep(Duration::from_millis(30));
+        if seen.lock().unwrap().len() >= 3 {
+            break;
+        }
+    }
     agent.stop_heartbeats();
     let seen = seen.lock().unwrap().clone();
     assert!(seen.len() >= 3, "{seen:?}");

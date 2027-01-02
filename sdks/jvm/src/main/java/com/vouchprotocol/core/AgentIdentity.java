@@ -477,6 +477,12 @@ public final class AgentIdentity {
         return parsed;
     }
 
+    // An agent's line as {"did", "delegateeKeys"}, read by the core.
+    static Map<String, Object> readAgentLine(String line) {
+        return object(call(Holder.CORE::vouch_grant_chain_rules, request("fn", "readAgentLine", "text", line))
+                .get("ok"));
+    }
+
     // One rule of the core, its refusal given back rather than thrown.
     static Map<String, Object> coreRule(String request) {
         String text = NativeText.check(request);
@@ -526,8 +532,7 @@ public final class AgentIdentity {
      * publishes for it, then send it. {@code arguments} is a JSON object. What
      * comes back is the result of tools/call; a refusal by the server comes
      * back the same way. The call carries the Ed25519 proof and the
-     * post-quantum proof. Under a job card it carries the Ed25519 proof alone,
-     * as {@code signCall} signs it.
+     * post-quantum proof, under a job card too, as {@code signCall} signs it.
      *
      * @throws CallNotSentException the call was not sent
      */
@@ -706,7 +711,10 @@ public final class AgentIdentity {
 
     /**
      * One signed heartbeat, as JSON, for the vitals service {@code to} (its
-     * DID). Send it to the service: {@code vitals.check(heartbeat)} gives the
+     * DID). It has both signatures, Ed25519 and ML-DSA (new in 5.1.0), and the
+     * service checks the second one with this agent's ML-DSA key, which it was
+     * given beforehand ({@link Vitals.Options#agentKeys}). Send it to the service:
+     * {@code vitals.check(heartbeat)} gives the
      * live pass.
      *
      * @throws AgentIdentityException {@code to} names this agent, or another vitals
@@ -714,22 +722,36 @@ public final class AgentIdentity {
      *     to move)
      */
     public final String heartbeat(String to) {
-        return Heartbeats.heartbeat(this, to, false);
+        return Heartbeats.heartbeat(this, to, false, null);
     }
 
     /** With {@code retry}, the last heartbeat again with a fresh time (after a failed send or a lost answer). */
     public final String heartbeat(String to, boolean retry) {
-        return Heartbeats.heartbeat(this, to, retry);
+        return Heartbeats.heartbeat(this, to, retry, null);
+    }
+
+    /**
+     * {@link #heartbeat(String, boolean)}, saying how to sign (new in 5.1.0).
+     * False for {@code postQuantum} signs with the Ed25519 key alone, for a
+     * service on an older version. One session signs one way.
+     */
+    public final String heartbeat(String to, boolean retry, boolean postQuantum) {
+        return Heartbeats.heartbeat(this, to, retry, postQuantum);
+    }
+
+    /** {@link #heartbeat(String, boolean, boolean)} for the DIDs of several vitals services (new in 5.1.0). */
+    public final String heartbeat(List<String> to, boolean retry, boolean postQuantum) {
+        return Heartbeats.heartbeat(this, to, retry, postQuantum);
     }
 
     /** {@link #heartbeat(String)} for the DIDs of several vitals services. */
     public final String heartbeat(List<String> to) {
-        return Heartbeats.heartbeat(this, to, false);
+        return Heartbeats.heartbeat(this, to, false, null);
     }
 
     /** {@link #heartbeat(String, boolean)} for the DIDs of several vitals services. */
     public final String heartbeat(List<String> to, boolean retry) {
-        return Heartbeats.heartbeat(this, to, retry);
+        return Heartbeats.heartbeat(this, to, retry, null);
     }
 
     /** {@link #startHeartbeats(Vitals, double, java.util.function.Consumer)} every 60 seconds. */
@@ -744,7 +766,17 @@ public final class AgentIdentity {
      * send in plain words.
      */
     public final void startHeartbeats(Vitals vitals, double every, java.util.function.Consumer<String> onProblem) {
-        Heartbeats.start(this, vitals.did(), vitals::answer, every, onProblem);
+        Heartbeats.start(this, vitals.did(), vitals::answer, every, onProblem, null);
+    }
+
+    /**
+     * {@link #startHeartbeats(Vitals, double, java.util.function.Consumer)},
+     * saying how to sign (new in 5.1.0). False for {@code postQuantum} signs
+     * with the Ed25519 key alone, for a service on an older version.
+     */
+    public final void startHeartbeats(Vitals vitals, double every, java.util.function.Consumer<String> onProblem,
+            boolean postQuantum) {
+        Heartbeats.start(this, vitals.did(), vitals::answer, every, onProblem, postQuantum);
     }
 
     /** {@link #startHeartbeats(String, Function, double, java.util.function.Consumer)} every 60 seconds. */
@@ -759,7 +791,17 @@ public final class AgentIdentity {
      */
     public final void startHeartbeats(String did, Function<String, String> send, double every,
             java.util.function.Consumer<String> onProblem) {
-        Heartbeats.start(this, did, send, every, onProblem);
+        Heartbeats.start(this, did, send, every, onProblem, null);
+    }
+
+    /**
+     * {@link #startHeartbeats(String, Function, double, java.util.function.Consumer)},
+     * saying how to sign (new in 5.1.0). False for {@code postQuantum} signs
+     * with the Ed25519 key alone.
+     */
+    public final void startHeartbeats(String did, Function<String, String> send, double every,
+            java.util.function.Consumer<String> onProblem, boolean postQuantum) {
+        Heartbeats.start(this, did, send, every, onProblem, postQuantum);
     }
 
     /** {@link #startHeartbeatsAt(String, HeartbeatsAtOptions)} every 60 seconds, under the card this agent holds. */
@@ -873,8 +915,8 @@ public final class AgentIdentity {
 
     /**
      * Give another agent a permission: this action, at this service, on this and
-     * what is under it. Returns the grant, or under VOUCH_GRANT or
-     * the chain this identity holds ({@link #helper}) the whole chain, ready to hand on.
+     * what is under it. Returns the grant, or under VOUCH_GRANT or the chain this
+     * identity holds ({@link #helper}) the whole chain, ready to hand on.
      *
      * {@code to} is the agent's line ({@link #agentLine()}). The grant then names
      * its post-quantum key, and a server that trusts you takes the agent's calls
@@ -1072,8 +1114,28 @@ public final class AgentIdentity {
 
     // True when this identity keeps an ML-DSA key pair of its own. The card, the
     // yes and the stop then carry two proofs; the core decides by the card.
-    private boolean holdsMldsa() {
+    final boolean holdsMldsa() {
         return backend == null && extra.get("mldsaSecretKey") != null && extra.get("mldsaPublicKey") != null;
+    }
+
+    // This identity's ML-DSA public key as a "u" Multikey, for the second
+    // signature of a live message. Refused when it holds none, saying how to
+    // add one or how to sign with one signature (optOut). Never signs with one
+    // on its own.
+    final String liveMldsaKey(String what, String optOut) {
+        if (holdsMldsa()) return mldsaMultikey((String) extra.get("mldsaPublicKey"));
+        if (backend != null) {
+            throw new AgentIdentityException(what + " has two signatures, and the key of " + did
+                    + " is held elsewhere, so this identity signs with the Ed25519 key alone: " + optOut);
+        }
+        throw new AgentIdentityException(what + " has two signatures, and " + did + " holds no ML-DSA key. Add one "
+                + "with `vouch init --did " + did + " --add-post-quantum-key`, then open it again with "
+                + "AgentIdentity.load, or " + optOut + " to sign with the Ed25519 key alone");
+    }
+
+    // This identity's ML-DSA key pair in standard base64: {secret, public}.
+    final String[] mldsaPair() {
+        return new String[] {(String) extra.get("mldsaSecretKey"), (String) extra.get("mldsaPublicKey")};
     }
 
     // The card, signed as a root grant with this identity's key or the function that holds it.

@@ -1002,7 +1002,7 @@ class FamilyWatch:
             rule(
                 "job.countAnswer",
                 vitals=c.vitals,
-                seed=c._seed,
+                **c.answer_keys(),
                 kind="family",
                 request=dict(asked),
                 store=c.store_id,

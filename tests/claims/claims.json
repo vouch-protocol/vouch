@@ -543,6 +543,18 @@
       ]
     },
     {
+      "id": "cl-unmatched-freeze-lift-keeps-service-up",
+      "source": "CHANGELOG.md",
+      "text": "**A vitals service starts even if a freeze was never saved before it was lifted.** With a full disk an older version could save the lift of a freeze but not the freeze.",
+      "tests": [
+        "tests/test_job_pass_vitals.py::test_a_lift_the_log_does_not_hold_keeps_the_service_up_and_the_freeze",
+        "tests/test_job_pass_vitals.py::test_a_lift_of_a_freeze_whose_line_failed_writes_the_freeze_first"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-unrel-a-whole-number-past-64-bits-is-refused",
       "source": "CHANGELOG.md",
       "text": "**A whole number too big for 64 bits is refused in what a call is signed for.** Most languages read such a number as the nearest value they can hold, so 2**64 and 2**64 + 1 would come out the same.",
@@ -744,6 +756,19 @@
       "text": "**Go: an identity opened from a seed with no post-quantum key says so.** `LoadAgentIdentity` with a seed and no saved post-quantum key now refuses a post-quantum signature with a clear message and the command that adds a key, `vouch init --add-post-quantum-key`.",
       "tests": [
         "go-sidecar/signer::TestSeedOnlyIdentityRefusesPostQuantum"
+      ]
+    },
+    {
+      "id": "changelog-live-messages-carry-both",
+      "source": "CHANGELOG.md",
+      "text": "**Heartbeats, live passes and job counts carry two signatures by default.** So do job pass requests, session proofs and reports of refused calls.",
+      "tests": [
+        "tests/test_live_both_signatures.py::test_a_heartbeat_and_its_live_pass_carry_two_signatures",
+        "tests/test_live_both_signatures.py::test_a_job_pass_and_its_session_proof_carry_two_signatures",
+        "tests/test_live_both_signatures.py::test_refused_tries_are_reported_with_both_session_signatures"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -1255,6 +1280,17 @@
       ]
     },
     {
+      "id": "cl-onboard-runs-this-releases-heartbeat-image",
+      "source": "CHANGELOG.md",
+      "text": "**`vouch onboard` runs the heartbeat image of this release.** The Kubernetes file it writes named the 4.4.0 image, which refuses heartbeats with two signatures.",
+      "tests": [
+        "tests/test_onboard.py::test_the_manifest_runs_the_heartbeat_image_of_this_release"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-167-a-c2pa-manifest-is-valid-only-when-the-reader-sa",
       "source": "CHANGELOG.md",
       "text": "A C2PA manifest is valid only when the reader says Valid or Trusted with no failures, and only certificate authorities you give it are trusted.",
@@ -1288,6 +1324,20 @@
       "languages": [
         "go",
         "rust"
+      ]
+    },
+    {
+      "id": "changelog-live-messages-carry-both-go",
+      "source": "CHANGELOG.md",
+      "text": "A Go guard checks both signatures on live passes, job passes, session proofs and count answers, and signs its reports of refused calls with both keys.",
+      "tests": [
+        "go-sidecar/signer::TestACallUnderACardCarriesBothSignaturesFromEndToEnd",
+        "go-sidecar/signer::TestAGuardNeedsTheVitalsServicesMLDSAKey",
+        "go-sidecar/signer::TestAVitalsJobStoreNeedsTheServicesMLDSAKey",
+        "go-sidecar/signer::TestSessionProofVector"
+      ],
+      "languages": [
+        "go"
       ]
     },
     {
@@ -2603,6 +2653,17 @@
       ]
     },
     {
+      "id": "cl-card-vitals-key-mismatch-refused",
+      "source": "CHANGELOG.md",
+      "text": "A key you also pass that differs is refused.",
+      "tests": [
+        "tests/test_beats_card_vitals_key.py::test_the_same_key_given_twice_is_fine_and_another_is_refused"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-44-a-key-you-pinned-always-wins-over-the-one",
       "source": "CHANGELOG.md",
       "text": "A key you pinned always wins over the one on the website.",
@@ -2892,6 +2953,17 @@
         "python",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "cl-live-pass-proof-set-shape-refused",
+      "source": "CHANGELOG.md",
+      "text": "A pass whose signatures are not one of each per service, or whose ML-DSA signature names someone who did not issue it, is refused as malformed.",
+      "tests": [
+        "core/vouch-core/src/live_pass.rs::both_signatures_of_a_live_pass_are_asked_for"
+      ],
+      "languages": [
+        "rust"
       ]
     },
     {
@@ -4507,7 +4579,7 @@
       "source": "CHANGELOG.md",
       "text": "An agent with a `did:web` or `did:webvh` name publishes its keys in a DID document: when your server cannot get that document, the call is refused, unless you pin both of the agent's keys.",
       "tests": [
-        "core/vouch-core/src/job_pq_tests.rs::a_did_document_that_is_not_here_is_no_word_that_it_names_no_key",
+        "core/vouch-core/src/job_pq_tests.rs::a_refused_log_is_not_a_missing_one",
         "tests/test_delegatee_keys_vector.py::test_the_guard_gives_the_answer"
       ],
       "languages": [
@@ -4539,11 +4611,24 @@
       ]
     },
     {
+      "id": "cl-an-answer-that-is-no-own-did-document-is-refused",
+      "source": "CHANGELOG.md",
+      "text": "An answer that is not the agent's own document is always refused, also when both keys are pinned.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::a_refused_log_is_not_a_missing_one",
+        "tests/test_delegatee_keys_vector.py::test_the_guard_gives_the_answer"
+      ],
+      "languages": [
+        "rust",
+        "python"
+      ]
+    },
+    {
       "id": "changelog-an-answer-that-is-no-own-did-document-is-refused",
       "source": "CHANGELOG.md",
       "text": "An answer that is not the agent's own document, such as an empty page, is always refused, also when both keys are pinned.",
       "tests": [
-        "core/vouch-core/src/job_pq_tests.rs::a_did_document_that_is_not_here_is_no_word_that_it_names_no_key",
+        "core/vouch-core/src/job_pq_tests.rs::a_refused_log_is_not_a_missing_one",
         "tests/test_delegatee_keys_vector.py::test_the_guard_gives_the_answer"
       ],
       "languages": [
@@ -4578,6 +4663,16 @@
         "python",
         "rust",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-freeze-answers-signed-with-both-keys",
+      "source": "CHANGELOG.md",
+      "text": "An answer with one signature, or one that was changed, is refused.",
+      "tests": [
+        "tests/test_freeze_answers_signed.py::test_a_freeze_read_that_does_not_check_out_is_no_answer",
+        "tests/test_freeze_answers_signed.py::test_an_unfreeze_answer_that_does_not_check_out_is_not_confirmed",
+        "tests/test_freeze_answers_signed.py::test_an_older_service_is_told_to_update"
       ]
     },
     {
@@ -5009,6 +5104,17 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-c-equivocation-proof-takes-mldsa-key",
+      "source": "CHANGELOG.md",
+      "text": "Before, there was no way to give the key, so a proof with both signatures never held through this function.",
+      "tests": [
+        "core/uniffi/src/c_api.rs::equivocation_proofs_through_the_c_abi_match_the_shared_cases"
+      ],
+      "languages": [
+        "rust"
       ]
     },
     {
@@ -7000,6 +7106,17 @@
       "tests": [
         "tests/test_calling_vectors.py::test_a_call_is_signed_or_refused_as_the_vector_says",
         "go-sidecar/signer::TestCallAgainstTheSharedVectors"
+      ]
+    },
+    {
+      "id": "cl-live-pass-second-signature-holds-under-opt-out",
+      "source": "CHANGELOG.md",
+      "text": "Now it is refused, the same rule as every other signed record.",
+      "tests": [
+        "core/vouch-core/src/live_pass.rs::both_signatures_of_a_live_pass_are_asked_for"
+      ],
+      "languages": [
+        "rust"
       ]
     },
     {
@@ -9073,6 +9190,19 @@
       ]
     },
     {
+      "id": "cl-a-helper-without-named-keys-is-refused",
+      "source": "CHANGELOG.md",
+      "text": "The guard refuses a call from a helper that was made with 5.0.0, or under a card for a DID alone, and its log says what to make again.",
+      "tests": [
+        "tests/test_job_helper_post_quantum.py::test_a_card_or_a_helper_that_names_no_second_key_is_refused_with_the_way_out",
+        "core/vouch-core/src/job_pq_tests.rs::a_call_with_ed25519_alone_is_refused_under_every_card"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "cl-44-the-guards-log-says-so",
       "source": "CHANGELOG.md",
       "text": "The guard's log says so.",
@@ -10418,7 +10548,6 @@
       "text": "When the owner is not pinned this way, the guard refuses the call.",
       "tests": [
         "tests/test_job_helper_post_quantum.py::test_a_helper_call_under_a_card_whose_owner_is_not_pinned_with_its_key_is_refused",
-        "tests/test_job_helper_post_quantum.py::test_no_card_and_no_pinned_owner_still_refuse_an_agent_whose_key_nobody_names",
         "go-sidecar/signer::TestJobCallsALeadsTwoSignaturesUnderAPinnedOwnersCard"
       ],
       "languages": [
@@ -11988,7 +12117,7 @@
     {
       "id": "spec-job-pass-6",
       "source": "docs/specs/w3c-cg-report.md",
-      "text": "A guard MUST refuse the call when the pass is missing or names another card or no session key (`job_pass_missing`), is not signed by the card's vitals service alone (`job_pass_wrong_vitals`), lasts more than 30 seconds, ends after the card, starts more than 5 seconds after the guard's clock or more than 30 seconds before it (`job_pass_stale`), when the session proof is missing (`job_session_proof_missing`), or when it does not verify under the pass's `sessionKey` over this call, or was made more than 35 seconds before or 5 seconds after the guard's clock, or its `created` falls outside the job pass's `validFrom` minus 5 seconds to `validUntil` plus 5 seconds (`job_session_proof_invalid`).",
+      "text": "A guard MUST refuse the call when the pass is missing or names another card or no session key (`job_pass_missing`), is not signed by the card's vitals service alone (`job_pass_wrong_vitals`), lasts more than 30 seconds, ends after the card, starts more than 5 seconds after the guard's clock or more than 30 seconds before it (`job_pass_stale`), when the session proof is missing (`job_session_proof_missing`), or when it does not verify under the pass's `sessionKey` and `sessionMldsaKey` over this call (a verifier MAY be set to accept the Ed25519 proof alone), or was made more than 35 seconds before or 5 seconds after the guard's clock, or its `created` falls outside the job pass's `validFrom` minus 5 seconds to `validUntil` plus 5 seconds (`job_session_proof_invalid`).",
       "tests": [
         "core/vouch-core/src/job_pass_tests.rs::an_old_or_early_pass_is_refused_whatever_the_guards_clock_skew",
         "core/vouch-core/src/job_pass_tests.rs::a_pass_that_widens_its_card_is_refused",
@@ -12241,19 +12370,6 @@
       "languages": [
         "python",
         "rust"
-      ]
-    },
-    {
-      "id": "spec-a-key-named-on-ed25519-is-asked-for",
-      "source": "docs/specs/w3c-cg-report.md",
-      "text": "A key that such a grant names for its agent makes that agent's proof under the key REQUIRED all the same, and it says nothing more: a verifier MUST NOT report the key as known from the grant, nor take it as its own knowledge of the agent.",
-      "tests": [
-        "core/vouch-core/src/job_pq_tests.rs::a_key_named_on_an_ed25519_proof_is_asked_for_and_vouches_for_nobody",
-        "tests/test_delegatee_keys_vector.py::test_the_guard_gives_the_answer"
-      ],
-      "languages": [
-        "rust",
-        "python"
       ]
     },
     {
@@ -13242,14 +13358,13 @@
       ]
     },
     {
-      "id": "spec-an-unnamed-key-is-refused-outside-a-pinned-owners-card",
+      "id": "spec-a-call-under-a-card-needs-both-proofs",
       "source": "docs/specs/w3c-cg-report.md",
-      "text": "A verifier with `requirePostQuantum` true MUST refuse a call when neither it nor a grant names the ML-DSA key of a signer in the chain, with one exception.",
+      "text": "A verifier with `requirePostQuantum` true MUST refuse a call under a card when the call or any grant in its chain lacks the ML-DSA proof, or when neither the verifier nor a grant names the key it is checked with.",
       "tests": [
-        "tests/test_job_helper_post_quantum.py::test_no_card_and_no_pinned_owner_still_refuse_an_agent_whose_key_nobody_names",
-        "tests/test_job_helper_post_quantum.py::test_a_helper_the_policy_names_needs_its_key_under_a_pinned_owners_card_too",
-        "tests/test_job_helper_post_quantum.py::test_a_card_that_names_no_second_key_is_checked_on_ed25519_and_says_so",
-        "core/vouch-core/src/job_pq_tests.rs::an_unknown_mldsa_key_below_a_pinned_card_is_said_and_never_counted_as_checked"
+        "tests/test_job_helper_post_quantum.py::test_a_call_or_a_grant_with_one_signature_is_refused_and_the_log_says_what_to_do",
+        "tests/test_job_helper_post_quantum.py::test_a_card_or_a_helper_that_names_no_second_key_is_refused_with_the_way_out",
+        "core/vouch-core/src/job_pq_tests.rs::a_call_with_ed25519_alone_is_refused_under_every_card"
       ],
       "languages": [
         "python",
@@ -14000,6 +14115,20 @@
       ]
     },
     {
+      "id": "spec-live-messages-carry-both",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "Heartbeats, job pass requests, live passes, session proofs, count answers and reports of refused calls carry both proofs by default.",
+      "tests": [
+        "tests/test_live_both_signatures.py::test_a_heartbeat_and_its_live_pass_carry_two_signatures",
+        "tests/test_live_both_signatures.py::test_a_job_pass_and_its_session_proof_carry_two_signatures",
+        "tests/test_live_both_signatures.py::test_a_count_answer_is_checked_with_the_key_the_guard_was_given",
+        "tests/test_live_both_signatures.py::test_a_report_with_one_signature_counts_for_nothing"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "spec-449-ip-addresses-in-any-form-and-localhost-are-refus",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "IP addresses in any form and `localhost` are refused.",
@@ -14168,6 +14297,19 @@
       ]
     },
     {
+      "id": "spec-live-messages-key-never-from-the-message",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "It MUST NOT be read from the message.",
+      "tests": [
+        "tests/test_live_both_signatures.py::test_an_agent_whose_ml_dsa_key_nobody_gave_is_refused_with_the_line_to_use",
+        "core/vouch-core/tests/interop_heartbeat_vitals.rs::a_host_signs_a_live_pass_with_both_keys"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "spec-699-it-must-not-carry-a-parentgrantdigest-together-w",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "It MUST NOT carry a `parentGrantDigest` together with a non-empty `delegationChain`.",
@@ -14234,7 +14376,7 @@
     {
       "id": "cl-job-pass-6",
       "source": "docs/specs/w3c-cg-report.md",
-      "text": "It MUST refuse it when `sessionKey` is not the key the session's first heartbeat named, when the session has no live pass from this vitals service, is latched, or belongs to a revoked agent or authority, and when the card is stopped.",
+      "text": "It MUST refuse it when `sessionKey` or `sessionMldsaKey` is not the key the session's first heartbeat named, when the session has no live pass from this vitals service, is latched, or belongs to a revoked agent or authority, and when the card is stopped.",
       "tests": [
         "tests/test_job_pass_vitals.py::test_a_session_key_other_than_the_one_the_session_opened_with_gets_no_pass",
         "tests/test_vitals_stop_passes.py::test_a_job_pass_for_a_stopped_card_is_refused_whoever_holds_it"
@@ -14291,19 +14433,6 @@
       ],
       "languages": [
         "go"
-      ]
-    },
-    {
-      "id": "cl-spec-unknown-mldsa-key-is-never-reported-as-checked",
-      "source": "docs/specs/w3c-cg-report.md",
-      "text": "It then checks the Ed25519 proof, and it MUST NOT report the ML-DSA proof as checked.",
-      "tests": [
-        "core/vouch-core/src/job_pq_tests.rs::an_unknown_mldsa_key_below_a_pinned_card_is_said_and_never_counted_as_checked",
-        "tests/test_job_helper_post_quantum.py::test_an_unpinned_lead_that_signs_both_proofs_is_taken_and_the_answer_says_so"
-      ],
-      "languages": [
-        "python",
-        "rust"
       ]
     },
     {
@@ -14578,20 +14707,6 @@
       ]
     },
     {
-      "id": "spec-a-named-key-needs-its-proof",
-      "source": "docs/specs/w3c-cg-report.md",
-      "text": "Once a grant, a card or the verifier's own policy names a signer's ML-DSA key, that signer's proof under the key is REQUIRED, and a verifier MUST refuse a call or a grant without it.",
-      "tests": [
-        "tests/test_job_helper_post_quantum.py::test_a_call_or_a_grant_with_one_signature_is_refused_and_the_log_says_what_to_do",
-        "tests/test_job_helper_post_quantum.py::test_a_pinned_leads_ml_dsa_proof_is_always_checked",
-        "go-sidecar/signer::TestJobCallsTheDefaultPolicyAsksForBothSignatures"
-      ],
-      "languages": [
-        "python",
-        "go"
-      ]
-    },
-    {
       "id": "spec-947-once-a-state-was-seen-for-an-agent-a-heartbeat-t",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "Once a state was seen for an agent, a heartbeat that carries none, or an expired one, is refused (`authority_state_missing`).",
@@ -14736,6 +14851,32 @@
       "languages": [
         "python",
         "rust"
+      ]
+    },
+    {
+      "id": "spec-live-messages-key-from-a-trusted-place",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "The ML-DSA key MUST come from a place the receiver already trusts: its own configuration, the grant or the job card, or the signer's DID document.",
+      "tests": [
+        "tests/test_live_both_signatures.py::test_the_card_names_the_key_so_the_guard_needs_none",
+        "tests/test_live_both_signatures.py::test_a_key_on_a_card_nobody_checked_is_not_used",
+        "core/vouch-core/tests/interop_heartbeat_vitals.rs::a_host_signs_a_live_pass_with_both_keys"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-live-second-key-is-the-verifiers",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "The ML-DSA key MUST come from the verifier's own configuration or the signer's DID document, never from the message.",
+      "tests": [
+        "tests/test_live_both_signatures.py::test_an_agent_whose_ml_dsa_key_nobody_gave_is_refused_with_the_line_to_use",
+        "tests/test_live_both_signatures.py::test_a_key_on_a_card_nobody_checked_is_not_used"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -15311,7 +15452,7 @@
     {
       "id": "cl-job-pass-5",
       "source": "docs/specs/w3c-cg-report.md",
-      "text": "The vitals service MUST refuse a request with any other member, one made more than 30 seconds before its clock or more than 5 seconds after it, or one whose proof does not verify under the agent's key.",
+      "text": "The vitals service MUST refuse a request with any other member, one made more than 30 seconds before its clock or more than 5 seconds after it, or one whose proofs do not verify under the agent's keys.",
       "tests": [
         "tests/test_job_pass_vitals.py::test_a_job_pass_request_is_the_agents_own"
       ],
@@ -15474,7 +15615,7 @@
       "tests": [
         "tests/test_job_helper_post_quantum.py::test_an_ed25519_call_outside_any_card_is_refused_with_a_note_on_the_pin",
         "tests/test_job_helper_post_quantum.py::test_a_helper_call_under_a_card_whose_owner_is_not_pinned_with_its_key_is_refused",
-        "core/vouch-core/src/job_pq_tests.rs::only_a_call_under_a_pinned_owners_card_may_carry_ed25519_alone"
+        "core/vouch-core/src/job_pq_tests.rs::a_call_with_ed25519_alone_is_refused_under_every_card"
       ],
       "languages": [
         "python",
@@ -15603,8 +15744,9 @@
       "source": "docs/specs/w3c-cg-report.md",
       "text": "When the signer's DID is one that publishes its keys in a DID document, and the verifier holds no ML-DSA key for it, a verifier MUST refuse the call when that document is not available.",
       "tests": [
-        "core/vouch-core/src/job_pq_tests.rs::a_did_document_that_is_not_here_is_no_word_that_it_names_no_key",
-        "tests/test_delegatee_keys_vector.py::test_the_guard_gives_the_answer"
+        "core/vouch-core/src/job_pq_tests.rs::a_refused_log_is_not_a_missing_one",
+        "tests/test_delegatee_keys_vector.py::test_the_guard_gives_the_answer",
+        "tests/test_delegatee_keys_vector.py::test_both_pins_stand_in_for_a_document_that_did_not_come"
       ],
       "languages": [
         "rust",
@@ -15640,12 +15782,13 @@
       ]
     },
     {
-      "id": "spec-an-answer-that-is-no-own-did-document-is-refused",
+      "id": "spec-a-signers-own-did-document-only",
       "source": "docs/specs/w3c-cg-report.md",
-      "text": "When what it got for that document is not a JSON object whose `id` is that DID, a verifier MUST refuse the call, also when it holds both keys.",
+      "text": "When what a verifier got for a signer's DID document is not a JSON object whose `id` is that DID, it MUST refuse the call, also when it holds both keys.",
       "tests": [
-        "core/vouch-core/src/job_pq_tests.rs::a_did_document_that_is_not_here_is_no_word_that_it_names_no_key",
-        "tests/test_delegatee_keys_vector.py::test_the_guard_gives_the_answer"
+        "core/vouch-core/src/job_pq_tests.rs::a_refused_log_is_not_a_missing_one",
+        "tests/test_delegatee_keys_vector.py::test_the_guard_gives_the_answer",
+        "tests/test_delegatee_keys_vector.py::test_both_pins_stand_in_for_a_document_that_did_not_come"
       ],
       "languages": [
         "rust",

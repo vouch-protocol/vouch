@@ -179,7 +179,8 @@ pub struct CallOptions<'a> {
     pub parent_credential: Option<&'a str>,
     /// Sign each call with the identity's post-quantum key too. On by
     /// default; `false` signs with the Ed25519 key alone, for a key held
-    /// elsewhere or a server that opted out.
+    /// elsewhere or a server that opted out. A helper's calls under its job
+    /// card carry both too: the grant that made it names its ML-DSA key.
     pub post_quantum: bool,
 }
 

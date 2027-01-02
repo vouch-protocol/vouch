@@ -19,9 +19,13 @@ const PASS = JSON.parse(readFileSync(join(dir, 'job-pass.json'), 'utf8')) as { c
 const PROOF = JSON.parse(readFileSync(join(dir, 'session-proof.json'), 'utf8')) as {
   sessionSeed: string;
   sessionKey: string;
+  sessionMldsaKey: string;
+  mldsaSecretKey: string;
+  mldsaPublicKey: string;
   created: string;
   call: Json;
-  sessionProof: Json;
+  sessionProof: Json[];
+  oneSignature: Json;
   checks: Array<{ what: string; sessionProof: unknown; call: Json; now: string; ok: boolean }>;
 };
 const NOW = new Date('2026-12-28T10:00:00Z');
@@ -37,15 +41,29 @@ describe('the job pass vectors', () => {
 });
 
 describe('the session proof', () => {
-  it('is made byte for byte', () => {
+  const raw = (text: string) => new Uint8Array(Buffer.from(text, 'base64'));
+  const mldsaKey = { publicKey: raw(PROOF.mldsaPublicKey), secretKey: raw(PROOF.mldsaSecretKey) };
+  const both = { sessionMldsaKey: PROOF.sessionMldsaKey, requirePostQuantum: true };
+
+  it('is made byte for byte with one signature', () => {
     const seed = new Uint8Array(Buffer.from(PROOF.sessionSeed, 'hex'));
-    expect(sessionProof(PROOF.call, seed, PROOF.created)).toEqual(PROOF.sessionProof);
+    expect(sessionProof(PROOF.call, seed, PROOF.created, { postQuantum: false })).toEqual(PROOF.oneSignature);
     expect(sessionKeyOf(seed)).toBe(PROOF.sessionKey);
     expect(() => sessionProof(PROOF.call, seed.slice(0, 31), PROOF.created)).toThrow();
   });
+  it('is made with both signatures, and never quietly with one', () => {
+    const seed = new Uint8Array(Buffer.from(PROOF.sessionSeed, 'hex'));
+    const made = sessionProof(PROOF.call, seed, PROOF.created, { mldsaKey, postQuantum: true }) as unknown as Json[];
+    expect(made).toHaveLength(2);
+    expect(made[0]).toEqual(PROOF.sessionProof[0]);
+    expect(sessionProofProblem(made, PROOF.call, PROOF.sessionKey, PROOF.created, both)).toBeNull();
+    expect(() => sessionProof(PROOF.call, seed, PROOF.created, { postQuantum: true })).toThrow(/mldsaKey.*postQuantum: false/);
+    expect(sessionProofProblem(made[0], PROOF.call, PROOF.sessionKey, PROOF.created, both)).toMatch(/^post_quantum_required/);
+    expect(sessionProofProblem(made, PROOF.call, PROOF.sessionKey, PROOF.created, { requirePostQuantum: true })).toMatch(/^mldsa_key_missing/);
+  });
   for (const check of PROOF.checks) {
     it(`is checked: ${check.what}`, () => {
-      expect(sessionProofProblem(check.sessionProof, check.call, PROOF.sessionKey, check.now) === null).toBe(check.ok);
+      expect(sessionProofProblem(check.sessionProof, check.call, PROOF.sessionKey, check.now, both) === null).toBe(check.ok);
     });
   }
   it('travels under one meta key and one header', () => {

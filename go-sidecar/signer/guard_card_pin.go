@@ -1,7 +1,6 @@
 package signer
 
 import (
-	"bytes"
 	"regexp"
 	"strings"
 
@@ -10,45 +9,16 @@ import (
 
 // The log's words about the keys of the agents in a chain. A job card names the
 // ML-DSA key of the agent it is for, and each grant below it the key of its
-// helper, so the owner's two keys are all a guard has to pin. An agent whose
-// ML-DSA key nothing here names is checked on its Ed25519 proof, only under a
-// card whose owner the guard pins with both keys, as the core's guard decides
-// (card_owner_pinned). The card itself always needs both proofs.
+// helper, so the owner's two keys are all a guard has to pin.
 
 // noteJobCallEd25519Alone is the note of an allowed call under a job card
-// that carries the Ed25519 proof alone, where one signature is enough, in the
-// core's words.
+// that carries the Ed25519 proof alone, where the policy takes one signature,
+// in the core's words.
 const noteJobCallEd25519Alone = "the call under the job card is signed with Ed25519 alone"
-
-// noteOnlyEd25519Checked starts the note when an ML-DSA proof below the card
-// was not checked, since this guard has no ML-DSA key for who signed it. Their
-// names follow.
-const noteOnlyEd25519Checked = "only the Ed25519 signature was checked for"
-
-// ed25519Note is the note of an allowed call under a job card that was
-// checked, for somebody below the card, on Ed25519 alone. "" when there is
-// nothing to say.
-func ed25519Note(credential map[string]any, notChecked []string) string {
-	if len(notChecked) > 0 {
-		names := make([]string, len(notChecked))
-		for i, did := range notChecked {
-			names[i] = loggable(did)
-		}
-		return noteOnlyEd25519Checked + " " + strings.Join(names, ", ")
-	}
-	if !carriesMLDSAProof(credential) {
-		return noteJobCallEd25519Alone
-	}
-	return ""
-}
 
 // noteNoMLDSAPin starts the log note for a credential that did not verify
 // because the policy pins no ML-DSA key for a did:key it trusts.
 const noteNoMLDSAPin = "post-quantum checks are on, and the policy pins no ML-DSA key for"
-
-// noteNotDecidedByCard is the note when a call let through on its card's
-// pinned owner is not one the card decides.
-const noteNotDecidedByCard = "the call is not one the job card decides"
 
 // noMLDSAPinNote is the note for the did:key did that has no ML-DSA key
 // pinned, and how to pin it.
@@ -96,11 +66,11 @@ const (
 // oneSignatureNote is that note when the call or a grant of its chain carries
 // the Ed25519 proof alone, else "".
 func oneSignatureNote(credential map[string]any) string {
-	if !checkedPostQuantumProof(credential, true) {
+	if !carriesPostQuantumProof(credential) {
 		return oneSignatureCall
 	}
 	for _, grant := range chainGrants(credential) {
-		if !checkedPostQuantumProof(grant, true) {
+		if !carriesPostQuantumProof(grant) {
 			return oneSignatureGrant
 		}
 	}
@@ -145,10 +115,6 @@ const reasonNamedSigner = "missing_mldsa_key"
 // reasonNoMLDSAKey is the verifier's reason when the chain holds and nobody
 // says which ML-DSA key the caller has.
 const reasonNoMLDSAKey = "no ML-DSA key to check the post-quantum proof with"
-
-// reasonNeedsPQProof is the verifier's reason when a call has one signature
-// and needs both.
-const reasonNeedsPQProof = "a post-quantum proof is required"
 
 // noteNoSpiffeIDs is the log note when the peer check cannot say whom it
 // knows, and only a grant says which ML-DSA key an agent has.
@@ -320,65 +286,6 @@ func issuerDIDOf(credential map[string]any) string {
 		return ""
 	}
 	return did
-}
-
-// mldsaRaw is the raw ML-DSA public key a Multikey ("u...") names, of any
-// level, else nil.
-func mldsaRaw(key any) []byte {
-	text, _ := key.(string)
-	if !strings.HasPrefix(text, "u") {
-		return nil
-	}
-	algorithm, raw, err := MultikeyDecode(text)
-	if err != nil || !isMLDSALevel(algorithm) {
-		return nil
-	}
-	return raw
-}
-
-// cardOwnerPinned is true when credential's chain starts with a job card
-// whose owner this policy pins with an ML-DSA key, and the card names that
-// same key.
-func (g *Guard) cardOwnerPinned(credential map[string]any) bool {
-	grants := chainGrants(credential)
-	if len(grants) == 0 {
-		return false
-	}
-	root := grants[0]
-	subject, ok := root["credentialSubject"].(map[string]any)
-	if !ok {
-		return false
-	}
-	// A card is a root grant: never one under another grant.
-	if _, under := subject["parentGrantDigest"]; under {
-		return false
-	}
-	if links, _ := subject["delegationChain"].([]any); len(links) > 0 {
-		return false
-	}
-	intent, _ := subject["intent"].(map[string]any)
-	policy, _ := intent["policy"].(map[string]any)
-	job, there := policy["job"]
-	if !there {
-		return false
-	}
-	// The card as the core reads it: one it does not take names no key.
-	read, err := jobRule("job.validate", map[string]any{"card": job})
-	if err != nil {
-		return false
-	}
-	card, _ := read["card"].(map[string]any)
-	named := mldsaRaw(card["mldsaPublicKey"])
-	owner := issuerDIDOf(root)
-	if owner == "" || named == nil {
-		return false
-	}
-	pin, pinned := g.policy.Keys[owner]
-	if !pinned {
-		return false
-	}
-	key := mldsaRaw(pin.MLDSA)
-	return key != nil && bytes.Equal(key, named)
 }
 
 // carriesMLDSAProof is true when the credential carries an ML-DSA proof, as

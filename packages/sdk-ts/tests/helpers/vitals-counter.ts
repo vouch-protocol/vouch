@@ -29,6 +29,8 @@ export interface PythonVitals {
   url: string;
   vitals: string;
   storeId: string;
+  /** The service's ML-DSA key, or null when it signs with one key. */
+  mldsa: string | null;
   /** Send one command and read its answer. */
   send(command: Record<string, unknown>): Promise<Record<string, unknown>>;
   close(): Promise<void>;
@@ -65,7 +67,7 @@ export async function startPythonVitals(owner: string, bothSignatures = false): 
         resolve(line);
       });
     });
-  const started = JSON.parse(await readLine()) as { url: string; vitals: string; storeId: string };
+  const started = JSON.parse(await readLine()) as { url: string; vitals: string; storeId: string; mldsa: string | null };
   let queue: Promise<unknown> = Promise.resolve();
   const send = (command: Record<string, unknown>) => {
     const next = queue.then(async () => {

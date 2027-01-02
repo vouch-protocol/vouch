@@ -1847,11 +1847,11 @@ Helper calls carry both signatures. \`helper\` gives a new helper both keys, and
 
 The only setup is your own pin, with both keys, as shown above. The guard reads every other key from the card and from the grants under it.
 
-A helper made with 5.0.0, or a card for a DID alone, names no second key. Under a card whose owner is pinned with both keys, the guard then checks that agent's Ed25519 signature. The log and the answer (\`one_signature\`, \`oneSignature\` in TypeScript) name the agent. Make the helper or the card again, or pin the agent's ML-DSA key, and both signatures are checked. When the owner is not pinned this way, the guard refuses the call, and its log says which key to add.
+A helper made with 5.0.0, or a card for a DID alone, names no second key. The guard refuses such calls, and its log says whose key is missing and what to make again.
 
-A key that a grant does name always needs its signature, also when the card above it names none. An agent with a \`did:web\` or \`did:webvh\` name publishes its keys in a DID document: when your server cannot get that document, the call is refused, unless you pin both of the agent's keys. An answer that is not the agent's own document is always refused, also when both keys are pinned. A \`did:webvh\` log that fails its checks, or that says the DID is deactivated, is refused in the same way.
+An agent with a \`did:web\` or \`did:webvh\` name publishes its keys in a DID document: when your server cannot get that document, the call is refused, unless you pin both of the agent's keys. An answer that is not the agent's own document is always refused, also when both keys are pinned. A \`did:webvh\` log that fails its checks, or that says the DID is deactivated, is refused in the same way.
 
-To take one signature for every call, set \`"credential": {"requirePostQuantum": false}\` in the policy, make the card for the agent's DID alone, and pass \`post_quantum=False\` to \`helper\` and \`sign_call\`.
+To take one signature instead, set \`"credential": {"requirePostQuantum": false}\` in the policy, make the card for the agent's DID alone, and pass \`post_quantum=False\` to \`helper\` and \`sign_call\`.
 
 A call can also fail because the policy has no ML-DSA key for a \`did:key\` it trusts. The guard's log line then says so and shows the \`trust.keys\` entry to add. The caller is not told.
 
@@ -1921,11 +1921,13 @@ Functions that take JSON use \`mldsaSecretKey\` and \`mldsaPublicKey\` to sign,
 \`mldsaPublicKey\` to check, and \`"postQuantum": false\` or
 \`"requirePostQuantum": false\` to choose one.
 
+### Heartbeats, live passes and job counts
+
+These carry both signatures too: heartbeats and the requests for job passes, live passes, session proofs, the answers of a vitals service that counts job cards, and reports of refused tries. Each side checks the second signature with a key it already knows, never with one the message brings. The heartbeat guide has the lines to use.
+
 ### What stays Ed25519
 
-Count answers, freezes, live passes, vitals answers and sidecar heartbeats stay Ed25519. They last seconds and are checked within seconds. Post-quantum signatures protect records that must stay trustworthy for years.
-
-The entries of a did:webvh log carry one signature too. The did:webvh standard
+The entries of a did:webvh log carry one signature. The did:webvh standard
 allows nothing else there, so other tools would refuse a log with a second one.
 The [v1.0 spec](https://identity.foundation/didwebvh/v1.0/) says the
 allowed cryptosuites for log entries are "exactly \`eddsa-jcs-2022\`", and
@@ -7407,12 +7409,13 @@ One line sends a heartbeat and gets a live pass back. The vitals service has an 
 from vouch import AgentIdentity, Call, Vitals
 
 agent = AgentIdentity(persist=False)
-vitals = Vitals(AgentIdentity(persist=False))
+vitals = Vitals(AgentIdentity(persist=False), agent_keys=[agent])
 
 live_pass = vitals.check(agent.heartbeat(to=vitals.did))
 call = Call(action="pay", resource="accounts/7", live_pass=live_pass)
 \`\`\`
 
+- Heartbeats and live passes carry two signatures. So the vitals service needs the agent's ML-DSA key: here \`agent_keys=[agent]\`, and for \`vouch vitals\` the flag \`--mldsa-key DID=KEY\`, with the key \`vouch whoami --mldsa-key\` prints.
 - \`agent.heartbeat(to=...)\` makes and signs the agent's next heartbeat. The agent remembers its session, so each heartbeat follows the one before it. To use several vitals services, name them all in the first call: \`to=[did_a, did_b]\`.
 - \`vitals.check(...)\` gives back the signed live pass, or raises \`HeartbeatRefused\`, which says in plain words why.
 - A guard trusts the vitals services its policy names in \`heartbeat.vitals\`.
@@ -7427,6 +7430,60 @@ agent.stop_heartbeats()
 \`\`\`
 
 The timer also resends a heartbeat whose answer was lost, opens a new session after a lapse, and sends a lost opening again after a restart. Over HTTP the live pass goes in the \`Vouch-Live-Pass\` header, and over MCP in \`_meta["com.vouch-protocol/live-pass"]\`.
+
+## Two signatures, and the keys that check them
+
+Heartbeats, job pass requests, live passes, session proofs, count answers and
+reports of refused tries carry two signatures by default, Ed25519 and ML-DSA.
+Both are checked. The checker must already know the second key. It never takes
+it from the message.
+
+| Who checks | What | Where the second key comes from |
+|---|---|---|
+| The vitals service | An agent's heartbeats, pass requests and reports | \`Vitals(identity, agent_keys=[agent])\`, \`vouch vitals --mldsa-key DID=KEY\`, the policy's \`trust.keys\`, or the agent's DID document |
+| A guard | Live passes and job passes | \`trust.keys\` in its policy, for each service in \`heartbeat.vitals\` |
+| A guard that counts at a vitals service | Count answers, and the passes of that service | The job card, when its owner made it with \`vitals_did="DID=KEY"\` and the guard pins both of the owner's keys. Or \`VitalsJobStore.of(url, card, mldsa_key="u...")\`, or \`trust.keys\` |
+| An owner | The answers to a stop, a yes or a read | The job card, when it names the key. Or \`vouch revoke CARD --vitals URL --vitals-did DID=KEY\` |
+| The agent | The signed note that it was paused | \`agent.start_heartbeats(..., vitals_keys={DID: "u..."})\` |
+
+To name one more agent by its line (\`vouch whoami --keys\`), in every language:
+
+| Language | Name an agent | Sign with one key |
+|---|---|---|
+| Python | \`Vitals(identity, agent_keys=[agent])\` | \`post_quantum=False\` |
+| TypeScript | \`vitals.trustAgent(agent)\` | \`postQuantum: false\` |
+| Go | \`vitals.TrustAgent(line)\` | \`PostQuantum: signer.Bool(false)\` |
+| Rust | \`vitals.trust_agent(did, &mldsa_key)\` | \`agent.open_heartbeats_with(&[did], false)\` |
+| C++ | \`vitals.trust_agent(line)\` | \`post_quantum = false\` |
+| .NET | \`vitals.TrustAgent(line)\` | \`postQuantum: false\` |
+| Java | \`vitals.trustAgent(line)\` | \`postQuantum\` as \`false\` |
+| Swift | \`try vitals.trustAgent(line)\` | \`postQuantum: false\` |
+
+\`vouch whoami --mldsa-key\` prints an agent's key. \`vouch vitals\` prints its own
+when it starts, as \`"keys": "DID=KEY"\`, ready to paste.
+
+- \`mldsa_key_missing\` means the checker has no key for the second signature.
+  The message says where to put it.
+- \`post_quantum_required\` means the message has one signature.
+- Each session has its own ML-DSA key, made in memory. The opening heartbeat and
+  the job pass name it as \`sessionMldsaKey\`, beside \`sessionKey\`.
+
+**Release 5.0.0 on one side.** It signs once, and it can't read two signatures.
+Until both sides are upgraded, say so on the newer side:
+
+- Newer agent, 5.0.0 service: \`agent.start_heartbeats(..., post_quantum=False)\`.
+- 5.0.0 agent, newer service: \`vouch vitals --no-require-post-quantum\`.
+- 5.0.0 guards, newer service: \`vouch vitals --no-post-quantum-passes\`.
+- Newer guard, 5.0.0 service: \`VitalsJobStore.of(..., require_post_quantum=False)\`,
+  and \`credential.requirePostQuantum: false\` in the policy for its live passes.
+
+**Sizes.** A plain opening heartbeat is about 4.4 KB (it was 0.9 KB), a live pass
+4.6 KB, a job pass 6.5 KB and a session proof 3.8 KB. A call
+under a job card comes to about 26 KB with its job pass and its session proof.
+Send all three in the JSON body, in \`vouchProtocol\`, and no header limit applies.
+To keep them in headers, raise the limit: \`--max-http-header-size=65536\` for
+Node.js, \`--h11-max-incomplete-event-size 65536\` for uvicorn, and
+\`large_client_header_buffers 4 64k;\` in nginx. MCP has no such limit.
 
 ## In the other languages
 
@@ -7546,7 +7603,7 @@ from vouch.heartbeat.trust import compute_trust_at
 agent = Signer.from_keypair(generate_did_key_identity())
 vitals_key = Signer.from_keypair(generate_did_key_identity())
 
-vitals = HeartbeatVitals(vitals_did=vitals_key.did)
+vitals = HeartbeatVitals(vitals_did=vitals_key.did, agent_keys=[agent])
 session = HeartbeatSession(
     subject_did=agent.did,
     signer=agent,                    # the agent signs every heartbeat
@@ -7560,7 +7617,7 @@ result = vitals.validate(session.build_request().to_dict())
 result.ok                            # True
 live_pass = sign_live_pass(result.live_pass, vitals_key)
 
-verify_live_pass(live_pass, vitals_key.did)   # (True, 'live_pass_ok')
+verify_live_pass(live_pass, vitals_key)       # (True, 'live_pass_ok')
 compute_trust_at(live_pass)                            # about 0.99 just after issue
 \`\`\`
 
@@ -7607,8 +7664,8 @@ from vouch.heartbeat.trust import (
     TRUST_THRESHOLD_LOW_STAKES,
 )
 
-def trust_level(live_pass, vitals_did):
-    ok, reason = verify_live_pass(live_pass, vitals_did)
+def trust_level(live_pass, vitals_keys):   # {"ed25519": ..., "mldsa": ...}, or its Signer
+    ok, reason = verify_live_pass(live_pass, vitals_keys)
     if not ok:
         return "none: " + reason
     for name, threshold in (
@@ -7620,7 +7677,7 @@ def trust_level(live_pass, vitals_did):
             return name
     return "none: trust has decayed"
 
-trust_level(live_pass, vitals_key.did)   # 'high' just after issue
+trust_level(live_pass, vitals_key)       # 'high' just after issue
 \`\`\`
 
 Each LivePass carries a starting trust (\`initialTrust\`) and a fade rate (\`decayLambda\`). The trust at time \`t\` is:
@@ -7678,7 +7735,8 @@ async def main():
     scheduler.start()
     await asyncio.sleep(5)           # ... the agent does its work ...
     live_pass = scheduler.latest_live_pass
-    print(verify_live_pass(live_pass, vitals_did))   # (True, 'live_pass_ok')
+    ok = verify_live_pass(live_pass, vitals_did, mldsa_public_key=vitals_mldsa)
+    print(ok)                        # (True, 'live_pass_ok')
     await scheduler.stop()
 
 asyncio.run(main())
@@ -7892,7 +7950,7 @@ A container has no OS vault, so the image keeps that key with no lock (it passes
 
 For the Regulated tier it runs three vitals services, and each returns its own live pass. A verifier can require current live passes from at least 2 of the 3. It checks each one with \`vouch.heartbeat.live_pass.verify_live_pass\` and that vitals service's key.
 
-Each vitals service's DID is on its \`GET /healthz\`. For a did:key vitals service the DID is the key, so \`verify_live_pass(live_pass, vitals_did)\` is enough.
+Each vitals service prints its DID and its ML-DSA key when it starts. Check its live passes with both: \`verify_live_pass(live_pass, vitals_did, mldsa_public_key=vitals_mldsa)\`.
 
 One live pass that several vitals services co-signed is checked with \`verify_live_pass_quorum\` (see Vitals service Quorum below). Started in quorum mode (\`heartbeat.vitalsService.quorumMembers\` naming all three), the three issue the same live pass. So the copies they sign combine into one quorum check.
 
@@ -7914,7 +7972,7 @@ agent = Signer.from_keypair(generate_did_key_identity())
 keys = {r: Signer.from_keypair(generate_did_key_identity()) for r in ("policy", "behavioral", "budget")}
 
 def make(role):
-    return HeartbeatVitals(vitals_did=keys[role].did)
+    return HeartbeatVitals(vitals_did=keys[role].did, agent_keys=[agent])
 
 quorum = HeartbeatQuorum(
     vitals_services=[
@@ -7934,7 +7992,7 @@ live_pass = result.live_pass
 for k in keys.values():        # each vitals service adds its own proof
     live_pass = sign_live_pass(live_pass, k, co_sign=True)
 
-expected = [k.did for k in keys.values()]            # the vitals services you trust: did:key DIDs
+expected = {k.did: k for k in keys.values()}          # the vitals services you trust, with both keys
 verify_live_pass_quorum(live_pass, expected, 2)  # (True, 'live_pass_ok')
 \`\`\`
 
@@ -7962,15 +8020,16 @@ from vouch.heartbeat.live_pass import verify_live_pass_quorum
 
 agent, a, b, c = (Signer.from_keypair(generate_did_key_identity()) for _ in range(4))
 members = [a.did, b.did, c.did]
-va = HeartbeatVitals(vitals_did=a.did, quorum_members=members)   # run by operator A
-vc = HeartbeatVitals(vitals_did=c.did, quorum_members=members)   # run by operator C
+va = HeartbeatVitals(vitals_did=a.did, agent_keys=[agent], quorum_members=members)   # run by operator A
+vc = HeartbeatVitals(vitals_did=c.did, agent_keys=[agent], quorum_members=members)   # run by operator C
 
 session = HeartbeatSession(subject_did=agent.did, signer=agent, audience=members)
 heartbeat = session.build_request().to_dict()       # sent to every vitals service
 copies = [sign_live_pass(va.validate(heartbeat).live_pass, a),
           sign_live_pass(vc.validate(heartbeat).live_pass, c)]
 
-verify_live_pass_quorum(copies, members, 2)   # (True, 'live_pass_ok'): 2 of 3
+trusted = {s.did: s for s in (a, b, c)}       # each service, with both its keys
+verify_live_pass_quorum(copies, trusted, 2)   # (True, 'live_pass_ok'): 2 of 3
 \`\`\`
 
 With \`vouch vitals\`, give each one a policy whose \`heartbeat.vitalsService.quorumMembers\` names every member. Give them all the same \`interval\`, \`maxMissed\` and \`livePassValidity\`. Each one's \`GET /healthz\` lists the members.
@@ -8070,13 +8129,17 @@ Both refusals carry the head (\`lineageHead\`: its session and its signed openin
 
 Two openings signed with the agent's key that name the same session, in two different sessions, prove the key is held twice. The vitals service freezes the agent for that key (\`agent_frozen\`), and shows both openings as proof.
 
-- Anyone can check the proof with \`vouch.heartbeat.lineage.verify_equivocation_proof(proof, public_key)\`.
+- Anyone can check the proof with \`vouch.heartbeat.lineage.verify_equivocation_proof(proof, public_key, mldsa_public_key=second_key)\`.
 - A guard whose authority source returns \`AuthorityFacts(equivocations=[proof])\` refuses that agent.
 
 Some things never count as proof:
 
 - Two heartbeats of one session. The next interval, a copy without its audience and a resend are all fine.
 - Two openings that both name \`"genesis"\`. That's what an honest agent sends when it starts again without its lineage file.
+
+An opening of up to 12,288 bytes is kept whole, and one with both signatures is about 4,400. A longer one is still accepted, and the log names the agent and the size. For an agent on the operator's list, it's kept whole. For any other agent only its size is kept: a second opening after the same session still freezes the agent, but the proof holds the second opening alone, so other services can't check it for themselves. An honest agent never sends a first opening this long. When one comes, the answer's \`warnings\` says so, as \`opening_too_long:\` and the size in bytes.
+
+A vitals service remembers about 7,700 agents that aren't on its list when their openings carry both signatures (32 MiB of openings). Past that it forgets the one it heard from longest ago. List the agents you rely on: a listed agent is never forgotten.
 
 A freeze never runs out. Rotate the key, and have the operator name the new one with \`POST /reset\`. Every frozen key stays frozen, and a reset that names one is refused (\`new_key_is_frozen\`).
 
@@ -8138,7 +8201,7 @@ Any other older heartbeat, a replay included, is refused only as out of order (\
 
 ### Evidence
 
-A vitals service holding a broken chain answers with the heartbeats that broke it (\`evidence\`: the one it accepted last and the one that conflicted with it, each kept when it's 4 KiB or less).
+A vitals service holding a broken chain answers with the heartbeats that broke it (\`evidence\`: the one it accepted last and the one that conflicted with it, each kept when it's 12,288 bytes or less). A longer one is named by its size: \`evidence_too_long:<bytes>\` in the answer's warnings.
 
 The scheduler checks them. It raises \`HeartbeatChainBroken\` only when one of them verifies under the agent's own key and is a heartbeat the agent never signed. An answer it can't check that way raises a plain \`HeartbeatError\` that names the vitals service.
 
@@ -8279,7 +8342,9 @@ authorities = {authority.did: {
     "ed25519": authority.get_public_key_multikey(),
     "mldsa": authority.public_key_mldsa_multikey(),
 }}
-vitals = HeartbeatVitals(vitals_did=vitals_key.did, trusted_authorities=authorities)
+vitals = HeartbeatVitals(
+    vitals_did=vitals_key.did, agent_keys=[agent], trusted_authorities=authorities
+)
 session = HeartbeatSession(
     subject_did=agent.did, signer=agent.signer, audience=vitals_key.did, authority_state=state5
 )
@@ -8291,10 +8356,13 @@ policy = {
     "version": 1,
     "target": "invoice:42",
     # A did:key name holds one of the two keys, so the policy lists both.
-    "trust": {"issuers": [agent.did], "keys": {agent.did: {
-        "ed25519": agent.signer.get_public_key_multikey(),
-        "mldsa": agent.signer.public_key_mldsa_multikey(),
-    }}},
+    "trust": {"issuers": [agent.did], "keys": {
+        who.did: {
+            "ed25519": who.get_public_key_multikey(),
+            "mldsa": who.public_key_mldsa_multikey(),
+        }
+        for who in (agent.signer, vitals_key)
+    }},
     "rules": [{"did": agent.did, "allow": [{"action": "transfer", "resource": RESOURCE}]}],
     "heartbeat": {"vitals": [vitals_key.did]},
 }
@@ -8378,7 +8446,7 @@ from vouch.credential import sign_live_pass
 
 agent = AgentIdentity(persist=False)
 vitals_key = Signer.from_keypair(generate_identity())
-vitals = HeartbeatVitals(vitals_did=vitals_key.did)
+vitals = HeartbeatVitals(vitals_did=vitals_key.did, agent_keys=[agent])
 session = HeartbeatSession(subject_did=agent.did, signer=agent.signer,
                            audience=vitals_key.did, authority_epoch=6)
 live_pass = sign_live_pass(vitals.validate(session.build_request().to_dict()).live_pass, vitals_key)
@@ -8400,10 +8468,13 @@ policy = {
     "version": 1,
     "target": "invoice:42",
     # A did:key name holds one of the two keys, so the policy lists both.
-    "trust": {"issuers": [agent.did], "keys": {agent.did: {
-        "ed25519": agent.signer.get_public_key_multikey(),
-        "mldsa": agent.signer.public_key_mldsa_multikey(),
-    }}},
+    "trust": {"issuers": [agent.did], "keys": {
+        who.did: {
+            "ed25519": who.get_public_key_multikey(),
+            "mldsa": who.public_key_mldsa_multikey(),
+        }
+        for who in (agent.signer, vitals_key)
+    }},
     "rules": [{"did": agent.did, "allow": [{"action": "transfer", "resource": RESOURCE}]}],
     "heartbeat": {"vitals": [vitals_key.did]},
 }

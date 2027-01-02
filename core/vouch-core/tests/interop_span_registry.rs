@@ -157,6 +157,8 @@ fn the_spans_of_the_span_vector() {
         } else if case["kind"] == json!("live_pass.verify") {
             let decision = verify_live_pass_json(&json!({
                 "livePass": case["livePass"], "vitals": case["vitalsKey"], "now": case["now"],
+                // The vectors hold live passes with one signature.
+                "requirePostQuantum": false,
             }))
             .unwrap();
             assert_eq!(decision["ok"], case["valid"], "{case}");

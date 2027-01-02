@@ -37,6 +37,11 @@ FLUSH = 0.6
 
 REAL_FSYNC = os.fsync
 
+#: The vitals service here signs with Ed25519 alone (tests/_classical.py), so
+#: the owner's commands run with the opt-out, and each command they print
+#: must carry it too.
+ONE_KEY = " --no-require-post-quantum"
+
 
 @pytest.fixture()
 def job(tmp_path: Any, monkeypatch: Any) -> Any:
@@ -75,7 +80,7 @@ def test_the_owners_store_waits_for_a_slow_disk(job: Any, tmp_path: Any, monkeyp
     _freezes_file(job, tmp_path)
     _freeze_the_lead(job)
     _slow_disk(monkeypatch)
-    store = _job._vitals_store(job.url, job.card, None, "vouch job unfreeze")
+    store = _job._vitals_store(job.url, job.card, None, "vouch job unfreeze", both=False)
     assert store.timeout == vitals_client.MOST_TIMEOUT
     assert store.unfreeze(job.owner, job.card, job.lead.did) is True
 
@@ -105,14 +110,21 @@ def test_the_unfreeze_command_gives_the_command_to_check(
     monkeypatch.setattr(_job, "_forget", lambda owner: None)
     did = job.lead.did
     args = argparse.Namespace(
-        did=did, vitals=job.url, card="card.json", vitals_did=None, unlocked_owner_key=True
+        did=did,
+        vitals=job.url,
+        card="card.json",
+        vitals_did=None,
+        unlocked_owner_key=True,
+        require_post_quantum=False,
     )
     with pytest.raises(SystemExit) as said:
         _job.cmd_job_unfreeze(args)
     words = str(said.value)
     assert "The unfreeze is NOT confirmed" in words
     assert "the change may have been made there" in words
-    check = f"Check again with: vouch job unfreeze {did} --vitals {job.url} --card card.json"
+    check = (
+        f"Check again with: vouch job unfreeze {did} --vitals {job.url} --card card.json{ONE_KEY}"
+    )
     assert words.endswith(check)
     assert _lifted(job)
     # The check: run again, it says the agent is not frozen any more.
@@ -152,7 +164,12 @@ def test_a_pause_with_no_answer_in_time_can_still_be_lifted(
     monkeypatch.setattr(_job, "_forget", lambda owner: None)
     did, pinned = job.lead.did, job.vitals.did
     args = argparse.Namespace(
-        did=did, vitals=job.url, card="card.json", vitals_did=pinned, unlocked_owner_key=True
+        did=did,
+        vitals=job.url,
+        card="card.json",
+        vitals_did=pinned,
+        unlocked_owner_key=True,
+        require_post_quantum=False,
     )
     with pytest.raises(SystemExit) as said:
         _job.cmd_job_pause(args)
@@ -160,10 +177,11 @@ def test_a_pause_with_no_answer_in_time_can_still_be_lifted(
     words = str(said.value)
     assert "The pause is NOT confirmed" in words
     assert "the change may have been made there" in words
-    inbox = f"vouch job inbox --vitals {job.url} --card card.json --vitals-did {pinned}"
+    inbox = f"vouch job inbox --vitals {job.url} --card card.json --vitals-did {pinned}{ONE_KEY}"
     assert f"Check again with: {inbox}\n" in words
     resume = (
         f"vouch job resume {did} {pause} --vitals {job.url} --card card.json --vitals-did {pinned}"
+        + ONE_KEY
     )
     assert words.endswith(f"If it is paused, to let it go on: {resume}")
     # It was kept, under the id said first, and only once.
@@ -203,10 +221,14 @@ def test_a_go_on_with_no_answer_in_time_says_to_read_the_inbox(
         card="card.json",
         vitals_did=job.vitals.did,
         unlocked_owner_key=True,
+        require_post_quantum=False,
     )
     with pytest.raises(SystemExit) as said:
         _job.cmd_job_resume(args)
-    inbox = f"vouch job inbox --vitals {job.url} --card card.json --vitals-did {job.vitals.did}"
+    inbox = (
+        f"vouch job inbox --vitals {job.url} --card card.json --vitals-did {job.vitals.did}"
+        + ONE_KEY
+    )
     assert str(said.value).endswith(f"Check again with: {inbox}")
     for _ in range(100):
         if not kept.active():
@@ -273,13 +295,31 @@ def test_a_pause_that_is_kept_prints_the_go_on_with_the_pinned_did(
     did, pinned = job.lead.did, job.vitals.did
     for given in (pinned, None):
         args = argparse.Namespace(
-            did=did, vitals=job.url, card="card.json", vitals_did=given, unlocked_owner_key=True
+            did=did,
+            vitals=job.url,
+            card="card.json",
+            vitals_did=given,
+            unlocked_owner_key=True,
+            require_post_quantum=False,
         )
         assert _job.cmd_job_pause(args) == 0
         (pause,) = [p["pause"] for p in kept.active()]
         resume = f"vouch job resume {did} {pause} --vitals {job.url} --card card.json" + (
             f" --vitals-did {given}" if given else ""
         )
+        resume += ONE_KEY
         assert capsys.readouterr().out.rstrip("\n").endswith(f"To let it go on: {resume}")
         _job.cmd_job_resume(argparse.Namespace(**vars(args), pause=pause))
         assert kept.active() == []
+
+
+def test_the_check_commands_carry_the_vitals_options_they_were_run_with() -> None:
+    """With both signatures (the default), the inbox check names the vitals
+    service as it was given, with its ML-DSA key; with the opt-out, it says
+    the opt-out too, so the check reads the answer the same way."""
+    both = argparse.Namespace(vitals="http://v", card="card.json", vitals_did="did:key:z6Mk=uKEY")
+    assert _job._inbox_check(both) == (
+        "vouch job inbox --vitals http://v --card card.json --vitals-did did:key:z6Mk=uKEY"
+    )
+    one = argparse.Namespace(**vars(both), require_post_quantum=False)
+    assert _job._inbox_check(one) == _job._inbox_check(both) + ONE_KEY

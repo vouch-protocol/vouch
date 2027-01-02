@@ -422,7 +422,7 @@ def test_the_owner_approves_and_stops_at_the_vitals_from_the_command_line(
         with pytest.raises(SystemExit, match="--card"):
             cli.main(["job", "approve", "1", "--vitals", url, "--unlocked-owner-key"])
         monkeypatch.setattr("builtins.input", lambda _prompt="": "y")
-        pinned = ["--vitals-did", job.vitals.did]
+        pinned = ["--vitals-did", job.vitals.did, "--no-require-post-quantum"]
         # Without the vitals service's DID, the command says how to give it.
         with pytest.raises(SystemExit, match="--vitals-did"):
             cli.main(["job", "approve", "1", "--vitals", url, "--card", card_path])
@@ -469,13 +469,18 @@ def test_a_yes_with_no_answer_in_time_says_how_to_check_it(owner_home, monkeypat
         )
         # The command's wait, cut short so the test need not wait 30 seconds.
         monkeypatch.setattr(vitals_client, "MOST_TIMEOUT", 1.0)
-        pinned = ["--vitals-did", job.vitals.did]
+        # The vitals service here signs with Ed25519 alone (tests/_classical.py):
+        # the opt-out is given, and the check it prints carries it too.
+        pinned = ["--vitals-did", job.vitals.did, "--no-require-post-quantum"]
         with pytest.raises(SystemExit) as said:
             cli.main(["job", "approve", "1", "--vitals", url, "--card", card_path, *pinned])
         words = str(said.value)
         assert "The yes is NOT confirmed" in words
         assert "the change may have been made there" in words
-        inbox = f"vouch job inbox --vitals {url} --card {card_path} --vitals-did {job.vitals.did}"
+        inbox = (
+            f"vouch job inbox --vitals {url} --card {card_path} --vitals-did {job.vitals.did}"
+            " --no-require-post-quantum"
+        )
         assert words.endswith(f"Check again with: {inbox}")
         # It was kept: the inbox no longer lists request 1.
         time.sleep(0.6)

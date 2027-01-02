@@ -29,6 +29,9 @@ P = '"vouchProtocol": '
 CASES = {
     "a credential": "{" + P + '{"credential": {"id": "c"}}, "amount": 5}',
     "all three": "{" + P + '{"credential": {}, "livePass": {}, "sessionProof": {}}, "amount": 5}',
+    "a session proof with two signatures": "{"
+    + P
+    + '{"credential": {}, "livePass": {}, "sessionProof": [{"a": 1}, {"b": 2}]}, "amount": 5}',
     "nothing beside it": "{" + P + '{"credential": {}}}',
     "an empty member": '{"amount": 5, ' + P + "{}}",
     "spaces, order and escapes do not count": '{ "b" : "\\u00e9", "a":\t[1, 2.50] ,\n '
@@ -60,6 +63,14 @@ CASES = {
     "a live pass that is null": "{" + P + '{"credential": {}, "livePass": null}}',
     "a member nobody knows": "{" + P + '{"credential": {}, "more": {}}}',
     "a member that is a list": "{" + P + "[]}",
+    "a credential that is a list": "{" + P + '{"credential": [{}, {}]}}',
+    "a session proof that is a list of one": "{" + P + '{"credential": {}, "sessionProof": [{}]}}',
+    "a session proof that is a list of three": "{"
+    + P
+    + '{"credential": {}, "sessionProof": [{}, {}, {}]}}',
+    "a session proof that is a list of texts": "{"
+    + P
+    + '{"credential": {}, "sessionProof": ["a", "b"]}}',
 }
 
 

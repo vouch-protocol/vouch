@@ -416,13 +416,15 @@ int main(int argc, char **argv) {
     char *agent_did = eq ? find_field(eq, "agent_did") : NULL;
     const char *eq_cases = eq ? strstr(eq, "\"cases\"") : NULL;
     char *eq_proof = eq_cases ? find_object(eq_cases, "proof") : NULL;
-    char *eq_ok = eq_proof && agent_did ? vouch_verify_equivocation_proof(eq_proof, agent_did, &err) : NULL;
-    ok("an equivocation proof from the shared vector holds",
-       eq_ok && strstr(eq_ok, "\"valid\":true") && strstr(eq_ok, "\"reason\":\"equivocation_proven\""));
+    /* The shared vector's heartbeats carry one signature, and both are asked
+     * for: with no ML-DSA key (NULL) the proof does not hold, and says why. */
+    char *eq_ok = eq_proof && agent_did ? vouch_verify_equivocation_proof(eq_proof, agent_did, NULL, &err) : NULL;
+    ok("an equivocation proof with one signature does not hold when both are asked for",
+       eq_ok && strstr(eq_ok, "\"valid\":false") && strstr(eq_ok, "\"reason\":\"post_quantum_required\""));
     vouch_string_free(eq_ok);
     vouch_string_free(err);
     err = NULL;
-    char *eq_bad = eq_proof ? vouch_verify_equivocation_proof(eq_proof, "not a key", &err) : NULL;
+    char *eq_bad = eq_proof ? vouch_verify_equivocation_proof(eq_proof, "not a key", NULL, &err) : NULL;
     ok("an equivocation proof under an unusable key does not hold",
        eq_bad && strstr(eq_bad, "\"reason\":\"proof_key_unusable\""));
     vouch_string_free(eq_bad);

@@ -534,10 +534,14 @@ export class AgentIdentity {
    * live pass. With `retry: true`, the last heartbeat again with a fresh time
    * (after a failed send or a lost answer).
    *
+   * It has both signatures, and the service checks the second one with this
+   * agent's ML-DSA key, which it was given beforehand. `postQuantum: false`
+   * signs with the Ed25519 key alone, for a service on an older version.
+   *
    * @throws Error `to` names this agent, or another vitals service than the
    *   first call named (call `stopHeartbeats()` first to move).
    */
-  heartbeat(opts: { to: string | string[]; retry?: boolean }): Promise<Record<string, unknown>> {
+  heartbeat(opts: { to: string | string[]; retry?: boolean; postQuantum?: boolean }): Promise<Record<string, unknown>> {
     return makeHeartbeat(this, opts);
   }
 
@@ -547,10 +551,12 @@ export class AgentIdentity {
    * pass. `onProblem` hears each refusal or failed send in plain words.
    * With `card`, a job card counted at that vitals service, `jobPass()` and
    * `sessionProof()` give what each call under the card needs.
+   * `postQuantum: false` signs all of it with one signature, for a service on
+   * an older version.
    */
   startHeartbeats(
     to: HeartbeatTarget,
-    opts?: { every?: number; onProblem?: (problem: string) => void; card?: Record<string, unknown> },
+    opts?: { every?: number; onProblem?: (problem: string) => void; card?: Record<string, unknown>; postQuantum?: boolean },
   ): Promise<void> {
     return startBeats(this, to, opts);
   }
@@ -579,7 +585,7 @@ export class AgentIdentity {
 
   /**
    * The session proof of a signed call `credential`: a proof by this
-   * agent's session key, which a call under a card counted at a vitals
+   * agent's session keys (a list of two: Ed25519 and ML-DSA), which a call under a card counted at a vitals
    * service needs beside its job pass. Send it as `sessionProof` in the
    * call, the `Vouch-Session-Proof` header, or the MCP `_meta` key
    * `com.vouch-protocol/session-proof`. Null before `startHeartbeats`.

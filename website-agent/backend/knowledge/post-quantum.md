@@ -553,23 +553,18 @@ line `vouch whoami --keys` prints.
 The only setup is the owner's pin, with both keys, as above. A guard reads
 every other key from the card and from the grants under it.
 
-A helper made with 5.0.0, or a card for a DID alone, names no second key. Under
-a card whose owner is pinned with both keys, a guard then checks that agent's
-Ed25519 signature, and the log and the answer (`one_signature`, `oneSignature`
-in TypeScript) name the agent. Make the helper or the card again, or pin the
-agent's ML-DSA key, and both signatures are checked. When the owner is not
-pinned this way, the guard refuses the call, and its log says which key to add.
-A key that a card, a grant or the policy names always needs its signature.
+A helper made with 5.0.0, or a card for a DID alone, names no second key. A
+guard refuses such calls, and its log says whose key is missing and what to
+make again. It never takes one signature in place of two on its own.
 
-A key that a grant does name always needs its signature, also when the card
-above it names none. An agent with a `did:web` or `did:webvh` name publishes
-its keys in a DID document: when your server cannot get that document, the call
-is refused, unless you pin both of the agent's keys. An answer that is not the
-agent's own document is always refused, also when both keys are pinned. A
-`did:webvh` log that fails its checks, or that says the DID is deactivated, is
-refused in the same way.
+An agent with a `did:web` or `did:webvh` name publishes its keys in a DID
+document: when your server cannot get that document, the call is refused,
+unless you pin both of the agent's keys. An answer that is not the agent's own
+document is always refused, also when both keys are pinned. A `did:webvh` log
+that fails its checks, or that says the DID is deactivated, is refused in the
+same way.
 
-An owner who wants one signature for every call says so in the policy, with
+An owner who wants one signature says so in the policy, with
 `"credential": {"requirePostQuantum": false}`. The card is then made for the
 agent's DID alone, and `helper` and `sign_call` get `post_quantum=False`
 (TypeScript `postQuantum: false`). The log says each time that such a call has
@@ -661,14 +656,17 @@ them and signs them again with both. If the service's key has no ML-DSA key
 beside it, run `vouch init --add-post-quantum-key`, or start it with
 `--no-post-quantum-logs`.
 
+### Heartbeats, live passes and job counts
+
+These carry both signatures too: heartbeats and the requests for job passes,
+live passes, session proofs, the answers of a vitals service that counts job
+cards, and reports of refused tries. Each side checks the second signature with
+a key it already knows, never with one the message brings.
+`state-verifiability.md` has the lines to use.
+
 ### What stays Ed25519
 
-Count answers, live passes, vitals answers and sidecar heartbeats
-stay Ed25519. They last seconds and are checked within seconds.
-Post-quantum signatures protect records that must stay trustworthy for
-years.
-
-The entries of a did:webvh log carry one signature too. The did:webvh standard
+The entries of a did:webvh log carry one signature. The did:webvh standard
 allows nothing else there, so other tools would refuse a log with a second one.
 The [v1.0 spec](https://identity.foundation/didwebvh/v1.0/) says the
 allowed cryptosuites for log entries are "exactly `eddsa-jcs-2022`", and

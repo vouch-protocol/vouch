@@ -333,8 +333,8 @@ See Hasura's pages on
 
 | Phase | Issuer | Verifier |
 |---|---|---|
-| Today | Ed25519 only (`eddsa-jcs-2022`), the proof set optional | Validates the `eddsa-jcs-2022` proof, or both proofs |
-| As CNSA 2.0 phases in | The proof set recommended for regulated sectors | Validates both proofs by default in regulated sectors |
+| Before 5.0.0 | Ed25519 alone (`eddsa-jcs-2022`), the proof set optional | Validates the `eddsa-jcs-2022` proof, or both proofs |
+| Today | The proof set by default | Validates both proofs by default |
 | As classical signatures reach end-of-life | The proof set, or an ML-DSA-44 proof alone | Validates the `mldsa44-jcs-2024` proof |
 
 A credential issued today under the profile remains verifiable through every

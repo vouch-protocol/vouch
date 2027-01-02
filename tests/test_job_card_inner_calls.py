@@ -559,7 +559,7 @@ def _book_once() -> Pay:
     made = Pay()
     owner, lead = (vouch.AgentIdentity(persist=False) for _ in range(2))
     body = {"title": "Book once", "endsIn": 3600, "lines": [{"action": "book", "max": 1}]}
-    card = issue_card(owner, lead.did, body, store_id=made.store.store_id, target="shop")
+    card = issue_card(owner, lead.agent_line, body, store_id=made.store.store_id, target="shop")
     made.helper = lead.helper(actions=["book"], parent_credential=card)
     rules = Rules(target="shop", roots=[owner.did]).trust_key(owner)
     made.guard = vouch.Guard(
