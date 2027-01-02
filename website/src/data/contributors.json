@@ -83,5 +83,10 @@
     "login": "Rishabh4453",
     "pr": 715,
     "title": "docs(go): add an example that delegates a smaller permission"
+  },
+  {
+    "login": "SunWithCloude",
+    "pr": 717,
+    "title": "fix(signer): reject a wrong-length GCM nonce in DecryptVault"
   }
 ]
