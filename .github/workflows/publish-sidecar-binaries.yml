@@ -162,7 +162,7 @@ jobs:
             -e HOME -e CARGO_HOME -e RUSTUP_HOME -e CARGO_NET_OFFLINE=true \
             -e ASSET -e GOARCH="${{ matrix.goarch }}" -e GOROOT -e GOPATH -e GOCACHE -e GOMODCACHE \
             -e GOTOOLCHAIN=local -e GOPROXY=off \
-            -v "$CARGO_HOME:$CARGO_HOME" -v "$RUSTUP_HOME:$RUSTUP_HOME:ro" \
+            -v "$CARGO_HOME:$CARGO_HOME" -v "$CARGO_HOME/bin:$CARGO_HOME/bin:ro" -v "$RUSTUP_HOME:$RUSTUP_HOME:ro" \
             -v "$GOROOT:$GOROOT:ro" -v "$GOMODCACHE:$GOMODCACHE:ro" -v "$RUNNER_TEMP/old-glibc:$RUNNER_TEMP/old-glibc" \
             -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -w "$GITHUB_WORKSPACE/go-sidecar" \
             "${{ matrix.image }}" bash -euo pipefail -c '
