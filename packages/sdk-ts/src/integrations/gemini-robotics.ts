@@ -83,6 +83,8 @@ const HAND_OFF_DIMENSIONS: Array<['force' | 'speed', 'maxForceN' | 'maxSpeedMps'
 ];
 /** How old a robot-to-robot message may be when it arrives, in seconds. */
 export const PEER_MESSAGE_SECONDS = 120;
+/** How far ahead of the reader's clock a robot-to-robot message may be signed, in seconds. */
+const PEER_CLOCK_AHEAD_SECONDS = 5;
 
 const NOT_MOVED = 'The robot did not move, so plan another step.';
 const POSITION_NAMES: [string, string, string] = ['x', 'y', 'z'];
@@ -892,6 +894,21 @@ async function revocationCode(
 // Messages from one robot to another
 // ---------------------------------------------------------------------------
 
+/**
+ * A peer message's signed time in milliseconds: UTC (`Z`), whole seconds or
+ * one to three fraction digits. Every SDK reads that exactly, so each gives
+ * the same answer; any other form is NaN (refused).
+ */
+/** @internal Exported for the shared peer-times vector test only. */
+export function peerTime(value: unknown): number {
+  const m = typeof value === 'string' ? /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,3}))?Z$/.exec(value) : null;
+  // Year 0000 is not a protocol time, though Date reads it.
+  const whole = m && !m[1].startsWith('0000') ? Date.parse(`${m[1]}Z`) : NaN;
+  // Date.parse rolls a day that does not exist (February 30) into the next month.
+  if (!m || !Number.isFinite(whole) || new Date(whole).toISOString().slice(0, 19) !== m[1]) return NaN;
+  return whole + Number((m[2] ?? '').padEnd(3, '0'));
+}
+
 function peerTaskId(text: string, nonce: string): string {
   return `urn:vouch:robot-message:${sha256Jcs({ text, nonce })}`;
 }
@@ -1390,14 +1407,22 @@ export class RobotTools {
       if (typeof sender !== 'string' || !(sender in peers)) throw new Error('not a known robot');
       const taskId = peerTaskId(text, nonce);
       const now = this.now();
-      const signedAt = Date.parse(String(release.validFrom ?? ''));
+      const validFrom = release.validFrom;
+      const signedAt = peerTime(validFrom);
       const age = (now.getTime() - signedAt) / 1000;
-      if (!Number.isFinite(age) || age > PEER_MESSAGE_SECONDS || age < -5) throw new Error('too old');
+      if (!Number.isFinite(age) || age > PEER_MESSAGE_SECONDS || age < -PEER_CLOCK_AHEAD_SECONDS) {
+        throw new Error('too old');
+      }
+      // The hand-over is checked at the later of now and the release's signed
+      // time, so a release signed a little ahead (just checked) is not refused
+      // as not yet valid. A later time never loosens an expiry.
+      const checkAt = signedAt > now.getTime() ? (validFrom as string) : now;
       const handoff = await buildHandoff(this.opts.robot, {
         taskId,
         fromActor: sender,
         toActor: this.robotDid,
         release,
+        handoffAt: now,
         validSeconds: PEER_MESSAGE_SECONDS,
         postQuantum: this.both !== false && this.opts.robot.hasMLDSAKey(),
       });
@@ -1412,7 +1437,7 @@ export class RobotTools {
         requirePostQuantum: this.both,
         fromActor: sender,
         toActor: this.robotDid,
-        now,
+        now: checkAt,
       }).ok;
       if (!ok) throw new Error('not verified');
       // Kept well past the two minutes a message is read in, and no longer.

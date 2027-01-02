@@ -1,0 +1,59 @@
+{
+ "description": "Peer message times: the signed time (the release's validFrom) a robot reads a message from another robot at. It is read only in UTC with a Z and at most three digits after the seconds, so every SDK reads it to the same millisecond. Rust, Python and TypeScript check each string here; any other form is refused before the message is checked.",
+ "accept": [
+  {
+   "time": "2027-01-15T08:00:00Z",
+   "ms": 1800000000000
+  },
+  {
+   "time": "2027-01-15T08:00:00.5Z",
+   "ms": 1800000000500
+  },
+  {
+   "time": "2027-01-15T08:00:00.50Z",
+   "ms": 1800000000500
+  },
+  {
+   "time": "2027-01-15T08:00:00.500Z",
+   "ms": 1800000000500
+  },
+  {
+   "time": "2028-02-29T08:00:00Z",
+   "ms": 1835424000000
+  },
+  {
+   "time": "9999-12-31T23:59:59.999Z",
+   "ms": 253402300799999
+  },
+  {
+   "time": "1970-01-01T00:00:00Z",
+   "ms": 0
+  },
+  {
+   "time": "1969-12-31T23:59:59.999Z",
+   "ms": -1
+  }
+ ],
+ "refuse": [
+  "2027-01-15T08:00:00.5000Z",
+  "2027-01-15T08:00:00.000000001Z",
+  "2027-01-15T08:00:00+00:00",
+  "2027-01-15T08:00:00z",
+  "2027-01-15t08:00:00Z",
+  "2027-01-15 08:00:00Z",
+  "2027-01-15T08:00:60Z",
+  "2027-01-15T24:00:00Z",
+  "2027-02-30T08:00:00Z",
+  "2027-02-29T08:00:00Z",
+  "0000-01-01T00:00:00Z",
+  "2027-01-15T08:00:00.Z",
+  "2027-01-15T08:00:00Z\n",
+  "\n2027-01-15T08:00:00Z",
+  "2027-01-15T08:00:0\u0661Z",
+  "\u0662027-01-15T08:00:00Z",
+  "+2027-01-15T08:00:00Z",
+  "2027-1-15T08:00:00Z",
+  "2027-01-15T08:00:00.-5Z",
+  "2027-13-01T00:00:00Z"
+ ]
+}

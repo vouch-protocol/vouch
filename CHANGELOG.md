@@ -20,9 +20,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - File labels need BPF LSM in the kernel. Without it, `vouch run` refuses to start. With `--kernel-optional` it runs with the breaker off, and says so.
   - `vouch run --breaker-start` says what the agent's input and output already carry. By default it is worked out from them: a terminal counts as nothing, and a pipe or a socket counts. A file, folder or device handed in, as in `vouch run ... < /data/customers.csv`, also counts the labels the grant gives its path, the same as if the agent had opened it. One that can't be tied to one path, such as a deleted file or one with a second name, or that lies on a path the grant doesn't reach, counts as `private_data`. A shell here-string or here-document (`<<<` or `<<`) often comes in as a deleted file, so it counts as `private_data` too, and `vouch run` says so and names the `--breaker-start` override. `vouch run` names each stream and what it counted, and `--breaker-start none` says they carry nothing.
 
+### Changed
+
+- A robot now reads a peer message only when its signed time is in UTC with a `Z` and at most three digits after the seconds, for example `2027-01-15T08:00:00Z`. A time like `2027-01-15T08:00:00+00:00` is refused. Every Vouch Protocol SDK already sends times in the accepted form.
+
 ### Fixed
 
 - Kotlin code that uses the generated binding now finds the native library by itself. You no longer need to set `uniffi.component.vouch_core.libraryOverride`.
+- A robot now accepts a peer message from a sender whose clock is a little ahead (up to 5 seconds), as intended. Before, it could refuse an honest message when the two clocks landed in different seconds.
 
 ## [5.1.1] - 2027-01-02
 

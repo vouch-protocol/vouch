@@ -4013,6 +4013,22 @@
       ]
     },
     {
+      "id": "cl-peer-time-offset-refused",
+      "source": "CHANGELOG.md",
+      "text": "A time like `2027-01-15T08:00:00+00:00` is refused.",
+      "tests": [
+        "core/vouch-core/src/robot_tools.rs::peer_times_match_the_shared_vector",
+        "tests/test_gemini_robotics_live.py::test_peer_times_match_the_shared_vector",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::peer message times match the shared vector",
+        "core/vouch-core/tests/sdk_robot_tools.rs::a_peer_message_time_with_a_fraction_reads_the_same_in_every_sdk"
+      ],
+      "languages": [
+        "rust",
+        "python",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-179-a-sign-of-life-with-a-time-that-cannot-be-used-is-refused",
       "source": "CHANGELOG.md",
       "text": "A time with no timezone, or one more than two minutes ahead of the clock, is refused with a `PacingError`, and the chain stays as it was.",
@@ -4934,6 +4950,21 @@
       ],
       "languages": [
         "go"
+      ]
+    },
+    {
+      "id": "cl-peer-message-clock-ahead-read",
+      "source": "CHANGELOG.md",
+      "text": "Before, it could refuse an honest message when the two clocks landed in different seconds.",
+      "tests": [
+        "core/vouch-core/tests/sdk_robot_tools.rs::a_peer_message_from_a_sender_whose_clock_is_a_little_ahead_is_read",
+        "tests/test_gemini_robotics_live.py::test_a_message_from_a_sender_whose_clock_is_a_little_ahead_is_read_once",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::a peer message from a sender whose clock is a little ahead is read once"
+      ],
+      "languages": [
+        "rust",
+        "python",
+        "typescript"
       ]
     },
     {
