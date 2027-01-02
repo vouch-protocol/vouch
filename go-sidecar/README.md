@@ -39,7 +39,7 @@ Get the binary one of these ways:
 
 `go install ...@latest` cannot build it, because the module download has no Rust core to link. `vouch sidecar` (Python) and `vouch-sidecar-ts` (the TypeScript SDK) are launchers: they find this binary and run it with the flags you give. They look at `VOUCH_SIDECAR_BIN` first, then `vouch-sidecar` on the PATH. When `vouch sidecar` finds none, it downloads the release binary for the platform it runs on, checks it against the SHA-256 hash the package pins for that release and against `SHA256SUMS` before making it executable, and keeps it in `~/.vouch/bin`. A kept binary is hashed again before each run. A binary that does not match is deleted and never run.
 
-The release binaries are built by `.github/workflows/publish-sidecar-binaries.yml` on a `sidecar-v*` tag, each on a runner for its platform: the core is built as a static library for that target, then linked in with cgo. The Linux binaries are built on Ubuntu 22.04 and need glibc 2.35 or later.
+The release binaries are built by `.github/workflows/publish-sidecar-binaries.yml` on a `sidecar-v*` tag, each on a runner for its platform: the core is built as a static library for that target, then linked in with cgo. The Linux binaries need glibc 2.17 or newer.
 
 ### Run it
 

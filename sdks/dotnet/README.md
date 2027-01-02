@@ -37,7 +37,8 @@ dotnet test           # builds the library and runs the xUnit suite
 
 Run `build-native.sh` on each platform you target (Linux, macOS, Windows) so all
 runtime identifiers are populated. The native library is bundled in the NuGet
-package under `runtimes/<rid>/native`, so consumers need no extra setup.
+package under `runtimes/<rid>/native`, so consumers need no extra setup. On
+Linux (x64) the packaged library needs glibc 2.17 or newer.
 
 ## Sign, verify and delegate (new in 5.0.0)
 

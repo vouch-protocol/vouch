@@ -23,7 +23,7 @@ CORE="../core/uniffi"
 NAME="vouch_core_uniffi"
 
 echo "==> building the core (static library)"
-( cd "$CORE" && cargo build --release --lib )
+( cd "$CORE" && cargo build --release --lib --locked )
 
 OUT="$CORE/target/release"
 if [ -n "${CARGO_BUILD_TARGET:-}" ]; then
@@ -33,7 +33,7 @@ fi
 mkdir -p lib
 cp "$OUT/lib${NAME}.a" "lib/lib${NAME}.a"
 
-if command -v cbindgen >/dev/null 2>&1; then
+if cbindgen --version >/dev/null 2>&1; then
   ( cd "$CORE" && cbindgen --config cbindgen.toml --crate vouch-core-uniffi --output "$HERE/lib/vouch_core.h" )
 else
   cp ../sdks/cpp/include/vouch_core.h lib/vouch_core.h

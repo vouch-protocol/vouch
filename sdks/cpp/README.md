@@ -1179,7 +1179,7 @@ LD_LIBRARY_PATH=/path/to/sdks/cpp/lib ./myprog
 For static linking, run `./build-native.sh` to produce `lib/libvouch_core_uniffi.a`
 (around 50 MB) and link that instead. The prebuilt shared library here is
 linux-x64; run `build-native.sh` on macOS or Windows to produce the `.dylib` or
-`.dll`.
+`.dll`. The Linux library attached to a `c-v*` release needs glibc 2.17 or newer.
 
 ## Interop
 

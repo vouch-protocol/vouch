@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Kotlin code that uses the generated binding now finds the native library by itself. You no longer need to set `uniffi.component.vouch_core.libraryOverride`.
+- The .NET, C and sidecar Linux builds now load on older Linux releases (glibc 2.17 or newer), such as Ubuntu 18.04, Debian 10 and Amazon Linux 2.
 
 ## [5.1.1] - 2027-01-02
 
