@@ -9873,6 +9873,8 @@ Build your own custom GPT from the configuration in \`openai-gpt/\` in the repo.
 
 A custom GPT belongs to one OpenAI account, and it can't be forked. With the source in the repo, your team builds a copy it owns, can check, and can update.
 
+Want a ready-made GPT? [Ask for one](https://github.com/vouch-protocol/vouch/discussions/new?category=ideas&title=Shared%20Vouch%20Protocol%20GPT&body=I%20would%20like%20a%20ready-made%20Vouch%20Protocol%20GPT%20that%20I%20can%20open%20in%20ChatGPT.%0A%0AWhat%20I%20want%20to%20use%20it%20for%3A%20).
+
 ### Updating
 
 When Vouch Protocol changes an SDK or ships a new cryptosuite, pull the latest \`openai-gpt/\` from the repo. In the GPT editor, replace the knowledge files (the builder matches them by filename), and bump the version note in the Instructions.
@@ -10169,6 +10171,10 @@ Vouch Protocol remembers every short-lived credential it accepts until it expire
 ## Getting started
 
 New to the project? Pick up a [good first issue](https://github.com/vouch-protocol/vouch/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22). The badge is offered, never required.
+
+## Bugs, ideas and feedback
+
+The badge is for merged pull requests. You can also help without writing code. [Report a bug](https://github.com/vouch-protocol/vouch/issues/new?template=bug_report.yml), [request a feature](https://github.com/vouch-protocol/vouch/issues/new?template=feature_request.yml), [share feedback](https://github.com/vouch-protocol/vouch/discussions/new?category=general) or [ask a question](https://github.com/vouch-protocol/vouch/discussions/new?category=q-a). Report a security problem [privately](https://github.com/vouch-protocol/vouch/security/advisories/new), never in a public issue.
 `,
       },
     ],

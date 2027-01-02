@@ -16,6 +16,34 @@ type Channel = {
   secondary?: { label: string; href: string };
 };
 
+// Tell us: one direct link for each thing a visitor may want to send.
+const TELL_US: Channel[] = [
+  {
+    eyebrow: 'Something is broken',
+    title: 'Report a bug',
+    body: 'Tell us what you did, what you expected and what happened instead.',
+    cta: { label: 'Report a bug', href: 'https://github.com/vouch-protocol/vouch/issues/new?template=bug_report.yml' },
+  },
+  {
+    eyebrow: 'Something is missing',
+    title: 'Request a feature',
+    body: 'Describe what you want to do and cannot do yet.',
+    cta: { label: 'Request a feature', href: 'https://github.com/vouch-protocol/vouch/issues/new?template=feature_request.yml' },
+  },
+  {
+    eyebrow: 'Something on your mind',
+    title: 'Share feedback',
+    body: 'Say what works well for you and what feels hard.',
+    cta: { label: 'Share feedback', href: 'https://github.com/vouch-protocol/vouch/discussions/new?category=general' },
+  },
+  {
+    eyebrow: 'Something is unclear',
+    title: 'Ask a question',
+    body: 'Ask anything about using Vouch Protocol, and others can find the answer later.',
+    cta: { label: 'Ask a question', href: 'https://github.com/vouch-protocol/vouch/discussions/new?category=q-a' },
+  },
+];
+
 // Start here: the three self-serve surfaces, AI assistant first.
 const PRIMARY: Channel[] = [
   {
@@ -47,13 +75,6 @@ const PRIMARY: Channel[] = [
 
 // The other channels, in order. The standards mailing list comes last.
 const CHANNELS: Channel[] = [
-  {
-    eyebrow: 'For implementation bugs',
-    title: 'GitHub Issues',
-    body: 'Bugs in the Python, TypeScript, or Go reference implementations belong on the issue tracker. Include the SDK version, a minimal reproducer, and the cross-language scenario if applicable.',
-    cta: { label: 'Open an issue', href: 'https://github.com/vouch-protocol/vouch/issues/new' },
-    secondary: { label: 'browse open issues', href: 'https://github.com/vouch-protocol/vouch/issues' },
-  },
   {
     eyebrow: 'For community discussion',
     title: 'Discord',
@@ -128,6 +149,49 @@ export default function SupportPage() {
         </div>
       </section>
 
+      {/* Start here */}
+      <section className="border-b border-rule">
+        <div className="container-wide py-16">
+          <div className="section-heading mb-8">
+            <span className="num">§ I</span>
+            <h2>Start here</h2>
+          </div>
+          <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-10">
+            {PRIMARY.map((channel) => (
+              <ChannelCard key={channel.title} channel={channel} />
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Tell us: bug, feature, feedback, question */}
+      <section id="tell-us" className="border-b border-rule scroll-mt-20">
+        <div className="container-wide py-16">
+          <div className="section-heading mb-8">
+            <span className="num">§ II</span>
+            <h2>Tell us</h2>
+          </div>
+          <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-10">
+            {TELL_US.map((channel) => (
+              <ChannelCard key={channel.title} channel={channel} />
+            ))}
+          </div>
+          <p className="mt-8 text-ink-soft text-[0.95rem] leading-relaxed max-w-prose">
+            These open on GitHub, so you need a free GitHub account. Found a security problem? Never put it in a
+            public issue or discussion.{' '}
+            <a
+              href="https://github.com/vouch-protocol/vouch/security/advisories/new"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline decoration-1 underline-offset-2 hover:text-burgundy"
+            >
+              Report it privately
+            </a>
+            .
+          </p>
+        </div>
+      </section>
+
       {/* Concepts explained: the in-depth "why" pages, featured above the channels */}
       <section className="border-b border-rule">
         <div className="container-wide py-12">
@@ -151,29 +215,14 @@ export default function SupportPage() {
         </div>
       </section>
 
-      {/* Start here */}
-      <section className="border-b border-rule">
-        <div className="container-wide py-16">
-          <div className="section-heading mb-8">
-            <span className="num">§ I</span>
-            <h2>Start here</h2>
-          </div>
-          <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-10">
-            {PRIMARY.map((channel) => (
-              <ChannelCard key={channel.title} channel={channel} />
-            ))}
-          </div>
-        </div>
-      </section>
-
       {/* Other channels */}
       <section className="border-b border-rule">
         <div className="container-wide py-16">
           <div className="section-heading mb-8">
-            <span className="num">§ II</span>
+            <span className="num">§ III</span>
             <h2>Other channels</h2>
           </div>
-          <div className="grid md:grid-cols-3 gap-10">
+          <div className="grid md:grid-cols-2 gap-10">
             {CHANNELS.map((channel) => (
               <ChannelCard key={channel.title} channel={channel} />
             ))}
@@ -201,7 +250,7 @@ export default function SupportPage() {
       <section className="border-b border-rule">
         <div className="container-wide py-16">
           <div className="section-heading mb-6">
-            <span className="num">§ III</span>
+            <span className="num">§ IV</span>
             <h2>Run it within your own favourite AI assistant</h2>
           </div>
           <p className="text-ink-soft leading-relaxed max-w-prose mb-6">
@@ -270,7 +319,7 @@ export default function SupportPage() {
       <section className="border-b border-rule">
         <div className="container-wide py-16">
           <div className="section-heading">
-            <span className="num">§ IV</span>
+            <span className="num">§ V</span>
             <h2>Before opening an issue</h2>
           </div>
           <p className="text-ink-soft leading-relaxed max-w-prose mb-6">
@@ -279,7 +328,7 @@ export default function SupportPage() {
           <ol className="list-decimal list-outside ml-6 space-y-3 text-ink-soft max-w-prose-wide">
             <li>
               <strong>Check the CHANGELOG.</strong> The feature may already have shipped (or been deprecated) in a version
-              you do not have. Current release is 4.4.0. The last number of a version is bug fixes only, the middle number brings something new
+              you do not have. Current release is 5.1.1. The last number of a version is bug fixes only, the middle number brings something new
               and can tighten a security check on purpose, and the first number changes how you sign or verify. See{' '}
               <Link href="/help/#versions-and-upgrades" className="underline decoration-1 underline-offset-2 hover:text-burgundy">Versions and upgrades</Link>.
             </li>
@@ -307,7 +356,7 @@ export default function SupportPage() {
       <section>
         <div className="container-wide py-16">
           <div className="section-heading">
-            <span className="num">§ V</span>
+            <span className="num">§ VI</span>
             <h2>Quick links</h2>
           </div>
           <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
