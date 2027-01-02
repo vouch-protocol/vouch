@@ -452,7 +452,8 @@ On the receiving side, \`vouch.verify(credential, public_key=..., mldsa_public_k
 - **Go**: the Go module and the sidecar.
 - **Browser and Node (WebAssembly)**: \`npm install @vouch-protocol-official/core-wasm\`.
 - **.NET**: \`dotnet add package VouchProtocol.Core\`.
-- **Swift, Java and Kotlin, C and C++**: native wrappers over the same core.
+- **Java and Kotlin**: on Maven Central, \`implementation("io.github.vouch-protocol:vouch-core:5.1.1")\`, for Java 21 or later.
+- **Swift, C and C++**: native wrappers over the same core.
 
 Signed media, sealed envelopes and signed tool checks are in every one of these since 5.0.0 (TypeScript SDK 6.0.0, Go sidecar 1.0.0).
 

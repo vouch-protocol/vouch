@@ -178,12 +178,13 @@ def jvm() -> Dict[str, Any]:
         for t in _scan(path, "///", member_re, type_re, "{;", javadoc=True):
             t["file"] = str(path.relative_to(REPO))
             types.append(t)
+    version = _version(SDKS / "jvm" / "build.gradle.kts", r'version = "([^"]+)"')
     return {
         "id": "jvm",
         "name": "JVM (Java and Kotlin)",
         "package": "io.github.vouch-protocol:vouch-core",
-        "version": _version(SDKS / "jvm" / "build.gradle.kts", r'version = "([^"]+)"'),
-        "install": 'implementation("io.github.vouch-protocol:vouch-core")',
+        "version": version,
+        "install": f'implementation("io.github.vouch-protocol:vouch-core:{version}")',
         "registry": "https://central.sonatype.com/artifact/io.github.vouch-protocol/vouch-core",
         "source": "sdks/jvm",
         "types": types,
