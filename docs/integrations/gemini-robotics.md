@@ -683,12 +683,12 @@ Console.WriteLine(tools.Call("move_arm", arguments).ToJsonString());   // {"outp
 
 ## Java
 
-The guard is new in 5.0.0. Java is not on Maven Central yet, so build from source:
+The guard is new in 5.0.0. Install it from Maven Central (Java 21 or later):
 
-```bash
-cd sdks/jvm
-./build-native.sh
-gradle test
+```kotlin
+// build.gradle.kts
+repositories { mavenCentral() }
+dependencies { implementation("io.github.vouch-protocol:vouch-core:5.1.1") }
 ```
 
 The names are `RobotTools`, `RobotTool` and `RobotTools.issueRobotGrant` in `com.vouchprotocol.core`.

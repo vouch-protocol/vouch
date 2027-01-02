@@ -753,24 +753,27 @@ let result = try Vouch.verify(signedCredentialJson, publicKey: publicKey, now: "
 
 ### Install
 
-You build the JVM package from source. Clone the repository and build it once. This needs Rust and a JDK:
-
-\`\`\`bash
-git clone https://github.com/vouch-protocol/vouch
-cd vouch/sdks/jvm
-./build-native.sh              # builds the native core and refreshes the Kotlin binding
-./gradlew publishToMavenLocal  # puts the jar in your local Maven repository
-\`\`\`
-
-Then add it to your project from the local repository:
+The Java SDK is on Maven Central. It needs Java 21 or later. With Gradle:
 
 \`\`\`kotlin
 // build.gradle.kts
-repositories { mavenLocal(); mavenCentral() }
-dependencies { implementation("io.github.vouch-protocol:vouch-core:5.0.0") }
+repositories { mavenCentral() }
+dependencies { implementation("io.github.vouch-protocol:vouch-core:5.1.1") }
 \`\`\`
 
-The native library for your machine is inside the jar, so it loads with no extra setup.
+With Maven:
+
+\`\`\`xml
+<dependency>
+  <groupId>io.github.vouch-protocol</groupId>
+  <artifactId>vouch-core</artifactId>
+  <version>5.1.1</version>
+</dependency>
+\`\`\`
+
+The native library is inside the jar for Linux (x86-64 and arm64), macOS (Intel and Apple silicon) and Windows (x86-64), so you build nothing. On Linux it needs glibc 2.34 or newer on x86-64, and 2.39 or newer on arm64. Alpine Linux is not covered.
+
+If you are changing the SDK itself, build it from a clone of the repository with \`./build-native.sh\` and \`./gradlew test\` in \`sdks/jvm\`. This needs Rust and a JDK.
 
 ### Java
 
@@ -788,6 +791,12 @@ boolean ok = Vouch.verifyProof(signed, publicB64);
 ### Kotlin
 
 Kotlin can call the same Java class. Or it can use the Kotlin binding in the module, which takes \`ByteArray\` keys instead of base64. Both call the Rust core, so the JVM checks exactly the same bytes as every other SDK.
+
+With 5.1.1, Kotlin code that uses that binding sets \`uniffi.component.vouch_core.libraryOverride\` to \`vouch_core_uniffi\` before its first call. The next release finds it by itself. The Java API needs nothing.
+
+\`\`\`kotlin
+System.setProperty("uniffi.component.vouch_core.libraryOverride", "vouch_core_uniffi")
+\`\`\`
 
 ## .NET {#quickstart-dotnet}
 

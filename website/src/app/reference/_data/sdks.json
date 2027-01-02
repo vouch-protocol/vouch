@@ -6275,7 +6275,7 @@
       "name": "JVM (Java and Kotlin)",
       "package": "io.github.vouch-protocol:vouch-core",
       "version": "5.1.1",
-      "install": "implementation(\"io.github.vouch-protocol:vouch-core\")",
+      "install": "implementation(\"io.github.vouch-protocol:vouch-core:5.1.1\")",
       "registry": "https://central.sonatype.com/artifact/io.github.vouch-protocol/vouch-core",
       "source": "sdks/jvm",
       "types": [

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The Java SDK is on Maven Central. Add `implementation("io.github.vouch-protocol:vouch-core:5.1.1")` to your Gradle build, or the matching Maven dependency. It works on Linux (glibc 2.34 or newer on x86-64, 2.39 on arm64), macOS and Windows without building anything. It needs Java 21 or later.
 - **An agent can no longer hold private data, untrusted input and a way out all at once.** A grant can now label what it lets an agent reach: `private_data` for data that must not leak, `untrusted_input` for content you do not control, and `exfiltration` for a way to send data out. These are the same three names `vouch trifecta` uses. The kernel counts which of the three the agent and its sub-agents have touched in one run. Any two pass. The step that would add the third is refused, and `vouch run` says which label it was and what to change.
   - For example, an agent reads your customer file, then fetches a web page. When it then tries to send anything to the web, the kernel says no.
   - It works in any order, and from any process of the agent, and it cannot be reset during the run.
