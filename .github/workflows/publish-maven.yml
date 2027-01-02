@@ -1,44 +1,135 @@
 # Publish the JVM SDK (io.github.vouch-protocol:vouch-core) to Maven Central.
 #
-# Trigger: push a tag like `jvm-v0.1.0`, or run manually (workflow_dispatch).
+# Trigger: push a tag like `jvm-v5.1.1`, or run manually (workflow_dispatch).
 # Required repo secrets:
-#   CENTRAL_USERNAME, CENTRAL_PASSWORD  - Sonatype Central Portal token
+#   CENTRAL_USERNAME, CENTRAL_PASSWORD  - Central Portal user token (its username and password)
 #   GPG_PRIVATE_KEY                     - ASCII-armored private key (gpg --armor --export-secret-keys)
 #   GPG_PASSPHRASE                      - passphrase for that key
-#   GPG_KEY_ID                          - last 8 hex chars of the key id
-# Maven Central requires the com.vouchprotocol namespace to be verified once
-# in the Central Portal before the first publish.
+#   GPG_KEY_ID                          - last 8 hex chars of the signing key id
+# The io.github.vouch-protocol namespace is verified in the Central Portal.
+#
+# The native core is built once per platform (Linux x64 and arm64, macOS x64
+# and arm64, Windows x64) and collected into src/main/resources/<jna-platform>/,
+# so the one jar carries all five and JNA loads the right one on each OS.
 name: Publish Maven Central
 
 on:
   push:
     tags: ["jvm-v*"]
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and bundle only, do not upload (uploads happen only from a jvm-v tag)"
+        type: boolean
+        default: true
 
 jobs:
+  build-native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, platforms: "linux-x86-64" }
+          - { os: ubuntu-24.04-arm, platforms: "linux-aarch64" }
+          - { os: macos-latest, platforms: "darwin-aarch64 darwin-x86-64" }
+          - { os: windows-latest, platforms: "win32-x86-64" }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build native libraries
+        working-directory: sdks/jvm
+        shell: bash
+        run: for p in ${{ matrix.platforms }}; do bash build-native.sh "$p"; done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: jvm-native-${{ matrix.os }}
+          path: sdks/jvm/src/main/resources/*/*vouch_core_uniffi*
+          if-no-files-found: error
+
   publish:
+    needs: build-native
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: "17"
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Build native library
-        working-directory: sdks/jvm
-        run: bash build-native.sh
-      - name: Import GPG signing key
-        run: |
-          echo "${{ secrets.GPG_PRIVATE_KEY }}" | gpg --batch --import
-          gpg --batch --pinentry-mode loopback --passphrase "${{ secrets.GPG_PASSPHRASE }}" \
-            --export-secret-keys > "$HOME/.gnupg/secring.gpg"
-      - name: Publish
+          java-version: "21"
+      - name: Collect native libraries into src/main/resources/
+        uses: actions/download-artifact@v8
+        with:
+          path: sdks/jvm/src/main/resources
+          pattern: jvm-native-*
+          merge-multiple: true
+      - name: Check the tag matches the Gradle version
+        if: startsWith(github.ref, 'refs/tags/jvm-v')
         working-directory: sdks/jvm
         run: |
-          ./gradlew publishMavenPublicationToCentralRepository \
-            -PcentralUsername="${{ secrets.CENTRAL_USERNAME }}" \
-            -PcentralPassword="${{ secrets.CENTRAL_PASSWORD }}" \
-            -Psigning.keyId="${{ secrets.GPG_KEY_ID }}" \
-            -Psigning.password="${{ secrets.GPG_PASSPHRASE }}" \
-            -Psigning.secretKeyRingFile="$HOME/.gnupg/secring.gpg"
+          want="${GITHUB_REF_NAME#jvm-v}"
+          have=$(sed -n 's/^version = "\(.*\)"$/\1/p' build.gradle.kts)
+          test "$want" = "$have" || { echo "tag says $want but build.gradle.kts says $have"; exit 1; }
+      - name: Build, sign and stage
+        working-directory: sdks/jvm
+        env:
+          ORG_GRADLE_PROJECT_signingKey: ${{ secrets.GPG_PRIVATE_KEY }}
+          ORG_GRADLE_PROJECT_signingKeyId: ${{ secrets.GPG_KEY_ID }}
+          ORG_GRADLE_PROJECT_signingPassword: ${{ secrets.GPG_PASSPHRASE }}
+        run: ./gradlew --no-daemon publishMavenPublicationToStagingRepository
+      - name: Make the Central bundle and check it
+        working-directory: sdks/jvm/build/staging-deploy
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' ../../build.gradle.kts)
+          dir="io/github/vouch-protocol/vouch-core/$version"
+          # Only the version folder goes in; the Portal writes maven-metadata.xml itself.
+          zip -r ../central-bundle.zip "$dir"
+          for f in "vouch-core-$version.jar" "vouch-core-$version.pom" "vouch-core-$version-sources.jar" "vouch-core-$version-javadoc.jar"; do
+            for ext in "" .asc .md5 .sha1; do
+              test -f "$dir/$f$ext" || { echo "missing $dir/$f$ext"; exit 1; }
+            done
+          done
+          unzip -l "$dir/vouch-core-$version.jar" | grep vouch_core_uniffi
+          count=$(unzip -l "$dir/vouch-core-$version.jar" | grep -cE " (linux|darwin|win32)-[a-z0-9-]+/[^/]*vouch_core_uniffi")
+          test "$count" -eq 5 || { echo "expected 5 native libraries in the jar, found $count"; exit 1; }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: central-bundle
+          path: sdks/jvm/build/central-bundle.zip
+      # Route: Portal Publisher API bundle upload (https://central.sonatype.org/publish/publish-portal-api/), since built-in maven-publish can write the bundle with no new plugin.
+      - name: Upload to the Central Portal and wait for it to publish
+        if: ${{ startsWith(github.ref, 'refs/tags/jvm-v') && inputs.dry_run != true }}
+        working-directory: sdks/jvm/build
+        env:
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' ../build.gradle.kts)
+          pom="https://repo1.maven.org/maven2/io/github/vouch-protocol/vouch-core/$version/vouch-core-$version.pom"
+          if curl -sSfI "$pom" >/dev/null 2>&1; then
+            echo "vouch-core $version is already on Maven Central; nothing to upload"
+            exit 0
+          fi
+          token=$(printf '%s:%s' "$CENTRAL_USERNAME" "$CENTRAL_PASSWORD" | base64 -w0)
+          echo "::add-mask::$token"
+          auth="$RUNNER_TEMP/auth"
+          printf 'Authorization: Bearer %s\n' "$token" > "$auth"
+          api=https://central.sonatype.com/api/v1/publisher
+          id=$(curl -sS --fail-with-body -X POST -H @"$auth" \
+            --form "bundle=@central-bundle.zip;type=application/octet-stream" \
+            "$api/upload?publishingType=AUTOMATIC&name=vouch-core-$version") || { echo "upload failed: $id"; exit 1; }
+          echo "deployment id: $id"
+          state=UNKNOWN
+          for i in $(seq 1 90); do
+            status=$(curl -sS --fail-with-body -X POST -H @"$auth" "$api/status?id=$id") || { echo "status check failed, retrying"; sleep 20; continue; }
+            state=$(echo "$status" | jq -r .deploymentState)
+            echo "state: $state"
+            case "$state" in
+              PUBLISHED) echo "published to Maven Central"; exit 0;;
+              FAILED) echo "$status" | jq .; exit 1;;
+            esac
+            sleep 20
+          done
+          echo "still $state after 30 minutes; see deployment $id at https://central.sonatype.com/publishing/deployments"
+          exit 1

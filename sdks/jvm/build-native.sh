@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
-# Build the native core for the JVM SDK: the host platform (desktop JVM) and,
-# optionally, Android ABIs via cargo-ndk. The host library is placed both in
+# Build the native core for the JVM SDK: the host platform (desktop JVM),
+# one named platform (see below), or, optionally, Android ABIs via
+# cargo-ndk. The host library is placed both in
 # lib/ (for tests) and in src/main/resources/<jna-platform>/ (bundled in the jar
 # so JNA finds it on the classpath). Also refreshes the UniFFI Kotlin binding.
 #
@@ -11,6 +12,29 @@ export PATH="$HOME/.cargo/bin:$PATH"
 
 CORE="../../core/uniffi"
 NAME="vouch_core_uniffi"
+
+# With a JNA platform name as the first argument, build only that
+# platform's library into src/main/resources/<platform>/. The Maven Central
+# release does this on one runner per OS. Supported platforms:
+# linux-x86-64, linux-aarch64, darwin-x86-64, darwin-aarch64, win32-x86-64.
+if [ -n "${1:-}" ]; then
+  JNA="$1"
+  case "$JNA" in
+    linux-x86-64)   TARGET="x86_64-unknown-linux-gnu";  LIB="lib$NAME.so";;
+    linux-aarch64)  TARGET="aarch64-unknown-linux-gnu"; LIB="lib$NAME.so";;
+    darwin-x86-64)  TARGET="x86_64-apple-darwin";       LIB="lib$NAME.dylib";;
+    darwin-aarch64) TARGET="aarch64-apple-darwin";      LIB="lib$NAME.dylib";;
+    win32-x86-64)   TARGET="x86_64-pc-windows-msvc";    LIB="$NAME.dll";;
+    *) echo "unsupported platform: $JNA"; exit 1;;
+  esac
+  rustup target add "$TARGET"
+  echo "==> building $NAME for $JNA ($TARGET)"
+  ( cd "$CORE" && cargo build --release --target "$TARGET" )
+  mkdir -p "src/main/resources/$JNA"
+  cp "$CORE/target/$TARGET/release/$LIB" "src/main/resources/$JNA/$LIB"
+  echo "==> placed src/main/resources/$JNA/$LIB"
+  exit 0
+fi
 
 echo "==> building host native lib"
 ( cd "$CORE" && cargo build --release )

@@ -1,3 +1,5 @@
-Native libraries for other platforms are placed here by build-native.sh
-(run on each OS): darwin-aarch64 (macOS arm64), win32-x86-64 (Windows x64),
-linux-x86-64 (already bundled). JNA loads the right one for the host.
+Native libraries are placed here by build-native.sh, one folder per platform:
+linux-x86-64, linux-aarch64, darwin-x86-64 (macOS Intel), darwin-aarch64
+(macOS Apple silicon) and win32-x86-64 (Windows x64). The Maven Central
+release builds all five on their own runners and bundles them in one jar.
+JNA loads the right one for the host.
