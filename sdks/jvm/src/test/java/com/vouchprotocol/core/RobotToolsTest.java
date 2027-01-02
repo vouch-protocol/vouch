@@ -961,6 +961,10 @@ class RobotToolsTest {
     void peerMessageWhoseRecordIsNotWrittenIsRefused() throws Exception {
         Party other = vectorParty(vector(), "person");
         Party robot = vectorParty(vector(), "robot");
+        // The message is signed before the guard's clock is set, so the guard
+        // never reads it as sent from a later second than its own clock.
+        Map<String, Object> message = RobotTools.robotPeerMessage(
+                other.did(), other.seed(), other.mldsaSecret(), other.mldsaPublic(), robot.did(), "go");
         MovedClock clock = new MovedClock();
         MemoryReplayStore seen = new MemoryReplayStore();
         // Once the store is asked, the clock moves past the largest time the
@@ -973,8 +977,7 @@ class RobotToolsTest {
                 .peers(obj(other.did(), other.pin()))
                 .peerReplayStore(jump)
                 .clock(clock));
-        assertEquals(Optional.empty(), guard.readPeerMessage(
-                RobotTools.robotPeerMessage(other.did(), other.seed(), other.mldsaSecret(), other.mldsaPublic(), robot.did(), "go")));
+        assertEquals(Optional.empty(), guard.readPeerMessage(message));
         assertTrue(guard.entries().isEmpty());
     }
 

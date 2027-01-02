@@ -67,7 +67,7 @@ jobs:
           export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
           docker run --rm --network none --user "$(id -u):$(id -g)" \
             -e HOME -e CARGO_HOME -e RUSTUP_HOME -e CARGO_NET_OFFLINE=true \
-            -v "$CARGO_HOME:$CARGO_HOME" -v "$RUSTUP_HOME:$RUSTUP_HOME:ro" \
+            -v "$CARGO_HOME:$CARGO_HOME" -v "$CARGO_HOME/bin:$CARGO_HOME/bin:ro" -v "$RUSTUP_HOME:$RUSTUP_HOME:ro" \
             -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -w "$GITHUB_WORKSPACE/sdks/jvm" \
             "${{ matrix.image }}" bash build-native.sh "${{ matrix.platforms }}"
       - name: Check the Linux library loads on glibc 2.17
