@@ -65,7 +65,8 @@ public class VouchAuthorityLineageTests
             string name = c!["name"]!.GetValue<string>();
             foreach (string key in new[] { v["agent_did"]!.GetValue<string>(), b64 })
             {
-                var got = Obj(Vouch.VerifyEquivocationProof(c["proof"]!.ToJsonString(), key));
+                // The shared cases are signed with the Ed25519 key alone.
+                var got = Obj(Vouch.VerifyEquivocationProof(c["proof"]!.ToJsonString(), key, requirePostQuantum: false));
                 Assert.True(c["expected_valid"]!.GetValue<bool>() == got["valid"]!.GetValue<bool>(), name);
                 Assert.True(JsonNode.DeepEquals(c["expected_reason"], got["reason"]), name + ": reason " + got["reason"]?.ToJsonString());
             }

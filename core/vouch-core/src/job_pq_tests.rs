@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::issuance::{issue_credential_dual, IssueRequest};
-use crate::job::tests::{call_cred, call_of, resign, sign, who, Who, CARD_ID, NOW, STORE_ID};
+use crate::job::tests::{call_cred, call_of, sign, who, Who, CARD_ID, NOW, STORE_ID};
 use crate::job::{check, issue, issue_signed_by, take_step};
 use crate::job_counter::Counter;
 use crate::pq::MlDsaKeyPair;
@@ -1091,10 +1091,9 @@ fn by_default_the_guard_asks_both_pins_and_both_proofs() {
     let both = json!({o.who.did.clone(): pin(&o), agent.who.did.clone(): pin(&agent)});
     let answer = guard_says(&policy(both), &call, &args);
     assert!(took(&answer), "{answer}");
-    // The agent is not pinned: under a pinned owner's card its Ed25519 proof
-    // decides, and the answer says so.
+    // The agent is not pinned: its ML-DSA proof has no key to check it.
     let answer = guard_says(&policy(json!({o.who.did.clone(): pin(&o)})), &call, &args);
-    assert!(took(&answer), "{answer}");
+    assert_eq!(answer["decision"]["allowed"], false, "{answer}");
     // The owner is not pinned: the key the card names is not enough.
     let answer = guard_says(
         &policy(json!({agent.who.did.clone(): pin(&agent)})),
@@ -1114,11 +1113,10 @@ fn by_default_the_guard_asks_both_pins_and_both_proofs() {
     assert_eq!(answer["decision"]["allowed"], false, "{answer}");
 }
 
-/// With the post-quantum default, a call with the Ed25519 proof alone is let
-/// through only under a card whose owner the guard pins with the ML-DSA key
-/// the card names, and only when nothing names the agent's own ML-DSA key.
+/// With the post-quantum default a job card is no exception: a call with the
+/// Ed25519 proof alone is refused, whoever is pinned, and the log says why.
 #[test]
-fn only_a_call_under_a_pinned_owners_card_may_carry_ed25519_alone() {
+fn a_call_with_ed25519_alone_is_refused_under_every_card() {
     let (o, agent) = (owner(1), who(2));
     let card = dual_card(&o, &agent, CARD_ID);
     let args = json!({"customer_id": "C1"});
@@ -1138,50 +1136,70 @@ fn only_a_call_under_a_pinned_owners_card_may_carry_ed25519_alone() {
                                                 {"action": "*", "resource": "db:customers"}]}]})
     };
     let pinned = json!({o.who.did.clone(): {"ed25519": ed(&o.who), "mldsa": o.key}});
-    let refused = |policy: &Value, note: Option<&str>| {
+    // Every refusal says why, in the same words: the reason the caller sees,
+    // and the note that starts the server's log line.
+    let refused = |policy: &Value, note: &str| {
         let answer = guard_says(policy, &call, &args);
         assert_eq!(answer["decision"]["allowed"], false, "{answer}");
-        let said = answer["decision"]["note"].as_str().unwrap_or_default();
-        assert!(note.is_none_or(|note| said.starts_with(note)), "{answer}");
-    };
-    refused(&policy(json!({})), None);
-    refused(
-        &policy(json!({o.who.did.clone(): {"ed25519": ed(&o.who)}})),
-        None,
-    );
-    refused(
-        &policy(json!({o.who.did.clone(): {"ed25519": ed(&o.who), "mldsa": owner(1).key}})),
-        None,
-    );
-    // This card names no key of the agent: the owner's pin is enough, and so is
-    // a policy that takes one signature.
-    let mut lax = policy(pinned.clone());
-    lax["credential"] = json!({"requirePostQuantum": false});
-    for policy in [&policy(pinned.clone()), &lax] {
-        let answer = guard_says(policy, &call, &args);
-        assert!(
-            answer["next"] == "mark" || answer["next"] == "take",
+        assert_eq!(
+            answer["decision"]["reason"], "credential did not verify",
             "{answer}"
         );
-    }
-    // A card that names it: the same call is refused, whatever the policy.
+        let said = answer["decision"]["note"].as_str().unwrap_or_default();
+        assert!(said.starts_with(note), "{answer}");
+    };
+    let call_has_one = format!(
+        "{} the call has Ed25519 alone",
+        crate::guard::NOTE_ONE_SIGNATURE
+    );
+    let owner_unpinned = format!("{} {}:", crate::guard::NOTE_NO_MLDSA_PIN, o.who.did);
+    refused(&policy(pinned.clone()), &call_has_one);
+    refused(&policy(json!({})), &owner_unpinned);
+    refused(
+        &policy(json!({o.who.did.clone(): {"ed25519": ed(&o.who)}})),
+        &owner_unpinned,
+    );
+    // The owner who takes one signature gets the call, for a card that names no
+    // key of the agent.
+    let mut lax = policy(pinned.clone());
+    lax["credential"] = json!({"requirePostQuantum": false});
+    let answer = guard_says(&lax, &call, &args);
+    assert!(
+        answer["next"] == "mark" || answer["next"] == "take",
+        "{answer}"
+    );
+    // A card that names the agent's ML-DSA key: the same call is refused,
+    // even by the owner who takes one signature.
     let mut naming = card["credentialSubject"]["intent"].clone();
     naming["delegateeKeys"] = json!({ "mldsa": owner(2).key });
     let naming = dual(&o.who, &o.ml, naming);
-    let call = call_cred(
+    let named_call = call_cred(
         &agent,
         core::slice::from_ref(&naming),
         "crm_lookup",
         &json!({"customer_id": "C1"}),
     );
+    // Under the default policy the log says the call has one signature. Under
+    // the lax one the caller chose one signature, so there is no note to add.
     for (policy, note) in [
-        (&policy(pinned.clone()), crate::guard::NOTE_ONE_SIGNATURE),
-        (&lax, ""),
+        (&policy(pinned.clone()), Some(call_has_one.as_str())),
+        (&lax, None),
     ] {
-        let answer = guard_says(policy, &call, &args);
+        let answer = guard_says(policy, &named_call, &args);
         assert_eq!(answer["decision"]["allowed"], false, "{answer}");
-        let said = answer["decision"]["note"].as_str().unwrap_or_default();
-        assert!(said.starts_with(note), "{answer}");
+        assert_eq!(
+            answer["decision"]["reason"], "credential did not verify",
+            "{answer}"
+        );
+        match note {
+            Some(note) => assert!(
+                answer["decision"]["note"]
+                    .as_str()
+                    .is_some_and(|said| said.starts_with(note)),
+                "{answer}"
+            ),
+            None => assert!(answer["decision"]["note"].is_null(), "{answer}"),
+        }
     }
     let mut policy = policy(pinned);
     policy["trust"]["roots"] = json!([o.who.did, agent.did]);
@@ -1229,372 +1247,230 @@ fn only_a_call_under_a_pinned_owners_card_may_carry_ed25519_alone() {
     );
 }
 
-/// Under a card whose owner's ML-DSA key is held, an agent whose ML-DSA key is
-/// not known is checked on its Ed25519 proof, and the answer names it. A
-/// caller that does not ask for this, or that lacks the owner's key, or that
-/// asks for a post-quantum proof, refuses as before.
-#[test]
-fn an_unknown_mldsa_key_below_a_pinned_card_is_said_and_never_counted_as_checked() {
-    let (o, lead, helper) = (owner(1), owner(2), owner(3));
-    let card = dual_card(&o, &lead.who, CARD_ID);
-    let args = json!({"customer_id": "C1"});
-    let two = |by: &Owner, chain: &[Value], intent: Value| {
-        let req = IssueRequest {
-            issuer_did: by.who.did.clone(),
-            intent,
-            now: NOW.into(),
-            valid_seconds: Some(300),
-            parent_credential: Some(Value::Array(chain.to_vec())),
-            ..Default::default()
-        };
-        issue_credential_dual(&req, &by.who.seed, &by.ml).unwrap()
-    };
-    let to_run = json!({"action": "crm_lookup", "target": "acme-dev",
-                        "resource": crate::job::call_resource(CARD_ID, &args).unwrap()});
-    let call = two(&lead, core::slice::from_ref(&card), to_run.clone());
-    let ask = |c: &Value, extra: Value| {
-        let mut request = json!({
-            "credential": c, "now": NOW, "checkStatus": false, "requirePostQuantum": false,
-            "trustedRoot": [o.who.did], "mldsaKeys": {o.who.did.clone(): o.key},
-            "mldsaMayBeUncheckedUnderCard": true, "callersByName": [],
-        });
-        for (k, v) in extra.as_object().unwrap() {
-            request[k] = v.clone();
-        }
-        crate::decision::decide_json(&request)
-    };
-    let valid = |c: &Value, extra: Value| ask(c, extra).is_ok_and(|a| a["valid"] == true);
-
-    let said = ask(&call, json!({})).unwrap();
-    assert_eq!(said["valid"], true, "{said}");
-    assert_eq!(said["oneSignature"], json!([lead.who.did]));
-    assert_eq!(said["mldsaNotChecked"], json!([lead.who.did]));
-    assert!(said.get("issuerMldsaKey").is_none(), "{said}");
-    // The same call with the ML-DSA proof taken off, and one whose ML-DSA
-    // proof no key made: the replay key is the same, so neither runs again.
-    for other in [stripped(&call), forged(&call), swapped_order(&call)] {
-        let again = ask(&other, json!({})).unwrap();
-        assert_eq!(again["valid"], true, "{again}");
-        assert_eq!(again["replay"]["key"], said["replay"]["key"]);
-        assert_eq!(again["oneSignature"], json!([lead.who.did]));
-    }
-    assert!(ask(&stripped(&call), json!({}))
-        .unwrap()
-        .get("mldsaNotChecked")
-        .is_none());
-
-    // With the lead's key known, both proofs are needed and nothing is said.
-    let known = json!({"mldsaKeys": {o.who.did.clone(): o.key, lead.who.did.clone(): lead.key}});
-    let both = ask(&call, known.clone()).unwrap();
-    assert_eq!(both["valid"], true, "{both}");
-    assert!(both.get("oneSignature").is_none() && both["issuerMldsaKey"] == lead.key);
-    assert!(!valid(&stripped(&call), known.clone()));
-    assert!(!valid(&forged(&call), known.clone()));
-    let wrong = json!({"mldsaKeys": {o.who.did.clone(): o.key, lead.who.did.clone(): helper.key}});
-    assert!(!valid(&call, wrong));
-    // A key that is there but cannot be used is no "unknown key".
-    let unusable = json!({"mldsaKeys": {o.who.did.clone(): o.key, lead.who.did.clone(): "u"}});
-    assert!(!valid(&call, unusable));
-
-    // Nothing 5.0.0 refused for another reason is taken now.
-    for (why, extra) in [
-        (
-            "not asked for",
-            json!({"mldsaMayBeUncheckedUnderCard": false}),
-        ),
-        (
-            "post-quantum asked for",
-            json!({"requirePostQuantum": true}),
-        ),
-        ("the owner's key is not held", json!({"mldsaKeys": {}})),
-        (
-            "another key is held",
-            json!({"mldsaKeys": {o.who.did.clone(): lead.key}}),
-        ),
-        (
-            "ML-DSA asked for by name",
-            json!({"requireSuites": ["mldsa44-jcs-2026"]}),
-        ),
-        ("another root", json!({"trustedRoot": [helper.who.did]})),
-    ] {
-        assert!(!valid(&call, extra), "{why}");
-    }
-    let mut bad = call.clone();
-    bad["proof"][0]["proofValue"] = card["proof"][0]["proofValue"].clone();
-    assert!(!valid(&bad, json!({})), "the Ed25519 proof does not hold");
-    let mut changed = call.clone();
-    changed["credentialSubject"]["intent"]["action"] = json!("deploy");
-    assert!(!valid(&changed, json!({})));
-
-    // The card itself always needs both proofs.
-    let with_grant = |call: &Value, at: usize, grant: Value, by: &Owner| {
-        let mut call = call.clone();
-        call["credentialSubject"]["delegationChain"][at]["parentCredential"] = grant;
-        resign(&call, &by.who)
-    };
-    assert!(valid(&with_grant(&call, 0, card.clone(), &lead), json!({})));
-    for card in [stripped(&card), forged(&card)] {
-        assert!(!valid(&with_grant(&call, 0, card, &lead), json!({})));
-    }
-    // A card that names no key, or a grant that is no card.
-    let unnamed = dual(&o.who, &o.ml, intent(&o, &lead.who, CARD_ID, None));
-    assert!(!valid(
-        &two(&lead, core::slice::from_ref(&unnamed), to_run.clone()),
-        json!({})
-    ));
-
-    // A card that names the lead's key: both proofs are needed again, and the
-    // answer says nothing.
-    let mut naming = card["credentialSubject"]["intent"].clone();
-    naming["delegateeKeys"] = json!({ "mldsa": lead.key });
-    let naming = dual(&o.who, &o.ml, naming);
-    let call = two(&lead, core::slice::from_ref(&naming), to_run.clone());
-    let said = ask(&call, json!({})).unwrap();
-    assert_eq!(said["valid"], true, "{said}");
-    assert!(said.get("oneSignature").is_none(), "{said}");
-    assert_eq!(said["passport"]["keyNamedBy"], o.who.did.as_str());
-    for bad in [stripped(&call), forged(&call)] {
-        assert!(!valid(&bad, json!({})));
-    }
-    // And so does its grant to a helper. One that names the helper's key asks
-    // for both of the helper's proofs too.
-    for (names, one) in [(false, true), (true, false)] {
-        let mut to_helper = naming["credentialSubject"]["intent"].clone();
-        to_helper["delegatee"] = json!(helper.who.did);
-        to_helper["delegateeKeys"] = json!({ "mldsa": helper.key });
-        if !names {
-            to_helper.as_object_mut().unwrap().remove("delegateeKeys");
-        }
-        let grant = two(&lead, core::slice::from_ref(&naming), to_helper);
-        let chain = [naming.clone(), grant.clone()];
-        let call = two(&helper, &chain, to_run.clone());
-        let said = ask(&call, json!({})).unwrap();
-        assert_eq!(said["valid"], true, "{said}");
-        let alone = json!([helper.who.did]);
-        assert_eq!(said.get("oneSignature"), one.then_some(&alone), "{said}");
-        assert_eq!(valid(&stripped(&call), json!({})), one);
-        for grant in [stripped(&grant), forged(&grant)] {
-            assert!(!valid(&with_grant(&call, 1, grant, &helper), json!({})));
-        }
-        // A helper this server names itself needs a key it has for it.
-        let by_name = json!({"callersByName": [helper.who.did]});
-        assert!(!valid(&call, by_name.clone()) && !valid(&stripped(&call), by_name));
-        // Whom the server names has to be said, as for any other chain.
-        assert!(ask(&call, json!({ "callersByName": null })).is_err());
-    }
-
-    // A lead's grant with both proofs, below the card.
-    let mut to_helper = card["credentialSubject"]["intent"].clone();
-    to_helper["delegatee"] = json!(helper.who.did);
-    let grant = two(&lead, core::slice::from_ref(&card), to_helper);
-    let under = call_cred(
-        &helper.who,
-        &[card.clone(), grant.clone()],
-        "crm_lookup",
-        &args,
-    );
-    let said = ask(&under, json!({})).unwrap();
-    assert_eq!(said["valid"], true, "{said}");
-    assert_eq!(said["oneSignature"], json!([lead.who.did, helper.who.did]));
-    assert_eq!(said["mldsaNotChecked"], json!([lead.who.did]));
-    assert!(!valid(
-        &under,
-        json!({"mldsaMayBeUncheckedUnderCard": false})
-    ));
-    let with_lead = ask(&under, known.clone()).unwrap();
-    assert_eq!(with_lead["oneSignature"], json!([helper.who.did]));
-    // A wrong ML-DSA proof, with the lead's key known.
-    let wrong = with_grant(&under, 1, forged(&grant), &helper);
-    assert!(valid(&wrong, json!({})) && !valid(&wrong, known.clone()));
-    assert!(!valid(
-        &with_grant(&under, 1, stripped(&grant), &helper),
-        known
-    ));
-    let mut bad = grant;
-    bad["proof"][0]["proofValue"] = card["proof"][0]["proofValue"].clone();
-    assert!(!valid(&with_grant(&under, 1, bad, &helper), json!({})));
-}
-
-/// Under a card that names no key of the lead, the lead's grant counts on its
-/// Ed25519 proof. The key it names is then asked for, and vouches for nobody.
-#[test]
-fn a_key_named_on_an_ed25519_proof_is_asked_for_and_vouches_for_nobody() {
-    let (o, lead, helper, last) = (owner(1), owner(2), owner(3), owner(4));
-    let card = dual_card(&o, &lead.who, CARD_ID);
-    let args = json!({"customer_id": "C1"});
-    let ask = |c: &Value, extra: Value| {
-        let mut request = json!({
-            "credential": c, "now": NOW, "checkStatus": false, "requirePostQuantum": false,
-            "trustedRoot": [o.who.did], "mldsaKeys": {o.who.did.clone(): o.key},
-            "mldsaMayBeUncheckedUnderCard": true, "callersByName": [],
-        });
-        for (k, v) in extra.as_object().unwrap() {
-            request[k] = v.clone();
-        }
-        crate::decision::decide_json(&request).unwrap()
-    };
-    let under = |by: &Owner, chain: &[Value], intent: Value| {
-        let req = IssueRequest {
-            issuer_did: by.who.did.clone(),
-            intent,
-            now: NOW.into(),
-            valid_seconds: Some(300),
-            parent_credential: Some(Value::Array(chain.to_vec())),
-            ..Default::default()
-        };
-        issue_credential_dual(&req, &by.who.seed, &by.ml).unwrap()
-    };
-    let to = |who: &Owner| {
-        let mut intent = card["credentialSubject"]["intent"].clone();
-        intent["delegatee"] = json!(who.who.did);
-        intent["delegateeKeys"] = json!({ "mldsa": who.key });
-        intent
-    };
-    let work = json!({"action": "crm_lookup", "target": "acme-dev",
-                      "resource": crate::job::call_resource(CARD_ID, &args).unwrap()});
-    let part = under(&lead, core::slice::from_ref(&card), to(&helper));
-    for part in [part.clone(), stripped(&part)] {
-        let chain = [card.clone(), part.clone()];
-        let call = under(&helper, &chain, work.clone());
-        let said = ask(&call, json!({}));
-        assert_eq!(said["valid"], true, "{said}");
-        // Only the lead was checked on Ed25519 alone, and its word is no proof
-        // of who the helper is.
-        assert_eq!(said["oneSignature"], json!([lead.who.did]));
-        assert!(said["passport"].get("keyNamedBy").is_none(), "{said}");
-        for bad in [stripped(&call), forged(&call)] {
-            assert_eq!(ask(&bad, json!({}))["valid"], false);
-        }
-        let by_name = json!({"callersByName": [helper.who.did]});
-        assert_eq!(ask(&call, by_name)["valid"], false);
-        let other =
-            json!({"mldsaKeys": {o.who.did.clone(): o.key, helper.who.did.clone(): last.key}});
-        assert_eq!(
-            ask(&call, other)["reason"],
-            crate::delegatee_keys::REASON_KEY_MISMATCH
-        );
-        // The helper's own grant is no better than the lead's.
-        let next = under(&helper, &chain, to(&last));
-        let chain = [card.clone(), part, next.clone()];
-        let call = under(&last, &chain, work.clone());
-        let said = ask(&call, json!({}));
-        assert_eq!(said["valid"], true, "{said}");
-        assert_eq!(said["oneSignature"], json!([lead.who.did]));
-        assert!(said["passport"].get("keyNamedBy").is_none(), "{said}");
-        assert_eq!(ask(&stripped(&call), json!({}))["valid"], false);
-        for bad in [stripped(&next), forged(&next)] {
-            let chain = [chain[0].clone(), chain[1].clone(), bad];
-            let call = under(&last, &chain, work.clone());
-            assert_eq!(ask(&call, json!({}))["valid"], false);
-        }
-    }
-}
-
-/// An agent that publishes its keys in a DID document: when the document is
-/// not here, the Ed25519 proof does not decide, unless both keys are pinned.
-#[test]
-fn a_did_document_that_is_not_here_is_no_word_that_it_names_no_key() {
-    const WEB: &str = "did:web:agent.example";
-    let (o, lead, helper) = (owner(1), owner(2), owner(3));
-    let web = Who {
-        seed: lead.who.seed,
-        did: WEB.into(),
-    };
-    let card = dual_card(&o, &web, CARD_ID);
-    let args = json!({"customer_id": "C1"});
-    let pair = crate::keys::Ed25519KeyPair::from_seed_slice(&web.seed).unwrap();
-    let ed = crate::multikey::encode_ed25519_public(&pair.public_key()).unwrap();
-    let method = |id: &str, key: &str| {
-        json!({"id": format!("{WEB}#{id}"), "type": "Multikey", "controller": WEB,
-               "publicKeyMultibase": key})
-    };
-    let document = |methods: Vec<Value>| {
-        let ids: Vec<Value> = methods.iter().map(|m| m["id"].clone()).collect();
-        json!({WEB: {"id": WEB, "verificationMethod": methods, "assertionMethod": ids}})
-    };
-    let ask = |c: &Value, extra: Value| {
-        let mut request = json!({
-            "credential": c, "now": NOW, "checkStatus": false, "requirePostQuantum": false,
-            "trustedRoot": [o.who.did], "mldsaKeys": {o.who.did.clone(): o.key},
-            "trustedKeys": {WEB: ed},
-            "mldsaMayBeUncheckedUnderCard": true, "callersByName": [],
-        });
-        for (k, v) in extra.as_object().unwrap() {
-            request[k] = v.clone();
-        }
-        crate::decision::decide_json(&request).unwrap()
-    };
-    let call = call_cred(&web, core::slice::from_ref(&card), "crm_lookup", &args);
-    let mut part = card["credentialSubject"]["intent"].clone();
-    part["delegatee"] = json!(helper.who.did);
-    let req = IssueRequest {
-        issuer_did: WEB.into(),
-        intent: part,
-        now: NOW.into(),
-        valid_seconds: Some(300),
-        parent_credential: Some(Value::Array(vec![card.clone()])),
-        ..Default::default()
-    };
-    let part = crate::issuance::issue_credential(&req, &web.seed).unwrap();
-    let below = call_cred(&helper.who, &[card, part], "crm_lookup", &args);
-    let unresolved = "delegation_issuer_key_unresolved";
-    for (call, reason, not_own) in [
-        (
-            &call,
-            crate::decision::REASON_NO_DOCUMENT,
-            crate::decision::REASON_NO_KEY,
-        ),
-        (&below, unresolved, unresolved),
-    ] {
-        let said = ask(call, json!({}));
-        assert_eq!(said["reason"], reason, "{said}");
-        assert_eq!(said["cause"], crate::decision::REASON_NO_DOCUMENT);
-        let plain = document(vec![method("key-1", &ed)]);
-        // An answer that is not the DID's own document is refused.
-        let mut other = plain[WEB].clone();
-        other["id"] = json!("did:web:other.example");
-        let mut unnamed = plain[WEB].clone();
-        unnamed.as_object_mut().unwrap().remove("id");
-        let mut odd = plain[WEB].clone();
-        odd["id"] = json!([WEB]);
-        for answer in [json!({}), json!([]), json!(WEB), other, unnamed, odd] {
-            // Also with both keys pinned.
-            for pins in [
-                json!({}),
-                json!({"mldsaKeys": {o.who.did.clone(): o.key, WEB: lead.key}}),
-            ] {
-                let mut extra = pins;
-                extra["documents"] = json!({WEB: answer});
-                let said = ask(call, extra);
-                assert_eq!(said["reason"], not_own, "{answer}: {said}");
-                assert_eq!(said["valid"], false, "{answer}");
-            }
-        }
-        // The document is here and names no ML-DSA key: Ed25519 decides.
-        let said = ask(call, json!({ "documents": plain }));
-        assert_eq!(said["valid"], true, "{said}");
-        assert_eq!(said["oneSignature"][0], WEB);
-        // It names one: its proof is needed.
-        let both = document(vec![method("key-1", &ed), method("key-2", &lead.key)]);
-        assert_eq!(ask(call, json!({ "documents": both }))["valid"], false);
-        // Both keys are pinned: the document is not needed, the proof is.
-        let pins = json!({"mldsaKeys": {o.who.did.clone(): o.key, WEB: lead.key}});
-        let said = ask(call, pins);
-        assert_eq!(said["valid"], false);
-        assert_ne!(said["cause"], crate::decision::REASON_NO_DOCUMENT);
-    }
-}
-
 /// A did:webvh DID whose log came and was refused, or says that the DID is
 /// deactivated, is refused whatever keys are pinned.
 #[test]
 fn a_refused_log_is_not_a_missing_one() {
-    use crate::decision::{REASON_DEACTIVATED, REASON_NO_KEY};
+    use crate::decision::{REASON_DEACTIVATED, REASON_NO_KEY, REASON_NO_MLDSA_KEY};
     let vector: Value = serde_json::from_str(include_str!(
         "../../../test-vectors/delegatee-keys/vector.json"
     ))
     .unwrap();
-    let unresolved = "delegation_issuer_key_unresolved";
+    const UNRESOLVED: &str = "delegation_issuer_key_unresolved";
+    const SIGNATURE_INVALID: &str = "delegation_signature_invalid";
+    const KEY_NOT_KNOWN: &str = "a proof whose key is not known";
+    // Each refusal, by case and by what came: the DID log itself ("log"), or
+    // what a host hands over in its place ("doc"). The reason, then the cause.
+    // A good log leaves only the ML-DSA key unknown, which is its own reason.
+    let expected: &[(&str, &str, &str, Option<&str>)] = &[
+        ("a-did-log-that-is-good", "log", REASON_NO_MLDSA_KEY, None),
+        ("a-did-log-that-is-good", "doc", REASON_NO_KEY, None),
+        (
+            "a-grant-with-a-did-log-that-is-good",
+            "log",
+            SIGNATURE_INVALID,
+            Some(KEY_NOT_KNOWN),
+        ),
+        (
+            "a-grant-with-a-did-log-that-is-good",
+            "doc",
+            UNRESOLVED,
+            Some(KEY_NOT_KNOWN),
+        ),
+        (
+            "a-did-log-that-is-deactivated",
+            "log",
+            REASON_DEACTIVATED,
+            Some(REASON_DEACTIVATED),
+        ),
+        (
+            "a-did-log-that-is-deactivated",
+            "doc",
+            REASON_DEACTIVATED,
+            Some(REASON_DEACTIVATED),
+        ),
+        (
+            "a-grant-with-a-did-log-that-is-deactivated",
+            "log",
+            UNRESOLVED,
+            Some(REASON_DEACTIVATED),
+        ),
+        (
+            "a-grant-with-a-did-log-that-is-deactivated",
+            "doc",
+            UNRESOLVED,
+            Some(REASON_DEACTIVATED),
+        ),
+        (
+            "a-did-log-that-is-deactivated-and-both-pins",
+            "log",
+            REASON_DEACTIVATED,
+            Some(REASON_DEACTIVATED),
+        ),
+        (
+            "a-did-log-that-is-deactivated-and-both-pins",
+            "doc",
+            REASON_DEACTIVATED,
+            Some(REASON_DEACTIVATED),
+        ),
+        (
+            "a-grant-with-a-did-log-that-is-deactivated-and-both-pins",
+            "log",
+            UNRESOLVED,
+            Some(REASON_DEACTIVATED),
+        ),
+        (
+            "a-grant-with-a-did-log-that-is-deactivated-and-both-pins",
+            "doc",
+            UNRESOLVED,
+            Some(REASON_DEACTIVATED),
+        ),
+        (
+            "a-did-log-with-a-broken-hash-chain",
+            "log",
+            REASON_NO_KEY,
+            None,
+        ),
+        (
+            "a-did-log-with-a-broken-hash-chain",
+            "doc",
+            REASON_NO_KEY,
+            None,
+        ),
+        (
+            "a-grant-with-a-did-log-with-a-broken-hash-chain",
+            "log",
+            UNRESOLVED,
+            Some(KEY_NOT_KNOWN),
+        ),
+        (
+            "a-grant-with-a-did-log-with-a-broken-hash-chain",
+            "doc",
+            UNRESOLVED,
+            Some(KEY_NOT_KNOWN),
+        ),
+        (
+            "a-did-log-with-a-broken-hash-chain-and-both-pins",
+            "log",
+            REASON_NO_KEY,
+            None,
+        ),
+        (
+            "a-did-log-with-a-broken-hash-chain-and-both-pins",
+            "doc",
+            REASON_NO_KEY,
+            None,
+        ),
+        (
+            "a-grant-with-a-did-log-with-a-broken-hash-chain-and-both-pins",
+            "log",
+            UNRESOLVED,
+            Some(KEY_NOT_KNOWN),
+        ),
+        (
+            "a-grant-with-a-did-log-with-a-broken-hash-chain-and-both-pins",
+            "doc",
+            UNRESOLVED,
+            Some(KEY_NOT_KNOWN),
+        ),
+        (
+            "a-did-log-with-a-bad-entry-signature",
+            "log",
+            REASON_NO_KEY,
+            None,
+        ),
+        (
+            "a-did-log-with-a-bad-entry-signature",
+            "doc",
+            REASON_NO_KEY,
+            None,
+        ),
+        (
+            "a-grant-with-a-did-log-with-a-bad-entry-signature",
+            "log",
+            UNRESOLVED,
+            Some(KEY_NOT_KNOWN),
+        ),
+        (
+            "a-grant-with-a-did-log-with-a-bad-entry-signature",
+            "doc",
+            UNRESOLVED,
+            Some(KEY_NOT_KNOWN),
+        ),
+        (
+            "a-did-log-with-a-bad-entry-signature-and-both-pins",
+            "log",
+            REASON_NO_KEY,
+            None,
+        ),
+        (
+            "a-did-log-with-a-bad-entry-signature-and-both-pins",
+            "doc",
+            REASON_NO_KEY,
+            None,
+        ),
+        (
+            "a-grant-with-a-did-log-with-a-bad-entry-signature-and-both-pins",
+            "log",
+            UNRESOLVED,
+            Some(KEY_NOT_KNOWN),
+        ),
+        (
+            "a-grant-with-a-did-log-with-a-bad-entry-signature-and-both-pins",
+            "doc",
+            UNRESOLVED,
+            Some(KEY_NOT_KNOWN),
+        ),
+        (
+            "a-did-log-that-is-an-empty-body",
+            "log",
+            REASON_NO_KEY,
+            None,
+        ),
+        (
+            "a-did-log-that-is-an-empty-body",
+            "doc",
+            REASON_NO_KEY,
+            None,
+        ),
+        (
+            "a-grant-with-a-did-log-that-is-an-empty-body",
+            "log",
+            UNRESOLVED,
+            Some(KEY_NOT_KNOWN),
+        ),
+        (
+            "a-grant-with-a-did-log-that-is-an-empty-body",
+            "doc",
+            UNRESOLVED,
+            Some(KEY_NOT_KNOWN),
+        ),
+        (
+            "a-did-log-that-is-an-empty-body-and-both-pins",
+            "log",
+            REASON_NO_KEY,
+            None,
+        ),
+        (
+            "a-did-log-that-is-an-empty-body-and-both-pins",
+            "doc",
+            REASON_NO_KEY,
+            None,
+        ),
+        (
+            "a-grant-with-a-did-log-that-is-an-empty-body-and-both-pins",
+            "log",
+            UNRESOLVED,
+            Some(KEY_NOT_KNOWN),
+        ),
+        (
+            "a-grant-with-a-did-log-that-is-an-empty-body-and-both-pins",
+            "doc",
+            UNRESOLVED,
+            Some(KEY_NOT_KNOWN),
+        ),
+    ];
+    let mut checked = std::collections::BTreeSet::new();
     let mut seen = 0;
     for entry in vector["guards"].as_array().unwrap() {
         let Some(logs) = entry["logs"].as_object() else {
@@ -1613,7 +1489,7 @@ fn a_refused_log_is_not_a_missing_one() {
             let mut request = json!({
                 "credential": entry["credential"], "now": entry["now"], "checkStatus": false,
                 "trustedRoot": entry["policy"]["trust"]["roots"],
-                "requirePostQuantum": false, "mldsaMayBeUncheckedUnderCard": true,
+                "requirePostQuantum": false,
                 "callersByName": [], "trustedKeys": trusted, "mldsaKeys": mldsa,
             });
             request
@@ -1640,136 +1516,30 @@ fn a_refused_log_is_not_a_missing_one() {
             answers.push(json!({"documents": {did.as_str(): document}}));
         }
         for answer in answers {
+            let answer_is_log = answer.get("didLogs").is_some();
             let said = ask(answer);
             assert_eq!(said["valid"], entry["expect"]["allowed"], "{name}: {said}");
             if said["valid"] == true {
                 continue;
             }
-            let own = if ended {
-                REASON_DEACTIVATED
-            } else {
-                REASON_NO_KEY
+            let kind = if answer_is_log { "log" } else { "doc" };
+            let Some((_, _, reason, cause)) =
+                expected.iter().find(|row| row.0 == name && row.1 == kind)
+            else {
+                panic!("{name} ({kind}) is refused, and this test does not say why: {said}");
             };
-            let of_a_grant = name.contains("a-grant-with");
-            let reason = if of_a_grant { unresolved } else { own };
-            assert_eq!(said["reason"], reason, "{name}: {said}");
-            if ended {
-                assert_eq!(said["cause"], REASON_DEACTIVATED, "{name}: {said}");
+            assert_eq!(said["reason"], *reason, "{name} ({kind}): {said}");
+            match cause {
+                Some(cause) => assert_eq!(said["cause"], *cause, "{name} ({kind}): {said}"),
+                None => assert!(said["cause"].is_null(), "{name} ({kind}): {said}"),
             }
+            checked.insert((name, kind));
         }
     }
     assert!(seen >= 16, "{seen}");
-}
-
-/// A guard that checks the caller's workload asks of its binding the proofs
-/// it asks of the call. Under a card from a pinned owner, that is the Ed25519
-/// one alone for a lead or a helper whose ML-DSA key is not known.
-#[test]
-fn a_binding_goes_by_the_proofs_of_the_call_that_were_checked() {
-    const PEER: &str = "spiffe://example.org/lead";
-    const UNSIGNED: &str = "the SPIFFE binding did not verify";
-    let (o, lead) = (owner(1), owner(2));
-    let card = dual_card(&o, &lead.who, CARD_ID);
-    let args = json!({"customer_id": "C1"});
-    let resource = crate::job::call_resource(CARD_ID, &args).unwrap();
-    let req = IssueRequest {
-        issuer_did: lead.who.did.clone(),
-        intent: json!({"action": "crm_lookup", "target": "acme-dev", "resource": resource}),
-        now: NOW.into(),
-        valid_seconds: Some(300),
-        parent_credential: Some(Value::Array(vec![card])),
-        ..Default::default()
-    };
-    let both = issue_credential_dual(&req, &lead.who.seed, &lead.ml).unwrap();
-    let unsigned = json!({
-        "@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
-        "type": ["VerifiableCredential", "VouchSpiffeBinding"],
-        "id": "urn:uuid:5f0c6f5e-8d2a-4f7e-9a51-0b6f2c1d7e42",
-        "issuer": lead.who.did,
-        "validFrom": NOW,
-        "validUntil": "2026-12-28T11:00:00Z",
-        "credentialSubject": {"id": lead.who.did, "spiffeId": PEER, "trustDomain": "example.org"},
-    });
-    let binding = |by: &Who| {
-        let opts = crate::data_integrity::BuildProofOptions::new(
-            crate::verification_method::ed25519_method(&lead.who.did),
-            NOW,
-        );
-        crate::data_integrity::sign(&unsigned, &by.seed, &opts).unwrap()
-    };
-    let pin = |w: &Owner| {
-        let pair = crate::keys::Ed25519KeyPair::from_seed_slice(&w.who.seed).unwrap();
-        json!({"ed25519": crate::multikey::encode_ed25519_public(&pair.public_key()).unwrap(),
-               "mldsa": w.key})
-    };
-    let owner_only = json!({o.who.did.clone(): pin(&o)});
-    let lead_too = json!({o.who.did.clone(): pin(&o), lead.who.did.clone(): pin(&lead)});
-    let ask = |settings: &Value, pins: &Value, call: &Value, binding: Value, peer: &str| {
-        let policy = json!({
-            "version": 1, "target": "acme-dev", "trust": {"roots": [o.who.did], "keys": pins},
-            "credential": settings,
-            "rules": [{"did": "*", "allow": [{"action": "*", "resource": "job:*/*"}]}],
-        });
-        crate::guard::rules_json(&json!({
-            "fn": "step", "policy": policy.to_string(), "credential": call.to_string(),
-            "call": {"action": "crm_lookup", "resource": resource, "target": "acme-dev",
-                     "peerSpiffeId": peer},
-            "now": NOW, "revokedList": null, "can": [], "answers": {},
-            "workspace": {"bindings": [binding]},
-            "job": {"storeId": STORE_ID, "arguments": args},
-        }))
-        .unwrap()
-    };
-    let refused = |answer: Value, detail: &str| {
-        assert_eq!(answer["decision"]["allowed"], false, "{answer}");
-        assert_eq!(answer["decision"]["detail"], detail, "{answer}");
-    };
-    let own = || binding(&lead.who);
-    for settings in [json!({}), json!({"requirePostQuantum": false})] {
-        for call in [&both, &stripped(&both)] {
-            let answer = ask(&settings, &owner_only, call, own(), PEER);
-            let took = answer["next"] == "mark" || answer["next"] == "take";
-            assert!(took, "{answer}");
-        }
-        // The lead's ML-DSA key is known: its binding needs both proofs.
-        refused(ask(&settings, &lead_too, &both, own(), PEER), UNSIGNED);
-        // Another agent's signature, or another workload.
-        refused(
-            ask(&settings, &owner_only, &both, binding(&o.who), PEER),
-            "no SPIFFE binding for this issuer",
-        );
-        refused(
-            ask(
-                &settings,
-                &owner_only,
-                &both,
-                own(),
-                "spiffe://example.org/other",
-            ),
-            "the mTLS peer SPIFFE ID does not match the binding",
-        );
-    }
-    // A guard that asks for ML-DSA by name takes no such call at all.
-    let by_name = json!({"requireSuites": ["mldsa44-jcs-2024"]});
-    refused(
-        ask(&by_name, &owner_only, &both, own(), PEER),
-        crate::guard::DETAIL_FAILED,
+    assert_eq!(
+        checked.len(),
+        expected.len(),
+        "a row of the table was never seen"
     );
-}
-
-/// A verify span names the proofs that were checked.
-#[test]
-fn a_span_leaves_out_an_ml_dsa_proof_that_was_not_checked() {
-    let (o, lead) = (owner(1), owner(2));
-    let card = dual_card(&o, &lead.who, CARD_ID);
-    let passport = json!({"issuer": o.who.did});
-    let span = |not_checked: Value| {
-        let decision = json!({"valid": true, "passport": passport, "mldsaNotChecked": not_checked});
-        let request = json!({"kind": "verify", "decision": decision, "credential": card});
-        crate::span::span_json(&request).unwrap()["attributes"]["vouch.proof"].clone()
-    };
-    let both = span(json!([]));
-    assert!(both.as_str().unwrap().contains("+mldsa"), "{both}");
-    assert_eq!(span(json!([o.who.did])), "eddsa-jcs-2022");
-    assert_eq!(span(json!([lead.who.did])), both);
 }

@@ -6,8 +6,12 @@ import java.util.Map;
 
 /**
  * One agent's heartbeat session: it makes each heartbeat, signs it with the
- * agent's key and keeps the canary chain going. A signer that fails moves
+ * agent's keys and keeps the canary chain going. A signer that fails moves
  * nothing: the next build makes the same heartbeat.
+ *
+ * <p>Each heartbeat has two signatures, Ed25519 and ML-DSA (new in 5.1.0),
+ * and an agent with no ML-DSA key is refused. A {@code postQuantum} of false
+ * signs with the Ed25519 key alone, for a vitals service on an older version.
  *
  * <pre>
  *   HeartbeatSession session = new HeartbeatSession(agent, vitals.did());
@@ -18,38 +22,66 @@ import java.util.Map;
 public final class HeartbeatSession {
 
     private final AgentIdentity identity;
+    private final boolean postQuantum;
     private String state;
     private CanaryChain chain = new CanaryChain();
 
     /** A session for the vitals service whose DID is {@code to}. */
     public HeartbeatSession(AgentIdentity identity, String to) {
-        this(identity, to, null, true);
+        this(identity, (Object) to, null, true);
     }
 
     /** A session for the DIDs of several vitals services (a quorum). */
     public HeartbeatSession(AgentIdentity identity, List<String> to) {
-        this(identity, to, null, true);
+        this(identity, (Object) to, null, true);
     }
 
     /** A session that follows the session {@code follow}. */
     public HeartbeatSession(AgentIdentity identity, String to, String follow) {
-        this(identity, to, follow, true);
+        this(identity, (Object) to, follow, true);
     }
 
     /** A quorum session that follows the session {@code follow}. */
     public HeartbeatSession(AgentIdentity identity, List<String> to, String follow) {
-        this(identity, to, follow, true);
+        this(identity, (Object) to, follow, true);
     }
 
-    // to: a DID, or a list of DIDs; the core judges it. The flag only sets this
-    // constructor apart from the public ones.
-    HeartbeatSession(AgentIdentity identity, Object to, String follow, boolean own) {
+    /**
+     * A session that signs as {@code postQuantum} says (new in 5.1.0).
+     * {@code follow} is the session this one follows, or null.
+     *
+     * @throws AgentIdentity.AgentIdentityException the agent has no ML-DSA key
+     *     and {@code postQuantum} is true
+     */
+    public HeartbeatSession(AgentIdentity identity, String to, String follow, boolean postQuantum) {
+        this(identity, (Object) to, follow, postQuantum);
+    }
+
+    /** A quorum session that signs as {@code postQuantum} says (new in 5.1.0). */
+    public HeartbeatSession(AgentIdentity identity, List<String> to, String follow, boolean postQuantum) {
+        this(identity, (Object) to, follow, postQuantum);
+    }
+
+    // to: a DID, or a list of DIDs; the core judges it.
+    HeartbeatSession(AgentIdentity identity, Object to, String follow, boolean postQuantum) {
         this.identity = identity;
+        this.postQuantum = postQuantum;
         Map<String, Object> start = TrustNative.map(
                 "fn", "agentStart", "did", identity.did(), "publicKey", Heartbeats.multikey(identity),
                 "sessionId", Heartbeats.newId(), "to", to, "asText", true);
         if (follow != null) start.put("predecessor", TrustNative.map("session", follow));
+        if (postQuantum) {
+            start.put("mldsaPublicKey", identity.liveMldsaKey("a heartbeat",
+                    "pass postQuantum false (new HeartbeatSession(identity, to, null, false), or "
+                            + "agent.heartbeat(to, false, false))"));
+        } else {
+            start.put("postQuantum", false);
+        }
         this.state = (String) JsonReader.objectStrict(Heartbeats.rules(GuardNative.write(start))).get("agent");
+    }
+
+    boolean postQuantum() {
+        return postQuantum;
     }
 
     private Map<String, Object> view() {
@@ -113,9 +145,9 @@ public final class HeartbeatSession {
         if (!(out.get("sign") instanceof Map)) {
             throw new AgentIdentity.AgentIdentityException("no heartbeat waits for a signature");
         }
-        String signature = Heartbeats.sign(identity, JsonReader.member(out.get("sign"), "signingInput"));
-        Map<String, Object> done = Heartbeats.ask("fn", "agentStep", "agent", out.get("agent"),
-                "event", TrustNative.map("type", "signed", "signature", signature));
+        Map<String, Object> event = TrustNative.map("type", "signed");
+        event.putAll(Heartbeats.signatures(identity, out.get("sign")));
+        Map<String, Object> done = Heartbeats.ask("fn", "agentStep", "agent", out.get("agent"), "event", event);
         String request = GuardNative.write(done.get("request"));
         state = (String) done.get("agent");
         return request;

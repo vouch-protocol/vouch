@@ -159,7 +159,9 @@ def evaluate_trust(
       agent = AgentIdentity(persist=False)
       vitals_identity = AgentIdentity(persist=False)
       session = HeartbeatSession(subject_did=agent.did, signer=agent.signer)
-      vitals = HeartbeatVitals(vitals_did=vitals_identity.did, interval_seconds=60)
+      vitals = HeartbeatVitals(
+          vitals_did=vitals_identity.did, interval_seconds=60, agent_keys=[agent]
+      )
       result = vitals.validate(session.build_request().to_dict())
       live_pass = sign_live_pass(result.live_pass, vitals_identity.signer)
       print(evaluate_trust(live_pass, threshold=0.5).passed)  # True

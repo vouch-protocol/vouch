@@ -129,6 +129,7 @@ def _answers_itself(route: str, reply: Dict[str, Any]) -> Rewrite:
 def test_the_answer_vector(case):
     made = rule(
         "job.countAnswer",
+        postQuantum=False,
         vitals=VECTOR["vitals"],
         seed=VECTOR["seed"],
         kind=case["kind"],
@@ -141,13 +142,31 @@ def test_the_answer_vector(case):
     asked = dict(
         answer=case["answer"], vitals=VECTOR["vitals"], request=case["request"], now=VECTOR["now"]
     )
-    said = rule("job.countVerify", kind=case["kind"], store=VECTOR["store"], **asked)["said"]
+    said = rule(
+        "job.countVerify",
+        requirePostQuantum=False,
+        kind=case["kind"],
+        store=VECTOR["store"],
+        **asked,
+    )["said"]
     assert said == case["said"]
     for other in case["notKinds"]:
         with pytest.raises(ValueError):
-            rule("job.countVerify", kind=other, store=VECTOR["store"], **asked)
+            rule(
+                "job.countVerify",
+                requirePostQuantum=False,
+                kind=other,
+                store=VECTOR["store"],
+                **asked,
+            )
     with pytest.raises(ValueError, match="another store"):
-        rule("job.countVerify", kind=case["kind"], store="st_other", **asked)
+        rule(
+            "job.countVerify",
+            requirePostQuantum=False,
+            kind=case["kind"],
+            store="st_other",
+            **asked,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -283,7 +302,7 @@ def test_the_command_line_says_a_stop_is_not_confirmed(owner_home, capsys):  # n
     from vouch import cli
 
     job, card_path = owner_home
-    pinned = ["--vitals-did", job.vitals.did]
+    pinned = ["--vitals-did", job.vitals.did, "--no-require-post-quantum"]
     fake = {"ok": True, "stopped": "uEiA"}
     with serving(job.app) as url, Relay(url, _answers_itself("/stop", fake)) as relay:
         with pytest.raises(SystemExit) as stopped:
@@ -292,7 +311,7 @@ def test_the_command_line_says_a_stop_is_not_confirmed(owner_home, capsys):  # n
         assert "The stop is NOT confirmed" in said
         assert (
             f"Check again with: vouch revoke {card_path} --vitals {relay.url} "
-            f"--vitals-did {job.vitals.did}"
+            f"--vitals-did {job.vitals.did} --no-require-post-quantum"
         ) in said
         assert check(job.guard(url), job.sign("run_tests"), "run_tests").allowed
         # A relay that passes the stop on but answers the check itself.
@@ -330,6 +349,7 @@ class _Impostor:
             return None, (404, {"ok": False})
         answer = rule(
             "job.countAnswer",
+            postQuantum=False,
             vitals=self.identity.did,
             seed=self.seed,
             kind=kind,
@@ -398,6 +418,7 @@ def test_the_command_line_never_asks_the_service_who_it_is(owner_home):  # noqa:
             no_did.value
         )
         with pytest.raises(SystemExit, match="NOT confirmed"):
-            cli.main(["revoke", card_path, "--vitals", relay.url, "--vitals-did", job.vitals.did])
+            named = ["--vitals-did", job.vitals.did, "--no-require-post-quantum"]
+            cli.main(["revoke", card_path, "--vitals", relay.url, *named])
         assert impostor.gets == []
         assert check(job.guard(url), job.sign("run_tests"), "run_tests").allowed

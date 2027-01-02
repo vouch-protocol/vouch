@@ -4,9 +4,9 @@ The owner's card, yes, stop and reads carry an Ed25519 proof and an ML-DSA
 proof. The counter checks the ML-DSA proof under the owner's pinned keys
 (``owner_keys``, ``vouch vitals --mldsa-key``). The agents' own calls carry
 both proofs too, checked under the ML-DSA keys that the card and the grants
-below it name. A call that lacks a proof of a named key counts nothing. When
-nothing names a lead's ML-DSA key, as under a card for its DID alone, its
-Ed25519 proof is checked and the counter's log says so.
+below it name. A call with one signature counts nothing. A lead whose card
+names no ML-DSA key and that signs with both keys is counted on its Ed25519
+proof, and the counter's log says that its ML-DSA proof was not checked.
 A card from an owner with no ML-DSA pin counts nothing, and that owner's
 word is refused: an ML-DSA key the card names for itself never counts, since
 someone who can forge the Ed25519 proof could name a key of their own.
@@ -35,7 +35,6 @@ pytest.importorskip("uvicorn", reason="uvicorn not installed")
 from vouch import AgentIdentity, Guard  # noqa: E402
 from vouch.crypto.data_integrity_hybrid import build_proof_set  # noqa: E402
 from vouch.guard import Call  # noqa: E402
-from vouch.guard._engine import NOTE_ONLY_ED25519_CHECKED  # noqa: E402
 from vouch.heartbeat.vitals import HeartbeatVitals  # noqa: E402
 from vouch.job import MemoryJobStore, approve_request, sign_stop  # noqa: E402
 from vouch.job._rules import call_resource, issue_card, rule  # noqa: E402
@@ -154,7 +153,12 @@ class Job:
         self.card_id = self.card["credentialSubject"]["intent"]["resource"].split(":", 1)[1]
 
     def client(self, url: str) -> VitalsJobStore:
-        return VitalsJobStore(url, vitals=self.vitals.did, store_id=self.store.store_id)
+        return VitalsJobStore(
+            url,
+            vitals=self.vitals.did,
+            store_id=self.store.store_id,
+            mldsa_key=pin_of(self.vitals)["mldsa"],
+        )
 
     def guard(self, url: str) -> Guard:
         # The default policy, with the owner pinned with both keys.
@@ -277,25 +281,20 @@ def test_a_call_with_one_signature_counts_nothing(caplog):
                 assert job.count(url, made["credential"], customer_id="C1") == 422
         made = helper.sign_call("crm_lookup", customer_id="C2")
         assert job.count(url, made["credential"], customer_id="C2") == 200
-    assert sum(line["n"] for line in job.store.read()["lines"]) == 1
-    assert "this policy asks for two signatures" in caplog.text
 
 
-def test_an_agent_with_both_proofs_counts_on_ed25519_and_the_log_says_so(caplog):
-    """Its ML-DSA key is not known, and the card is from a pinned owner."""
-    job = Job(names=False)
-    with serving(job.app) as url, caplog.at_level("INFO", logger="vouch.guard"):
+def test_an_agent_the_card_names_has_both_its_proofs_checked():
+    """The card names the lead's keys, under its pinned owner: both proofs
+    are checked, and a call with one of them taken off counts nothing."""
+    job = Job()
+    with serving(job.app) as url:
         both = job.sign("crm_lookup", post_quantum=True, customer_id="C1")
         assert isinstance(both["proof"], list)
-        assert job.count(url, both, customer_id="C1") == 200
-        # The other proof taken off is the same call, not a second one.
-        assert job.count(url, stripped(both), customer_id="C1") == 200
-        # A proof that is checked must hold.
+        assert job.count(url, stripped(both), customer_id="C1") == 422
         broken = job.sign("crm_lookup", post_quantum=True, customer_id="C3")
         broken["proof"][0]["proofValue"] = both["proof"][0]["proofValue"]
         assert job.count(url, broken, customer_id="C3") == 422
-    allowed = [r.getMessage() for r in caplog.records if r.getMessage().startswith("ALLOW")]
-    assert f"[{NOTE_ONLY_ED25519_CHECKED} {job.lead.did}]" in allowed[0], allowed
+        assert job.count(url, both, customer_id="C1") == 200
     assert sum(line["n"] for line in job.store.read()["lines"]) == 1
 
 
@@ -333,6 +332,15 @@ def test_an_agent_whose_ml_dsa_key_is_pinned_needs_its_ml_dsa_proof():
             assert job.count(url, bad, customer_id="C1") == 422
         assert job.count(url, one, customer_id="C1") == 200
     assert sum(line["n"] for line in job.store.read()["lines"]) == 1
+
+
+def test_a_card_that_names_no_key_for_its_agent_counts_nothing():
+    job = Job()
+    card = issue_card(job.owner, job.lead.did, BODY, store_id=job.store.store_id, target=TARGET)
+    made = job.lead.sign_call("crm_lookup", parent_credential=card, customer_id="C1")
+    with serving(job.app) as url:
+        assert job.count(url, made["credential"], customer_id="C1") == 422
+    assert sum(line["n"] for line in job.store.read()["lines"]) == 0
 
 
 @pytest.mark.parametrize("pinned", [True, False], ids=["owner pinned", "key the card names"])
@@ -503,17 +511,49 @@ def test_a_read_by_someone_else_is_refused_before_any_check():
 
 
 def test_the_command_line_pin_needs_the_counter_and_a_trusted_owner(tmp_path):
-    from vouch.servers.vitals.server import VitalsSetupError, _owner_keys
+    from vouch.servers.vitals.server import VitalsSetupError, _owner_keys, _pinned_agents
 
     owner, other = AgentIdentity(persist=False), AgentIdentity(persist=False)
     key = pin_of(owner)["mldsa"]
     trusted = {owner.did: None}
     assert _owner_keys([f"{owner.did}={key}"], trusted) == {owner.did: pin_of(owner)}
+    assert _pinned_agents([f"{owner.did}={key}"], trusted, [], False) == {}
+    assert _pinned_agents([f"{other.did}={key}"], trusted, [other.did], False) == {
+        other.did: {"mldsa": key}
+    }
+    assert _pinned_agents([f"{other.did}={key}"], trusted, [], True) == {other.did: {"mldsa": key}}
     with pytest.raises(VitalsSetupError, match="--trusted-authority"):
-        _owner_keys([f"{other.did}={key}"], trusted)
+        _pinned_agents([f"{other.did}={key}"], trusted, [], False)
     with pytest.raises(VitalsSetupError, match="DID=KEY"):
         _owner_keys([owner.did], trusted)
     with pytest.raises(VitalsSetupError, match="twice"):
         _owner_keys([f"{owner.did}={key}", f"{owner.did}={pin_of(other)['mldsa']}"], trusted)
     with pytest.raises(VitalsSetupError, match="--mldsa-key"):
         _owner_keys([f"{owner.did}=uAAAA"], trusted)
+
+
+def test_the_guard_takes_its_policys_vitals_pin_without_changing_your_store():
+    """A guard counts with the ML-DSA key its policy pins for the vitals
+    service, in a copy of the store: the store you gave it is left as it was,
+    so a second guard with another policy never takes this one's pin."""
+    owner, vitals = AgentIdentity(persist=False), AgentIdentity(persist=False)
+    store = VitalsJobStore(
+        "http://127.0.0.1:9",
+        vitals=vitals.did,
+        store_id="urn:uuid:00000000-0000-4000-8000-0000000000aa",
+    )
+    rules = Rules(target=TARGET, roots=[owner.did]).trust_key(owner).trust_key(vitals)
+    rules = rules.allow("crm_lookup", resource="job:*/*")
+    guard = Guard(rules, job_store=store, replay_store=MemoryReplayStore(), audit=False)
+    assert store.mldsa_key is None
+    assert guard._job_store.mldsa_key == pin_of(vitals)["mldsa"]  # noqa: SLF001
+    assert guard._job_store is not store  # noqa: SLF001
+    # A store that names its key keeps it, and is used as it is.
+    named = VitalsJobStore(
+        "http://127.0.0.1:9",
+        vitals=vitals.did,
+        store_id="urn:uuid:00000000-0000-4000-8000-0000000000aa",
+        mldsa_key=pin_of(vitals)["mldsa"],
+    )
+    other = Guard(rules, job_store=named, replay_store=MemoryReplayStore(), audit=False)
+    assert other._job_store is named  # noqa: SLF001

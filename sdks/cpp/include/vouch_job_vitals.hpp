@@ -8,6 +8,10 @@
 //   vouch::GuardOptions options;
 //   options.job_store = std::make_shared<vouch::job::VitalsJobStore>("http://127.0.0.1:8088", vitals_did, store_id);
 //
+// Each answer carries two signatures, Ed25519 and ML-DSA (new in 5.1.0). The
+// guard takes the service's ML-DSA key from the store (mldsa_key), from the
+// policy's trust.keys, or from a card whose owner the policy pins.
+//
 // For each call under the card, the guard sends the signed call to the
 // vitals service (POST /count). The vitals service checks the call again
 // itself, counts it in its own store, and signs its answer. The guard takes
@@ -55,21 +59,32 @@
 namespace vouch {
 namespace job {
 
-class VitalsJobStore : public JobStore, public SignedCallCounter, public ReportTaker {
+class VitalsJobStore : public JobStore, public SignedCallCounter, public ReportTaker, public VitalsKeyed {
  public:
   // The counter at the vitals service at `url`, whose did:key is `vitals`,
   // counting the store `store_id` (the card's countedAt.store, or the vitals
   // DID when the card names countedAt.vitals). `token` is the count token
   // (VOUCH_VITALS_COUNT_TOKEN), sent as Authorization: Bearer, or "". Throws
   // VouchError for an address a count may not go to.
+  //
+  // New in 5.1.0: `mldsa_key` is the service's ML-DSA key ("u...", `vouch
+  // vitals` prints it when it starts), which checks the second signature of
+  // its answers. require_post_quantum = false takes an answer on its Ed25519
+  // signature alone, for a vitals service on an older version.
   VitalsJobStore(std::string url, std::string vitals, std::string store_id, std::string token = std::string(),
-                 std::chrono::milliseconds timeout = std::chrono::milliseconds(2000), Network network = Network())
+                 std::chrono::milliseconds timeout = std::chrono::milliseconds(2000), Network network = Network(),
+                 std::string mldsa_key = std::string(), bool require_post_quantum = true)
       : url_(std::move(url)),
         vitals_(std::move(vitals)),
         store_id_(std::move(store_id)),
         token_(std::move(token)),
         timeout_(timeout),
-        network_(std::move(network)) {
+        network_(std::move(network)),
+        mldsa_key_(std::move(mldsa_key)),
+        require_post_quantum_(require_post_quantum) {
+    if (!mldsa_key_.empty() && multikey::algorithm_of(mldsa_key_).rfind("ML-DSA", 0) != 0) {
+      throw VouchError("mldsa_key must be the vitals service's ML-DSA key (u...)");
+    }
     if (vitals_.rfind("did:key:", 0) != 0) throw VouchError("vitals must be the vitals service's did:key");
     if (store_id_.empty()) throw VouchError("store_id must be the store the card counts at");
     if (timeout_.count() <= 0 || timeout_.count() > 30000) {
@@ -79,6 +94,14 @@ class VitalsJobStore : public JobStore, public SignedCallCounter, public ReportT
   }
 
   const std::string& store_id() const override { return store_id_; }
+
+  const std::string& vitals_did() const override { return vitals_; }
+  const std::string& mldsa_key() const override { return mldsa_key_; }
+  std::shared_ptr<JobStore> with_mldsa_key(const std::string& key) const override {
+    auto copy = std::make_shared<VitalsJobStore>(*this);
+    copy->mldsa_key_ = key;
+    return copy;
+  }
 
   // Count one call at the vitals service: {answer, full?, request?} as JSON
   // text, as a store's take (or free) says it. An answer that cannot be had
@@ -92,7 +115,7 @@ class VitalsJobStore : public JobStore, public SignedCallCounter, public ReportT
       ask.set("credential", detail::parsed(credential_json, "the credential"));
       ask.set("arguments", arguments_json.empty() ? Json::object() : detail::parsed(arguments_json, "arguments"));
       ask.set("livePass", object_or_null(live_pass_json));
-      ask.set("sessionProof", object_or_null(session_proof_json));
+      ask.set("sessionProof", proof_or_null(session_proof_json));
       const Json made = detail::ask("job.countRequest", std::move(ask));
       const Json& body = made.at("request");
       const auto asked = std::chrono::steady_clock::now();
@@ -227,6 +250,17 @@ class VitalsJobStore : public JobStore, public SignedCallCounter, public ReportT
     }
   }
 
+  // A session proof as it goes in a request: one proof, or the list of two.
+  static detail::Json proof_or_null(const std::string& text) {
+    if (text.empty()) return detail::Json();
+    try {
+      detail::Json read = detail::Json::parse(text);
+      return read.is_object() || read.is_list() ? read : detail::Json();
+    } catch (const JsonError&) {
+      return detail::Json();
+    }
+  }
+
   // The most seconds of waiting an answer's check counts (the core's
   // MOST_WAITED_SECONDS): two tries at the longest wait, 30 seconds.
   static constexpr int64_t kMostWaitedSeconds = 120;
@@ -246,9 +280,17 @@ class VitalsJobStore : public JobStore, public SignedCallCounter, public ReportT
       const int64_t ms = std::chrono::duration_cast<std::chrono::milliseconds>(took).count();
       waited = std::min(kMostWaitedSeconds, std::max<int64_t>(0, (ms + 999) / 1000));
     }
+    if (require_post_quantum_ && mldsa_key_.empty()) {
+      throw VouchError("mldsa_key_missing: the ML-DSA key of the vitals service " + vitals_ +
+                       " is not known, so the second signature of its answer cannot be checked. Give the one "
+                       "`vouch vitals` prints when it starts: mldsa_key. For a service on an older version, set "
+                       "require_post_quantum = false");
+    }
     Json ask = Json::object();
     ask.set("answer", signed_answer);
     ask.set("vitals", Json::text(vitals_));
+    if (!mldsa_key_.empty()) ask.set("mldsaPublicKey", Json::text(mldsa_key_));
+    ask.set("requirePostQuantum", Json::boolean(require_post_quantum_));
     ask.set("kind", Json::text(kind));
     ask.set("request", sent);
     ask.set("store", Json::text(store_id_));
@@ -316,6 +358,8 @@ class VitalsJobStore : public JobStore, public SignedCallCounter, public ReportT
   std::string url_, vitals_, store_id_, token_;
   std::chrono::milliseconds timeout_;
   Network network_;
+  std::string mldsa_key_;
+  bool require_post_quantum_ = true;
 };
 
 }  // namespace job
@@ -346,9 +390,14 @@ struct JobPassAccess {
                                             {"now", Json::text(heartbeat_now())}});
     const Json* input = asked.find("signingInput");
     if (input == nullptr) return asked.at("jobPass").is_object() ? asked.at("jobPass").dump() : std::string();
-    const Json sent = rule("job.passSend", {{"request", asked.at("request")},
-                                            {"signature", Json::text(HeartbeatAccess::sign(agent, input->as_text()))},
-                                            {"card", job.card}});
+    Json send = Json::object();
+    send.set("request", asked.at("request"));
+    send.set("signature", Json::text(HeartbeatAccess::sign(agent, input->as_text())));
+    send.set("card", job.card);
+    // A session with an ML-DSA session key asks with both signatures.
+    const Json* second = asked.at("request").find("sessionMldsaKey");
+    if (second != nullptr && second->is_text()) HeartbeatAccess::add_mldsa_keys(agent, send);
+    const Json sent = vouch::job::detail::ask("job.passSend", std::move(send));
     const Json answer = job.post("/job-pass", sent.at("body"));
     const Json pass =
         rule("job.passTake",
@@ -389,15 +438,27 @@ inline void AgentIdentity::start_heartbeats_at(const std::string& url, const Hea
     throw IdentityError("the job card is not counted at a vitals service (countedAt.vitals)");
   }
   const std::string vitals = detail::Json::parse(context).at("vitals").as_text();
+  // The key the card names beside its vitals service checks the second
+  // signature of that service's answers, as the card's DID names it.
+  detail::Json held_ask = detail::Json::object();
+  held_ask.set("card", beats->card);
+  const detail::Json held = vouch::job::detail::ask("job.heldVitalsKeys", std::move(held_ask));
+  std::string key;
+  const detail::Json* keys = held.find("keys");
+  if (keys != nullptr && keys->is_object()) {
+    const detail::Json* mldsa = keys->find("mldsa");
+    if (mldsa != nullptr && mldsa->is_text()) key = mldsa->as_text();
+  }
   const auto store = std::make_shared<const job::VitalsJobStore>(url, vitals, vitals, std::string(),
-                                                                 std::chrono::seconds(10), options.network);
+                                                                 std::chrono::seconds(10), options.network, key);
   beats->vitals = vitals;
   beats->on_problem = options.on_problem;
   beats->post = [store](const char* path, const detail::Json& body) { return store->send(path, body); };
   const auto send = [store](const std::string& heartbeat) {
     return store->send("/heartbeat", detail::Json::parse(heartbeat, detail::kHeartbeatDepth)).dump();
   };
-  detail::HeartbeatBeats::start(*this, vitals, send, options.every, options.on_problem, std::move(beats));
+  detail::HeartbeatBeats::start(*this, vitals, send, options.every, options.on_problem, std::nullopt,
+                                std::move(beats));
   detail::call_passes() = &detail::JobPassAccess::passes;
 }
 
@@ -427,7 +488,16 @@ inline std::string AgentIdentity::session_proof(const std::string& credential) c
   {
     std::lock_guard<std::mutex> lock(beats->job_mutex);
     if (!beats->job || !beats->job->key.is_object()) return std::string();
-    request.set("sessionSeed", beats->job->key.at("sessionSeed"));
+    const detail::Json& key = beats->job->key;
+    request.set("sessionSeed", key.at("sessionSeed"));
+    // A session with an ML-DSA session key signs its proofs with both keys.
+    const detail::Json* second = key.find("sessionMldsaSecretKey");
+    const bool both = second != nullptr && second->is_text();
+    request.set("postQuantum", detail::Json::boolean(both));
+    if (both) {
+      request.set("mldsaSecretKey", *second);
+      request.set("mldsaPublicKey", key.at("sessionMldsaPublicKey"));
+    }
   }
   request.set("call", job::detail::parsed(credential, "the credential"));
   request.set("created", detail::Json::text(detail::heartbeat_now()));

@@ -35,8 +35,8 @@ use serde_json::{json, Map, Value};
 use sha2::Digest;
 
 use crate::credentials::{VC_CONTEXT_V2, VOUCH_CONTEXT_V1};
-use crate::data_integrity::{self, BuildProofOptions};
 use crate::error::{CoreError, Result};
+use crate::record_proof::{problem_words, record_problem, ProofProblem, ProofRule, SecondProof};
 use crate::rule_request::object;
 use crate::time::{epoch_seconds_to_iso, iso_to_epoch_seconds};
 
@@ -109,10 +109,14 @@ fn note_json(request: &Value) -> Result<Value> {
         "credential": credential,
         "arguments": m.get("arguments").filter(|a| a.is_object()).cloned().unwrap_or(json!({})),
     });
-    for name in ["livePass", "sessionProof"] {
-        if let Some(v) = m.get(name).filter(|v| v.is_object()) {
-            attempt[name] = v.clone();
-        }
+    if let Some(v) = m.get("livePass").filter(|v| v.is_object()) {
+        attempt["livePass"] = v.clone();
+    }
+    if let Some(v) = m
+        .get("sessionProof")
+        .filter(|v| crate::session_proof::is_proof(v))
+    {
+        attempt["sessionProof"] = v.clone();
     }
     let digest = sha2::Sha256::digest(crate::jcs::canonicalize(credential));
     let mark: String = digest.iter().map(|b| format!("{b:02x}")).collect();
@@ -165,7 +169,8 @@ fn try_ok(t: &Value) -> bool {
         && m.get("credential").is_some_and(Value::is_object)
         && m.get("arguments").is_some_and(Value::is_object)
         && m.get("livePass").is_none_or(Value::is_object)
-        && m.get("sessionProof").is_none_or(Value::is_object)
+        && m.get("sessionProof")
+            .is_none_or(crate::session_proof::is_proof)
 }
 
 /// One call an agent's SDK refused before signing it.
@@ -198,12 +203,25 @@ fn list<'a>(
 /// `{kind, by, seed, job, member?, tries | refused, now}` to `{report}`:
 /// a guard's report (`kind: "guard"`, `by` the guard's did:key, `member` the
 /// agent that tried) or a self-report (`kind: "self"`, `by` the agent),
-/// signed with `seed` (64 hex digits) and checked before it leaves.
+/// signed with `seed` (64 hex digits) and the ML-DSA key pair
+/// `mldsaSecretKey` and `mldsaPublicKey` (or with `postQuantum` false, the
+/// seed alone), and checked before it leaves.
 fn build_json(request: &Value) -> Result<Value> {
     let m = object(
         request,
         &[
-            "fn", "kind", "by", "seed", "job", "member", "tries", "refused", "now",
+            "fn",
+            "kind",
+            "by",
+            "seed",
+            "mldsaSecretKey",
+            "mldsaPublicKey",
+            "postQuantum",
+            "job",
+            "member",
+            "tries",
+            "refused",
+            "now",
         ],
     )?;
     let by = text(m, "by")?;
@@ -250,7 +268,8 @@ fn build_json(request: &Value) -> Result<Value> {
     }
     // Without a seed, the report goes back unsigned, for a signer of the
     // caller's own (an SDK's Signer) to sign with the DID's key. The reader
-    // checks the proof either way.
+    // checks the proofs either way.
+    let mldsa = crate::hybrid::record_signer(request, m.contains_key("seed"))?;
     let Some(seed) = m.get("seed") else {
         return Ok(json!({ "report": doc }));
     };
@@ -265,9 +284,12 @@ fn build_json(request: &Value) -> Result<Value> {
         .map(zeroize::Zeroizing::new)
         .ok_or_else(|| bad("\"seed\" must be 64 hex digits"))?;
     let method = crate::verification_method::ed25519_method(by);
-    let signed = data_integrity::sign(&doc, &seed, &BuildProofOptions::new(method, now))?;
+    let signed = crate::hybrid::sign_record(&doc, &seed, &method, mldsa.as_ref(), now)?;
+    let public = mldsa.map(|key| key.public_key());
     // The seed must be the signer's own: the report checks before it leaves.
-    verify(&signed, now)?;
+    verify(&signed, now, |_| {
+        Ok(ProofRule::as_signed(public.as_deref()))
+    })?;
     Ok(json!({ "report": signed }))
 }
 
@@ -281,9 +303,15 @@ pub struct Checked {
 
 /// Check a report's form, window and signature at `now`. The signer is the
 /// guard (a guard's report) or the member (a self-report), a did:key, and
-/// the proof is made with that DID's own key. What it says; the caller
-/// still checks that the guard is one the card names, and every try.
-pub fn verify(report: &Value, now_iso: &str) -> Result<Checked> {
+/// the proofs are made with that DID's own keys. `rule` gives, for the
+/// signer's DID, which signatures count and the ML-DSA key the caller holds
+/// for it from a place it trusts. What it says; the caller still checks that
+/// the guard is one the card names, and every try.
+pub fn verify<'a>(
+    report: &Value,
+    now_iso: &str,
+    rule: impl Fn(&str) -> Result<ProofRule<'a>>,
+) -> Result<Checked> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); report);
     let m = report
         .as_object()
@@ -346,14 +374,19 @@ pub fn verify(report: &Value, now_iso: &str) -> Result<Checked> {
     if now + REPORT_SKEW_SECONDS < from || now > until {
         return Err(bad("this report is not valid now"));
     }
-    let key = crate::authority_state::did_key_ed25519(by)
+    let key: [u8; 32] = crate::authority_state::did_key_ed25519(by)
+        .and_then(|key| key.try_into().ok())
         .ok_or_else(|| bad("a report is signed by a did:key, and this one's key cannot be read"))?;
-    let method = data_integrity::proof_verification_method(report)?;
-    let own = method.split_once('#').is_some_and(|(did, _)| did == by);
-    if !own || !data_integrity::verify_proof(report, &key)? {
-        return Err(bad(
-            "the report's signature does not verify under its signer's key",
-        ));
+    match record_problem(report, Some(by), Some(&key), rule(by)?) {
+        None => {}
+        Some(p @ (ProofProblem::PostQuantumRequired | ProofProblem::MldsaKeyMissing)) => {
+            return Err(bad(problem_words(p, "the report", by)));
+        }
+        Some(_) => {
+            return Err(bad(
+                "the report's signature does not verify under its signer's key",
+            ));
+        }
     }
     Ok(Checked {
         kind,
@@ -363,13 +396,38 @@ pub fn verify(report: &Value, now_iso: &str) -> Result<Checked> {
     })
 }
 
-/// `{report, now, watchedBy?}` to `{ok, kind, by, job, member, tries |
-/// refused}`. With `watchedBy` (the card's list), a guard's report from a
+/// `{report, now, watchedBy?, mldsaKeys?, requirePostQuantum?}` to `{ok,
+/// kind, by, job, member, tries | refused}`. `mldsaKeys` holds the ML-DSA key
+/// (a Multikey) of each signer the caller knows, by DID. With `watchedBy` (the card's list), a guard's report from a
 /// guard not on it is refused.
 fn verify_json(request: &Value) -> Result<Value> {
-    let m = object(request, &["fn", "report", "now", "watchedBy"])?;
+    let m = object(
+        request,
+        &[
+            "fn",
+            "report",
+            "now",
+            "watchedBy",
+            "mldsaKeys",
+            "requirePostQuantum",
+        ],
+    )?;
     let report = m.get("report").unwrap_or(&Value::Null);
-    let checked = verify(report, text(m, "now")?)?;
+    let second = SecondProof::from_json(m.get("requirePostQuantum"))?;
+    let known = match m.get("mldsaKeys") {
+        None | Some(Value::Null) => None,
+        Some(Value::Object(keys)) => Some(keys),
+        Some(_) => return Err(bad("\"mldsaKeys\" maps each DID to its ML-DSA key")),
+    };
+    let signer = ["guard", "member"]
+        .iter()
+        .find_map(|name| report.get(*name)?.as_str());
+    let key = signer.and_then(|did| known?.get(did));
+    let public = crate::hybrid::mldsa_public_member(key, "mldsaKeys")?;
+    let checked = verify(report, text(m, "now")?, |by| {
+        let own = public.as_deref().filter(|_| signer == Some(by));
+        Ok(second.with_key(own))
+    })?;
     if checked.kind == GUARD_REPORT {
         let watchers = m
             .get("watchedBy")

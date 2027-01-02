@@ -422,9 +422,16 @@ describe('answer.json: signed vitals answers', () => {
     it(`${c.name}: the same bytes, and good only as an answer of its kind`, () => {
       const made = jobRule<{ answer: unknown }>('job.countAnswer', {
         vitals: ANSWER.vitals, seed: ANSWER.seed, kind: c.kind, request: c.request, store: ANSWER.store, said: c.said, now: ANSWER.now,
+        postQuantum: false,
       }).answer;
       expect(jcs(made)).toBe(jcs(c.answer));
-      const asked = { answer: c.answer, vitals: ANSWER.vitals, request: c.request, now: ANSWER.now };
+      const asked = {
+        answer: c.answer, vitals: ANSWER.vitals, request: c.request, now: ANSWER.now, requirePostQuantum: false,
+      };
+      // The vector has one signature, so the default refuses it.
+      expect(() =>
+        jobRule('job.countVerify', { ...asked, requirePostQuantum: true, kind: c.kind, store: ANSWER.store }),
+      ).toThrow('post_quantum_required');
       expect(jobRule<{ said: unknown }>('job.countVerify', { ...asked, kind: c.kind, store: ANSWER.store }).said).toEqual(c.said);
       for (const other of c.notKinds) {
         expect(() => jobRule('job.countVerify', { ...asked, kind: other, store: ANSWER.store })).toThrow();

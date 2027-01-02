@@ -378,19 +378,6 @@ pub(crate) fn grant_ed25519_key(
     grant_issuer_keys(issuer, grant, grant_keys, opts, &NamedKeys::new()).map(|k| k.ed25519)
 }
 
-/// Whether a grant that verified carries an ML-DSA proof with no key known
-/// for its giver, neither here nor from the grant above it (`named`).
-pub(crate) fn grant_mldsa_unkeyed(
-    issuer: &str,
-    grant: &Value,
-    grant_keys: &BTreeMap<String, Vec<u8>>,
-    opts: &ChainOptions,
-    named: &NamedKeys,
-) -> bool {
-    let key = grant_issuer_keys(issuer, grant, grant_keys, opts, named).and_then(|k| k.mldsa);
-    unkeyed_mldsa(&hybrid::proof_suites(grant), &key)
-}
-
 /// The proof value a link binds to its parent: the eddsa-jcs-2022 member of a
 /// proof set, else the first proof value, else a single proof's value.
 pub(crate) fn parent_proof_binding_value(grant: &Value) -> String {
@@ -777,12 +764,6 @@ pub struct ChainOptions<'a> {
     /// looks up the next grant issuer's key, so a DID that no verified
     /// grant named is never looked up.
     pub through_link: Option<usize>,
-    /// The chain starts with a job card whose owner's ML-DSA key the caller
-    /// holds, and the caller asked for what
-    /// [`crate::decision::DecisionInput::mldsa_may_be_unchecked_under_card`]
-    /// says: a grant below the card whose giver has no ML-DSA key known here
-    /// is checked on its Ed25519 proof. Never the card. False by default.
-    pub mldsa_may_be_unchecked: bool,
 }
 
 impl Default for ChainOptions<'_> {
@@ -800,7 +781,6 @@ impl Default for ChainOptions<'_> {
             require_suites: &[],
             max_depth: None,
             through_link: None,
-            mldsa_may_be_unchecked: false,
         }
     }
 }
@@ -1146,28 +1126,11 @@ fn walk_links(
             *cause = Some(hybrid::CAUSE_KEY_NOT_KNOWN);
             return Some(crate::decision::MISSING_MLDSA_KEY.into());
         }
-        // Where the Ed25519 proof may decide, the document that could name an
-        // ML-DSA key has to be here: its absence is no word that there is none.
-        if index > 0
-            && opts.mldsa_may_be_unchecked
-            && crate::decision::document_missing(link_issuer, opts.grant_documents, opts.mldsa_keys)
-        {
-            *cause = Some(crate::decision::REASON_NO_DOCUMENT);
-            return Some("delegation_issuer_key_unresolved".into());
-        }
-        // Below a job card, an ML-DSA proof with no key known for its signer
-        // is not checked: the Ed25519 proof decides.
-        let alone = (index > 0
-            && opts.mldsa_may_be_unchecked
-            && !required.any()
-            && unkeyed_mldsa(&carried, &keys.mldsa))
-        .then(|| crate::decision::with_ed25519_proof_only(grant))
-        .flatten();
         // With post-quantum required and a post-quantum member's key not
         // known, the grant's proof cannot meet it: verify_grant_proof refuses
         // it.
         if !verify_grant_proof(
-            alone.as_ref().unwrap_or(grant),
+            grant,
             link_issuer,
             &keys.ed25519,
             keys.mldsa.as_deref(),
@@ -1233,7 +1196,7 @@ fn walk_links(
             named,
             grant,
             trusted_post_quantum(&carried, &keys, only_asked),
-            opts.mldsa_may_be_unchecked,
+            false,
             opts.mldsa_keys,
             opts.slhdsa_keys,
         ) {

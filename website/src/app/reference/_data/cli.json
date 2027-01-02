@@ -1285,7 +1285,7 @@
       "path": "revoke",
       "summary": "Stop an agent, or one grant, at this server, or list what is stopped",
       "description": "",
-      "usage": "vouch revoke [-h] [--vitals URL] [--vitals-did DID] [--undo] [--list [FILE]] [--new-list] [--refresh] [--policy FILE] [what]",
+      "usage": "vouch revoke [-h] [--vitals URL] [--vitals-did DID=KEY] [--no-require-post-quantum] [--undo] [--list [FILE]] [--new-list] [--refresh] [--policy FILE] [what]",
       "group": false,
       "source": "python",
       "options": [
@@ -1311,16 +1311,30 @@
           "useWhen": "Use it with a job card file when the job's guards run on several servers and count at one vitals service. The stop is signed with your key and sent there, and every server refuses the job's calls from the next one on."
         },
         {
-          "name": "--vitals-did DID",
+          "name": "--vitals-did DID=KEY",
           "flags": [
             "--vitals-did"
           ],
           "positional": false,
-          "help": "With --vitals, when the card does not name its vitals service: the did:key `vouch vitals` prints when it starts. Its answers must be signed by this DID",
+          "help": "With --vitals: the vitals service's did:key and its ML-DSA key, as `vouch vitals` prints them (\"keys\") when it starts. Its answers must be signed with both",
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it with --vitals when the card does not name its vitals service. Give the did:key that vouch vitals prints when it starts. Only answers signed by that DID are believed, so a program in between cannot answer for it."
+          "useWhen": "Use it with --vitals. Give the did:key and the ML-DSA key of the vitals service, which vouch vitals prints together when it starts. Only answers signed with both are believed, so a program in between cannot answer for it.",
+          "newIn": "5.1.2"
+        },
+        {
+          "name": "--no-require-post-quantum",
+          "flags": [
+            "--no-require-post-quantum"
+          ],
+          "positional": false,
+          "help": "With --vitals: take the vitals service's answers on one signature, for a service on an older version. Every answer needs two by default",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it with --vitals when the vitals service still runs an older version, which signs its answers with one key.",
+          "newIn": "5.1.2"
         },
         {
           "name": "--undo",
@@ -3209,7 +3223,7 @@
       "path": "job",
       "summary": "Give an agent one job card: what it may do freely, so many times, or after asking you",
       "description": "Give an agent a job card: the limits you write in a file (--limits), or a draft from your prompt's words for you to check. It is shown, signed with your key on Yes, and the agent runs under it. With no prompt, show the jobs on this computer. vouch job approve N says yes to request N. vouch job watch <card file> shows the job's family live, from the vitals service that counts it, with a link to the live page. To stop a job: vouch revoke <its id or card file>.",
-      "usage": "vouch job [-h] [--limits FILE] [--tools FILE] [--contacts FILE] [--workspace DIR] [--ro PATH] [--rx PATH] [--rw PATH] [--target TARGET] [--job ID] [--export N] [--import FILE] [--file FILE] [--vitals URL] [--once] [--card FILE] [--vitals-did DID] [--unlocked-owner-key] [prompt ...]",
+      "usage": "vouch job [-h] [--limits FILE] [--tools FILE] [--contacts FILE] [--workspace DIR] [--ro PATH] [--rx PATH] [--rw PATH] [--target TARGET] [--job ID] [--export N] [--import FILE] [--file FILE] [--vitals URL] [--once] [--card FILE] [--vitals-did DID=KEY] [--no-require-post-quantum] [--unlocked-owner-key] [prompt ...]",
       "group": false,
       "source": "python",
       "options": [
@@ -3404,16 +3418,30 @@
           "useWhen": "Use it with approve --vitals: the card file of the job, so the request is read and your yes is signed for that card."
         },
         {
-          "name": "--vitals-did DID",
+          "name": "--vitals-did DID=KEY",
           "flags": [
             "--vitals-did"
           ],
           "positional": false,
-          "help": "With --vitals, when the card does not name its vitals service: the did:key `vouch vitals` prints when it starts. Its answers must be signed by this DID",
+          "help": "With --vitals: the vitals service's did:key and its ML-DSA key, as `vouch vitals` prints them (\"keys\") when it starts. Its answers must be signed with both",
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it with --vitals when the card does not name its vitals service. Give the did:key that vouch vitals prints when it starts. Only answers signed by that DID are believed, so a program in between cannot answer for it."
+          "useWhen": "Use it with --vitals. Give the did:key and the ML-DSA key of the vitals service, which vouch vitals prints together when it starts. Only answers signed with both are believed, so a program in between cannot answer for it.",
+          "newIn": "5.1.2"
+        },
+        {
+          "name": "--no-require-post-quantum",
+          "flags": [
+            "--no-require-post-quantum"
+          ],
+          "positional": false,
+          "help": "With --vitals: take the vitals service's answers on one signature, for a service on an older version. Every answer needs two by default",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it with --vitals when the vitals service still runs an older version, which signs its answers with one key.",
+          "newIn": "5.1.2"
         },
         {
           "name": "--unlocked-owner-key",
@@ -4191,7 +4219,7 @@
       "path": "vitals",
       "summary": "Run a heartbeat vitals service: it checks an agent's signed heartbeats and gives back short-lived live passes",
       "description": "Run a heartbeat vitals service: it checks an agent's signed heartbeats and gives back short-lived live passes. It speaks plain HTTP, so put a TLS proxy in front of it whenever agents reach it over a network. GET /sessions and GET /live-passes answer anyone who can reach it. Revocations made with POST /revoke are kept in --data-dir and survive a restart; each vitals service needs a data directory of its own, and replicas do not share revocations. A lapsed session or a broken canary chain stays refused until POST /reset clears it (same credential as /revoke). To run it as one member of a quorum, list the members in the policy file's heartbeat.vitalsService.quorumMembers. For a local trial: --dev --did did:web:localhost (--dev needs --did).",
-      "usage": "vouch vitals [-h] [--did DID] [--key KEY] [--dev] [--create-identity] [--no-passphrase] [--policy FILE] [--host HOST] [--port PORT] [--trusted-authority TRUSTED_AUTHORITIES] [--require-post-quantum-states | --no-require-post-quantum-states] [--post-quantum-logs | --no-post-quantum-logs] [--require-post-quantum-logs | --no-require-post-quantum-logs] [--max-authority-state-seconds MAX_AUTHORITY_STATE_SECONDS] [--session-lineage {off,report,enforce}] [--lapse-requires-reset] [--counter] [--mldsa-key DID=KEY] [--data-dir DATA_DIR]",
+      "usage": "vouch vitals [-h] [--did DID] [--key KEY] [--dev] [--create-identity] [--no-passphrase] [--policy FILE] [--host HOST] [--port PORT] [--trusted-authority TRUSTED_AUTHORITIES] [--require-post-quantum-states | --no-require-post-quantum-states] [--require-post-quantum | --no-require-post-quantum] [--post-quantum-passes | --no-post-quantum-passes] [--post-quantum-logs | --no-post-quantum-logs] [--require-post-quantum-logs | --no-require-post-quantum-logs] [--max-authority-state-seconds MAX_AUTHORITY_STATE_SECONDS] [--session-lineage {off,report,enforce}] [--lapse-requires-reset] [--counter] [--mldsa-key DID=KEY] [--data-dir DATA_DIR]",
       "group": false,
       "source": "python",
       "options": [
@@ -4319,6 +4347,34 @@
           "useWhen": "A state needs both signatures by default. Use --no-require-post-quantum-states while an authority still runs an older version, which signs with one."
         },
         {
+          "name": "--require-post-quantum, --no-require-post-quantum",
+          "flags": [
+            "--require-post-quantum",
+            "--no-require-post-quantum"
+          ],
+          "positional": false,
+          "help": "Take a heartbeat or a reported try only when it carries both signatures, Ed25519 and ML-DSA (on by default; give each did:key agent's ML-DSA key with --mldsa-key). Use --no-require-post-quantum for agents on an older version, which sign with one",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "A heartbeat needs both signatures by default. Use --no-require-post-quantum while some of your agents still run an older version, which signs with one.",
+          "newIn": "5.1.2"
+        },
+        {
+          "name": "--post-quantum-passes, --no-post-quantum-passes",
+          "flags": [
+            "--post-quantum-passes",
+            "--no-post-quantum-passes"
+          ],
+          "positional": false,
+          "help": "Sign live passes and count answers with both keys, Ed25519 and ML-DSA (on by default). Use --no-post-quantum-passes for guards on an older version, or for a key with no ML-DSA key beside it, such as one in VOUCH_KEY",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Live passes and count answers carry both signatures by default. Use --no-post-quantum-passes while a guard still runs an older version, which reads one.",
+          "newIn": "5.1.2"
+        },
+        {
           "name": "--post-quantum-logs, --no-post-quantum-logs",
           "flags": [
             "--post-quantum-logs",
@@ -4405,11 +4461,11 @@
             "--mldsa-key"
           ],
           "positional": false,
-          "help": "The ML-DSA public key of a --trusted-authority (repeat for several). It checks the second signature of its AuthorityStates. With --counter it is also the key of a job card owner counted here: a did:key names its Ed25519 key alone; with this pin, that owner's cards, yeses, stops and reads must carry an ML-DSA proof under this key. The owner prints it with vouch whoami --mldsa-key. Calls under a card are counted only for an owner pinned this way",
+          "help": "The ML-DSA public key of an agent or of a --trusted-authority (repeat for several). An agent's checks the second signature of its heartbeats: a did:web agent's is read from its DID document, and a did:key agent's is given here. An authority's checks the second signature of its AuthorityStates. With --counter it is also the key of a job card owner counted here: a did:key names its Ed25519 key alone; with this pin, that owner's cards, yeses, stops and reads must carry an ML-DSA proof under this key. The owner prints it with vouch whoami --mldsa-key. Calls under a card are counted only for an owner pinned this way",
           "required": false,
           "repeatable": true,
           "takesValue": true,
-          "useWhen": "Use it with --counter when you know a card owner's ML-DSA key: then only cards, yeses and stops signed with that very key count here. Give the key vouch whoami --mldsa-key prints for the owner."
+          "useWhen": "Use it for each did:key agent, so the second signature of its heartbeats can be checked. Give the key vouch whoami --mldsa-key prints on the agent's machine. With --counter, give a card owner's key too: then only cards, yeses and stops signed with that very key count here."
         },
         {
           "name": "--data-dir DATA_DIR",

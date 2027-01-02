@@ -59,6 +59,12 @@
                                 <a class="variable" href="#KernelPlan.issuer_pinned">issuer_pinned</a>
                         </li>
                         <li>
+                                <a class="variable" href="#KernelPlan.breaker_start">breaker_start</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#KernelPlan.breaker">breaker</a>
+                        </li>
+                        <li>
                                 <a class="function" href="#KernelPlan.to_dict">to_dict</a>
                         </li>
                 </ul>
@@ -89,6 +95,9 @@
                                 <a class="variable" href="#KernelSession.done">done</a>
                         </li>
                         <li>
+                                <a class="variable" href="#KernelSession.streams">streams</a>
+                        </li>
+                        <li>
                                 <a class="variable" href="#KernelSession.enforced">enforced</a>
                         </li>
                         <li>
@@ -99,6 +108,9 @@
                         </li>
                         <li>
                                 <a class="variable" href="#KernelSession.unconfirmed">unconfirmed</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#KernelSession.first_trip">first_trip</a>
                         </li>
                         <li>
                                 <a class="variable" href="#KernelSession.audit_error">audit_error</a>
@@ -129,6 +141,12 @@
             </li>
             <li>
                     <a class="function" href="#plan_kernel">plan_kernel</a>
+            </li>
+            <li>
+                    <a class="function" href="#stdio_labels">stdio_labels</a>
+            </li>
+            <li>
+                    <a class="function" href="#stdio_streams">stdio_streams</a>
             </li>
     </ul>
 
@@ -185,6 +203,12 @@ A helper that ends without confirming that it ended the tree leaves the
 run recorded as not enforced, and the launcher ends what is left.</li>
 </ol>
 
+<p>When any grant labels its entries (private_data, untrusted_input, exfiltration), the helper
+also runs the two-of-three breaker over the whole tree: any two of the three
+pass, and the operation that would add the third is refused. The agent's
+standard streams are open before its first instruction, so the launcher
+tells the helper what they already give it (see <code><a href="#stdio_labels">stdio_labels()</a></code>).</p>
+
 <p>Every decision the kernel makes can be written to an audit file, one JSON
 line per decision. If writing it fails (a full disk, say), the launcher goes
 on reading the helper and the report says the audit file is incomplete.</p>
@@ -238,7 +262,7 @@ whoever can write the grant file chooses the rules.</li>
                             <div id="KernelPlan.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">KernelPlan</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">grants</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">rule_sets</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">digests</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">issuers</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">status_checked</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">issuer_pinned</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span>)</span>
+        <span class="name">KernelPlan</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">grants</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">rule_sets</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">digests</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">issuers</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">status_checked</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">issuer_pinned</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">breaker_start</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">breaker</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span>)</span>
 
         
     </div>
@@ -315,6 +339,30 @@ whoever can write the grant file chooses the rules.</li>
     
 
                             </div>
+                            <div id="KernelPlan.breaker_start" class="classattr">
+                                <div class="attr variable">
+            <span class="name">breaker_start</span><span class="annotation">: Optional[List[str]]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#KernelPlan.breaker_start"></a>
+    
+    
+
+                            </div>
+                            <div id="KernelPlan.breaker" class="classattr">
+                                <div class="attr variable">
+            <span class="name">breaker</span><span class="annotation">: bool</span>        =
+<span class="default_value">False</span>
+
+        
+    </div>
+    <a class="headerlink" href="#KernelPlan.breaker"></a>
+    
+    
+
+                            </div>
                             <div id="KernelPlan.to_dict" class="classattr">
                                 <div class="attr function">
             
@@ -364,7 +412,7 @@ whoever can write the grant file chooses the rules.</li>
                             <div id="KernelSession.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">KernelSession</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">status</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">reason</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">''</span>,</span><span class="param">	<span class="n">ready</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">done</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">_proc</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">subprocess</span><span class="o">.</span><span class="n">Popen</span><span class="p">[</span><span class="nb">bytes</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">_replies</span><span class="p">:</span> <span class="n">queue</span><span class="o">.</span><span class="n">Queue</span><span class="p">[</span><span class="n">typing</span><span class="o">.</span><span class="n">Optional</span><span class="p">[</span><span class="n">typing</span><span class="o">.</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">_reader</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">threading</span><span class="o">.</span><span class="n">Thread</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">_audit</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">IO</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">_errors</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">IO</span><span class="p">[</span><span class="nb">bytes</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">_agent_pid</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">_finishing</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">_lost</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">_lost_reason</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">''</span>,</span><span class="param">	<span class="n">_unconfirmed</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">_audit_error</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">_lock</span><span class="p">:</span> <span class="o">&lt;</span><span class="n">built</span><span class="o">-</span><span class="ow">in</span> <span class="n">function</span> <span class="n">allocate_lock</span><span class="o">&gt;</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span></span>)</span>
+        <span class="name">KernelSession</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">status</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">reason</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">''</span>,</span><span class="param">	<span class="n">ready</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">done</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">_proc</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">subprocess</span><span class="o">.</span><span class="n">Popen</span><span class="p">[</span><span class="nb">bytes</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">_replies</span><span class="p">:</span> <span class="n">queue</span><span class="o">.</span><span class="n">Queue</span><span class="p">[</span><span class="n">typing</span><span class="o">.</span><span class="n">Optional</span><span class="p">[</span><span class="n">typing</span><span class="o">.</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">_reader</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">threading</span><span class="o">.</span><span class="n">Thread</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">_audit</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">IO</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">_errors</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">IO</span><span class="p">[</span><span class="nb">bytes</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">_agent_pid</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">_finishing</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">_lost</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">_lost_reason</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">''</span>,</span><span class="param">	<span class="n">_unconfirmed</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">_audit_error</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">_first_trip</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">streams</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">_lock</span><span class="p">:</span> <span class="o">&lt;</span><span class="n">built</span><span class="o">-</span><span class="ow">in</span> <span class="n">function</span> <span class="n">allocate_lock</span><span class="o">&gt;</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span></span>)</span>
 
         
     </div>
@@ -418,6 +466,17 @@ whoever can write the grant file chooses the rules.</li>
     
 
                             </div>
+                            <div id="KernelSession.streams" class="classattr">
+                                <div class="attr variable">
+            <span class="name">streams</span><span class="annotation">: List[Dict[str, Any]]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#KernelSession.streams"></a>
+    
+    
+
+                            </div>
                             <div id="KernelSession.enforced" class="classattr">
                                 <div class="attr variable">
             <span class="name">enforced</span><span class="annotation">: bool</span>
@@ -466,6 +525,20 @@ the agent was running.</p>
     
             <div class="docstring"><p>True when the helper ended without confirming that it ended the
 agent's tree.</p>
+</div>
+
+
+                            </div>
+                            <div id="KernelSession.first_trip" class="classattr">
+                                <div class="attr variable">
+            <span class="name">first_trip</span><span class="annotation">: Optional[Dict[str, Any]]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#KernelSession.first_trip"></a>
+    
+            <div class="docstring"><p>The breaker part (<code>before</code>, <code>refused</code>) of the first operation
+the two-of-three breaker refused, or None.</p>
 </div>
 
 
@@ -612,7 +685,7 @@ then <code>vouch-ebpf</code> on <code>PATH</code>. None when there is none.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">plan_kernel</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">grants</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">trusted_issuer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">verify_signatures</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">check_status</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">status_fetch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#KernelPlan">KernelPlan</a></span>:</span></span>
+        <span class="name">plan_kernel</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">grants</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">trusted_issuer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">verify_signatures</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">check_status</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">status_fetch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">breaker_start</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#KernelPlan">KernelPlan</a></span>:</span></span>
 
         
     </div>
@@ -644,6 +717,10 @@ for a machine that cannot reach the status lists; the plan then
 says the status was not checked.</li>
 <li><strong>status_fetch:</strong>  Optional <code>url -&gt; status list credential</code> used in
 place of the built-in fetch (a local copy, for example).</li>
+<li><strong>breaker_start:</strong>  For grants with breaker labels, the labels the
+agent holds before it starts. None works them out from the
+launcher's standard streams when the helper starts
+(<code><a href="#stdio_labels">stdio_labels()</a></code>).</li>
 </ul>
 
 <h6 id="raises">Raises:</h6>
@@ -651,6 +728,65 @@ place of the built-in fetch (a local copy, for example).</li>
 <ul>
 <li><strong>KernelRefusedError:</strong>  A grant or its rules were refused.</li>
 </ul>
+</div>
+
+
+                </section>
+                <section id="stdio_labels">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">stdio_labels</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">rule_sets</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">fds</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span></span><span class="return-annotation">) -> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#stdio_labels"></a>
+    
+            <div class="docstring"><p>The breaker labels the launcher's standard streams give the agent,
+all together (see <code><a href="#stdio_streams">stdio_streams()</a></code>).</p>
+</div>
+
+
+                </section>
+                <section id="stdio_streams">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">stdio_streams</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">rule_sets</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">fds</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span></span><span class="return-annotation">) -> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#stdio_streams"></a>
+    
+            <div class="docstring"><p>What each of the launcher's standard streams gives the agent.</p>
+
+<p>The agent's streams are open before its first instruction, so no kernel
+check sees what passes through them. Each one counts:</p>
+
+<ul>
+<li>a terminal, or /dev/null: nothing (the operator's own screen and
+keyboard);</li>
+<li>a socket: <code>untrusted_input</code> and <code>exfiltration</code> (another party, both ways);</li>
+<li>anything else (a pipe, a file, a folder, a device): <code>untrusted_input</code>
+if the agent can read it, <code>exfiltration</code> if it can write it;</li>
+<li>a regular file, a folder or a device, as the kernel would judge opening
+it: also the labels the tree's rule sets give its path. The path is the
+one it has now (<code>/proc/self/fd</code>), checked by device and inode. One
+that can't be tied to one path this way (deleted, a file with a second
+name, or whose path leads elsewhere or nowhere in this view) counts as
+<code>private_data</code> too, and so does one on a path that not every grant
+of the chain reaches, which the kernel would refuse to open. A deleted
+file that looks like a shell here-string or here-document says so;</li>
+<li>a closed descriptor: nothing.</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>One entry per open descriptor: <code>fd</code>, <code>name</code> (for example
+  "standard input"), <code>what</code> (what it is, in words), <code>labels</code> and,
+  for a file, <code>path</code>.</p>
+</blockquote>
 </div>
 
 

@@ -17,8 +17,14 @@ import java.util.concurrent.TimeUnit;
  *
  * <pre>{@code
  * Guard guard = new Guard(policy,
- *     new Guard.Options().jobStore(new VitalsJobStore("http://127.0.0.1:8088", vitalsDid, storeId)));
+ *     new Guard.Options().jobStore(new VitalsJobStore("http://127.0.0.1:8088", vitalsDid, storeId,
+ *         new RecordChecking().mldsaPublicKey(vitalsMldsaKey))));
  * }</pre>
+ *
+ * <p>Each answer has two signatures, Ed25519 and ML-DSA (new in 5.1.0). The
+ * second key is the one {@code vouch vitals} prints when it starts. A guard
+ * whose policy pins it ({@code trust.keys}), or pins the ML-DSA key of the owner
+ * of a card that names it, needs none here.
  *
  * <p>For each call under the card, the guard sends the signed call to the
  * vitals service ({@code POST /count}). The vitals service checks the call
@@ -53,6 +59,8 @@ public final class VitalsJobStore implements JobStore, SignedCallCounter, Report
     private final String token;
     private final long timeoutMillis;
     private final VouchFetch.VouchNetwork network;
+    private final String mldsaKey;
+    private final boolean requirePostQuantum;
 
     /**
      * The counter at the vitals service at {@code url}, with a 2 second
@@ -82,6 +90,37 @@ public final class VitalsJobStore implements JobStore, SignedCallCounter, Report
      */
     public VitalsJobStore(String url, String vitals, String storeId, String token, long timeoutMillis,
             VouchFetch.VouchNetwork network) {
+        this(url, vitals, storeId, token, timeoutMillis, network, null);
+    }
+
+    /**
+     * {@link #VitalsJobStore(String, String, String)}, saying how the answers are
+     * checked (new in 5.1.0).
+     *
+     * @param url the vitals service's address
+     * @param vitals the vitals service's did:key
+     * @param storeId the store it counts in
+     * @param checking the service's ML-DSA key, or {@code requirePostQuantum(false)}
+     *     for a service on an older version
+     */
+    public VitalsJobStore(String url, String vitals, String storeId, RecordChecking checking) {
+        this(url, vitals, storeId, null, 2000, null, checking);
+    }
+
+    /**
+     * {@link #VitalsJobStore(String, String, String, String, long, VouchFetch.VouchNetwork)},
+     * saying how the answers are checked (new in 5.1.0).
+     *
+     * @param url the vitals service's address
+     * @param vitals the vitals service's did:key
+     * @param storeId the store it counts in
+     * @param token the count token, or null
+     * @param timeoutMillis how long one try may take
+     * @param network how connections are made, or null
+     * @param checking as above; null for the defaults
+     */
+    public VitalsJobStore(String url, String vitals, String storeId, String token, long timeoutMillis,
+            VouchFetch.VouchNetwork network, RecordChecking checking) {
         if (url == null) throw new IllegalArgumentException("url must be the vitals service's address");
         if (vitals == null || !vitals.startsWith("did:key:")) {
             throw new IllegalArgumentException("vitals must be the vitals service's did:key");
@@ -98,8 +137,35 @@ public final class VitalsJobStore implements JobStore, SignedCallCounter, Report
         this.token = token == null || token.trim().isEmpty() ? null : token;
         this.timeoutMillis = timeoutMillis;
         this.network = network == null ? new VouchFetch.VouchNetwork() : network;
+        this.mldsaKey = checking == null ? null : checking.key();
+        this.requirePostQuantum = checking == null || checking.both();
+        if (mldsaKey != null) {
+            boolean usable;
+            try {
+                usable = mldsaKey.startsWith("u") && Multikey.algorithmOf(mldsaKey).startsWith("ML-DSA");
+            } catch (RuntimeException e) {
+                usable = false;
+            }
+            if (!usable) {
+                throw new IllegalArgumentException("mldsaPublicKey must be the vitals service's ML-DSA key (u...)");
+            }
+        }
         Object refused = request("/count", new LinkedHashMap<>()).get("refusal");
         if (refused != null) throw new IllegalArgumentException((String) refused);
+    }
+
+    String vitals() {
+        return vitals;
+    }
+
+    String mldsaKey() {
+        return mldsaKey;
+    }
+
+    // This store with the vitals service's ML-DSA key, from the policy or a card that names it.
+    VitalsJobStore withKey(String key) {
+        return new VitalsJobStore(url, vitals, storeId, token, timeoutMillis, network,
+                new RecordChecking().mldsaPublicKey(key).requirePostQuantum(requirePostQuantum));
     }
 
     @Override
@@ -113,7 +179,7 @@ public final class VitalsJobStore implements JobStore, SignedCallCounter, Report
         try {
             Map<String, Object> made = Job.ask("job.countRequest", "credential", JsonReader.parseStrict(credentialJson),
                     "arguments", argumentsJson == null ? new LinkedHashMap<>() : JsonReader.objectStrict(argumentsJson),
-                    "livePass", objectOrNull(livePassJson), "sessionProof", objectOrNull(sessionProofJson));
+                    "livePass", objectOrNull(livePassJson), "sessionProof", proofOrNull(sessionProofJson));
             Object body = made.get("request");
             long asked = System.nanoTime();
             Map<String, Object> reply = postOnceMore("/count", body);
@@ -246,6 +312,17 @@ public final class VitalsJobStore implements JobStore, SignedCallCounter, Report
         }
     }
 
+    // A session proof as it goes in a request: one proof, or the list of two.
+    private static Object proofOrNull(String json) {
+        if (json == null || json.isEmpty()) return null;
+        try {
+            Object read = JsonReader.parseStrict(json);
+            return read instanceof Map || read instanceof List ? read : null;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
     /** The most seconds of waiting an answer's check counts (the core's MOST_WAITED_SECONDS): two tries at the longest wait, 30 seconds. */
     private static final long MOST_WAITED_SECONDS = 120;
 
@@ -262,7 +339,14 @@ public final class VitalsJobStore implements JobStore, SignedCallCounter, Report
             long nanos = System.nanoTime() - asked;
             waited = Math.min(MOST_WAITED_SECONDS, Math.max(0, (nanos + 999_999_999L) / 1_000_000_000L));
         }
+        if (requirePostQuantum && mldsaKey == null) {
+            throw new Vouch.VouchException("mldsa_key_missing: the ML-DSA key of the vitals service " + vitals
+                    + " is not known, so the second signature of its answer cannot be checked. Give the one "
+                    + "`vouch vitals` prints when it starts: new RecordChecking().mldsaPublicKey(\"u...\"). For a "
+                    + "service on an older version, give new RecordChecking().requirePostQuantum(false)");
+        }
         Object said = Job.ask("job.countVerify", "answer", signedAnswer, "vitals", vitals, "kind", kind, "request", sent,
+                "mldsaPublicKey", mldsaKey, "requirePostQuantum", requirePostQuantum,
                 "store", storeId, "now", now != null ? now : Job.time(Instant.now()), "waited", waited).get("said");
         if (!(said instanceof Map)) throw new Vouch.VouchException("the core gave no answer");
         return (Map<String, Object>) said;

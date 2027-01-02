@@ -282,7 +282,8 @@ An agent sends a signed heartbeat every interval. A vitals service checks it and
 ```typescript
 import { AgentIdentity, Vitals } from '@vouch-protocol-official/sdk';
 
-const vitals = new Vitals(vitalsIdentity);
+// agentKeys: the service checks both of the agent's signatures, with keys you give it
+const vitals = new Vitals(vitalsIdentity, { agentKeys: [agent] });
 const livePass = await vitals.check(await agent.heartbeat({ to: vitals.did }));
 
 // Or keep a fresh pass on a timer:
@@ -290,6 +291,8 @@ await agent.startHeartbeats(vitals, { every: 60 });
 agent.livePass; // the latest pass
 agent.stopHeartbeats();
 ```
+
+A heartbeat and a live pass carry two signatures, Ed25519 and ML-DSA (new in 6.1.0). To name an agent later, use `vitals.trustAgent(agent.agentLine)`. If one side still runs an older version, say `postQuantum: false` when the newer side signs, and `requirePostQuantum: false` when it checks.
 
 A vitals service never gives a pass to a heartbeat from its own DID or key, so an agent cannot vouch for itself. `HeartbeatSession` is the step-by-step form, and `CanaryChain` the chain of secrets that links one heartbeat to the next.
 
@@ -300,7 +303,9 @@ A heartbeat vitals service gives a live agent a short-lived LivePass. `verifyLiv
 ```typescript
 import { verifyLivePass, evaluateTrust } from '@vouch-protocol-official/sdk';
 
-const verdict = verifyLivePass(live_pass, ['did:key:z6Mk...vitals'], {
+// a did:key holds only its Ed25519 key, so give the ML-DSA key the service prints when it starts
+const services = { 'did:key:z6Mk...vitals': { ed25519: null, mldsa: vitalsMldsaKey } };
+const verdict = verifyLivePass(live_pass, services, {
   threshold: 1,
   subjectKey: agentMultikey, // the key the agent's credential verified under
 });
@@ -313,7 +318,7 @@ if (verdict.ok) {
 }
 ```
 
-The vitals services can also be a map of `{DID: key}`, where the key is a Multikey, a JWK, or `null` for a did:key. A setting that cannot be used (a bad threshold, clock skew or key) throws a `TypeError`, because it is a setting to fix rather than a live pass to refuse. The guard runs these checks itself, together with the authority state check, for every tier that asks for a session.
+The vitals services are a map of `{DID: {ed25519, mldsa}}`. The `ed25519` key is a Multikey, a JWK, or `null` for a did:key. A list of DIDs, or a map with the Ed25519 key alone, works with `requirePostQuantum: false`, for passes with one signature. A setting that cannot be used (a bad threshold, clock skew or key) throws a `TypeError`, because it is a setting to fix rather than a live pass to refuse. The guard runs these checks itself, together with the authority state check, for every tier that asks for a session.
 
 `Verifier.checkStructureOnly(credential)` checks shape and dates without any signature. It never says who made a credential, so use it to reject junk early, never to trust one.
 
@@ -378,7 +383,7 @@ await callMcpTool(agent, client, 'crm_lookup', { customer_id: 'C1' }, { parentCr
 - `store.read()` shows the counts and the calls that wait for you. Sign your yes to one of them with `owner.signJobApproval(card, request)` and keep it with `store.approve(n, approval, card)`. `owner.signJobStop(card)` signs a stop of that card, for `store.stop(stop, card)`.
 - `jobCardText`, `jobCardFromText` and `showJobCard` give the card's text and the screen the owner reads.
 - When the owner's key has an ML-DSA part, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44, and the guard checks both.
-- `agent.helper(...)` and `agent.signCall(...)` sign with both keys, Ed25519 and ML-DSA. A helper gets both when it is made, and its grant names them. The card names the lead's keys when you make it `to: agent`. So a guard has to know one thing: the owner's two keys, in `trust.keys`: `"<owner DID>": {"ed25519": "z6Mk...", "mldsa": "u..."}`. A card for a DID alone, or a helper made with an older version, names no second key: when the guard pins the owner with both keys, it checks that agent's Ed25519 signature, and the log and the answer (`oneSignature`) name the agent. When the owner is not pinned this way, the guard refuses the call. To take one signature for every call, set `requirePostQuantum` to false in the policy's `credential`, make the card for the DID alone, and give `postQuantum: false` to both.
+- `agent.helper(...)` and `agent.signCall(...)` sign with both keys, Ed25519 and ML-DSA. A helper gets both when it is made, and its grant names them. The card names the lead's keys when you make it `to: agent`. So a guard has to know one thing: the owner's two keys, in `trust.keys`: `"<owner DID>": {"ed25519": "z6Mk...", "mldsa": "u..."}`. A card for a DID alone, or a helper made with an older version, names no second key: the guard refuses its calls, and its log says what to make again. To take one signature instead, set `requirePostQuantum` to false in the policy's `credential`, make the card for the DID alone, and give `postQuantum: false` to both.
 - From 6.1.0, pass a helper as the `signer` of `signTools`, `signAiSdkTools` or `signMastraTools`, or call `callMcpTool(helper, ...)`, and each call is signed under the card the helper holds. Give the tool wrappers `guard` too, and it checks and counts each call before the tool runs: `signTools({ crm_lookup }, { signer: helper, guard })`. Leave `guard` out when the tool's server has a guard of its own. A tool that does not say which arguments it takes, such as a plain function in `signTools`, gets only the ones the card's line names; list the others in the `inputSchema` of `signAiSdkTools`. A lead that made helpers signs under its card, and a call outside it is refused. To sign an ordinary call on purpose, pass `signer: lead.signer`.
 - When a guard refuses a credential because it trusts a did:key with no ML-DSA key pinned, its log line says so and shows the pin to add. The caller is told no more than before.
 
@@ -563,14 +568,14 @@ console.log(epochs.publish(state)); // 2
 
 ### Proof that one key signed two versions of a session
 
-A vitals service gives you this proof when a key was copied. Check it with the agent's public key or its did:key. Here `equivocation-proof.json` holds `{ "proof": ..., "agentKey": "did:key:..." }`.
+A vitals service gives you this proof when a key was copied. Check it with the agent's two public keys: its did:key names the first, and `mldsaPublicKey` is the second. For heartbeats made with 6.0.0 or older, say `requirePostQuantum: false` in its place. Here `equivocation-proof.json` holds `{ "proof": ..., "agentKey": "did:key:...", "mldsaPublicKey": "u..." }`.
 
 ```typescript
 import * as fs from 'node:fs';
 import { verifyEquivocationProof } from '@vouch-protocol-official/sdk';
 
-const { proof, agentKey } = JSON.parse(fs.readFileSync('equivocation-proof.json', 'utf8'));
-console.log(verifyEquivocationProof(proof, agentKey));
+const { proof, agentKey, mldsaPublicKey } = JSON.parse(fs.readFileSync('equivocation-proof.json', 'utf8'));
+console.log(verifyEquivocationProof(proof, agentKey, { mldsaPublicKey }));
 ```
 
 ### Records, outcomes and waiting

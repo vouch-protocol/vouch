@@ -392,10 +392,14 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Use it with watch to print the job's family once and stop, for a script or a log, "
             "instead of following it live."
         ),
-        "--vitals-did DID": (
-            "Use it with --vitals when the card does not name its vitals service. Give the "
-            "did:key that vouch vitals prints when it starts. Only answers signed by that DID "
+        "--vitals-did DID=KEY": (
+            "Use it with --vitals. Give the did:key and the ML-DSA key of the vitals service, "
+            "which vouch vitals prints together when it starts. Only answers signed with both "
             "are believed, so a program in between cannot answer for it."
+        ),
+        "--no-require-post-quantum": (
+            "Use it with --vitals when the vitals service still runs an older version, which "
+            "signs its answers with one key."
         ),
         "--card FILE": (
             "Use it with approve --vitals: the card file of the job, so the request is read and "
@@ -496,10 +500,14 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "at one vitals service. The stop is signed with your key and sent there, and every "
             "server refuses the job's calls from the next one on."
         ),
-        "--vitals-did DID": (
-            "Use it with --vitals when the card does not name its vitals service. Give the "
-            "did:key that vouch vitals prints when it starts. Only answers signed by that DID "
+        "--vitals-did DID=KEY": (
+            "Use it with --vitals. Give the did:key and the ML-DSA key of the vitals service, "
+            "which vouch vitals prints together when it starts. Only answers signed with both "
             "are believed, so a program in between cannot answer for it."
+        ),
+        "--no-require-post-quantum": (
+            "Use it with --vitals when the vitals service still runs an older version, which "
+            "signs its answers with one key."
         ),
         "--undo": (
             "Use it to let an agent or a grant in again at this server. A grant you took back in "
@@ -1161,6 +1169,14 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
     },
     "vitals": {
+        "--require-post-quantum, --no-require-post-quantum": (
+            "A heartbeat needs both signatures by default. Use --no-require-post-quantum while "
+            "some of your agents still run an older version, which signs with one."
+        ),
+        "--post-quantum-passes, --no-post-quantum-passes": (
+            "Live passes and count answers carry both signatures by default. Use "
+            "--no-post-quantum-passes while a guard still runs an older version, which reads one."
+        ),
         "--post-quantum-logs, --no-post-quantum-logs": (
             "The job logs carry both signatures by default. Use --no-post-quantum-logs when the "
             "service's key has no ML-DSA key beside it and you can't add one."
@@ -1236,9 +1252,10 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "service for each job, and put the store id it prints in the card."
         ),
         "--mldsa-key DID=KEY": (
-            "Use it with --counter when you know a card owner's ML-DSA key: then only cards, yeses "
-            "and stops signed with that very key count here. Give the key vouch whoami --mldsa-key "
-            "prints for the owner."
+            "Use it for each did:key agent, so the second signature of its heartbeats can be "
+            "checked. Give the key vouch whoami --mldsa-key prints on the agent's machine. With "
+            "--counter, give a card owner's key too: then only cards, yeses and stops signed with "
+            "that very key count here."
         ),
         "--data-dir DATA_DIR": (
             "Use it when the default ~/.vouch/vitals is wrong for your machine, for example a "

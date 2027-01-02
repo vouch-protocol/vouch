@@ -244,7 +244,7 @@ STALE_REASON_PREFIX = "stale_interval_index"
 # that broke it (`evidence`): at most this many, each kept only when its JSON
 # (JCS) form is at most MAX_EVIDENCE_BYTES long. The scheduler reads no more.
 MAX_EVIDENCE_ITEMS = 2
-MAX_EVIDENCE_BYTES = 4096
+MAX_EVIDENCE_BYTES = 12_288
 # The most actions one heartbeat reports (its `actionLeafHashes`). A vitals service
 # service takes no more. What is over goes into the next heartbeat.
 _MAX_ACTIONS_PER_HEARTBEAT = 10_000
@@ -462,7 +462,8 @@ class HeartbeatRequest:
     authority_epoch: Optional[int] = None
     action_leaf_hashes: Optional[List[str]] = None
     audience: Optional[Audience] = None
-    proof: Optional[Dict[str, Any]] = None
+    # The agent's Ed25519 and ML-DSA proofs, or the Ed25519 one alone.
+    proof: Optional[Any] = None
     canary_earlier_reveals: Optional[List[str]] = None
     # Signed: the content digest of the AuthorityState the heartbeat carries,
     # and (on an opening) the session this one follows.
@@ -471,6 +472,9 @@ class HeartbeatRequest:
     # Signed, on an opening only: the session key this session's job passes
     # name (an Ed25519 Multikey), when the agent works under a job card.
     session_key: Optional[str] = None
+    # Signed, beside it: the session's ML-DSA key ("u" Multikey), which makes
+    # the second signature of its session proofs.
+    session_mldsa_key: Optional[str] = None
     # Signed, on an opening of a session with a session key: the commitment
     # to the session's restart secret, which no heartbeat ever reveals.
     restart_commitment: Optional[str] = None
@@ -521,6 +525,8 @@ class HeartbeatRequest:
             )
         if self.session_key is not None:
             d["sessionKey"] = self.session_key
+        if self.session_mldsa_key is not None:
+            d["sessionMldsaKey"] = self.session_mldsa_key
         if self.restart_commitment is not None:
             d["restartCommitment"] = self.restart_commitment
         if self.predecessor_reveal is not None:
@@ -529,19 +535,30 @@ class HeartbeatRequest:
             d["sessionEnd"] = True
         return d
 
-    def sign(self, signer: Any) -> None:
-        """Attach an eddsa-jcs-2022 proof made by `signer` over the request."""
-        key = getattr(signer, "_raw_priv", None) or getattr(signer, "_sign_func", None)
-        if key is None:
-            raise HeartbeatError("signer cannot sign: no private key or sign callback available")
-        self.proof = data_integrity.build_proof(
-            self.unsigned_dict(), key, signer.verification_method_id(), created=self.issued_at
-        )
+    def sign(self, signer: Any, *, post_quantum: bool = True) -> None:
+        """Sign the request with both of `signer`'s keys, Ed25519
+        (eddsa-jcs-2022) and ML-DSA, or with `post_quantum=False` with the
+        Ed25519 key alone, for a vitals service on an older version.
 
-    def to_dict(self, *, resign: Any = None) -> Dict[str, Any]:
-        """The wire object. With `resign`, re-sign it first (after an edit)."""
+        Raises:
+          HeartbeatError: the signer has no ML-DSA key and `post_quantum` is
+            not False. The message says how to add one.
+        """
+        from vouch.crypto.record_proofs import sign_record
+
+        self.proof = sign_record(
+            signer,
+            self.unsigned_dict(),
+            post_quantum=post_quantum,
+            created=self.issued_at,
+            error=HeartbeatError,
+        )["proof"]
+
+    def to_dict(self, *, resign: Any = None, post_quantum: bool = True) -> Dict[str, Any]:
+        """The wire object. With `resign`, re-sign it first (after an edit),
+        with both keys unless `post_quantum` is False."""
         if resign is not None:
-            self.sign(resign)
+            self.sign(resign, post_quantum=post_quantum)
         d = self.unsigned_dict()
         if self.proof is not None:
             d["proof"] = self.proof
@@ -571,6 +588,7 @@ class HeartbeatRequest:
             authority_state_digest=d.get("authorityStateDigest"),
             predecessor=d.get("predecessor"),
             session_key=d.get("sessionKey"),
+            session_mldsa_key=d.get("sessionMldsaKey"),
             restart_commitment=d.get("restartCommitment"),
             predecessor_reveal=d.get("predecessorReveal"),
             session_end=d.get("sessionEnd") is True,
@@ -665,8 +683,8 @@ def _validate_request_shape(d: Dict[str, Any]) -> None:
         hashes = d["actionLeafHashes"]
         if not isinstance(hashes, list) or not all(isinstance(h, str) for h in hashes):
             raise HeartbeatError("actionLeafHashes must be a list of multibase strings")
-    if "proof" in d and not isinstance(d["proof"], dict):
-        raise HeartbeatError("proof must be an object")
+    if "proof" in d and not _proof_shape_ok(d["proof"]):
+        raise HeartbeatError("proof must be an object, or a list of two")
     if "authorityStateDigest" in d:
         value = d["authorityStateDigest"]
         if not isinstance(value, str) or not _AUTHORITY_DIGEST.fullmatch(value):
@@ -682,6 +700,11 @@ def _validate_request_shape(d: Dict[str, Any]) -> None:
             raise HeartbeatError(problem)
     if "sessionKey" in d and not _is_session_key(d["sessionKey"]):
         raise HeartbeatError("sessionKey must be an Ed25519 Multikey")
+    if "sessionMldsaKey" in d:
+        if "sessionKey" not in d:
+            raise HeartbeatError("sessionMldsaKey comes beside a sessionKey")
+        if not _is_session_mldsa_key(d["sessionMldsaKey"]):
+            raise HeartbeatError("sessionMldsaKey must be an ML-DSA Multikey")
     if "sessionEnd" in d and d["sessionEnd"] is not True:
         raise HeartbeatError("sessionEnd must be true")
     if "lineage" in d:
@@ -693,7 +716,7 @@ def _validate_request_shape(d: Dict[str, Any]) -> None:
         if not all(
             isinstance(link, dict) and _fits(link, 2 * MAX_EVIDENCE_BYTES) for link in links
         ):
-            raise HeartbeatError("lineage items must be signed openings of at most 4 KiB")
+            raise HeartbeatError("lineage items must be signed openings of at most 12 KiB")
     try:
         _parse_iso(d["issued_at"])
     except (TypeError, ValueError, OverflowError, AttributeError) as exc:
@@ -729,6 +752,25 @@ def _new_job_seed(session_id: str) -> Tuple[str, bytes, str, bytes]:
 
     seed = os.urandom(32)
     return session_id, seed, session_key(seed), os.urandom(32)
+
+
+def _proof_shape_ok(proof: Any) -> bool:
+    """One proof object, or a list of two of them."""
+    if isinstance(proof, list):
+        return len(proof) == 2 and all(isinstance(p, dict) for p in proof)
+    return isinstance(proof, dict)
+
+
+def _is_session_mldsa_key(value: Any) -> bool:
+    """True for an ML-DSA public key written as a "u" Multikey."""
+    from vouch.crypto.record_proofs import mldsa_raw
+
+    if not isinstance(value, str) or not value.startswith("u") or len(value) > 4096:
+        return False
+    try:
+        return mldsa_raw(value) is not None
+    except ValueError:
+        return False
 
 
 def _is_session_key(value: Any) -> bool:
@@ -853,6 +895,12 @@ class HeartbeatSession:
         the DID's lineage lock, so a second process with the same key cannot
         run.
 
+      post_quantum: Sign each heartbeat with both keys of the agent, Ed25519
+        and ML-DSA (the default). False signs with the Ed25519 key alone, for
+        a vitals service on an older version. The vitals service checks the
+        second signature with the agent's ML-DSA key, which it is given
+        beforehand (the agent prints it with `vouch whoami --mldsa-key`).
+
     A session belongs to the process that made it. In a forked copy of that
     process every call that uses it (record_action included) raises
     HeartbeatError: make a new session there, or record what the child
@@ -888,8 +936,13 @@ class HeartbeatSession:
     # With job_key: the restart secret of the session before this one, shown
     # in this session's opening (an in-process restart has it).
     predecessor_reveal: Optional[str] = field(default=None, repr=False)
+    # Sign each heartbeat with both keys (with job_key, make the session an
+    # ML-DSA key too). False signs with the Ed25519 key alone.
+    post_quantum: bool = True
     # (session id, session seed, session key, restart secret).
     _job_seed: Optional[Tuple[str, bytes, str, bytes]] = field(default=None, init=False, repr=False)
+    # With it, the session's ML-DSA key pair (public, secret).
+    _job_mldsa: Optional[Tuple[bytes, bytes]] = field(default=None, init=False, repr=False)
     # Send the session's openings beside every heartbeat, the later ones
     # too (set by the scheduler after a vitals service could not place this
     # session in its chain).
@@ -955,8 +1008,14 @@ class HeartbeatSession:
             raise HeartbeatError(problem)
         if self.authority_state is not None:
             self.set_authority_state(self.authority_state)
+        if self.post_quantum is not True and self.post_quantum is not False:
+            raise HeartbeatError("post_quantum is True or False")
+        if self.signer is not None and self.post_quantum:
+            from vouch.crypto.record_proofs import check_signer
+
+            check_signer(self.signer, True, HeartbeatError)
         if self.job_key:
-            self._job_seed = _new_job_seed(self.session_id)
+            self._new_job_keys()
         store = self.lineage_store
         if store is not None:
             if getattr(store, "did", None) != self.subject_did:
@@ -1041,7 +1100,7 @@ class HeartbeatSession:
             issued_at = request.issued_at.replace(microsecond=0) + timedelta(seconds=1)
         request = dataclasses.replace(request, issued_at=issued_at, proof=None)
         if self.signer is not None:
-            request.sign(self.signer)
+            request.sign(self.signer, post_quantum=self.post_quantum)
         return request
 
     def confirm_opening(self, session_id: str) -> None:
@@ -1082,6 +1141,18 @@ class HeartbeatSession:
             held = self._job_seed
         return held[:3] if held is not None else None
 
+    def job_mldsa_keypair(self) -> Optional[Tuple[bytes, bytes]]:
+        """The ML-DSA key pair (public, secret) of the current session, made
+        with its session key, or None. `job_session` gives the other key."""
+        with self._lock:
+            return self._job_mldsa
+
+    def _new_job_keys(self) -> None:
+        from vouch.crypto.data_integrity_hybrid import generate_mldsa_keypair
+
+        self._job_seed = _new_job_seed(self.session_id)
+        self._job_mldsa = generate_mldsa_keypair() if self.post_quantum else None
+
     def start_new_session(self, *, follow: Optional[str] = None) -> str:
         """Start a new session: a new `session_id`, a fresh canary chain and
         interval 0. The next heartbeat built is the first of the new session.
@@ -1114,7 +1185,7 @@ class HeartbeatSession:
             self._signed = OrderedDict()
             self._signed_forgotten_below = 0
             if self.job_key:
-                self._job_seed = _new_job_seed(self.session_id)
+                self._new_job_keys()
             return self.session_id
 
     def _lineage_links(self, req: HeartbeatRequest) -> List[Dict[str, Any]]:
@@ -1198,7 +1269,7 @@ class HeartbeatSession:
             if include_pending and pending is not None and pending.audience == audience:
                 stripped = dataclasses.replace(pending, audience=None, proof=None)
                 if self.signer is not None:
-                    stripped.sign(self.signer)
+                    stripped.sign(self.signer, post_quantum=self.post_quantum)
                 self._pending = stripped
                 self._note_signed(stripped)
             self.audience = None
@@ -1340,16 +1411,19 @@ class HeartbeatSession:
                 if opening:
                     req.predecessor = self.predecessor
                     if self._job_seed is not None:
+                        from vouch.crypto.multikey import encode_mldsa_public
                         from vouch.heartbeat.canary import compute_commitment
 
                         req.session_key = self._job_seed[2]
+                        if self._job_mldsa is not None:
+                            req.session_mldsa_key = encode_mldsa_public(self._job_mldsa[0])
                         req.restart_commitment = compute_commitment(self._job_seed[3])
                         if isinstance(self.predecessor, dict):
                             req.predecessor_reveal = self.predecessor_reveal
                 if opening or self.attach_lineage:
                     req.lineage = self._lineage_links(req) or None
                 if self.signer is not None:
-                    req.sign(self.signer)
+                    req.sign(self.signer, post_quantum=self.post_quantum)
                 if opening:
                     self._remember_opening(req)
             except BaseException:
@@ -1410,7 +1484,7 @@ class HeartbeatSession:
                 # ride along beside the signed body on every resend too.
                 req.lineage = self._lineage_links(req) or None
             if self.signer is not None:
-                req.sign(self.signer)
+                req.sign(self.signer, post_quantum=self.post_quantum)
             self._pending = dataclasses.replace(req)
             self._note_signed(req)
             return req

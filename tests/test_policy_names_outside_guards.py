@@ -24,6 +24,7 @@ from tests._delegatee_keys import (
 )
 from vouch import Call, Guard
 from vouch.cli import main
+from vouch.exceptions import PolicyError
 from vouch.identity.fleet import verify_delegated_chain
 from vouch.policy import Policy
 from vouch.policy.revoking import signed_problem
@@ -73,11 +74,10 @@ def policies(owner: Party, named: Party) -> Dict[str, Policy]:
         "roots": policy_of([owner], trust={"roots": [owner.did, named.did]}),
         "keys": policy_of([owner], {owner.did: owner.pin(), named.did: named.pin(False)}),
         "rules": policy_of([owner], None, [EVERYTHING, allow(named.did)]),
-        "vitals": policy_of([owner], heartbeat={"vitals": [named.did]}),
     }
 
 
-@pytest.mark.parametrize("part", ["issuers", "roots", "keys", "rules", "vitals"])
+@pytest.mark.parametrize("part", ["issuers", "roots", "keys", "rules"])
 def test_verify_wants_a_key_of_its_own_from_a_caller_the_policy_names(people, part):
     owner, lead, named, last, _other = people
     lent = named.forged()
@@ -90,13 +90,37 @@ def test_verify_wants_a_key_of_its_own_from_a_caller_the_policy_names(people, pa
         # A guard gives the same answer.
         assert not Guard(policy, audit=False).check(credential, READ).allowed
     # The root's own word for it, and a pinned key, are enough.
-    if part != "vitals":
-        assert verify(call(named, grant(owner, named)), policy).valid
-        keys = {**policy.to_dict()["trust"]["keys"], named.did: named.pin()}
-        document = policy.to_dict()
-        document["trust"]["keys"] = keys
-        pinned = Policy.from_dict(document, env={})
-        assert verify(call(named, grant(lead, named, first)), pinned).valid
+    assert verify(call(named, grant(owner, named)), policy).valid
+    keys = {**policy.to_dict()["trust"]["keys"], named.did: named.pin()}
+    document = policy.to_dict()
+    document["trust"]["keys"] = keys
+    pinned = Policy.from_dict(document, env={})
+    assert verify(call(named, grant(lead, named, first)), pinned).valid
+
+
+def test_a_vitals_service_of_the_policy_has_a_key_of_its_own(people):
+    """A guard asks for both signatures on a live pass, so it does not start
+    without the vitals service's ML-DSA key. A grant that names another key
+    for that DID gets nowhere."""
+    owner, lead, named, last, _other = people
+    settings = {"heartbeat": {"vitals": [named.did]}}
+    without = policy_of([owner], **settings)
+    lent = named.forged()
+    below = grant(lead, lent, grant(owner, lead))
+    calls = (call(lent, below), call(last, grant(lent, last, below)))
+    for credential in calls:
+        outcome = verify(credential, without)
+        assert (outcome.valid, outcome.reason) == (False, NO_KEY)
+    with pytest.raises(PolicyError, match="heartbeat.vitals: .* has no ML-DSA key"):
+        Guard(without, audit=False)
+    pinned = policy_of([owner], {owner.did: owner.pin(), named.did: named.pin()}, **settings)
+    for credential in calls:
+        assert not verify(credential, pinned).valid
+        assert not Guard(pinned, audit=False).check(credential, READ).allowed
+        assert "live session" not in str(verify(credential, pinned).reason)
+    # Its own key passes: what is missing then is the live session alone.
+    own = verify(call(named, grant(owner, named)), pinned)
+    assert not own.valid and "needs a live session" in own.reason
 
 
 def test_verify_takes_everybody_else_as_before(people):
@@ -359,7 +383,7 @@ def notary(monkeypatch):
     return under
 
 
-@pytest.mark.parametrize("part", ["issuers", "roots", "keys", "rules", "vitals"])
+@pytest.mark.parametrize("part", ["issuers", "roots", "keys", "rules"])
 def test_the_revocation_tool_wants_a_key_of_its_own_from_a_known_agent(people, notary, part):
     owner, lead, named, last, _other = people
     lent = named.forged()
@@ -410,7 +434,7 @@ def test_this_servers_own_name_is_known_to_its_tools(people, notary):
     assert said.startswith("REJECTED"), said
 
 
-@pytest.mark.parametrize("part", ["issuers", "roots", "keys", "rules", "vitals"])
+@pytest.mark.parametrize("part", ["issuers", "roots", "keys", "rules"])
 def test_the_verify_tool_wants_a_key_of_its_own_from_a_known_agent(people, notary, part):
     owner, lead, named, last, _other = people
     lent = named.forged()
@@ -433,7 +457,7 @@ def test_the_verify_tool_says_who_named_the_key(people, notary):
     assert said.startswith("VERIFIED") and "named by" not in said
 
 
-@pytest.mark.parametrize("part", ["issuers", "roots", "keys", "rules", "vitals"])
+@pytest.mark.parametrize("part", ["issuers", "roots", "keys", "rules"])
 def test_a_grant_to_revoke_is_not_confirmed_by_a_lent_key(people, part):
     from vouch.delegation.grants import _rule
 

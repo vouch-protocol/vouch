@@ -35,6 +35,10 @@ from tests import _go_sidecar
 pytest.importorskip("fastapi", reason="fastapi not installed")
 pytest.importorskip("uvicorn", reason="uvicorn not installed")
 
+# The Go sidecar binary runs with the real defaults (both signatures), so the
+# reference vitals service here does too.
+pytestmark = pytest.mark.post_quantum_default
+
 from vouch import Signer, generate_identity  # noqa: E402
 from vouch.crypto import multikey  # noqa: E402
 from vouch.heartbeat.vitals import HeartbeatVitals  # noqa: E402
@@ -42,11 +46,11 @@ from vouch.servers.vitals.server import create_vitals_app  # noqa: E402
 
 
 def _did_key_signer() -> Signer:
+    """A did:key with both keys: its live passes carry both signatures."""
     pair = generate_identity()
     raw = base64.urlsafe_b64decode(json.loads(pair.public_key_jwk)["x"] + "==")
-    return Signer(
-        private_key=pair.private_key_jwk, did="did:key:" + multikey.encode_ed25519_public(raw)
-    )
+    assert pair.did == "did:key:" + multikey.encode_ed25519_public(raw)
+    return Signer.from_keypair(pair)
 
 
 # The vitals service is a did:key, pinned in the sidecar's policy
@@ -110,7 +114,7 @@ class _Recorder:
 class _Vitals:
     """The reference vitals service on 127.0.0.1, in a thread of this process."""
 
-    def __init__(self, port: int) -> None:
+    def __init__(self, port: int, *keys: "_Key") -> None:
         import uvicorn
 
         signer = VITALS
@@ -120,6 +124,10 @@ class _Vitals:
             max_missed_intervals=1000,
             live_pass_valid_seconds=PASS_SECONDS,
         )
+        # The sidecar's second key: the service checks both signatures of
+        # its heartbeats, with keys it knows.
+        for key in keys or (_agent(),):
+            coordinator.trust_agent(Signer.from_keypair(key.pair))
         self.recorder = _Recorder(create_vitals_app(coordinator=coordinator, signer=signer))
         self.port = port
         self.url = f"http://127.0.0.1:{port}"
@@ -190,9 +198,8 @@ def _free_port() -> int:
 
 
 def _sidecar(vitals_url: str, home: str, key: Any = None) -> Any:
-    env: Dict[str, str] = {"VOUCH_KEY": "ephemeral"}
-    if key is not None:
-        env = {"VOUCH_KEY": key.file(home)}
+    # A key file the vitals service knows both keys of (see _Vitals).
+    env: Dict[str, str] = {"VOUCH_KEY": (key or _agent()).file(home)}
     return _go_sidecar.running(
         [],
         home,
@@ -201,7 +208,17 @@ def _sidecar(vitals_url: str, home: str, key: Any = None) -> Any:
             "heartbeat": {
                 "vitals": [VITALS_DID],
                 "client": {"vitals": vitals_url, "interval": "1s"},
-            }
+            },
+            # The service's second key, which checks the second signature
+            # of its live passes.
+            "trust": {
+                "keys": {
+                    VITALS_DID: {
+                        "ed25519": VITALS.get_public_key_multikey(),
+                        "mldsa": VITALS.public_key_mldsa_multikey(),
+                    }
+                }
+            },
         },
     )
 
@@ -322,6 +339,16 @@ class _Key:
         return path
 
 
+_AGENT: List["_Key"] = []
+
+
+def _agent() -> "_Key":
+    """The sidecar key of the tests that need no key of their own."""
+    if not _AGENT:
+        _AGENT.append(_Key())
+    return _AGENT[0]
+
+
 def _openings(vitals: _Vitals, did: str) -> List[Dict[str, Any]]:
     return [
         hb
@@ -343,7 +370,7 @@ def test_a_restarted_sidecar_gets_job_passes_at_once(tmp_path):
     _go_sidecar.require_binary()
     key = _Key()
     home = str(tmp_path)
-    with _Vitals(_free_port()) as vitals:
+    with _Vitals(_free_port(), key) as vitals:
         with _sidecar(vitals.url, home, key):
             _until("a first session", lambda: len(_openings(vitals, key.did)) >= 1)
         first = _openings(vitals, key.did)[0]
@@ -357,7 +384,11 @@ def test_a_restarted_sidecar_gets_job_passes_at_once(tmp_path):
             # The old session was still live there, and the new one may
             # have job passes at once: it showed the old one's secret.
             opened, why = vitals.coordinator.job_session(key.did, second["session_id"])
-            assert why == "" and opened == {"sessionKey": second["sessionKey"], "waitFor": None}
+            assert why == "" and opened == {
+                "sessionKey": second["sessionKey"],
+                "sessionMldsaKey": second["sessionMldsaKey"],
+                "waitFor": None,
+            }
             assert not vitals.coordinator.job_frozen(key.did)
 
 
@@ -367,7 +398,7 @@ def test_a_restart_without_its_secret_waits_for_the_last_session(tmp_path):
 
     key = _Key()
     home = str(tmp_path)
-    with _Vitals(_free_port()) as vitals:
+    with _Vitals(_free_port(), key) as vitals:
         with _sidecar(vitals.url, home, key):
             _until("a first session", lambda: len(_openings(vitals, key.did)) >= 1)
         first = _openings(vitals, key.did)[0]
@@ -384,7 +415,7 @@ def test_a_restart_without_its_secret_waits_for_the_last_session(tmp_path):
 def test_a_second_copy_of_the_sidecar_key_stops_job_passes(tmp_path):
     _go_sidecar.require_binary()
     key = _Key()
-    with _Vitals(_free_port()) as vitals:
+    with _Vitals(_free_port(), key) as vitals:
         with _sidecar(vitals.url, str(tmp_path / "here"), key):
             _until("a first session", lambda: len(_openings(vitals, key.did)) >= 1)
             first = _openings(vitals, key.did)[0]["session_id"]

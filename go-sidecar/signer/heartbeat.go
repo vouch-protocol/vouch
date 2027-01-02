@@ -13,7 +13,13 @@ package signer
 //
 // Every rule runs in the Rust core, the same code as the Python reference and
 // every other Vouch Protocol SDK. This file keeps the host's jobs: the clock,
-// randomness, signing with the agent's key, and the timer.
+// randomness, signing with the agent's keys, and the timer.
+//
+// A heartbeat and a live pass each carry two signatures, Ed25519 and ML-DSA
+// (new in 5.1.0). The vitals service checks the second one with the agent's
+// ML-DSA key, which you give it beforehand (WithAgentKeys, or
+// v.TrustAgent). PostQuantum: signer.Bool(false) signs with the Ed25519 key
+// alone, for a service on an older version.
 
 import (
 	"bytes"
@@ -27,7 +33,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cloudflare/circl/sign"
+
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pqdefault"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/shown"
 )
 
 // heartbeatRules runs one heartbeat rule and decodes its answer, numbers kept
@@ -65,6 +75,58 @@ func (s *Signer) signBytes(input []byte) ([]byte, error) {
 		return nil, errors.New("the signer did not sign")
 	}
 	return signature, nil
+}
+
+// signBytesMLDSA is the ML-DSA signature of input: the second signature of a
+// live message, over the bytes a core rule hands back to sign.
+func (s *Signer) signBytesMLDSA(input []byte) ([]byte, error) {
+	if isNilValue(s.mldsaPrivate) {
+		return nil, s.noMLDSA()
+	}
+	return s.mldsaPrivate.Scheme().Sign(s.mldsaPrivate, input, nil), nil
+}
+
+// liveKey refuses a signer that cannot make both signatures of a live
+// message, saying how to add the key or to sign with one. It never lets one
+// through with one signature.
+func (s *Signer) liveKey() error {
+	if s.signFunc != nil && isNilValue(s.mldsaPrivate) {
+		return fmt.Errorf("the key of %s is held elsewhere, so it signs with the Ed25519 key alone: "+
+			"sign with PostQuantum: signer.Bool(false)", shown.DID(s.did))
+	}
+	if isNilValue(s.mldsaPrivate) {
+		return fmt.Errorf("%s holds no ML-DSA key, and a heartbeat has two signatures. Add one with "+
+			"`vouch init --did %s --add-post-quantum-key`, which keeps your key, and load it again, "+
+			"or sign with PostQuantum: signer.Bool(false), for a vitals service on an older version",
+			shown.DID(s.did), shown.DID(s.did))
+	}
+	return nil
+}
+
+// signatures is the base64 of the signatures a core rule asks for in sign:
+// "signature", and "mldsaSignature" when it asks for two.
+func (s *Signer) signatures(sign map[string]any) (map[string]any, error) {
+	input, err := base64.StdEncoding.DecodeString(fmt.Sprint(sign["signingInput"]))
+	if err != nil {
+		return nil, err
+	}
+	signature, err := s.signBytes(input)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{"signature": base64.StdEncoding.EncodeToString(signature)}
+	if second, ok := sign["mldsaSigningInput"].(string); ok {
+		input, err := base64.StdEncoding.DecodeString(second)
+		if err != nil {
+			return nil, err
+		}
+		signature, err := s.signBytesMLDSA(input)
+		if err != nil {
+			return nil, err
+		}
+		out["mldsaSignature"] = base64.StdEncoding.EncodeToString(signature)
+	}
+	return out, nil
 }
 
 // HeartbeatRefused is a vitals service's refusal. Error() says why in plain
@@ -137,7 +199,7 @@ func (c *CanaryChain) Next() (CanaryStep, error) {
 func (c *CanaryChain) HasPendingReveal() bool { return c.pending != "" }
 
 // HeartbeatSession is one agent's heartbeat session: it makes each
-// heartbeat, signs it with the agent's key and keeps the canary chain going.
+// heartbeat, signs it with the agent's keys and keeps the canary chain going.
 // A signer that fails moves nothing: the next Build makes the same heartbeat.
 type HeartbeatSession struct {
 	mu     sync.Mutex
@@ -152,16 +214,22 @@ type HeartbeatSession struct {
 	sessionKeys bool
 	job         *jobKey
 	restart     *HeartbeatRestart
+	// postQuantum: each heartbeat has both signatures, and each session
+	// key comes with an ML-DSA key of its own.
+	postQuantum bool
 }
 
-// jobKey is one session's session seed (kept in memory only) and restart
-// secret. The session's first heartbeat names the key of the seed and the
-// commitment to the secret; the first heartbeat of the session after it
-// shows the secret.
+// jobKey is one session's session seed and ML-DSA key pair (kept in memory
+// only, never saved) and restart secret. The session's first heartbeat
+// names the keys and the commitment to the secret; the first heartbeat of
+// the session after it shows the secret.
 type jobKey struct {
 	sessionID string
 	seed      []byte
 	restart   string
+	// mldsa is the session's own ML-DSA key, nil for a session signed with
+	// the Ed25519 key alone.
+	mldsa sign.PrivateKey
 }
 
 // publicKey is the session key, an Ed25519 Multikey.
@@ -190,6 +258,19 @@ type HeartbeatOptions struct {
 	// changes it is sent. A heartbeat is not sent when Save fails; the next
 	// Send tries again.
 	Save func(HeartbeatSaved) error
+	// PostQuantum nil, the default, means true: each heartbeat has both
+	// signatures, Ed25519 and ML-DSA, and a signer with no ML-DSA key is
+	// refused. Bool(false) signs with the Ed25519 key alone, for a vitals
+	// service on an older version (new in 5.1.0).
+	PostQuantum *bool
+}
+
+// HeartbeatSigning is how an agent's heartbeats are signed (new in 5.1.0).
+type HeartbeatSigning struct {
+	// PostQuantum nil, the default, means true: both signatures. Bool(false)
+	// signs with the Ed25519 key alone, for a vitals service on an older
+	// version.
+	PostQuantum *bool
 }
 
 // HeartbeatRestart is the session and restart secret of an agent's last run.
@@ -214,7 +295,9 @@ func NewHeartbeatSession(agent *AgentIdentity, to ...string) (*HeartbeatSession,
 
 // NewSignerHeartbeatSession starts a heartbeat session signed with s, for a
 // program that holds a Signer and no AgentIdentity (the signing sidecar,
-// whose key may live in a cloud key service). Only s's Ed25519 key signs.
+// whose key may live in a cloud key service). Both of s's keys sign; a key
+// held elsewhere signs with NewSignerHeartbeatSessionWith and PostQuantum:
+// signer.Bool(false).
 func NewSignerHeartbeatSession(s *Signer, to ...string) (*HeartbeatSession, error) {
 	if s == nil {
 		return nil, errors.New("a heartbeat session needs a signer")
@@ -253,6 +336,19 @@ func newSessionWith(s *Signer, to []string, follow string, opts HeartbeatOptions
 		"to":        to,
 		"asText":    true,
 	}
+	postQuantum := pqdefault.Resolve(opts.PostQuantum)
+	if postQuantum {
+		if err := s.liveKey(); err != nil {
+			return nil, err
+		}
+		key, err := s.PublicKeyMLDSAMultikey()
+		if err != nil {
+			return nil, err
+		}
+		start["mldsaPublicKey"] = key
+	} else {
+		start["postQuantum"] = false
+	}
 	if follow != "" {
 		start["predecessor"] = map[string]any{"session": follow}
 	}
@@ -270,7 +366,7 @@ func newSessionWith(s *Signer, to []string, follow string, opts HeartbeatOptions
 	if err != nil {
 		return nil, err
 	}
-	h := &HeartbeatSession{state: out["agent"].(string), signer: s, save: opts.Save, sessionKeys: opts.SessionKey}
+	h := &HeartbeatSession{state: out["agent"].(string), signer: s, save: opts.Save, sessionKeys: opts.SessionKey, postQuantum: postQuantum}
 	if opts.SessionKey {
 		h.restart = opts.Restart
 	}
@@ -284,7 +380,9 @@ func newSessionWith(s *Signer, to []string, follow string, opts HeartbeatOptions
 }
 
 // SessionKey is the current session's session key (an Ed25519 Multikey), or
-// "" for a session made without HeartbeatOptions.SessionKey.
+// "" for a session made without HeartbeatOptions.SessionKey. Beside it, a
+// session signed with both keys names an ML-DSA key of its own
+// (SessionMLDSAKey).
 func (h *HeartbeatSession) SessionKey() string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -301,6 +399,26 @@ func (h *HeartbeatSession) keyFrom(restart *HeartbeatRestart) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.sessionKeys, h.restart = true, restart
+}
+
+// SessionMLDSAKey is the current session's own ML-DSA key (a "u" Multikey),
+// which its first heartbeat names as sessionMldsaKey, or "" for a session
+// with no session key or one signed with the Ed25519 key alone (new in
+// 5.1.0).
+func (h *HeartbeatSession) SessionMLDSAKey() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	id, _ := h.view()["sessionId"].(string)
+	if h.job == nil || h.job.sessionID != id || h.job.mldsa == nil {
+		return ""
+	}
+	key, _ := sessionMLDSAKeyOf(h.job.mldsa)
+	return key
+}
+
+// sessionMLDSAKeyOf is the "u" Multikey of a session's ML-DSA key.
+func sessionMLDSAKeyOf(key sign.PrivateKey) (string, error) {
+	return EncodeMLDSAPublic(mldsaPublicBytes(mldsaPublicOf(key)))
 }
 
 // keyed is the session state with the current session's job key given to
@@ -337,6 +455,17 @@ func (h *HeartbeatSession) keyed() (string, *jobKey, error) {
 		"sessionKey":        job.publicKey(),
 		"restartCommitment": commitment,
 	}
+	// The session's ML-DSA key is made fresh with its session key, and held
+	// in memory only.
+	var second sign.PrivateKey
+	if h.postQuantum {
+		if _, second, err = GenerateMLDSAKey(""); err != nil {
+			return "", nil, err
+		}
+		if event["sessionMldsaKey"], err = sessionMLDSAKeyOf(second); err != nil {
+			return "", nil, err
+		}
+	}
 	before, _ := v["predecessor"].(map[string]any)
 	follows, _ := before["session"].(string)
 	switch {
@@ -350,6 +479,7 @@ func (h *HeartbeatSession) keyed() (string, *jobKey, error) {
 	if err != nil {
 		return "", nil, err
 	}
+	job.mldsa = second
 	return out["agent"].(string), job, nil
 }
 
@@ -527,18 +657,15 @@ func (h *HeartbeatSession) finish(out map[string]any, job *jobKey) (map[string]a
 	if !ok {
 		return nil, errors.New("no heartbeat waits for a signature")
 	}
-	input, err := base64.StdEncoding.DecodeString(sign["signingInput"].(string))
+	event, err := h.signer.signatures(sign)
 	if err != nil {
 		return nil, err
 	}
-	signature, err := h.signer.signBytes(input)
-	if err != nil {
-		return nil, err
-	}
+	event["type"] = "signed"
 	done, err := heartbeatRules(map[string]any{
 		"fn":    "agentStep",
 		"agent": out["agent"],
-		"event": map[string]any{"type": "signed", "signature": base64.StdEncoding.EncodeToString(signature)},
+		"event": event,
 	})
 	if err != nil {
 		return nil, err
@@ -669,9 +796,51 @@ func WithEvery(seconds float64) VitalsOption {
 }
 
 // WithVitalsSetting sets any other setting by its JSON name: maxMissed,
-// livePassValidity, sessionLineage, agents and the rest.
+// livePassValidity, sessionLineage, agents and the rest. "postQuantum": false
+// signs live passes with the Ed25519 key alone, for guards on an older
+// version; "requirePostQuantum": false takes heartbeats with one signature,
+// from agents on an older version.
 func WithVitalsSetting(name string, value any) VitalsOption {
 	return func(s map[string]any) { s[name] = value }
+}
+
+// agentLinesSetting holds the lines WithAgentKeys gave, until NewVitals reads
+// them. It is never sent to the core.
+const agentLinesSetting = "\x00agentLines"
+
+// WithAgentKeys names the agents whose heartbeats this service takes keys
+// for, by their lines: what agent.AgentLine() gives and `vouch whoami
+// --keys` prints (the DID, "=" and its ML-DSA key). The ML-DSA key checks the
+// second signature of each heartbeat. v.TrustAgent adds one later (new in
+// 5.1.0).
+func WithAgentKeys(lines ...string) VitalsOption {
+	return func(s map[string]any) {
+		given, _ := s[agentLinesSetting].([]string)
+		s[agentLinesSetting] = append(given, lines...)
+	}
+}
+
+// AgentPin is the keys that check an agent's heartbeats, as Multikeys (new
+// in 5.1.0).
+type AgentPin struct {
+	// MLDSA is the agent's ML-DSA key ("u..."), which `vouch whoami
+	// --mldsa-key` prints.
+	MLDSA string `json:"mldsa,omitempty"`
+	// Ed25519 is only for a DID that is not a did:key.
+	Ed25519 string `json:"ed25519,omitempty"`
+}
+
+// pinOfLine is an agent's DID and keys, from its line.
+func pinOfLine(line string) (string, AgentPin, error) {
+	did, keys, err := ReadAgentLine(line)
+	if err != nil {
+		return "", AgentPin{}, err
+	}
+	if keys == nil || keys.MLDSA == "" {
+		return "", AgentPin{}, fmt.Errorf("%s names no ML-DSA key: give the agent's line (vouch whoami --keys), "+
+			"or its keys", shown.DID(did))
+	}
+	return did, AgentPin{MLDSA: keys.MLDSA}, nil
 }
 
 // Vitals is a vitals service: it checks heartbeats and signs live passes with
@@ -683,19 +852,75 @@ type Vitals struct {
 	identity *AgentIdentity
 }
 
+// vitalsKey refuses a vitals service's identity that cannot make both
+// signatures of a live pass.
+func (s *Signer) vitalsKey() error {
+	if isNilValue(s.mldsaPrivate) {
+		return fmt.Errorf("a live pass has two signatures, and %s holds no ML-DSA key. Add one with "+
+			"`vouch init --did %s --add-post-quantum-key`, which keeps your key, and load it again, "+
+			"or give WithVitalsSetting(\"postQuantum\", false) to sign with the Ed25519 key alone",
+			shown.DID(s.did), shown.DID(s.did))
+	}
+	return nil
+}
+
 // NewVitals makes a vitals service for identity. Every heartbeat must name it.
+// It signs each live pass with both of identity's keys, and asks for both
+// signatures on each heartbeat: give it each agent's ML-DSA key with
+// WithAgentKeys or v.TrustAgent.
 func NewVitals(identity *AgentIdentity, opts ...VitalsOption) (*Vitals, error) {
 	settings := map[string]any{"requireAudience": true}
 	for _, opt := range opts {
 		opt(settings)
 	}
-	for _, own := range []string{"did", "ownKey", "refuseOwn", "verificationMethod"} {
+	for _, own := range []string{"did", "ownKey", "ownMldsaKey", "refuseOwn", "verificationMethod"} {
 		if _, given := settings[own]; given {
 			return nil, fmt.Errorf("a vitals service takes %s from its identity: leave it out", own)
 		}
 	}
 	if every, ok := settings["interval"].(float64); ok && !(every > 0) {
 		return nil, errors.New("every must be a number of seconds above 0")
+	}
+	lines, _ := settings[agentLinesSetting].([]string)
+	delete(settings, agentLinesSetting)
+	if len(lines) > 0 {
+		pins := map[string]any{}
+		if given, ok := settings["agentKeys"].(map[string]any); ok {
+			for did, pin := range given {
+				pins[did] = pin
+			}
+		}
+		for _, line := range lines {
+			did, pin, err := pinOfLine(line)
+			if err != nil {
+				return nil, err
+			}
+			pins[did] = pin
+		}
+		settings["agentKeys"] = pins
+	}
+	// Both signatures by default, on what this service signs and on what it
+	// takes.
+	signs := pqdefault.On()
+	if given, set := settings["postQuantum"]; set {
+		var ok bool
+		if signs, ok = given.(bool); !ok {
+			return nil, errors.New("the postQuantum setting is true or false")
+		}
+	}
+	if _, set := settings["requirePostQuantum"]; !set {
+		settings["requirePostQuantum"] = pqdefault.On()
+	}
+	settings["postQuantum"] = signs
+	if signs {
+		if err := identity.signer.vitalsKey(); err != nil {
+			return nil, err
+		}
+		key, err := identity.signer.PublicKeyMLDSAMultikey()
+		if err != nil {
+			return nil, err
+		}
+		settings["ownMldsaKey"] = key
 	}
 	settings["did"] = identity.DID()
 	settings["ownKey"] = ed25519Multikey(identity.PublicKey())
@@ -757,20 +982,14 @@ func (v *Vitals) Answer(heartbeat any) (map[string]any, error) {
 	if answer["ok"] != true || !ok {
 		return answer, nil
 	}
-	input, err := base64.StdEncoding.DecodeString(sign["signingInput"].(string))
+	event, err := v.identity.signer.signatures(sign)
 	if err != nil {
 		return nil, err
 	}
-	signature, err := v.identity.signer.signBytes(input)
-	if err != nil {
-		return nil, err
-	}
-	signed, err := v.step(map[string]any{
-		"type":      "signed",
-		"livePass":  answer["livePass"],
-		"proof":     sign["proof"],
-		"signature": base64.StdEncoding.EncodeToString(signature),
-	})
+	event["type"] = "signed"
+	event["livePass"] = answer["livePass"]
+	event["proof"] = sign["proof"]
+	signed, err := v.step(event)
 	if err != nil {
 		return nil, err
 	}
@@ -789,6 +1008,29 @@ func (v *Vitals) Check(heartbeat any) (map[string]any, error) {
 		return pass, nil
 	}
 	return nil, refusedFrom(answer)
+}
+
+// TrustAgent knows one more agent: its line (agent.AgentLine(), what `vouch
+// whoami --keys` prints), or its DID with its keys. Take them from the agent's
+// owner, never from a heartbeat (new in 5.1.0).
+//
+//	line, _ := agent.AgentLine()
+//	err := vitals.TrustAgent(line)
+func (v *Vitals) TrustAgent(agent string, keys ...AgentPin) error {
+	did, pin := agent, AgentPin{}
+	switch len(keys) {
+	case 0:
+		var err error
+		if did, pin, err = pinOfLine(agent); err != nil {
+			return err
+		}
+	case 1:
+		pin = keys[0]
+	default:
+		return errors.New("TrustAgent takes one set of keys")
+	}
+	_, err := v.step(map[string]any{"type": "trustAgent", "did": did, "keys": pin})
+	return err
 }
 
 // PushAuthorityState takes a newer authority state about an agent. It says
@@ -875,12 +1117,14 @@ type HeartbeatTarget interface {
 }
 
 type beatsState struct {
-	session  *HeartbeatSession
-	mu       sync.Mutex
-	livePass map[string]any
-	stop     chan struct{}
-	done     chan struct{}
-	resend   bool
+	session *HeartbeatSession
+	// postQuantum is how the session was opened.
+	postQuantum bool
+	mu          sync.Mutex
+	livePass    map[string]any
+	stop        chan struct{}
+	done        chan struct{}
+	resend      bool
 
 	jobMu sync.Mutex
 	job   *jobBeats
@@ -894,20 +1138,24 @@ var (
 	endedKeys = map[string]*HeartbeatRestart{}
 )
 
-func beatsFor(agent *AgentIdentity, to []string) (*beatsState, error) {
+func beatsFor(agent *AgentIdentity, to []string, postQuantum *bool) (*beatsState, error) {
 	beatsMu.Lock()
 	defer beatsMu.Unlock()
 	if b, ok := beatsByDID[agent.DID()]; ok {
+		if postQuantum != nil && *postQuantum != b.postQuantum {
+			return nil, fmt.Errorf("This agent's heartbeat session was opened with PostQuantum %v. "+
+				"Call agent.StopHeartbeats() first.", b.postQuantum)
+		}
 		if err := b.session.checkTo(to); err != nil {
 			return nil, err
 		}
 		return b, nil
 	}
-	session, err := newHeartbeatSession(agent, to, endedByDID[agent.DID()])
+	session, err := newSessionWith(agent.signer, to, endedByDID[agent.DID()], HeartbeatOptions{PostQuantum: postQuantum})
 	if err != nil {
 		return nil, err
 	}
-	b := &beatsState{session: session}
+	b := &beatsState{session: session, postQuantum: session.postQuantum}
 	beatsByDID[agent.DID()] = b
 	return b, nil
 }
@@ -926,9 +1174,10 @@ func (b *beatsState) beat(target HeartbeatTarget) string {
 // Heartbeat makes one signed heartbeat for the vitals service to (its DID,
 // or the DIDs of several). Send it to the service: v.Check(heartbeat) gives
 // the live pass. Later calls must name the same services, until
-// StopHeartbeats.
+// StopHeartbeats. It has both signatures, unless StartHeartbeats opened the
+// session with PostQuantum: signer.Bool(false).
 func (a *AgentIdentity) Heartbeat(to ...string) (map[string]any, error) {
-	b, err := beatsFor(a, to)
+	b, err := beatsFor(a, to, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -952,16 +1201,21 @@ func (a *AgentIdentity) RetryHeartbeat() (map[string]any, error) {
 
 // StartHeartbeats sends a heartbeat to target now and then every every, on a
 // goroutine of its own, until StopHeartbeats. onProblem (may be nil) hears
-// each refusal or failed send in plain words.
-func (a *AgentIdentity) StartHeartbeats(target HeartbeatTarget, every time.Duration, onProblem func(string)) error {
-	return a.startBeats(target, every, onProblem, nil)
+// each refusal or failed send in plain words. signing, when given, says how
+// the heartbeats are signed: HeartbeatSigning{PostQuantum: signer.Bool(false)}
+// signs with the Ed25519 key alone, for a service on an older version.
+func (a *AgentIdentity) StartHeartbeats(target HeartbeatTarget, every time.Duration, onProblem func(string), signing ...HeartbeatSigning) error {
+	return a.startBeats(target, every, onProblem, nil, signing...)
 }
 
-func (a *AgentIdentity) startBeats(target HeartbeatTarget, every time.Duration, onProblem func(string), job *jobBeats) error {
+func (a *AgentIdentity) startBeats(target HeartbeatTarget, every time.Duration, onProblem func(string), job *jobBeats, signing ...HeartbeatSigning) error {
 	if every <= 0 {
 		return errors.New("every must be a number of seconds above 0")
 	}
-	b, err := beatsFor(a, []string{target.DID()})
+	if len(signing) > 1 {
+		return errors.New("StartHeartbeats takes one HeartbeatSigning")
+	}
+	b, err := beatsFor(a, []string{target.DID()}, given(signing).PostQuantum)
 	if err != nil {
 		return err
 	}

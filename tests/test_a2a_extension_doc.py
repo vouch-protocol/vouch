@@ -144,7 +144,7 @@ def test_the_id_of_the_task_can_be_a_signed_argument() -> None:
     store = MemoryJobStore()
     card = owner.job_card(
         "Add notes",
-        to=lead.did,
+        to=lead.agent_line,
         tools=[{"name": "add_note", "arguments": ["task_id", "text"]}],
         limits="limited:\n  - add_note: { max: 2 }\n",
         target="billing",

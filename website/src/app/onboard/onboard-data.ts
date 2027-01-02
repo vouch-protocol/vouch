@@ -317,7 +317,10 @@ async def example(passport=Depends(require_vouch)):
 #
 # Each vitals service reads what it accepts from the heartbeat.vitalsService section of
 # its policy file (the ConfigMap below): it takes heartbeats only from the
-# agents named there.
+# agents named there. A heartbeat carries two signatures. The second key of a
+# did:web agent comes from its DID document. For a did:key agent, add
+# "--mldsa-key", "DID=KEY" to the args, with the key that
+# \`vouch whoami --mldsa-key\` prints.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -358,7 +361,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: vitals service
-          image: ghcr.io/vouch-protocol/heartbeat:4.4.0
+          image: ghcr.io/vouch-protocol/heartbeat:5.1.0
           args: ["--host", "0.0.0.0", "--create-identity", "--policy", "/etc/vouch/vouch-policy.json"]
           ports:
             - containerPort: 8088

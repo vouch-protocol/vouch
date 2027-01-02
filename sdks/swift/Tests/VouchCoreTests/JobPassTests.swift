@@ -42,15 +42,24 @@ final class JobPassTests: XCTestCase {
         let v = try vector("job-session-proof")
         let seed = seed(v["sessionSeed"]!.string!)
         let call = v["call"]!.text
-        let proof = try Job.sessionProof(call, sessionSeed: seed, created: v["created"]!.string!)
-        XCTAssertEqual(try VJ.parse(proof), v["sessionProof"])
+        let proof = try Job.sessionProof(call, sessionSeed: seed, created: v["created"]!.string!, postQuantum: false)
+        XCTAssertEqual(try VJ.parse(proof), v["oneSignature"])
         XCTAssertEqual(try Job.sessionKeyOf(seed), v["sessionKey"]!.string!)
-        XCTAssertThrowsError(try Job.sessionProof(call, sessionSeed: seed.prefix(31)))
+        XCTAssertThrowsError(try Job.sessionProof(call, sessionSeed: seed.prefix(31), postQuantum: false))
         XCTAssertThrowsError(try Job.sessionKeyOf(seed.prefix(31)))
-        // Made and checked at the clock's time.
+        // Made and checked at the clock's time, with both signatures.
+        let pair = MlDsaKeyPair(
+            secretKey: try XCTUnwrap(Data(base64Encoded: v["mldsaSecretKey"]!.string!)),
+            publicKey: try XCTUnwrap(Data(base64Encoded: v["mldsaPublicKey"]!.string!)))
         XCTAssertNil(
             try Job.sessionProofProblem(
-                Job.sessionProof(call, sessionSeed: seed), call: call, sessionKey: Job.sessionKeyOf(seed)))
+                Job.sessionProof(call, sessionSeed: seed, mldsaKey: pair), call: call,
+                sessionKey: Job.sessionKeyOf(seed), sessionMldsaKey: v["sessionMldsaKey"]!.string!))
+        // Without the session's ML-DSA key it is refused, naming the fix.
+        XCTAssertThrowsError(try Job.sessionProof(call, sessionSeed: seed)) { error in
+            let said = "\(error)"
+            XCTAssertTrue(said.contains("mldsaKey") && said.contains("postQuantum: false"), said)
+        }
     }
 
     func testEachSessionProofCheck() throws {
@@ -58,7 +67,7 @@ final class JobPassTests: XCTestCase {
         for check in v["checks"]!.array {
             let problem = try Job.sessionProofProblem(
                 check["sessionProof"]!.text, call: check["call"]!.text, sessionKey: v["sessionKey"]!.string!,
-                now: check["now"]!.string!)
+                now: check["now"]!.string!, sessionMldsaKey: v["sessionMldsaKey"]!.string!)
             XCTAssertEqual(VJ.bool(problem == nil), check["ok"], check["what"]!.string!)
         }
     }

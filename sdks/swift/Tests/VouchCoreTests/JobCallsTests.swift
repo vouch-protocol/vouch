@@ -5,9 +5,9 @@ import XCTest
 
 // The default policy, with the owner alone pinned: the card names the lead's
 // ML-DSA key, and each helper's grant names the helper's.
-private func pinnedOwner(_ owner: AgentIdentity) throws -> String {
+private func pinnedOwner(_ owner: AgentIdentity, _ others: [AgentIdentity] = []) throws -> String {
     #"{"version":1,"target":"acme-dev","trust":{"roots":[""# + owner.did + #""],"keys":"#
-        + (try PinnedKeys.text(owner)) + "},"
+        + (try PinnedKeys.text([owner] + others)) + "},"
 }
 
 /// A helper in one line, a call signed in one line, and the guard's check of
@@ -61,18 +61,19 @@ final class JobCallsTests: XCTestCase {
         let lead = try AgentIdentity.create()
         let card = try JobGuardTests.issue(owner, try lead.agentLine(), JobCallsTests.body, storeId: store.storeId)
         let resource = try XCTUnwrap(JsonReader.read(card)["credentialSubject"]?["intent"]?["resource"]?.string)
+        // A guard that takes live passes has the service's two keys.
+        let vitals = session ? [try AgentIdentity.create()] : []
         let policy = """
-            \(try pinnedOwner(owner))"checks":{"revocation":false},
-             "rules":[{"did":"*","allow":[{"action":"*","resource":"**"}]}]\(try sessionPolicy(session))}
+            \(try pinnedOwner(owner, vitals))"checks":{"revocation":false},
+             "rules":[{"did":"*","allow":[{"action":"*","resource":"**"}]}]\(sessionPolicy(vitals.first))}
             """
         let gate = try Guard(
             Policy.parse(policy), replayStore: MemoryReplayStore(), log: { _ in }, audit: .off, jobStore: store)
         return Family(owner: owner, lead: lead, card: card, cardResource: resource, gate: gate)
     }
 
-    private func sessionPolicy(_ session: Bool) throws -> String {
-        guard session else { return "" }
-        let vitals = try AgentIdentity.create()
+    private func sessionPolicy(_ vitals: AgentIdentity?) -> String {
+        guard let vitals = vitals else { return "" }
         return #","freshness":{"tiers":{"routine":{"requireSession":true}}},"heartbeat":{"vitals":[""#
             + vitals.did + #""],"quorum":1}"#
     }
@@ -107,15 +108,17 @@ final class JobCallsTests: XCTestCase {
         let old = try job.lead.helper(
             ["crm_lookup"], options: HelperOptions(parentCredential: job.card, postQuantum: false))
         refused(try old.signCall("crm_lookup", arguments: args), asks + "a grant in its chain")
-        // A card for a DID alone names no key: its Ed25519 proof is checked.
+        // A card for a DID alone names no key: the call is refused, and the note says which key is missing.
         let lead = try AgentIdentity.create()
         let intent = try JsonReader.read(job.card)["credentialSubject"]?["intent"]
         let storeId = try XCTUnwrap(intent?["policy"]?["job"]?["countedAt"]?["store"]?.string)
         let card = try JobGuardTests.issue(job.owner, lead.did, JobCallsTests.body, storeId: storeId)
         let alone = job.gate.checkCall(
             try lead.signCall("crm_lookup", arguments: args, options: SignCallOptions(parentCredential: card)))
-        XCTAssertTrue(alone.allowed, "\(alone.reason ?? "") \(alone.note ?? "")")
-        XCTAssertEqual(alone.note, "only the Ed25519 signature was checked for " + lead.did)
+        XCTAssertFalse(alone.allowed, "\(alone.reason ?? "") \(alone.note ?? "")")
+        XCTAssertTrue(
+            (alone.note ?? "").hasPrefix("a grant does not name the ML-DSA key of " + lead.did),
+            alone.note ?? "")
     }
 
     func testARefusalPrintsInFullAgainInEachNewWindow() {

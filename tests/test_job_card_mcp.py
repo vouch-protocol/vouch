@@ -239,13 +239,13 @@ class VitalsJob(Job):
         self.lead = AgentIdentity(persist=False)
         self.card = self.owner.job_card(
             "Look up customers",
-            to=self.lead.did,
+            to=self.lead.agent_line,
             tools=TOOLS,
             limits=LIMITS,
             target=TARGET,
             approve=lambda screen, body: True,
             vitals=url,
-            vitals_did=vitals.did,
+            vitals_did=vitals.agent_line,
         )
         self.store = VitalsJobStore.of(url, self.card)
         self.guard = self.new_guard()
@@ -278,22 +278,22 @@ def vitals_job():
             }
         },
     )
-    app = create_vitals_app(
-        coordinator=HeartbeatVitals(
-            key_resolver=lambda did: did.split(":", 2)[2], vitals_did=vitals.did
-        ),
-        signer=vitals._signer,
-        counter=counter,
+    coordinator = HeartbeatVitals(
+        key_resolver=lambda did: did.split(":", 2)[2], vitals_did=vitals.did
     )
+    app = create_vitals_app(coordinator=coordinator, signer=vitals._signer, counter=counter)
     with serving(app) as url:
         job = VitalsJob(url, vitals, owner)
         agents = [job.lead]
         try:
+            # The service knows each agent's second key, so it checks both signatures.
+            coordinator.trust_agent(job.lead)
             job.lead.start_heartbeats(url, every=20, card=job.card)
             job.first, job.second = (
                 job.lead.helper(actions=["look_up"], parent_credential=job.card) for _ in "12"
             )
             for helper in (job.first, job.second):
+                coordinator.trust_agent(helper)
                 helper.start_heartbeats(url, every=20)
                 agents.append(helper)
             for agent in agents:
@@ -377,7 +377,7 @@ def pay_job() -> Any:
     store = MemoryJobStore()
     card = issue_card(
         owner,
-        lead.did,
+        lead.agent_line,
         {
             "title": "Pay small bills",
             "endsIn": 3600,

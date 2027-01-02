@@ -17,6 +17,7 @@ import * as crypto from 'crypto';
 import { core, toJsonText } from './core';
 import { isStrictEd25519PublicKeyObject } from './data-integrity';
 import { decode as decodeMultikey } from './multikey';
+import { checkMembers, type RecordChecking } from './record-proofs';
 
 export const GENESIS = 'genesis';
 export const EQUIVOCATION_TYPE = 'VouchHeartbeatEquivocation';
@@ -124,9 +125,26 @@ export interface EquivocationVerdict {
  * `proof_same_session`, `proof_genesis_openings` (two openings that both
  * name "genesis" are what an honest agent sends when it starts again without
  * its lineage file); `equivocation_proven` when it holds.
+ *
+ * Each heartbeat needs both the agent's signatures: give its ML-DSA key as
+ * `mldsaPublicKey`. With one signature the reason is `post_quantum_required`,
+ * and with no ML-DSA key `mldsa_key_missing`. `requirePostQuantum: false`
+ * checks the Ed25519 signatures alone, for heartbeats made with 5.0.0 or older.
+ *
+ * @throws Error `mldsaPublicKey` is no ML-DSA key.
  */
-export function verifyEquivocationProof(proof: unknown, publicKey: EquivocationKey): EquivocationVerdict {
-  return JSON.parse(core().verifyEquivocationProof(json(proof), agentKey(publicKey))) as EquivocationVerdict;
+export function verifyEquivocationProof(
+  proof: unknown,
+  publicKey: EquivocationKey,
+  options: RecordChecking = {},
+): EquivocationVerdict {
+  const { mldsaPublicKey, requirePostQuantum } = checkMembers(options) as {
+    mldsaPublicKey?: string;
+    requirePostQuantum: boolean;
+  };
+  return JSON.parse(
+    core().verifyEquivocationProof(json(proof), agentKey(publicKey), mldsaPublicKey, requirePostQuantum),
+  ) as EquivocationVerdict;
 }
 
 /**

@@ -21,9 +21,15 @@ public protocol SignedCallCounter: AnyObject {
 /// place: the vitals service the card counts at (`vouch vitals --counter`).
 ///
 /// ```swift
-/// let store = try VitalsJobStore(url: "http://127.0.0.1:8088", vitals: vitalsDid, storeId: storeId)
+/// let store = try VitalsJobStore(
+///     url: "http://127.0.0.1:8088", vitals: vitalsDid, storeId: storeId, mldsaPublicKey: vitalsMldsaKey)
 /// let gate = try Guard(policy, jobStore: store)
 /// ```
+///
+/// Each answer has two signatures, Ed25519 and ML-DSA (new in 5.1.0). The
+/// second key is the one `vouch vitals` prints when it starts. A guard whose
+/// policy pins it (`trust.keys`), or pins the ML-DSA key of the owner of a card
+/// that names it, needs none here.
 ///
 /// For each call under the card, the guard sends the signed call to the vitals
 /// service (`POST /count`). The vitals service checks the call again itself,
@@ -52,7 +58,9 @@ public protocol SignedCallCounter: AnyObject {
 public final class VitalsJobStore: JobStore, SignedCallCounter {
     public let storeId: String
     private let url: String
-    private let vitals: String
+    let vitals: String
+    let mldsaKey: String?
+    private let requirePostQuantum: Bool
     private let token: String?
     private let timeoutSeconds: Double
     private let network: VouchNetwork
@@ -62,11 +70,15 @@ public final class VitalsJobStore: JobStore, SignedCallCounter {
     /// `storeId` is the store it counts in: the card's `countedAt.store`, or
     /// the vitals DID when the card names `countedAt.vitals`. `token` is the
     /// count token (`VOUCH_VITALS_COUNT_TOKEN`), sent as Authorization: Bearer.
-    /// `timeoutSeconds` is how long one try may take, at most 30. Throws for an
-    /// address a count may not go to, or a vitals DID that is no did:key.
+    /// `timeoutSeconds` is how long one try may take, at most 30.
+    /// `mldsaPublicKey` is the service's ML-DSA key, a "u" Multikey;
+    /// `requirePostQuantum` false takes answers with the Ed25519 signature
+    /// alone, from a service on an older version (both new in 5.1.0). Throws for
+    /// an address a count may not go to, a vitals DID that is no did:key, or a
+    /// key that is no ML-DSA key.
     public init(
         url: String, vitals: String, storeId: String, token: String? = nil, timeoutSeconds: Double = 2,
-        network: VouchNetwork = VouchNetwork()
+        network: VouchNetwork = VouchNetwork(), mldsaPublicKey: String? = nil, requirePostQuantum: Bool = true
     ) throws {
         guard vitals.hasPrefix("did:key:") else {
             throw VouchError.Core(message: "vitals must be the vitals service's did:key")
@@ -75,6 +87,13 @@ public final class VitalsJobStore: JobStore, SignedCallCounter {
         guard timeoutSeconds > 0, timeoutSeconds <= 30 else {
             throw VouchError.Core(message: "timeout must be more than 0 and at most 30 seconds")
         }
+        if let key = mldsaPublicKey {
+            guard key.hasPrefix("u"), (try? Multikey.algorithmOf(key))?.hasPrefix("ML-DSA") == true else {
+                throw VouchError.Core(message: "mldsaPublicKey must be the vitals service's ML-DSA key (u...)")
+            }
+        }
+        self.mldsaKey = mldsaPublicKey
+        self.requirePostQuantum = requirePostQuantum
         self.url = url
         self.vitals = vitals
         self.storeId = storeId
@@ -83,6 +102,14 @@ public final class VitalsJobStore: JobStore, SignedCallCounter {
         self.timeoutSeconds = timeoutSeconds
         self.network = network
         if let why = try request("/count", .object([]))["refusal"]?.string { throw VouchError.Core(message: why) }
+    }
+
+    /// This store with the vitals service's ML-DSA key, from the policy or a
+    /// card that names it.
+    func withKey(_ key: String) throws -> VitalsJobStore {
+        try VitalsJobStore(
+            url: url, vitals: vitals, storeId: storeId, token: token, timeoutSeconds: timeoutSeconds,
+            network: network, mldsaPublicKey: key, requirePostQuantum: requirePostQuantum)
     }
 
     public func count(credential: String, arguments: String, livePass: String?, sessionProof: String?, now: String?)
@@ -95,7 +122,7 @@ public final class VitalsJobStore: JobStore, SignedCallCounter {
                     Json.Member("credential", try JsonReader.read(credential)),
                     Json.Member("arguments", try JsonReader.read(arguments.isEmpty ? "{}" : arguments)),
                     Json.Member("livePass", VitalsJobStore.objectOrNull(livePass)),
-                    Json.Member("sessionProof", VitalsJobStore.objectOrNull(sessionProof)),
+                    Json.Member("sessionProof", VitalsJobStore.proofOrNull(sessionProof)),
                 ])
             guard let body = made["request"] else { return VitalsJobStore.unavailable("the core gave no request") }
             let asked = DispatchTime.now()
@@ -197,6 +224,14 @@ public final class VitalsJobStore: JobStore, SignedCallCounter {
         return read
     }
 
+    /// A session proof as it goes in a request: one proof, or the list of two.
+    private static func proofOrNull(_ text: String?) -> Json {
+        guard let text = text, !text.isEmpty, let read = try? JsonReader.read(text),
+            read.members != nil || read.isList
+        else { return .null }
+        return read
+    }
+
     /// The most seconds of waiting an answer's check counts (the core's
     /// MOST_WAITED_SECONDS): two tries at the longest wait, 30 seconds.
     private static let mostWaitedSeconds: UInt64 = 120
@@ -214,13 +249,21 @@ public final class VitalsJobStore: JobStore, SignedCallCounter {
             let nanos = DispatchTime.now().uptimeNanoseconds &- asked.uptimeNanoseconds
             waited = min(VitalsJobStore.mostWaitedSeconds, (nanos + 999_999_999) / 1_000_000_000)
         }
+        if requirePostQuantum && mldsaKey == nil {
+            throw VouchError.Core(
+                message: "mldsa_key_missing: the ML-DSA key of the vitals service \(vitals) is not known, so the "
+                    + "second signature of its answer cannot be checked. Give the one `vouch vitals` prints when it "
+                    + "starts: VitalsJobStore(..., mldsaPublicKey: \"u...\"). For a service on an older version, "
+                    + "give requirePostQuantum: false")
+        }
         let said = try Job.ask(
             "job.countVerify",
             [
                 Json.Member("answer", signed), Json.Member("vitals", .string(vitals)), Json.Member("kind", .string(kind)),
                 Json.Member("request", sent), Json.Member("store", .string(storeId)),
                 Json.Member("now", .string(now ?? Guard.protocolTime(Date()))),
-                Json.Member("waited", .number(String(waited))),
+                Json.Member("waited", .number(String(waited))), Json.Member("mldsaPublicKey", .text(mldsaKey)),
+                Json.Member("requirePostQuantum", .bool(requirePostQuantum)),
             ])["said"]
         guard let said = said, said.members != nil else { throw VouchError.Core(message: "the core gave no answer") }
         return said

@@ -218,12 +218,14 @@ import VouchCore
 
 let agent = try AgentIdentity.create()
 let vitals = try Vitals(AgentIdentity.create())   // the service has its own identity
+try vitals.trustAgent(agent)                      // the agent's second key, given beforehand
 
 try agent.startHeartbeats(vitals, every: 60) { problem in print(problem) }
 print(agent.livePass ?? "no live pass yet")
 agent.stopHeartbeats()
 ```
 
+- A heartbeat and a live pass each have two signatures, Ed25519 and ML-DSA (new in 5.1.0), and a check asks for both. The service takes the agent's ML-DSA key from you, with `trustAgent`: the identity, the line `agent.agentLine()` prints, or the DID and the key. It never takes it from a heartbeat. A guard checks a live pass with both of the service's keys, pinned in its policy's `trust.keys`. To work with an older version, sign with one signature (`postQuantum: false`) and accept one (`requirePostQuantum: false`).
 - To send one heartbeat yourself, write `let beat = try agent.heartbeat(to: vitals.did)` and then `try vitals.check(beat)`. A refusal throws `HeartbeatRefused`, whose message says why.
 - When the vitals service runs somewhere else, give its DID and your own sender: `agent.startHeartbeats(to: did, send: { beat in ... })`. The sender returns the service's answer as JSON.
 - After a failed send, `agent.heartbeat(to: did, retry: true)` gives the last heartbeat again.
@@ -521,7 +523,7 @@ A helper remembers its chain, so its own `sign`, `signCall` and `helper` need no
 
 `MemoryJobStore` counts in this program. `FileJobStore` counts in a folder (`~/.vouch/jobs/<store>`, or under `VOUCH_DIR`), shared by every guard on the computer. Without a `store`, `jobCard` makes a new `FileJobStore` there. `Job.rule` runs any of the core's job rules on JSON, and `Job.callResource` gives the resource a call signs. A guard refuses every call under a card when it has no `jobStore` and the card's folder is not there. Sign your yes to a waiting call with `owner.signJobApproval(card:request:)` and keep it with `store.approve`. `owner.signJobStop(card:)` signs a stop of that card, for `store.stop`.
 
-Guards on several servers count one card at the vitals service it names (`vouch vitals --counter`): `try Guard(policy, jobStore: try VitalsJobStore(url: "http://127.0.0.1:8088", vitals: vitalsDid, storeId: storeId))`, where `storeId` is the card's `countedAt.store`, or the vitals DID when the card names `countedAt.vitals`. The guard sends each signed call to the vitals service, which checks it again, counts it and signs its answer. The guard believes only that service's answer to that very call, and asks once more, right before it allows the call, whether the job was stopped. Plain http goes only to this machine; use https for any other. When the counter cannot be reached, every call under the card is refused. A call can use a slot and still be refused, when its answer comes too late or the job was stopped in between, so a limit is never passed.
+Guards on several servers count one card at the vitals service it names (`vouch vitals --counter`): `try Guard(policy, jobStore: try VitalsJobStore(url: "http://127.0.0.1:8088", vitals: vitalsDid, storeId: storeId, mldsaPublicKey: vitalsMldsaKey))`. The service's answers have two signatures (new in 5.1.0), and `vouch vitals` prints the second key when it starts. A guard whose policy pins that key in `trust.keys` needs none here. In that call, `storeId` is the card's `countedAt.store`, or the vitals DID when the card names `countedAt.vitals`. The guard sends each signed call to the vitals service, which checks it again, counts it and signs its answer. The guard believes only that service's answer to that very call, and asks once more, right before it allows the call, whether the job was stopped. Plain http goes only to this machine; use https for any other. When the counter cannot be reached, every call under the card is refused. A call can use a slot and still be refused, when its answer comes too late or the job was stopped in between, so a limit is never passed.
 
 When the owner's key has an ML-DSA part, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44, and the guard checks both.
 
@@ -865,14 +867,16 @@ let sessions = try read("../../test-vectors/trust-wrappers/vector.json")
 let one = ((sessions["livePass"] as! [String: Any])["cases"] as! [[String: Any]])[0]
 let live = try LivePass.verify(
     json(one["livePass"]!), vitalsKey: one["key"] as? String,
-    at: ProtocolTime.parseProtocolTime(one["now"] as! String).date)
+    at: ProtocolTime.parseProtocolTime(one["now"] as! String).date,
+    requirePostQuantum: false)   // this shared pass has one signature
 print(live.ok)
 
 // Proof that one key signed two different versions of a session.
 let twice = try read("../../test-vectors/heartbeat-equivocation/vector.json")
 let proof = (twice["cases"] as! [[String: Any]])[0]["proof"]!
 let publicKey = (twice["ed25519"] as! [String: Any])["public_key_b64"] as! String
-print(try verifyEquivocationProof(proofJson: json(proof), publicKey: publicKey))
+// These shared heartbeats have one signature.
+print(try Vouch.verifyEquivocationProof(json(proof), publicKey: publicKey, requirePostQuantum: false))
 ```
 
 `Vouch.authorityStateRules(_:)` checks a signed authority state against the

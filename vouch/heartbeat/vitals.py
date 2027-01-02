@@ -12,6 +12,8 @@ import asyncio
 import dataclasses
 import hashlib
 import json
+import logging
+import math
 import re
 import threading
 import uuid
@@ -19,7 +21,7 @@ from abc import ABC, abstractmethod
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Set, Tuple, Union
+from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Set, Tuple, Union
 
 from vouch.heartbeat.behavioral import (
     BehavioralAttestationError,
@@ -59,6 +61,7 @@ from vouch.heartbeat.lineage import (
     LineageDecision,
     LineageRegistry,
     key_fingerprint,
+    long_opening,
     predecessor_problem,
     strip_sidecars,
 )
@@ -94,6 +97,8 @@ from vouch.heartbeat.session import (
 #: its key under another DID). Only a `vouch.heartbeat.vitals.Vitals` asks
 #: for this check: an agent never gets a live pass from itself.
 SUBJECT_IS_VITALS = "subject_is_vitals"
+# No job pass: the session's opening named no ML-DSA session key.
+JOB_KEY_WITHOUT_MLDSA = "job_session_has_no_mldsa_key"
 
 
 class HeartbeatStoreInterface(ABC):
@@ -168,6 +173,8 @@ class HeartbeatStoreInterface(ABC):
     def known_sessions(self) -> List[str]:
         """Return the list of session keys currently tracked."""
 
+
+logger = logging.getLogger(__name__)
 
 # Session caps of the reference store. A session's state is about 1 KB plus
 # the last accepted heartbeat, kept only when it is at most
@@ -617,6 +624,7 @@ MAX_JOB_SESSIONS_KEPT = 32
 #: What a session keeps for its job passes, carried from heartbeat to heartbeat.
 _JOB_STATE_KEYS = (
     "session_key",
+    "session_mldsa_key",
     "job_ended",
     "job_frozen",
     "job_restart_commitment",
@@ -682,7 +690,18 @@ class HeartbeatVitals:
       require_audience: Refuse a request that does not name its vitals service.
         Off by default so older agents keep working; a request that names
         another vitals service is always refused.
-      key_resolver: `did -> key` for non-did:key subjects (did:key resolves offline).
+      key_resolver: `did -> key` for agents whose keys are looked up (the
+        Ed25519 key of a did:key is read from the DID). It may give both keys
+        as {"ed25519": key, "mldsa": "u..."}, a DID document or an identity.
+      agent_keys: The keys of agents you know: {DID: {"mldsa": "u..."}} (with
+        "ed25519" too for a DID that is not a did:key), or a list of
+        identities. A heartbeat has two signatures, and a did:key names only
+        the Ed25519 key, so the agent's ML-DSA key is given here. The agent
+        prints it with `vouch whoami --mldsa-key`.
+      require_post_quantum: Refuse a heartbeat with one signature
+        (`post_quantum_required`), or with two when the agent's ML-DSA key is
+        not known (`mldsa_key_missing`). False checks the Ed25519 signature
+        alone, for agents on an older version.
       require_action_leaf_hashes: Refuse a request that does not carry the
         leaf hashes its actionMerkleRoot was built from.
       interval_seconds: The expected heartbeat interval.
@@ -744,7 +763,9 @@ class HeartbeatVitals:
       agent = AgentIdentity(persist=False)
       vitals_identity = AgentIdentity(persist=False)
       session = HeartbeatSession(subject_did=agent.did, signer=agent.signer)
-      vitals = HeartbeatVitals(vitals_did=vitals_identity.did, interval_seconds=60)
+      vitals = HeartbeatVitals(
+          vitals_did=vitals_identity.did, interval_seconds=60, agent_keys=[agent]
+      )
       result = vitals.validate(session.build_request().to_dict())
       live_pass = sign_live_pass(result.live_pass, vitals_identity.signer)
       print(result.ok, live_pass["type"][-1])  # True LivePass
@@ -798,6 +819,9 @@ class HeartbeatVitals:
     # JobFreezes with a file to keep them across restarts.
     job_freezes: Optional[JobFreezes] = field(default=None, repr=False)
     require_post_quantum_authority_states: bool = True
+    require_post_quantum: bool = True
+    agent_keys: Optional[Any] = None
+    _agent_keys: Dict[str, Any] = field(default_factory=dict, init=False, repr=False)
     _job_sessions: Optional[Dict[str, List[str]]] = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -807,6 +831,8 @@ class HeartbeatVitals:
         try:
             self._trusted = trusted_authority_pins(self.trusted_authorities)
             check_rule(self.require_post_quantum_authority_states)
+            check_rule(self.require_post_quantum)
+            self._agent_keys = _known_agent_keys(self.agent_keys)
         except ValueError as e:
             raise HeartbeatError(str(e)) from None
         if self.session_lineage not in LINEAGE_MODES:
@@ -954,7 +980,7 @@ class HeartbeatVitals:
         Called with no vitals lock held: the journal line is synced to disk
         before the answer, outside every lock."""
         assert self.lineage is not None
-        self.lineage.touch_head(did, session_id, _iso(now))
+        self.lineage.touch_head(did, session_id, _seen_iso(now))
 
     def _room_full(self, now: datetime) -> HeartbeatValidationResult:
         """Refuse a new unlisted agent while the lineage's room is full of
@@ -1244,6 +1270,9 @@ class HeartbeatVitals:
         except SessionLimitError as exc:
             return HeartbeatValidationResult(ok=False, reasons=[str(exc)])
         finally:
+            # A freeze this heartbeat made is on disk before its answer goes.
+            if self.job_freezes is not None:
+                self.job_freezes.flush()
             self._forget_epochs()
 
     def _validate(self, request: Dict[str, Any]) -> HeartbeatValidationResult:
@@ -1373,6 +1402,8 @@ class HeartbeatVitals:
                     opening=strip_sidecars(request) if req.predecessor is not None else None,
                     predecessor=req.predecessor,
                     links=req.lineage,
+                    mldsa_key=self.keys_of(req.subject_did)[1] if req.lineage else None,
+                    require_post_quantum=self.require_post_quantum,
                     head_state=(
                         (lambda sid: self._head_state_by_clock(req.subject_did, sid))
                         if keeps
@@ -1547,7 +1578,7 @@ class HeartbeatVitals:
                     "last_commitment": verifier._last_commitment,  # noqa: SLF001
                     "expecting_reveal": verifier._expecting_reveal,  # noqa: SLF001
                     "last_interval": req.interval_index,
-                    "last_seen_at": _iso(now),
+                    "last_seen_at": _seen_iso(now),
                     "lapsed": False,
                     "canary_broken": False,
                     "last_request_digest": content,
@@ -1556,6 +1587,9 @@ class HeartbeatVitals:
                     "answered_issued_at": _iso(req.issued_at),
                     "last_heartbeat": _evidence_text(request),
                 }
+                if new_state["last_heartbeat"] is None:
+                    # Too long to keep: its size is said if the chain breaks.
+                    new_state["last_heartbeat_bytes"] = _long_bytes(request)
                 new_state.update(
                     self._job_state(
                         req, state, loaded is None, mode == LINEAGE_OFF, warnings, request, now
@@ -1564,8 +1598,12 @@ class HeartbeatVitals:
                 self.store.put(key, new_state)
                 if decision is not None:
                     self._apply_lineage(
-                        req.subject_did, key_mk, decision, _iso(now) if keeps else None
+                        req.subject_did, key_mk, decision, _seen_iso(now) if keeps else None
                     )
+                    # Said last: a long opening is no reason to doubt the session.
+                    size = long_opening(decision)
+                    if size is not None:
+                        warnings.append(f"opening_too_long:{size}")
                 if keeps and self._touch_due(req.subject_did, req.session_id, now):
                     # Also the first heartbeat after a restart, which this
                     # vitals service takes up again with no change of head.
@@ -1683,13 +1721,16 @@ class HeartbeatVitals:
             REASON_PREDECESSOR_MISMATCH,
         }
         fresh_start = fresh_start and before is None and not others_live
-        out: Dict[str, Any] = {"job_frozen": True} if self._job_frozen_locked(did) else {}
+        out: Dict[str, Any] = {}
+        if self._job_frozen_locked(did):
+            out["job_frozen"] = self._job_freezes().current(did) or True
         ended = self._recently_ended(did, now) if fresh_start else None
         if ended is not None:
             out["job_wait_for"] = ended
         out.update(
             {
                 "session_key": req.session_key,
+                "session_mldsa_key": req.session_mldsa_key,
                 "job_restart_commitment": req.restart_commitment,
                 "job_clean": (
                     not lineage_off
@@ -1824,12 +1865,16 @@ class HeartbeatVitals:
     def _freeze_job_passes(self, did: str, proof: Dict[str, Any]) -> None:
         """Stop job passes for ``did``: kept in ``job_freezes`` (a file, when
         given) and marked on each of its sessions in the store, so a start
-        on the same store keeps it too. Called under the lock."""
-        self._job_freezes().add(did, proof)
+        on the same store keeps it too. Called under the lock, so the freeze
+        holds at once and its line is written after the lock is let go
+        (`_validate_once`): a slow disk never holds up other heartbeats. Each
+        mark names the freeze it came from (its ``proof_digest``), so lifting
+        an older freeze leaves it."""
+        mark = self._job_freezes().add(did, proof, write=False)
         for sid in self._job_sessions_of(did):
             state = self._load_state(did, sid)
-            if state and not state.get("job_frozen"):
-                state["job_frozen"] = True
+            if state and state.get("job_frozen") != mark:
+                state["job_frozen"] = mark
                 self.store.put(self._session_key(did, sid), state)
 
     def _job_frozen_locked(self, did: str) -> bool:
@@ -1859,10 +1904,18 @@ class HeartbeatVitals:
         """
         with self._lock:
             was = self._job_frozen_locked(did)
-            self._job_freezes().unfreeze(did, word, card, proof)
+        # Written with no lock of this vitals service held: heartbeats go on
+        # while the line goes to disk.
+        freezes = self._job_freezes()
+        freezes.unfreeze(did, word, card, proof)
+        with self._lock:
+            # A mark goes only when its freeze does: one a heartbeat set
+            # during the write, for a freeze that holds now, stays.
             for sid in self._job_sessions_of(did):
                 state = self._load_state(did, sid)
-                if state and state.pop("job_frozen", None):
+                mark = state.get("job_frozen") if state else None
+                if mark and mark != freezes.current(did):
+                    del state["job_frozen"]
                     self.store.put(self._session_key(did, sid), state)
             return was
 
@@ -1875,7 +1928,7 @@ class HeartbeatVitals:
         self, subject_did: str, session_id: str
     ) -> Tuple[Optional[Dict[str, Any]], str]:
         """What a job pass for this session may name: ``({sessionKey,
-        waitFor}, "")``, or ``(None, reason)``. ``waitFor`` is a session that
+        sessionMldsaKey, waitFor}, "")``, or ``(None, reason)``. ``waitFor`` is a session that
         must be gone before this one gets a job pass (None when there is
         none)."""
         with self._lock:
@@ -1894,7 +1947,12 @@ class HeartbeatVitals:
             ):
                 return None, "job_session_not_trusted"
             wait = None if state.get("job_proved") else state.get("job_wait_for")
-            return {"sessionKey": state["session_key"], "waitFor": wait}, ""
+            named = {"sessionKey": state["session_key"], "waitFor": wait}
+            if isinstance(state.get("session_mldsa_key"), str):
+                named["sessionMldsaKey"] = state["session_mldsa_key"]
+            elif self.require_post_quantum:
+                return None, JOB_KEY_WITHOUT_MLDSA
+            return named, ""
 
     def _session_condition(self, subject_did: str, session_id: str) -> Optional[str]:
         """ "lapsed", "broken", "superseded", or None for a live session (or
@@ -1943,11 +2001,38 @@ class HeartbeatVitals:
         accepted last and `request`, each as it arrived, when small enough."""
         kept = [state.get("last_heartbeat"), _evidence_text(request)]
         latched = dict(state)
+        did = request.get("subject_did")
+        whole = _canonical_text(request) if kept[1] is None else None
+        warnings: List[str] = []
+        before = state.get("last_heartbeat_bytes")
+        if isinstance(before, int):
+            warnings.append(f"evidence_too_long:{before}")
+        if whole is not None:
+            listed = isinstance(did, str) and self._listed(did)
+            size = len(whole.encode("utf-8"))
+            warnings.append(f"evidence_too_long:{size}")
+            if listed:
+                latched["long_evidence"] = whole
+            logger.warning(
+                "the heartbeat that broke the chain of a session of %s is %d bytes, over the %d "
+                "an answer carries: %s",
+                _shown(str(did), 256),
+                size,
+                MAX_EVIDENCE_BYTES,
+                "kept with the session" if listed else "not kept, since the agent is not listed",
+            )
+        if isinstance(before, int):
+            logger.warning(
+                "the heartbeat of %s accepted before its chain broke was %d bytes, over the %d "
+                "kept, so it is not in the evidence",
+                _shown(str(did), 256),
+                before,
+                MAX_EVIDENCE_BYTES,
+            )
         latched["canary_broken"] = True
         latched["evidence"] = [text for text in kept if isinstance(text, str)][:MAX_EVIDENCE_ITEMS]
         latched.pop("last_heartbeat", None)  # it is in the evidence now
         self.store.put(key, latched)
-        did = request.get("subject_did")
         if isinstance(state.get("session_key"), str) and isinstance(did, str):
             # A signed heartbeat that breaks the chain of a session with a
             # session key: two holders of the key (a last heartbeat with a
@@ -1956,7 +2041,10 @@ class HeartbeatVitals:
                 did, {"kind": "canary_chain_broken", "evidence": latched["evidence"]}
             )
         return HeartbeatValidationResult(
-            ok=False, reasons=[CHAIN_BROKEN_REASON], evidence=_read_evidence(latched)
+            ok=False,
+            reasons=[CHAIN_BROKEN_REASON],
+            warnings=warnings,
+            evidence=_read_evidence(latched),
         )
 
     def _forget_epochs(self) -> None:
@@ -1994,33 +2082,55 @@ class HeartbeatVitals:
     def _signature_key(
         self, request: Dict[str, Any], subject_did: str
     ) -> Tuple[Optional[str], Any]:
-        """(refusal reason or None, the key the proof verified under). The
-        sidecars (`authorityState`, `lineage`) are not part of what is
-        signed."""
-        from vouch.verifier import _coerce_any_public_key, _resolve_did_key
+        """(refusal reason or None, the Ed25519 key a proof verified under).
+        Both of the agent's signatures are checked. The sidecars
+        (`authorityState`, `lineage`) are not part of what is signed."""
+        from vouch.crypto.record_proofs import POST_QUANTUM_REASONS, proofs_of, record_problem
 
         request = strip_sidecars(request)
-        proof = request.get("proof")
-        if not isinstance(proof, dict):
+        proofs = proofs_of(request)
+        if not proofs or not all(isinstance(p, dict) for p in proofs):
             return "signature_missing", None
-        # The key's published names, and only those: the same rule everyone
+        # The keys' published names, and only those: the same rule everyone
         # who checks an equivocation proof follows.
-        if not data_integrity._proof_bound_to_issuer(proof, subject_did):
+        if not all(data_integrity._proof_bound_to_issuer(p, subject_did) for p in proofs):
             return "signature_invalid", None
-        key = None
-        if self.key_resolver is not None:
-            candidate = self.key_resolver(subject_did)
-            key = _coerce_any_public_key(candidate) if candidate is not None else None
-        if key is None and subject_did.startswith("did:key:"):
-            key = _resolve_did_key(subject_did)
+        key, mldsa = self.keys_of(subject_did)
         if key is None:
             return "signature_key_unresolved", None
-        try:
-            if not data_integrity.verify_proof(request, key):
-                return "signature_invalid", None
-        except Exception:  # noqa: BLE001 - a malformed proof is an invalid one
-            return "signature_invalid", None
-        return None, key
+        problem = record_problem(
+            request,
+            subject_did,
+            key,
+            mldsa_public_key=mldsa,
+            require_post_quantum=self.require_post_quantum,
+        )
+        if problem is None:
+            return None, key
+        return (problem if problem in POST_QUANTUM_REASONS else "signature_invalid"), None
+
+    def trust_agent(self, agent: Any, keys: Any = None) -> None:
+        """Take `agent` (an identity, or its DID with `keys`, a pin as in
+        `agent_keys`) as an agent whose signatures this service can check."""
+        self._agent_keys.update(_known_agent_keys([agent] if keys is None else {agent: keys}))
+
+    def keys_of(self, subject_did: str) -> Tuple[Any, Optional[str]]:
+        """The keys this vitals service checks `subject_did`'s signatures with:
+        its Ed25519 key (or None) and its ML-DSA key as a "u" Multikey (or
+        None). They come from `agent_keys`, then from `key_resolver`; a did:key
+        carries its Ed25519 key. Never from what the agent sends."""
+        from vouch.crypto.record_proofs import signer_keys
+        from vouch.verifier import _coerce_any_public_key, _resolve_did_key
+
+        key, mldsa = self._agent_keys.get(subject_did, (None, None))
+        if (key is None or mldsa is None) and self.key_resolver is not None:
+            found, second = signer_keys(self.key_resolver(subject_did), None, subject_did)
+            if key is None and found is not None:
+                key = _coerce_any_public_key(found)
+            mldsa = mldsa or second
+        if key is None and subject_did.startswith("did:key:"):
+            key = _resolve_did_key(subject_did)
+        return key, mldsa
 
     def _check_action_root(self, req: HeartbeatRequest) -> Optional[str]:
         if req.action_leaf_hashes is None:
@@ -2047,7 +2157,9 @@ class HeartbeatVitals:
         if last_seen:
             elapsed = (now - _parse_iso(last_seen)).total_seconds()
             if self.interval_seconds > 0:
-                missed = max(missed, int(elapsed // self.interval_seconds) - 1)
+                # floor(elapsed / interval), as the Rust core counts: Python's
+                # `//` on floats gives 9 for 1.0 // 0.1, where the core gives 10.
+                missed = max(missed, math.floor(elapsed / self.interval_seconds) - 1)
         return max(missed, 0)
 
     def known_sessions(self) -> List[str]:
@@ -2120,6 +2232,21 @@ class HeartbeatVitals:
         return done
 
 
+def _seen_iso(dt: datetime) -> str:
+    """When a heartbeat came, to the microsecond, for the lapse clock.
+
+    A beat every 250 ms lapses after about a second, so whole seconds would
+    make a session look up to a second older than it is. A time on a whole
+    second is written as before, with no fraction. The Rust core writes the
+    same text (`seen_iso` in heartbeat_vitals.rs).
+    """
+    u = timefmt.require_aware(dt, "datetime").astimezone(timezone.utc)
+    text = timefmt.format_protocol_time(u)
+    if u.microsecond:
+        text = text[:-1] + "." + f"{u.microsecond:06d}".rstrip("0") + "Z"
+    return text
+
+
 def _held_valid_from(held: Dict[str, Any]) -> Optional[datetime]:
     """The validFrom of the AuthorityState a held record keeps, or None when
     it cannot be read."""
@@ -2150,13 +2277,20 @@ def _evidence_text(request: Any) -> Optional[str]:
     request = strip_sidecars(request)
     if not _fits(request, 2 * MAX_EVIDENCE_BYTES):
         return None
+    text = _canonical_text(request)
+    return text if text is None or len(text.encode("utf-8")) <= MAX_EVIDENCE_BYTES else None
+
+
+def _long_bytes(request: Dict[str, Any]) -> int:
+    return len((_canonical_text(request) or "").encode("utf-8"))
+
+
+def _canonical_text(request: Dict[str, Any]) -> Optional[str]:
+    """A heartbeat without its sidecars as JCS text, or None when it has none."""
     try:
-        raw = jcs.canonicalize(request)
+        return jcs.canonicalize(strip_sidecars(request)).decode("utf-8")
     except (ValueError, TypeError, RecursionError):
         return None
-    if len(raw) > MAX_EVIDENCE_BYTES:
-        return None
-    return raw.decode("utf-8")
 
 
 def _read_evidence(state: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -2203,6 +2337,17 @@ _REASON_WORDS: Dict[str, str] = {
     ),
     "signature_missing": "The heartbeat is not signed. agent.heartbeat() makes signed ones.",
     "signature_invalid": "The heartbeat's signature does not check out under the agent's key.",
+    "post_quantum_required": (
+        "The heartbeat has one signature and needs two. Update the agent, or take one: "
+        "require_post_quantum=False (vouch vitals --no-require-post-quantum)."
+    ),
+    "mldsa_key_missing": (
+        "The vitals service has no ML-DSA key for this agent, so it cannot check the "
+        "heartbeat's second signature. Give it the key the agent prints with "
+        'vouch whoami --mldsa-key: agent_keys={agent.did: {"mldsa": "u..."}} (vouch vitals '
+        "--mldsa-key DID=KEY). Or check one signature: require_post_quantum=False "
+        "(vouch vitals --no-require-post-quantum)."
+    ),
     "signature_key_unresolved": (
         "The vitals service cannot find the agent's key. A did:key agent works offline; for any "
         "other DID, give the vitals service a key_resolver."
@@ -2294,7 +2439,7 @@ class HeartbeatRefused(HeartbeatError):
       from vouch import AgentIdentity, HeartbeatRefused, Vitals
 
       agent = AgentIdentity(persist=False)
-      vitals = Vitals(AgentIdentity(persist=False))
+      vitals = Vitals(AgentIdentity(persist=False), agent_keys=[agent])
       first = agent.heartbeat(to=vitals.did)
       vitals.check(first)
       vitals.check(agent.heartbeat())
@@ -2328,6 +2473,40 @@ def _identity_parts(identity: Any) -> Tuple[str, Any]:
             "A vitals service needs an identity of its own that can sign: Vitals(AgentIdentity()), or a Signer"
         )
     return did, signer
+
+
+def _known_agent_keys(given: Any) -> Dict[str, Tuple[Any, Optional[str]]]:
+    """`agent_keys` as {DID: (Ed25519 key or None, ML-DSA Multikey or None)}.
+
+    Raises:
+      ValueError: a key cannot be read, or a did:key is given another key than
+        its own.
+    """
+    from vouch.crypto.ed25519_check import raw_public_key
+    from vouch.crypto.record_proofs import signer_keys
+    from vouch.verifier import _coerce_any_public_key, _resolve_did_key
+
+    if given is None:
+        return {}
+    if isinstance(given, Mapping):
+        items = list(given.items())
+    else:
+        items = [(getattr(agent, "did", None), agent) for agent in given]
+    out: Dict[str, Tuple[Any, Optional[str]]] = {}
+    for did, keys in items:
+        if not isinstance(did, str) or not did.startswith("did:"):
+            raise ValueError("agent_keys maps each agent's DID to its keys, or lists identities")
+        found, mldsa = signer_keys(keys, None, did, name=f"agent_keys for {did}")
+        key = None if found is None else _coerce_any_public_key(found)
+        if found is not None and key is None:
+            raise ValueError(f"agent_keys for {did}: this is not a usable Ed25519 key")
+        if key is None and mldsa is None:
+            raise ValueError(f'agent_keys for {did}: give {{"mldsa": "u..."}}')
+        own = _resolve_did_key(did) if did.startswith("did:key:") else None
+        if own is not None and key is not None and raw_public_key(own) != raw_public_key(key):
+            raise ValueError(f"agent_keys for {did}: that is not the key the DID carries")
+        out[did] = (key, mldsa)
+    return out
 
 
 def _raw_public_key(signer: Any) -> Optional[bytes]:
@@ -2371,8 +2550,12 @@ class Vitals:
       every: the heartbeat interval in seconds (60 by default). The agents
         that send to this vitals service beat at the same pace.
       **settings: any other `HeartbeatVitals` setting, such as
-        `live_pass_valid_seconds`, `max_missed_intervals`, `key_resolver`,
-        `session_lineage` or `store`. `require_audience` is on by default.
+        `live_pass_valid_seconds`, `max_missed_intervals`, `agent_keys`,
+        `key_resolver`, `session_lineage` or `store`. `require_audience` is on
+        by default.
+      post_quantum: sign each live pass with both keys, Ed25519 and ML-DSA
+        (the default). False signs with the Ed25519 key alone, for guards on
+        an older version. `require_post_quantum` says what a heartbeat needs.
 
     Raises:
       HeartbeatError: the identity cannot sign, or a setting cannot be used
@@ -2384,14 +2567,25 @@ class Vitals:
       from vouch import AgentIdentity, Vitals
 
       agent = AgentIdentity(persist=False)
-      vitals = Vitals(AgentIdentity(persist=False))
+      vitals = Vitals(AgentIdentity(persist=False), agent_keys=[agent])
       live_pass = vitals.check(agent.heartbeat(to=vitals.did))
       print(live_pass["type"][-1])  # LivePass
       ```
     """
 
-    def __init__(self, identity: Any, *, every: Optional[float] = None, **settings: Any) -> None:
+    def __init__(
+        self,
+        identity: Any,
+        *,
+        every: Optional[float] = None,
+        post_quantum: bool = True,
+        **settings: Any,
+    ) -> None:
         did, signer = _identity_parts(identity)
+        from vouch.crypto.record_proofs import check_signer
+
+        check_signer(signer, post_quantum, HeartbeatError)
+        self._post_quantum = post_quantum
         if "vitals_did" in settings:
             raise HeartbeatError(
                 "a vitals service's DID is its identity's DID: leave out vitals_did"
@@ -2409,6 +2603,11 @@ class Vitals:
         self._vitals = HeartbeatVitals(vitals_did=did, interval_seconds=float(interval), **settings)
         self._vitals._refuse_own = True
         self._vitals._own_key = _raw_public_key(signer)
+
+    def trust_agent(self, agent: Any, keys: Any = None) -> None:
+        """Know one more agent: its identity, or its DID and its keys
+        (``{"mldsa": "u..."}``, printed by ``vouch whoami --mldsa-key``)."""
+        self._vitals.trust_agent(agent, keys)
 
     @property
     def did(self) -> str:
@@ -2448,7 +2647,9 @@ class Vitals:
             if isinstance(value, dict):
                 answer[key] = value
         if result.ok and result.live_pass is not None:
-            answer["livePass"] = sign_live_pass(result.live_pass, self._signer)
+            answer["livePass"] = sign_live_pass(
+                result.live_pass, self._signer, post_quantum=self._post_quantum
+            )
         return answer
 
     def check(self, heartbeat: Any) -> Dict[str, Any]:

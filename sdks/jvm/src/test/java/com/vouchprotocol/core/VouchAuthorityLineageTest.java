@@ -70,8 +70,9 @@ class VouchAuthorityLineageTest {
         for (Object c : cases) {
             Map<String, Object> cs = obj(c);
             for (String key : new String[] {(String) v.get("agent_did"), b64}) {
-                Map<String, Object> got = Json.parseObject(
-                        Vouch.verifyEquivocationProof(Json.write(cs.get("proof")), key));
+                // The shared heartbeats have the Ed25519 signature alone.
+                Map<String, Object> got = Json.parseObject(Vouch.verifyEquivocationProof(Json.write(cs.get("proof")),
+                        key, new RecordChecking().requirePostQuantum(false)));
                 assertEquals(cs.get("expected_valid"), got.get("valid"), (String) cs.get("name"));
                 assertEquals(cs.get("expected_reason"), got.get("reason"), (String) cs.get("name"));
             }

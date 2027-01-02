@@ -527,7 +527,9 @@ authorities = {authority.did: {
     "ed25519": authority.get_public_key_multikey(),
     "mldsa": authority.public_key_mldsa_multikey(),
 }}
-vitals = HeartbeatVitals(vitals_did=vitals_key.did, trusted_authorities=authorities)
+vitals = HeartbeatVitals(
+    vitals_did=vitals_key.did, agent_keys=[agent], trusted_authorities=authorities
+)
 session = HeartbeatSession(
     subject_did=agent.did, signer=agent.signer, audience=vitals_key.did, authority_state=state5
 )
@@ -544,9 +546,11 @@ policy = {
     "target": "invoice:42",
     "trust": {
         "issuers": [agent.did],
-        # A did:key name holds one key of the two, so pin both.
+        # A did:key name holds one key of the two, so pin both, for the vitals service too.
         "keys": {agent.did: {"ed25519": agent.signer.get_public_key_multikey(),
-                             "mldsa": agent.signer.public_key_mldsa_multikey()}},
+                             "mldsa": agent.signer.public_key_mldsa_multikey()},
+                 vitals_key.did: {"ed25519": vitals_key.get_public_key_multikey(),
+                                  "mldsa": vitals_key.public_key_mldsa_multikey()}},
     },
     "rules": [{"did": agent.did, "allow": [{"action": "transfer", "resource": RESOURCE}]}],
     "heartbeat": {"vitals": [vitals_key.did]},

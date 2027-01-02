@@ -40,6 +40,14 @@ public final class RecordChecking {
         return this;
     }
 
+    String key() {
+        return mldsaPublicKey;
+    }
+
+    boolean both() {
+        return requirePostQuantum;
+    }
+
     // The members a check's request carries. Null means the defaults.
     static void addTo(RecordChecking checking, Map<String, Object> request) {
         if (checking == null) return;

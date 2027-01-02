@@ -28,7 +28,9 @@ import {
   buildProofSet,
   generateMLDSAKeyPair,
   hybridVerificationMethodPair,
+  getMlDsa,
   mldsaLevelOfPublic,
+  mldsaLevelOfSecret,
   mldsaLevelOfSuite,
   mldsaSuiteOfPublic,
   slhdsa128PublicKey,
@@ -550,6 +552,37 @@ export class Signer {
   async signBytes(input: Uint8Array): Promise<Uint8Array> {
     if (this.signFunc) return this.signFunc(input);
     return new Uint8Array(crypto.sign(null, input, await this.rawPrivateKeyPromise));
+  }
+
+  /**
+   * The ML-DSA signature of `input`: the second signature of a live message,
+   * over the bytes a core rule hands back to sign.
+   *
+   * @throws Error this signer holds no ML-DSA key, saying how to add one or
+   *   to sign with `postQuantum: false`.
+   * @internal
+   */
+  _signBytesMLDSA(input: Uint8Array): Uint8Array {
+    this.ensureMldsaKeyPair();
+    const secret = this.mldsaSecretKey!;
+    return getMlDsa(mldsaLevelOfSecret(secret)).sign(secret, input);
+  }
+
+  /**
+   * The members with which a core rule signs with this signer's Ed25519 seed
+   * (hex) and its ML-DSA key.
+   *
+   * @throws Error a key of this signer is not in this process.
+   * @internal
+   */
+  async _bothKeys(): Promise<{ seed: string; mldsaSecretKey: string; mldsaPublicKey: string }> {
+    this.ensureMldsaKeyPair();
+    if (this.signFunc) throw new Error(noPostQuantumKeyMessage(this.did));
+    return {
+      seed: Buffer.from(await this.seed(), 'base64').toString('hex'),
+      mldsaSecretKey: Buffer.from(this.mldsaSecretKey!).toString('base64'),
+      mldsaPublicKey: Buffer.from(this.mldsaPublicKey!).toString('base64'),
+    };
   }
 
   /** The Ed25519 seed (base64) of a Signer that holds its key. */

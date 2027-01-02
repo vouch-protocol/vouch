@@ -1332,11 +1332,12 @@ export async function verifyWithoutSpan(
   options: VerifyOptions,
   callersByName: readonly string[],
   clock?: () => bigint,
-  listEnds?: Map<string, bigint>,
-  underPinnedCard = false
+  listEnds?: Map<string, bigint>
 ): Promise<VerifyOutcome> {
-  const ctx = staticContext(publicKey, clockSkewSeconds, options, callersByName, clock, listEnds);
-  return verifyCredentialCore(credential, { ...ctx, underPinnedCard });
+  return verifyCredentialCore(
+    credential,
+    staticContext(publicKey, clockSkewSeconds, options, callersByName, clock, listEnds)
+  );
 }
 
 interface VerifyContext {
@@ -1354,8 +1355,6 @@ interface VerifyContext {
   skew: number;
   /** Filled with the end of each status list used, when given. */
   listEnds?: Map<string, bigint>;
-  /** A guard's own: the call's chain starts with a job card whose owner it pins with the ML-DSA key the card names. */
-  underPinnedCard?: boolean;
 }
 
 /** The core's verdict (see `decide_json` in core/vouch-core/src/decision.rs). */
@@ -1366,8 +1365,6 @@ interface CoreDecision {
   replay: ReplayIdentity | null;
   issuerKey: string | null;
   issuerMldsaKey?: string | null;
-  oneSignature?: string[];
-  mldsaNotChecked?: string[];
 }
 
 /** The ML-DSA key each answer's proof held under. */
@@ -1379,19 +1376,6 @@ const MLDSA_KEYS = new WeakMap<VerifyOutcome, string>();
  */
 export function issuerMldsaKeyOf(outcome: VerifyOutcome): string | undefined {
   return MLDSA_KEYS.get(outcome);
-}
-
-/** Who a verified call was checked for on Ed25519 alone, and whose ML-DSA proof was not checked. */
-export interface OnEd25519 {
-  oneSignature: string[];
-  mldsaNotChecked: string[];
-}
-
-const ON_ED25519 = new WeakMap<VerifyOutcome, OnEd25519>();
-
-/** @internal For the guard only: see {@link OnEd25519}. */
-export function onEd25519Of(outcome: VerifyOutcome): OnEd25519 {
-  return ON_ED25519.get(outcome) ?? { oneSignature: [], mldsaNotChecked: [] };
 }
 
 interface CorePlan {
@@ -1573,9 +1557,6 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
     request.requireSuites = options.requireSuites;
   }
   if (options.asGrant === true) request.credentialRole = 'grant';
-  // A guard that pins the owner of the call's job card: an agent below the
-  // card whose ML-DSA key is not known is checked on Ed25519.
-  if (ctx.underPinnedCard) request.mldsaMayBeUncheckedUnderCard = true;
 
   // 1. Everything that needs nothing fetched.
   const plan = ask<CorePlan>(core().verifyInputsNeeded, { ...request, phase: 'documents' });
@@ -1683,9 +1664,6 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
     RESULT_RENAMED
   );
   if (decision.issuerMldsaKey) MLDSA_KEYS.set(outcome, decision.issuerMldsaKey);
-  if (decision.oneSignature) {
-    ON_ED25519.set(outcome, { oneSignature: decision.oneSignature, mldsaNotChecked: decision.mldsaNotChecked ?? [] });
-  }
   return outcome;
 }
 

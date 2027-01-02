@@ -157,12 +157,11 @@ test_grant_star: test_grant_star.cpp ../include/vouch.hpp
 test_delegatee_keys: test_delegatee_keys.cpp pinned_keys.hpp ../include/vouch_guard.hpp ../include/vouch_job.hpp ../include/vouch.hpp ../include/vouch_core.h
 	$(CXX) $(CXXFLAGS) -Werror -pthread test_delegatee_keys.cpp -o $@ $(LDFLAGS)
 
-
 # Signed records: both signatures, against the shared vectors.
 test_record_proofs: test_record_proofs.cpp $(wildcard ../include/*.hpp) ../include/vouch_core.h
 	$(CXX) $(CXXFLAGS) -Werror -pthread test_record_proofs.cpp -o $@ $(LDFLAGS)
 
-run: test_record_proofs test_delegatee_keys test_job test_job_pass test_job_vitals test_grant_star test_fetch test_calls test_audit test_replica_cosign_webvh test_agent test_pq_default test_identity test_agent_verify test_request_parts test_robotics test_help test_names test_robotics_names test_guard test_trust test_media test_revoke test_guard_audit test_limits test_heartbeat test_pacing_rules test_robot_tools test_guard_calls test_http_guard
+run: test_record_proofs test_job test_job_pass test_job_vitals test_grant_star test_delegatee_keys test_fetch test_calls test_audit test_replica_cosign_webvh test_agent test_pq_default test_identity test_agent_verify test_request_parts test_robotics test_help test_names test_robotics_names test_guard test_trust test_media test_revoke test_guard_audit test_limits test_heartbeat test_pacing_rules test_robot_tools test_guard_calls test_http_guard
 	LD_LIBRARY_PATH=../lib ./test_record_proofs
 	LD_LIBRARY_PATH=../lib ./test_job
 	LD_LIBRARY_PATH=../lib ./test_job_pass
@@ -195,7 +194,7 @@ run: test_record_proofs test_delegatee_keys test_job test_job_pass test_job_vita
 	LD_LIBRARY_PATH=../lib ./test_robot_tools
 
 clean:
-	rm -f test_record_proofs test_delegatee_keys test_job test_job_pass test_job_vitals test_job_memory test_grant_star test_fetch test_calls test_audit test_trust test_agent test_pq_default test_identity test_agent_verify test_request_parts test_robotics test_help test_names test_robotics_names test_guard test_guard_memory test_guard_threads test_media test_revoke test_replica_cosign_webvh test_replica_cosign_webvh_memory test_guard_audit test_limits test_limits_memory test_heartbeat test_pacing_rules test_robot_tools test_guard_calls test_http_guard test_http_guard_memory
+	rm -f test_record_proofs test_job test_job_pass test_job_vitals test_job_memory test_grant_star test_delegatee_keys test_fetch test_calls test_audit test_trust test_agent test_pq_default test_identity test_agent_verify test_request_parts test_robotics test_help test_names test_robotics_names test_guard test_guard_memory test_guard_threads test_media test_revoke test_replica_cosign_webvh test_replica_cosign_webvh_memory test_guard_audit test_limits test_limits_memory test_heartbeat test_pacing_rules test_robot_tools test_guard_calls test_http_guard test_http_guard_memory
 
 .PHONY: run guard clean replica_cosign_webvh_memory limits_memory job_memory http_guard_memory
 

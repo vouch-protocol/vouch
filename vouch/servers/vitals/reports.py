@@ -42,8 +42,9 @@ def _digest(value: Any) -> str:
 class _Dry(JobStore):
     """A store that only notes it was asked: the call was inside the card."""
 
-    def __init__(self, store_id: str) -> None:
-        self.store_id = store_id
+    def __init__(self, counter: Any) -> None:
+        self.store_id = counter.store_id
+        self.vitals, self.mldsa_key = counter.vitals, counter.mldsa_key
         self.asked = False
 
     def take(
@@ -73,7 +74,7 @@ def _recheck(
     ``digest``, else None."""
     from vouch.guard import Call, Guard
     from vouch.replay import MemoryReplayStore
-    from vouch.servers.vitals.count import _issuer, _root_card, job_pass_refusal
+    from vouch.servers.vitals.count import _issuer, _root_card
 
     credential = attempt.get("credential")
     arguments = attempt.get("arguments")
@@ -97,7 +98,9 @@ def _recheck(
     if not counter._card_counted_here(credential, intent["target"]):
         return None
     proof = attempt.get("sessionProof")
-    when = _moment(proof.get("created") if isinstance(proof, Mapping) else None)
+    # Two proofs name one time; the check below refuses two that do not.
+    first = proof[0] if isinstance(proof, list) and proof else proof
+    when = _moment(first.get("created") if isinstance(first, Mapping) else None)
     when = when or _moment(credential.get("validFrom"))
     if when is None or when > now + timedelta(seconds=AHEAD):
         return None
@@ -113,10 +116,10 @@ def _recheck(
         if end is not None and when > end:
             when = end
     at = now_text(when)
-    if job_pass_refusal(live_pass, proof, credential, counter.vitals, at) is not None:
+    if counter.call_pass_refusal(live_pass, proof, credential, at) is not None:
         return None
     rules = counter.count_rules(intent["target"])
-    dry = _Dry(counter.store_id)
+    dry = _Dry(counter)
     guard = Guard(
         rules,
         replay_store=MemoryReplayStore(),
@@ -157,7 +160,14 @@ def read(counter: Any, body: Mapping[str, Any], digest: str, now: datetime) -> D
 
     card = body["card"]
     watched = (_job_of(card) or {}).get("watchedBy") or []
-    said = rule("job.reportVerify", report=body["report"], now=now_text(now), watchedBy=watched)
+    said = rule(
+        "job.reportVerify",
+        report=body["report"],
+        now=now_text(now),
+        watchedBy=watched,
+        mldsaKeys=counter.reporter_keys,
+        requirePostQuantum=counter.require_post_quantum,
+    )
     if said["job"] != digest:
         raise ValueError("this report is for another job card")
     member = said["member"]

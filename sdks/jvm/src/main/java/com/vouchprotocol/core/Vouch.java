@@ -1,5 +1,7 @@
 package com.vouchprotocol.core;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
 import com.sun.jna.Library;
 import com.sun.jna.Pointer;
 import com.sun.jna.ptr.PointerByReference;
@@ -43,7 +45,7 @@ public final class Vouch {
         Pointer vouch_verify_authority_state_bound(String credentialJson, String requestJson, PointerByReference err);
         Pointer vouch_live_pass_authority(String livePassJson, PointerByReference err);
         Pointer vouch_check_attached_authority_state(String stateJson, String requestJson, PointerByReference err);
-        Pointer vouch_verify_equivocation_proof(String proofJson, String publicKey, PointerByReference err);
+        Pointer vouch_verify_equivocation_proof(String proofJson, String publicKey, String mldsaPublicKey, PointerByReference err);
         Pointer vouch_parse_did_webvh(String did, PointerByReference err);
         Pointer vouch_verify_did_webvh_log(String requestJson, PointerByReference err);
         Pointer vouch_verify_with_did_webvh_log(String requestJson, PointerByReference err);
@@ -248,10 +250,30 @@ public final class Vouch {
         return take(LIB.vouch_check_attached_authority_state(stateJson, requestJson, err), err);
     }
 
-    /** Check a heartbeat equivocation proof against the agent's key (a did:key DID or the raw key in base64). Returns JSON {valid, reason}. */
+    /**
+     * Check a heartbeat equivocation proof against the agent's key (a did:key DID or the raw key in base64). Returns JSON {valid, reason}.
+     * Both signatures are asked for, and this form has no ML-DSA key: use
+     * {@link #verifyEquivocationProof(String, String, RecordChecking)}.
+     */
     public static String verifyEquivocationProof(String proofJson, String publicKey) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_verify_equivocation_proof(proofJson, publicKey, err), err);
+        return take(LIB.vouch_verify_equivocation_proof(proofJson, publicKey, null, err), err);
+    }
+
+    /**
+     * Check a heartbeat equivocation proof with both of the agent's keys (new in 5.1.0):
+     * {@code publicKey} as above, and its ML-DSA key in {@code checking}.
+     * {@code new RecordChecking().requirePostQuantum(false)} checks the Ed25519
+     * signatures alone, for heartbeats made with 5.0.0 or older. Returns JSON {valid, reason}.
+     */
+    public static String verifyEquivocationProof(String proofJson, String publicKey, RecordChecking checking) {
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("fn", "verifyEquivocationProof");
+        request.put("publicKey", publicKey);
+        RecordChecking.addTo(checking, request);
+        String head = GuardNative.write(request);
+        String full = head.substring(0, head.length() - 1) + ",\"proof\":" + LimitRules.object(proofJson, "proof") + "}";
+        return GuardNative.write(JsonReader.objectStrict(lineageRules(full)).get("ok"));
     }
 
     /** A did:webvh DID (DIF did:webvh v1.0) split into its parts: JSON {"scid", "host", "port", "path", "url"}, where url is the HTTPS URL of the DID's log (did.jsonl), or {"error": {"code", "text"}} for a refused DID. The core never fetches: fetch the log from url (https only, no redirects, a size cap). */

@@ -60,7 +60,7 @@ class Job:
         self.store = MemoryJobStore()
         self.card = self.owner.job_card(
             "Look up customers, then email one",
-            to=self.lead.did,
+            to=self.lead.agent_line,
             tools=TOOLS,
             limits=LIMITS,
             target=TARGET,

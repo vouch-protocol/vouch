@@ -149,6 +149,8 @@ class TrustTest {
     private static LivePass.Options at(String time) {
         LivePass.Options options = new LivePass.Options();
         options.at = ProtocolTime.parseProtocolTime(time);
+        // The shared live passes have the Ed25519 signature alone.
+        options.requirePostQuantum = false;
         return options;
     }
 

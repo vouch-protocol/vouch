@@ -79,6 +79,24 @@ fn iso(ns: i128) -> String {
     crate::time::epoch_seconds_to_iso(ns.div_euclid(NS) as i64)
 }
 
+/// When a heartbeat came, to the microsecond, for the lapse clock. A beat
+/// every 250 ms lapses after about a second, so whole seconds would make a
+/// session look up to a second older than it is. A time on a whole second is
+/// written as before, with no fraction, and the text matches the Python
+/// reference (`_seen_iso`).
+fn seen_iso(ns: i128) -> String {
+    let mut text = iso(ns);
+    let micros = ns.rem_euclid(NS) / 1_000;
+    if micros != 0 {
+        text.pop();
+        let digits = format!("{micros:06}");
+        text.push('.');
+        text.push_str(digits.trim_end_matches('0'));
+        text.push('Z');
+    }
+    text
+}
+
 fn parse_ns(value: Option<&Value>) -> Option<i128> {
     value
         .and_then(Value::as_str)
@@ -482,6 +500,16 @@ pub struct VitalsSettings {
 /// ([`SecondProof`]).
 const AUTHORITY_STATE_PROOFS: &str = "requirePostQuantumAuthorityStates";
 
+/// The setting for what is asked of a heartbeat's ML-DSA proof.
+const HEARTBEAT_PROOFS: &str = "requirePostQuantum";
+
+/// The service's own ML-DSA public key ("u" Multikey): the second signature
+/// of each live pass, for a host that signs them itself.
+const OWN_MLDSA_KEY: &str = "ownMldsaKey";
+
+/// The setting that signs live passes with the Ed25519 key alone.
+const SIGN_BOTH: &str = "postQuantum";
+
 const SETTINGS: &[&str] = &[
     "did",
     "interval",
@@ -499,6 +527,7 @@ const SETTINGS: &[&str] = &[
     "sessionLineage",
     "trustedAuthorities",
     AUTHORITY_STATE_PROOFS,
+    HEARTBEAT_PROOFS,
     "maxAuthorityStateSeconds",
     "lapseRequiresReset",
     "maxSessions",
@@ -508,6 +537,8 @@ const SETTINGS: &[&str] = &[
     "revoked",
     "refuseOwn",
     "ownKey",
+    OWN_MLDSA_KEY,
+    SIGN_BOTH,
     "verificationMethod",
 ];
 
@@ -639,6 +670,14 @@ impl VitalsSettings {
             Some(other) => authority_state::trusted_authorities_from_json(other)?,
         };
         SecondProof::from_json(members.get(AUTHORITY_STATE_PROOFS))?;
+        SecondProof::from_json(members.get(HEARTBEAT_PROOFS))?;
+        flag(members, SIGN_BOTH, true)?;
+        if members
+            .get(OWN_MLDSA_KEY)
+            .is_some_and(|key| !key.is_null() && !crate::lineage::is_session_mldsa_key(key))
+        {
+            return Err(json_err("settings.ownMldsaKey must be an ML-DSA Multikey"));
+        }
         let scope = match members.get("scope") {
             None => vec!["agent_actions".to_string()],
             Some(Value::Array(items)) => items
@@ -656,7 +695,9 @@ impl VitalsSettings {
             let keys = keys
                 .as_object()
                 .ok_or_else(|| json_err("agentKeys must be an object"))?;
-            for (agent, key) in keys {
+            for (agent, given) in keys {
+                let (key, _) = crate::record_proof::pin_keys(given)
+                    .ok_or_else(|| json_err(format!("agentKeys {agent}: no usable ML-DSA key")))?;
                 agent_keys.insert(agent.clone(), key.as_str().map(str::to_string));
             }
         }
@@ -702,6 +743,36 @@ impl VitalsSettings {
             own_key,
             given: members.clone(),
         })
+    }
+
+    /// The ML-DSA key the settings give an agent.
+    fn agent_mldsa_key(&self, did: &str) -> Option<Vec<u8>> {
+        let given = self.given.get("agentKeys")?.get(did)?;
+        crate::record_proof::pin_keys(given)?.1
+    }
+
+    /// The key that makes the second signature of a live pass, or None when
+    /// the settings say `postQuantum: false`.
+    fn live_pass_mldsa(&self) -> Result<Option<Vec<u8>>> {
+        if self.given.get(SIGN_BOTH) == Some(&Value::Bool(false)) {
+            return Ok(None);
+        }
+        self.given
+            .get(OWN_MLDSA_KEY)
+            .and_then(crate::decision::mldsa_key_from_json)
+            .map(Some)
+            .ok_or_else(|| {
+                json_err(
+                    "a live pass has two signatures: give settings.ownMldsaKey, the vitals \
+                     service's ML-DSA key (vouch init --add-post-quantum-key makes one), or \
+                     settings.postQuantum: false to sign with the Ed25519 key alone",
+                )
+            })
+    }
+
+    /// What is asked of a heartbeat's ML-DSA proof.
+    fn heartbeat_proofs(&self) -> SecondProof {
+        SecondProof::from_json(self.given.get(HEARTBEAT_PROOFS)).unwrap_or(SecondProof::Required)
     }
 
     /// The trusted authorities, each with the ML-DSA key the settings give it.
@@ -1009,6 +1080,22 @@ impl VitalsService {
         given.or_else(|| heartbeat_request::did_key_public_key(did))
     }
 
+    /// Take `pin` as the keys of the agent `did`: its ML-DSA "u" Multikey as
+    /// `{"mldsa": key}`, with `"ed25519"` beside it for a DID that is not a
+    /// did:key.
+    pub fn trust_agent(&mut self, did: &str, pin: &Value) -> Result<()> {
+        crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); pin);
+        let mut given = self.settings.given.clone();
+        let keys = given
+            .entry("agentKeys")
+            .or_insert_with(|| Value::Object(Map::new()));
+        keys.as_object_mut()
+            .ok_or_else(|| json_err("agentKeys must be an object"))?
+            .insert(did.to_string(), pin.clone());
+        self.settings = VitalsSettings::from_json(&Value::Object(given))?;
+        Ok(())
+    }
+
     /// One heartbeat, as text, at `now`.
     pub fn check_text(&mut self, text: &str, now: i128) -> Verdict {
         match heartbeat_request::read_request(text) {
@@ -1075,8 +1162,10 @@ impl VitalsService {
         let issued_ns = parse_ns(d.get("issued_at")).unwrap_or_default();
 
         let agent_key = self.agent_key(&subject);
+        let agent_mldsa = s.agent_mldsa_key(&subject);
+        let rule = s.heartbeat_proofs().with_key(agent_mldsa.as_deref());
         if let Some(reason) =
-            heartbeat_request::signature_problem(d, &subject, agent_key.as_deref())
+            heartbeat_request::signature_problem(d, &subject, agent_key.as_deref(), rule)
         {
             return Ok(Verdict::no(reason));
         }
@@ -1214,9 +1303,10 @@ impl VitalsService {
                     session_condition(store, now, &subject, sid)
                 }
             };
-            let mut found = lineage.decide(
+            let mut found = lineage.decide_with(
                 &subject,
                 key_mk.as_deref(),
+                rule,
                 &session_id,
                 opening.as_ref(),
                 predecessor,
@@ -1253,6 +1343,9 @@ impl VitalsService {
                 }
             } else if mode != LineageMode::Enforce {
                 found.superseded = None;
+            }
+            if let Some(size) = crate::heartbeat_lineage::long_opening(&found) {
+                warnings.push(format!("opening_too_long:{size}"));
             }
             decision = Some(found);
         }
@@ -1384,7 +1477,7 @@ impl VitalsService {
                 Value::Bool(next.expecting_reveal),
             );
             fresh.insert("last_interval".into(), json!(interval as u64));
-            fresh.insert("last_seen_at".into(), Value::from(iso(now)));
+            fresh.insert("last_seen_at".into(), Value::from(seen_iso(now)));
             fresh.insert("lapsed".into(), Value::Bool(false));
             fresh.insert("canary_broken".into(), Value::Bool(false));
             fresh.insert("last_request_digest".into(), Value::from(content.as_str()));
@@ -1394,13 +1487,19 @@ impl VitalsService {
             );
             fresh.insert("last_issued_at".into(), Value::from(iso(issued_ns)));
             fresh.insert("answered_issued_at".into(), Value::from(iso(issued_ns)));
+            let last = heartbeat_request::evidence_text(request);
+            if last.is_none() {
+                // Too long to keep: its size is said if the chain breaks.
+                let size = crate::heartbeat_lineage::opening_text(request).map_or(0, |t| t.len());
+                fresh.insert("last_heartbeat_bytes".into(), json!(size));
+            }
             fresh.insert(
                 "last_heartbeat".into(),
-                heartbeat_request::evidence_text(request).map_or(Value::Null, Value::from),
+                last.map_or(Value::Null, Value::from),
             );
             self.store.put(&key, &fresh, now_f)?;
             if let Some(decision) = &decision {
-                let at = keeps.then(|| iso(now));
+                let at = keeps.then(|| seen_iso(now));
                 self.apply_lineage(&subject, key_mk.as_deref(), decision, at.as_deref(), now)?;
             }
             if keeps {
@@ -1480,9 +1579,26 @@ impl VitalsService {
         request: &Value,
         now_f: f64,
     ) -> core::result::Result<Verdict, &'static str> {
+        let mut warnings = Vec::new();
+        if let Some(size) = state.get("last_heartbeat_bytes").and_then(Value::as_u64) {
+            warnings.push(format!("evidence_too_long:{size}"));
+        }
+        let mut long_evidence = None;
+        let breaking = heartbeat_request::evidence_text(request);
+        if breaking.is_none() {
+            // Too long for an answer: said with its size, and kept with the
+            // session for an agent the operator lists.
+            if let Some(whole) = crate::heartbeat_lineage::opening_text(request) {
+                warnings.push(format!("evidence_too_long:{}", whole.len()));
+                let did = request.get("subject_did").and_then(Value::as_str);
+                if did.is_some_and(|did| self.lineage.lists(did) || self.settings.listed(did)) {
+                    long_evidence = Some(whole);
+                }
+            }
+        }
         let kept: Vec<Value> = [
             state.get("last_heartbeat").cloned(),
-            heartbeat_request::evidence_text(request).map(Value::from),
+            breaking.map(Value::from),
         ]
         .into_iter()
         .flatten()
@@ -1492,10 +1608,14 @@ impl VitalsService {
         let mut latched = state.clone();
         latched.insert("canary_broken".into(), Value::Bool(true));
         latched.insert("evidence".into(), Value::Array(kept));
+        if let Some(whole) = long_evidence {
+            latched.insert("long_evidence".into(), Value::from(whole));
+        }
         latched.shift_remove("last_heartbeat");
         self.store.put(key, &latched, now_f)?;
         Ok(Verdict {
             evidence: read_evidence(&latched),
+            warnings,
             ..Verdict::no(CHAIN_BROKEN)
         })
     }
@@ -1542,7 +1662,7 @@ impl VitalsService {
         // At most one journal line per agent per interval; a restart allows
         // that much (`head_condition`).
         if age >= self.settings.interval {
-            self.lineage.touch_head(did, session_id, &iso(now));
+            self.lineage.touch_head(did, session_id, &seen_iso(now));
         }
     }
 
@@ -1897,6 +2017,50 @@ pub fn attach_live_pass_signature(
     Ok(signed)
 }
 
+/// The unsigned ML-DSA member of a live pass, and the bytes it signs.
+fn live_pass_second(
+    live_pass: &Map<String, Value>,
+    did: &str,
+    public_key: &[u8],
+    created: &str,
+) -> Result<(Map<String, Value>, crate::pq::MlDsaLevel, Vec<u8>)> {
+    let level = crate::pq::MlDsaLevel::of_public_len(public_key.len())
+        .ok_or_else(|| json_err("settings.ownMldsaKey cannot be read"))?;
+    let mut base = live_pass.clone();
+    base.shift_remove("proof");
+    let method = format!("{did}#key-2");
+    let (proof, input) =
+        crate::hybrid::mldsa_to_sign(&Value::Object(base), level, &method, created)?;
+    Ok((proof, level, input))
+}
+
+/// The live pass signed with both of the vitals service's keys. `sign`
+/// answers for the Ed25519 key, which may be held elsewhere.
+pub fn sign_live_pass_with(
+    live_pass: &Map<String, Value>,
+    verification_method: &str,
+    public_key: &[u8],
+    sign: &mut dyn FnMut(&[u8]) -> Result<Vec<u8>>,
+    mldsa: Option<crate::hybrid::PqSigner<'_, crate::pq::MlDsaKeyPair>>,
+    created: &str,
+) -> Result<Map<String, Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); live_pass);
+    let (proof, input) = live_pass_to_sign(live_pass, verification_method, created)?;
+    let mut signed = attach_live_pass_signature(live_pass, &proof, &sign(&input)?, public_key)?;
+    if let Some(second) = mldsa {
+        let mut base = live_pass.clone();
+        base.shift_remove("proof");
+        let base = Value::Object(base);
+        let member =
+            crate::hybrid::mldsa_member(&base, second.key, second.verification_method, created)?;
+        signed.insert(
+            "proof".into(),
+            Value::Array(vec![signed["proof"].clone(), member]),
+        );
+    }
+    Ok(signed)
+}
+
 const LAPSED: &str = "Too many heartbeats were missed, so the session lapsed. Start a new session: agent.start_heartbeats() does this on its own.";
 const SECOND_COPY: &str =
     "A second copy of the agent's key may be sending heartbeats. Someone should look at it.";
@@ -1906,6 +2070,8 @@ fn reason_words(code: &str) -> Option<String> {
         SUBJECT_IS_VITALS => "This heartbeat comes from the vitals service's own key. A vitals service never gives a live pass to itself.",
         "signature_missing" => "The heartbeat is not signed. agent.heartbeat() makes signed ones.",
         "signature_invalid" => "The heartbeat's signature does not check out under the agent's key.",
+        "post_quantum_required" => "The heartbeat has one signature and needs two. Update the agent, or take one: requirePostQuantum: false in the vitals service's settings (vouch vitals --no-require-post-quantum).",
+        "mldsa_key_missing" => "The vitals service has no ML-DSA key for this agent, so it cannot check the heartbeat's second signature. Give it the key the agent prints with vouch whoami --mldsa-key: agentKeys {\"did:...\": {\"mldsa\": \"u...\"}} (vouch vitals --mldsa-key DID=KEY). Or check one signature: requirePostQuantum: false (vouch vitals --no-require-post-quantum).",
         "signature_key_unresolved" => "The vitals service cannot find the agent's key. A did:key agent works offline; for any other DID, give the vitals service a key_resolver.",
         "audience_missing" => "The heartbeat does not name this vitals service. Make it with agent.heartbeat(to=vitals.did).",
         "audience_mismatch" => "The heartbeat is meant for another vitals service.",
@@ -2000,6 +2166,9 @@ pub(crate) fn vitals_start_json(request: &Value) -> Result<Value> {
             .get("settings")
             .ok_or_else(|| json_err("settings is required"))?,
     )?;
+    if settings.own_key.is_some() {
+        settings.live_pass_mldsa()?;
+    }
     let mut service = VitalsService::new(settings, now_of(members)?);
     if let Some(text) = members.get("journal") {
         let text = text
@@ -2038,9 +2207,14 @@ pub(crate) fn state_in(given: Option<&Value>, name: &str) -> Result<(Value, bool
 ///
 /// Events: `heartbeat` `{"request": text}` (an accepted one answers with
 /// `sign`: the proof and the bytes to sign for the live pass), `signed`
-/// `{"livePass", "proof", "signature"}` (answers the signed `livePass`),
+/// `{"livePass", "proof", "signature", "mldsaSignature"}` (answers the signed
+/// `livePass`; `mldsaSignature` signs `sign.mldsaSigningInput`, and is left
+/// out when the settings say `postQuantum: false`; give `mldsaSecretKey` and
+/// `mldsaPublicKey` in its place and the core makes it),
 /// `authorityState` `{"state"}`,
 /// `reset` `{"did", "sessionId" | "newKey" | "authorityIssuer"}`,
+/// `trustAgent` `{"did", "keys": {"mldsa", "ed25519"?}}` (the agent's keys as
+/// Multikeys, from a place the host trusts),
 /// `session` `{"did", "sessionId"}`, `lineage` `{"did"}`, `sessions`.
 pub(crate) fn vitals_step_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
@@ -2069,6 +2243,14 @@ pub(crate) fn vitals_step_json(request: &Value) -> Result<Value> {
                     "proof": proof,
                     "signingInput": base64::engine::general_purpose::STANDARD.encode(input),
                 });
+                if service.settings.own_key.is_some() {
+                    if let Some(key) = service.settings.live_pass_mldsa()? {
+                        let (_, _, second) =
+                            live_pass_second(pass, &service.settings.did, &key, &iso(now))?;
+                        answer["sign"]["mldsaSigningInput"] =
+                            json!(base64::engine::general_purpose::STANDARD.encode(second));
+                    }
+                }
             }
             answer
         }
@@ -2089,7 +2271,46 @@ pub(crate) fn vitals_step_json(request: &Value) -> Result<Value> {
                 .own_key
                 .clone()
                 .ok_or_else(|| json_err("settings.ownKey is needed to sign live passes"))?;
-            json!({"livePass": attach_live_pass_signature(pass, proof, &signature, &key)?})
+            let mut signed = attach_live_pass_signature(pass, proof, &signature, &key)?;
+            let created = proof
+                .get("created")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let did = &service.settings.did;
+            let own_second = service.settings.live_pass_mldsa()?;
+            let given = crate::heartbeat_agent::second_signature(event, || match &own_second {
+                Some(key) => Ok(Some(live_pass_second(pass, did, key, created)?.2)),
+                None => Ok(None),
+            })?;
+            match (own_second, given) {
+                (None, None) => {}
+                (None, Some(_)) => {
+                    return Err(json_err(
+                        "the settings say postQuantum: false, so event.mldsaSignature has no use",
+                    ))
+                }
+                (Some(_), None) => {
+                    return Err(json_err(
+                        "event.mldsaSignature is needed: a live pass has two signatures",
+                    ))
+                }
+                (Some(second_key), Some(second)) => {
+                    let (member, level, _) = live_pass_second(pass, did, &second_key, created)?;
+                    let member = crate::hybrid::attach_mldsa(member, level, &second)?;
+                    signed.insert(
+                        "proof".into(),
+                        Value::Array(vec![signed["proof"].clone(), member]),
+                    );
+                    let whole = Value::Object(signed.clone());
+                    if !crate::hybrid::verify_dual_signed_by(&whole, did, &key, &second_key)? {
+                        return Err(json_err(
+                            "the live pass's ML-DSA signature does not verify under \
+                             settings.ownMldsaKey",
+                        ));
+                    }
+                }
+            }
+            json!({ "livePass": signed })
         }
         Some("authorityState") => {
             let state = event.get("state").cloned().unwrap_or(Value::Null);
@@ -2112,6 +2333,14 @@ pub(crate) fn vitals_step_json(request: &Value) -> Result<Value> {
                 json!({"dropped": dropped})
             }
         }
+        Some("trustAgent") => {
+            let keys = event
+                .get("keys")
+                .filter(|v| v.is_object())
+                .ok_or_else(|| json_err("event.keys must be {\"mldsa\", \"ed25519\"?}"))?;
+            service.trust_agent(text("did")?, keys)?;
+            json!({"trusted": true})
+        }
         Some("session") => {
             let state = service.session_state(text("did")?, text("sessionId")?, now);
             json!({"session": state})
@@ -2120,7 +2349,7 @@ pub(crate) fn vitals_step_json(request: &Value) -> Result<Value> {
         Some("sessions") => json!({"sessions": service.known_sessions(now)}),
         _ => {
             return Err(json_err(
-                "event.type must be heartbeat, signed, authorityState, reset, session, lineage or sessions",
+                "event.type must be heartbeat, signed, authorityState, reset, trustAgent, session, lineage or sessions",
             ))
         }
     };
@@ -2128,4 +2357,24 @@ pub(crate) fn vitals_step_json(request: &Value) -> Result<Value> {
     Ok(
         json!({"vitals": state_out(service.to_json(), as_text), "answer": answer, "journal": journal}),
     )
+}
+
+#[cfg(test)]
+mod seen_time_tests {
+    use super::{seen_iso, NS};
+
+    const T: i128 = 1_772_366_401; // 2026-03-01T12:00:01Z
+
+    #[test]
+    fn a_whole_second_is_written_as_before() {
+        assert_eq!(seen_iso(T * NS), "2026-03-01T12:00:01Z");
+    }
+
+    #[test]
+    fn a_fraction_is_kept_to_the_microsecond_with_no_trailing_zeros() {
+        assert_eq!(seen_iso(T * NS + 250_000_000), "2026-03-01T12:00:01.25Z");
+        assert_eq!(seen_iso(T * NS + 1_000), "2026-03-01T12:00:01.000001Z");
+        // Below a microsecond is dropped, as the Python reference drops it.
+        assert_eq!(seen_iso(T * NS + 999), "2026-03-01T12:00:01Z");
+    }
 }

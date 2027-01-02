@@ -1331,7 +1331,7 @@ def test_delegate_gives_the_chain_when_a_helper_hands_on_its_grant(job):
     on_card = {"target": TARGET, "resource": job.card["credentialSubject"]["intent"]["resource"]}
     for who in (job.first, job.lead):
         worker = AgentIdentity(persist=False)
-        chain = delegate(action="look_up", to=worker.did, signer=who, **on_card)
+        chain = delegate(action="look_up", to=worker.agent_line, signer=who, **on_card)
         assert isinstance(chain, list) and chain[0] == job.card
         call = worker.sign_call("look_up", customer="C1", parent_credential=chain)
         assert job.guard.check_call(call).allowed

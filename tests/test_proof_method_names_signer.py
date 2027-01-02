@@ -110,7 +110,7 @@ def test_each_check_gives_the_core_answer(party, method, ok, tmp_path):
     )
     reason = vitals._check_signature(beat, signer.did)
     assert reason == (None if ok else "signature_invalid")
-    assert (_checked_link(beat, signer.did, key) is not None) is ok
+    assert (_checked_link(beat, signer.did, key, (None, False)) is not None) is ok
 
     # A liveness conformance receipt.
     receipt = build_conformance_receipt(
@@ -213,7 +213,7 @@ def test_each_check_needs_a_proof_for_assertion(purpose, tmp_path):
         key_resolver=lambda did: signer.get_public_key_jwk(),
     )
     assert vitals._check_signature(beat, signer.did) == "signature_invalid"
-    assert _checked_link(beat, signer.did, key) is None
+    assert _checked_link(beat, signer.did, key, (None, False)) is None
 
     receipt = build_conformance_receipt(
         subject="did:web:holder.example",
@@ -270,7 +270,7 @@ def test_a_lineage_link_made_for_another_purpose_freezes_nobody():
             body, agent._raw_priv, agent.verification_method_id(), proof_purpose="authentication"
         ),
     )
-    assert _checked_link(link, agent.did, agent.get_public_key_multikey()) is None
+    assert _checked_link(link, agent.did, agent.get_public_key_multikey(), (None, False)) is None
     later = copy.build_request(now=T0 + timedelta(seconds=1)).to_dict()
     later["lineage"] = [link]
     vitals.validate(later)

@@ -412,6 +412,7 @@ public sealed partial class Guard : IDisposable
     private readonly Action<string>? _onSpan;
     private readonly string[] _partners;
     private readonly IJobStore? _jobStore;
+    private readonly JsonObject _pins;
     // Sends this guard's reports of tries, when it has an identity.
     private readonly TryReporter? _reporter;
     // What this guard can be asked for, by the name the core uses. Each is handed the name of what is asked, and the call's live pass.
@@ -458,7 +459,8 @@ public sealed partial class Guard : IDisposable
         _onSpan = options.OnSpan;
         _partners = options.SpanPartners?.ToArray() ?? Array.Empty<string>();
         _jobStore = options.JobStore;
-        if (options.Identity is { } identity) _reporter = new TryReporter(identity, _jobStore, _log, _clock);
+        _pins = (JsonObject)policy.TrustKeys.DeepClone();
+        if (options.Identity is { } identity) _reporter = new TryReporter(identity, _jobStore, _log, _clock, policy.SignsBoth, _pins);
         Target = policy.Target;
         foreach (string root in policy.Roots) _seen.KeepRoot(root);
         if (options.FetchDocument is { } document) _fetch["documents"] = (did, _) => Text(document(did));
@@ -1174,7 +1176,7 @@ public sealed partial class Guard : IDisposable
     private Decision StoppedInstead(Decision decision, SignedCall? signed)
     {
         if (decision.Code is not ("job_pass_missing" or "job_pass_stale" or "job_session_proof_missing")) return decision;
-        if (_jobStore is not ISignedCallCounter counter || signed?.Credential is not string credential) return decision;
+        if (signed?.Credential is not string credential || StoreFor(credential) is not ISignedCallCounter counter) return decision;
         try
         {
             string said = counter.LastLook(credential, Job.Time(_clock()));
@@ -1276,7 +1278,7 @@ public sealed partial class Guard : IDisposable
                     marked = true;
                     break;
                 case "done":
-                    if (taken is not null && !looked && _jobStore is ISignedCallCounter counter
+                    if (taken is not null && !looked && StoreFor(signed?.Credential) is ISignedCallCounter counter
                         && answer.GetProperty("decision").GetProperty("allowed").ValueKind == JsonValueKind.True)
                     {
                         // A call counted elsewhere gets a last look there, as the guard's last step. A stop since
@@ -1304,6 +1306,23 @@ public sealed partial class Guard : IDisposable
         throw new InvalidOperationException("too many rounds");
     }
 
+    // The job store for this call: with the vitals service's ML-DSA key from the
+    // policy or from the call's card, when the store was given none.
+    private IJobStore? StoreFor(string? credential)
+    {
+        if (_jobStore is not IVitalsKeyed store || credential is null) return _jobStore;
+        try
+        {
+            return JsonNode.Parse(credential) is JsonObject read
+                ? KeyedStore.For(store, _pins, KeyedStore.FirstGrant(read), checkedCard: true)
+                : store;
+        }
+        catch (JsonException)
+        {
+            return store;
+        }
+    }
+
     /// <summary>
     /// Ask the job store what the core said to ask: this guard's store, else the folder
     /// store the card names in the default folder. A store that cannot answer is
@@ -1313,7 +1332,7 @@ public sealed partial class Guard : IDisposable
     {
         try
         {
-            if (_jobStore is ISignedCallCounter counter)
+            if (StoreFor(signed?.Credential) is ISignedCallCounter counter)
             {
                 // A store on another server is handed the signed call, which it checks again before it counts.
                 if (signed?.Credential is not string credential) return new JsonObject { ["answer"] = "unavailable" };

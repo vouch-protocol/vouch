@@ -20,6 +20,7 @@ use sha2::{Digest, Sha256};
 use crate::behavioral::refuse;
 use crate::error::Result;
 use crate::lineage::{self, strip_sidecars};
+use crate::record_proof::{proofs_in, ProofRule, SecondProof};
 use crate::{merkle, proof_json};
 
 /// The largest heartbeat a vitals service reads, in bytes.
@@ -30,7 +31,7 @@ pub const MAX_ACTIONS_PER_HEARTBEAT: usize = 10_000;
 /// How many heartbeats a broken chain keeps as evidence.
 pub const MAX_EVIDENCE_ITEMS: usize = 2;
 /// The longest heartbeat kept as evidence, as JCS text in bytes.
-pub const MAX_EVIDENCE_BYTES: usize = 4096;
+pub const MAX_EVIDENCE_BYTES: usize = 12_288;
 /// How many earlier openings a new session links to.
 pub const MAX_LINEAGE_LINKS: usize = 4;
 /// The largest AuthorityState, as JCS text in bytes.
@@ -260,7 +261,7 @@ fn lineage_links_problem(d: &Map<String, Value>) -> Option<String> {
     };
     let small = |link: &Value| link.is_object() && fits(link, 2 * MAX_EVIDENCE_BYTES, FITS_DEPTH);
     (!links.iter().all(small))
-        .then(|| "lineage items must be signed openings of at most 4 KiB".into())
+        .then(|| "lineage items must be signed openings of at most 12 KiB".into())
 }
 
 /// Why a heartbeat request, as received, is not well formed, or None.
@@ -321,7 +322,10 @@ pub fn first_heartbeat_problem(d: &Map<String, Value>) -> Option<&'static str> {
         }
     } else if d.contains_key("predecessor") {
         return Some("only a session's first heartbeat names a predecessor");
-    } else if d.contains_key("sessionKey") || d.contains_key("restartCommitment") {
+    } else if ["sessionKey", "sessionMldsaKey", "restartCommitment"]
+        .iter()
+        .any(|k| d.contains_key(*k))
+    {
         return Some("only a session's first heartbeat names its session key");
     }
     let follows = d.get("predecessor").is_some_and(Value::is_object);
@@ -410,6 +414,7 @@ fn content_members(d: &Map<String, Value>, include_audience: bool) -> Map<String
         "authorityStateDigest",
         "predecessor",
         "sessionKey",
+        "sessionMldsaKey",
         "restartCommitment",
         "predecessorReveal",
         "sessionEnd",
@@ -483,9 +488,17 @@ pub fn read_evidence(texts: &Value) -> Vec<Value> {
 #[allow(dead_code)]
 pub fn signature_precheck(d: &Map<String, Value>, subject_did: &str) -> Option<&'static str> {
     crate::nesting::deep_guard!(Some(SIGNATURE_INVALID); d);
-    let Some(proof) = d.get("proof").and_then(Value::as_object) else {
+    let proofs = d.get("proof").map(proofs_in).unwrap_or_default();
+    if proofs.is_empty() || !proofs.iter().all(Value::is_object) {
         return Some(SIGNATURE_MISSING);
-    };
+    }
+    proofs
+        .iter()
+        .filter_map(Value::as_object)
+        .find_map(|proof| proof_precheck(proof, subject_did))
+}
+
+fn proof_precheck(proof: &Map<String, Value>, subject_did: &str) -> Option<&'static str> {
     // The rule reads only these two members, and only when they are text.
     let named: Map<String, Value> = ["cryptosuite", "verificationMethod"]
         .into_iter()
@@ -514,18 +527,43 @@ pub fn did_key_public_key(did: &str) -> Option<Vec<u8>> {
         .filter(|key| proof_json::ed25519_public_key_problem(key).is_none())
 }
 
-/// Whether a heartbeat's eddsa-jcs-2022 proof verifies under `public_key`.
-/// The sidecars are not part of what is signed. A malformed proof, a key or
+/// Whether a heartbeat's eddsa-jcs-2022 proof verifies under `public_key`. A
+/// second proof beside it is not looked at: this is for evidence that the
+/// Ed25519 key signed something, and [`signature_problem`] is the check of a
+/// heartbeat. The sidecars are not part of what is signed. A malformed proof, a key or
 /// a signature the strict rules refuse: no.
 #[allow(dead_code)]
 pub fn signature_verifies(d: &Map<String, Value>, public_key: &[u8]) -> bool {
     crate::nesting::deep_guard!(false; d);
+    let subject = d.get("subject_did").and_then(Value::as_str);
+    signature_answer(
+        d,
+        subject.unwrap_or_default(),
+        public_key,
+        SecondProof::Skipped.with_key(None),
+    )
+    .is_none()
+}
+
+/// What `rule` finds wrong with a heartbeat's proofs under the agent's keys.
+fn signature_answer(
+    d: &Map<String, Value>,
+    subject_did: &str,
+    public_key: &[u8],
+    rule: ProofRule<'_>,
+) -> Option<&'static str> {
+    let Ok(key) = <&[u8; 32]>::try_from(public_key) else {
+        return Some(SIGNATURE_INVALID);
+    };
     let signed = Value::Object(strip_sidecars(d));
-    matches!(proof_json::verify_eddsa(&signed, public_key), Ok(true))
+    crate::record_proof::signature_problem(&signed, subject_did, key, rule)
+        .map(|problem| problem.reason(SIGNATURE_INVALID))
 }
 
 /// Why a heartbeat's signature does not show that its agent sent it, or
-/// None. `key` is the agent's key, None when it could not be found. The
+/// None. `key` is the agent's Ed25519 key, None when it could not be found,
+/// and `rule` says whether both signatures are asked for, with the agent's
+/// ML-DSA key. The
 /// order is the reference's: [`signature_precheck`], then the key, then the
 /// signature itself. A did:key agent has one key, the one its DID carries:
 /// any other key given for it is refused, and so is a did:key that carries
@@ -535,6 +573,7 @@ pub fn signature_problem(
     d: &Map<String, Value>,
     subject_did: &str,
     key: Option<&[u8]>,
+    rule: ProofRule<'_>,
 ) -> Option<&'static str> {
     crate::nesting::deep_guard!(Some(SIGNATURE_INVALID); d);
     if let Some(reason) = signature_precheck(d, subject_did) {
@@ -550,7 +589,7 @@ pub fn signature_problem(
             Some(_) => {}
         }
     }
-    (!signature_verifies(d, key)).then_some(SIGNATURE_INVALID)
+    signature_answer(d, subject_did, key, rule)
 }
 
 /// What the agent's key signs for a heartbeat `body` (its signed body, no
@@ -560,6 +599,67 @@ pub fn signature_problem(
 pub struct ToSign {
     pub proof: Map<String, Value>,
     pub signing_input: [u8; 64],
+}
+
+/// The ML-DSA key that makes a heartbeat's second signature, and the
+/// verification method its proof names.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MldsaSigner {
+    pub public_key: Vec<u8>,
+    pub level: crate::pq::MlDsaLevel,
+    pub verification_method: String,
+}
+
+/// The second proof of `body` without its value, and the bytes the agent's
+/// ML-DSA key signs for it. Dated as [`prepare_signature`]'s.
+pub fn prepare_second_signature(
+    body: &Map<String, Value>,
+    signer: &MldsaSigner,
+) -> Result<(Map<String, Value>, Vec<u8>)> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); body);
+    let first = prepare_signature(body, &signer.verification_method)?;
+    let created = first.proof["created"].as_str().unwrap_or_default();
+    crate::hybrid::mldsa_to_sign(
+        &Value::Object(body.clone()),
+        signer.level,
+        &signer.verification_method,
+        created,
+    )
+}
+
+/// `body` with both proofs, from the two signatures its signer gave:
+/// [`attach_signature`] for the first, and the ML-DSA one checked the same
+/// way under the agent's own ML-DSA key.
+pub fn attach_both_signatures(
+    body: &Map<String, Value>,
+    verification_method: &str,
+    signature: &[u8],
+    public_key: &[u8],
+    second: &MldsaSigner,
+    mldsa_signature: &[u8],
+) -> Result<Map<String, Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); body);
+    let mut signed = attach_signature(body, verification_method, signature, public_key)?;
+    let (proof, _) = prepare_second_signature(body, second)?;
+    let proof = crate::hybrid::attach_mldsa(proof, second.level, mldsa_signature)?;
+    signed.insert(
+        "proof".into(),
+        Value::Array(vec![signed["proof"].clone(), proof]),
+    );
+    let subject = body
+        .get("subject_did")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if signature_precheck(&signed, subject).is_some() {
+        return Err(refuse("the proof does not name the agent's key"));
+    }
+    let rule = ProofRule::both(&second.public_key);
+    if signature_answer(&signed, subject, public_key, rule).is_some() {
+        return Err(refuse(
+            "the ML-DSA signature does not verify under the agent's ML-DSA key",
+        ));
+    }
+    Ok(signed)
 }
 
 /// The unsigned proof for `body` under `verification_method`, dated at the
@@ -681,6 +781,72 @@ mod tests {
     use serde_json::json;
 
     const SEED: [u8; 32] = [7; 32];
+
+    /// The heartbeats of these tests carry the Ed25519 proof alone, unless a
+    /// test says both.
+    fn signature_problem(
+        d: &Map<String, Value>,
+        subject: &str,
+        key: Option<&[u8]>,
+    ) -> Option<&'static str> {
+        super::signature_problem(d, subject, key, SecondProof::Skipped.with_key(None))
+    }
+
+    #[test]
+    fn both_signatures_of_a_heartbeat_are_asked_for() {
+        use crate::pq::{MlDsaKeyPair, MlDsaLevel};
+        let (b, method) = (body(), crate::verification_method::ed25519_method(&did()));
+        let ml = MlDsaKeyPair::generate(MlDsaLevel::L44).unwrap();
+        let other = MlDsaKeyPair::generate(MlDsaLevel::L44).unwrap();
+        let second = MldsaSigner {
+            public_key: ml.public_key(),
+            level: ml.level(),
+            verification_method: format!("{}#key-2", did()),
+        };
+        let first = key().sign(&prepare_signature(&b, &method).unwrap().signing_input);
+        let input = prepare_second_signature(&b, &second).unwrap().1;
+        let public = key().public_key();
+        let sign = |with: &MlDsaKeyPair| {
+            let signature = with.sign(&input).unwrap();
+            attach_both_signatures(&b, &method, &first, &public, &second, &signature)
+        };
+        // A signer that used another ML-DSA key is found before it is sent.
+        assert!(sign(&other).is_err());
+        let both = sign(&ml).unwrap();
+        assert_eq!(shape_problem(&Value::Object(both.clone())), None);
+        let check = |d: &Map<String, Value>, rule| {
+            super::signature_problem(d, &did(), Some(&public[..]), rule)
+        };
+        let (good, wrong) = (ml.public_key(), other.public_key());
+        assert_eq!(check(&both, ProofRule::both(&good)), None);
+        assert_eq!(
+            check(&both, ProofRule::both(&wrong)),
+            Some(SIGNATURE_INVALID)
+        );
+        let no_key = SecondProof::Required.with_key(None);
+        assert_eq!(check(&both, no_key), Some("mldsa_key_missing"));
+        assert_eq!(
+            check(&signed(), ProofRule::both(&good)),
+            Some("post_quantum_required")
+        );
+        // The opt-out reads either one, and a changed body is refused.
+        let one = SecondProof::Skipped.with_key(None);
+        assert_eq!(check(&both, one), None);
+        let mut changed = both.clone();
+        changed.insert("interval_index".into(), json!(1));
+        assert_eq!(check(&changed, one), Some(SIGNATURE_INVALID));
+        assert_eq!(
+            check(&changed, ProofRule::both(&good)),
+            Some(SIGNATURE_INVALID)
+        );
+        // The Ed25519 signature twice is no second signature.
+        let mut twice = both.clone();
+        twice["proof"][1] = both["proof"][0].clone();
+        assert_eq!(
+            check(&twice, ProofRule::both(&good)),
+            Some(SIGNATURE_INVALID)
+        );
+    }
 
     fn key() -> crate::keys::Ed25519KeyPair {
         crate::keys::Ed25519KeyPair::from_seed_slice(&SEED).unwrap()
@@ -879,10 +1045,10 @@ mod tests {
             p,
             ShapeProblem::Schema("lineage must be a list of 1 to 5 signed openings".into())
         );
-        d.insert("lineage".into(), json!([{"a": "x".repeat(9000)}]));
+        d.insert("lineage".into(), json!([{"a": "x".repeat(25_000)}]));
         assert_eq!(
             shape_problem(&Value::Object(d.clone())).unwrap().reason(),
-            "schema_invalid:lineage items must be signed openings of at most 4 KiB"
+            "schema_invalid:lineage items must be signed openings of at most 12 KiB"
         );
         d.remove("lineage");
         assert!(shape_problem(&Value::Object(d.clone()))
@@ -1030,7 +1196,7 @@ mod tests {
         let back = read_evidence(&json!([text.clone(), "no", text, text]));
         assert_eq!(back.len(), 1);
         let mut big = signed();
-        big.insert("x".into(), json!("y".repeat(5000)));
+        big.insert("x".into(), json!("y".repeat(25_000)));
         assert!(evidence_text(&Value::Object(big)).is_none());
         assert!(evidence_text(&json!([])).is_none());
         assert!(read_evidence(&json!("x")).is_empty());

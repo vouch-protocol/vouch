@@ -150,8 +150,8 @@ export type RuleEntry =
   | 'limitsRules'
   | 'jobRules'
   | 'identityRules'
-  | 'guardRules'
-  | 'policyRules';
+  | 'policyRules'
+  | 'guardRules';
 
 /**
  * Run one rule entry of the core (`{op, ...}` in, JSON out; bytes as standard

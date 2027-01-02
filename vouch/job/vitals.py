@@ -49,7 +49,9 @@ same, for code that runs the tool later.
 
 from __future__ import annotations
 
+import copy
 import json
+import logging
 import math
 import secrets
 import socket
@@ -61,6 +63,8 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from vouch.job._rules import now_text, rule
 from vouch.job.store import JobStore
+
+logger = logging.getLogger("vouch.job")
 
 #: The longest count answer read, in bytes.
 MAX_ANSWER_BYTES = 64 * 1024
@@ -100,16 +104,20 @@ def _is_loopback(host: str) -> bool:
     return (address if mapped is None else mapped).is_loopback
 
 
-def _json_object(value: Any) -> Optional[Dict[str, Any]]:
-    """A live pass or a session proof as an object, from an object or its JSON."""
+def _json_object(value: Any, or_list: bool = False) -> Any:
+    """A live pass or a session proof from its value or its JSON: an object,
+    or with ``or_list`` also a list (the two proofs of a session proof).
+    None for anything else."""
     if isinstance(value, Mapping):
         return dict(value)
+    if or_list and isinstance(value, list):
+        return value
     if isinstance(value, (str, bytes)):
         try:
             parsed = json.loads(value)
         except ValueError:
             return None
-        return parsed if isinstance(parsed, dict) else None
+        return parsed if isinstance(parsed, (dict, list) if or_list else dict) else None
     return None
 
 
@@ -121,6 +129,12 @@ class VitalsJobStore(JobStore):
         ``http`` only to this machine; ``https`` to any other.
       vitals: the vitals service's DID (a did:key). Only answers signed by it
         count.
+      mldsa_key: the vitals service's ML-DSA key (``"u..."``), which
+        ``vouch vitals`` prints beside its DID when it starts. Every answer
+        carries two signatures, and this key checks the second. A guard whose
+        policy pins the service's keys (``trust.keys``) needs no key here.
+      require_post_quantum: False takes an answer on its Ed25519 signature
+        alone, for a vitals service on an older version.
       store_id: the id of the store the vitals service counts in, as the
         card's ``countedAt.store``.
       token: the vitals service's count token (``VOUCH_VITALS_COUNT_TOKEN``),
@@ -144,7 +158,11 @@ class VitalsJobStore(JobStore):
         store_id: str,
         token: Optional[str] = None,
         timeout: float = DEFAULT_TIMEOUT,
+        mldsa_key: Optional[str] = None,
+        require_post_quantum: bool = True,
     ) -> None:
+        from vouch.crypto.record_proofs import check_rule, mldsa_multikey
+
         parts = urllib.parse.urlsplit(url)
         if parts.scheme not in ("http", "https") or not parts.hostname:
             raise ValueError(f"{url!r} is not a vitals service address: use http(s)://host:port")
@@ -159,6 +177,8 @@ class VitalsJobStore(JobStore):
             raise ValueError(f"timeout must be more than 0 and at most {MOST_TIMEOUT:g} seconds")
         self.url = urllib.parse.urlunsplit((parts.scheme, parts.netloc, "", "", ""))
         self.vitals = vitals
+        self.mldsa_key = mldsa_multikey(mldsa_key, "mldsa_key")
+        self.require_post_quantum = check_rule(require_post_quantum)
         self.store_id = store_id
         self.timeout = float(timeout)
         self._token = token or None
@@ -176,6 +196,8 @@ class VitalsJobStore(JobStore):
         vitals_did: Optional[str] = None,
         token: Optional[str] = None,
         timeout: float = DEFAULT_TIMEOUT,
+        mldsa_key: Optional[str] = None,
+        require_post_quantum: bool = True,
     ) -> "VitalsJobStore":
         """The store for ``card`` at the vitals service ``url``, for its owner.
 
@@ -209,7 +231,24 @@ class VitalsJobStore(JobStore):
                 "the card does not name its vitals service, so give its DID: the did:key "
                 "`vouch vitals` prints when it starts"
             )
-        return cls(url, vitals=vitals, store_id=store_id, token=token, timeout=timeout)
+        return cls(
+            url,
+            vitals=vitals,
+            store_id=store_id,
+            token=token,
+            timeout=timeout,
+            mldsa_key=mldsa_key,
+            require_post_quantum=require_post_quantum,
+        )
+
+    def _with_key(self, mldsa_key: str) -> "VitalsJobStore":
+        """This store with the vitals service's ML-DSA key: for one card that
+        names it (``countedAt.vitalsKeys``)."""
+        from vouch.crypto.record_proofs import mldsa_multikey
+
+        store = copy.copy(self)
+        store.mldsa_key = mldsa_multikey(mldsa_key, "mldsa_key")
+        return store
 
     # -- what the guard calls --------------------------------------------------
 
@@ -257,7 +296,8 @@ class VitalsJobStore(JobStore):
             if not isinstance(signed, dict):
                 return "unavailable"
             taken = self._verified("look", look, signed, now, asked)
-        except (_NoAnswer, ValueError):
+        except (_NoAnswer, ValueError) as e:
+            logger.warning("Vouch Protocol: the vitals service's answer was not taken (%s)", e)
             return "unavailable"
         said = taken.get("answer")
         return said if said in ("allowed", "stopped", "paused") else "unavailable"
@@ -277,7 +317,8 @@ class VitalsJobStore(JobStore):
             if not isinstance(signed, dict):
                 return "unavailable"
             said = self._verified("look", look, signed, now, asked).get("answer")
-        except (_NoAnswer, ValueError):
+        except (_NoAnswer, ValueError) as e:
+            logger.warning("Vouch Protocol: the vitals service's answer was not taken (%s)", e)
             return "unavailable"
         return said if said in ("allowed", "stopped") else "unavailable"
 
@@ -303,11 +344,20 @@ class VitalsJobStore(JobStore):
             now, waited = now_text(timefmt.resolve_now()), 0
         else:
             waited = _seconds_since(asked)
+        if self.require_post_quantum and self.mldsa_key is None:
+            raise ValueError(
+                f"mldsa_key_missing: the ML-DSA key of the vitals service {self.vitals} is not "
+                "known, so its answers cannot be checked. Give the store the key that "
+                '`vouch vitals` prints when it starts: mldsa_key="u...". For a service on an '
+                "older version, give require_post_quantum=False"
+            )
         return dict(
             rule(
                 "job.countVerify",
                 answer=signed,
                 vitals=self.vitals,
+                mldsaPublicKey=self.mldsa_key,
+                requirePostQuantum=self.require_post_quantum,
                 kind=kind,
                 request=dict(sent),
                 store=self.store_id,
@@ -497,27 +547,39 @@ class VitalsJobStore(JobStore):
         return out
 
     def self_report(
-        self, agent: Any, card: Mapping[str, Any], refused: Sequence[Mapping[str, Any]]
+        self,
+        agent: Any,
+        card: Mapping[str, Any],
+        refused: Sequence[Mapping[str, Any]],
+        *,
+        post_quantum: bool = True,
     ) -> Dict[str, Any]:
         """Report calls ``agent`` (its own ``AgentIdentity`` or ``Signer``)
         refused itself before signing them: ``[{action, target, resource,
-        at}]``, 1 to 8. Signed by the agent, so it can only pause the agent
-        itself. ``{counted, pause?}``, as for :meth:`report`.
+        at}]``, 1 to 8. Signed by the agent with both its keys, so it can only
+        pause the agent itself. ``post_quantum=False`` signs with the Ed25519
+        key alone. ``{counted, pause?}``, as for :meth:`report`.
 
         Raises:
           ValueError: as for :meth:`report`, or the agent was never seen
             working under the card here.
         """
+        from vouch.crypto.record_proofs import check_signer
+        from vouch.job._rules import signer_members
+
         signer = getattr(agent, "_signer", agent)
         key = getattr(signer, "_raw_priv", None)
         if key is None:
             raise ValueError("a self-report is signed with the agent's own Ed25519 key")
+        check_signer(signer, post_quantum)
         digest = rule("job.lines", card=dict(card))["cardDigest"]
         report = rule(
             "job.reportBuild",
             kind="self",
             by=signer.get_did(),
             seed=key.private_bytes_raw().hex(),
+            postQuantum=post_quantum,
+            **(signer_members(signer) if post_quantum else {}),
             job=digest,
             refused=[dict(r) for r in refused],
             now=now_text(),
@@ -526,24 +588,46 @@ class VitalsJobStore(JobStore):
 
     def frozen(self, did: str) -> Dict[str, Any]:
         """Whether the vitals service gives ``did`` no job pass:
-        ``{did, frozen, kind?, proofDigest?}``.
+        ``{did, frozen, kind?, proofDigest?}``. The answer is signed for this
+        one read, and checked as every other answer of the vitals service is.
 
         Raises:
-          ValueError: the vitals service could not be reached or did not say.
+          NotConfirmed: the answer does not check out.
+          ValueError: the vitals service could not be reached or refused.
         """
+        nonce = secrets.token_hex(16)
         headers = {"Authorization": f"Bearer {self._token}"} if self._token is not None else {}
         request = urllib.request.Request(
-            self.url + "/job-freezes/" + urllib.parse.quote(did, safe=":"),
+            self.url + "/job-freezes/" + urllib.parse.quote(did, safe=":") + "?nonce=" + nonce,
             headers=headers,
             method="GET",
         )
+        asked = time.monotonic()
         try:
-            said = self._send(request)
+            reply = self._send(request)
         except _NoAnswer as e:
             raise ValueError(str(e)) from None
-        if said.get("did") != did or not isinstance(said.get("frozen"), bool):
-            raise ValueError(f"the vitals service did not say: {said}")
-        return said
+        if "ok" not in reply and "frozen" in reply:
+            raise ValueError(
+                "the vitals service is older than this vouch and does not sign its freeze "
+                "answers: update it"
+            )
+        if reply.get("ok") is not True:
+            reasons = reply.get("reasons")
+            said = reasons[0] if isinstance(reasons, list) and reasons else "refused"
+            raise ValueError(f"the vitals service said {said}")
+        try:
+            said = self._verified(
+                "freeze", {"did": did, "nonce": nonce}, reply.get("answer"), None, asked
+            )
+        except ValueError as e:
+            raise NotConfirmed(f"the vitals service's answer does not check out ({e})") from None
+        out: Dict[str, Any] = {"did": said["did"], "frozen": said["frozen"]}
+        if said.get("proofKind") is not None:
+            out["kind"] = said["proofKind"]
+        if said.get("proofDigest") is not None:
+            out["proofDigest"] = said["proofDigest"]
+        return out
 
     def unfreeze(self, owner: Any, card: Mapping[str, Any], did: str) -> bool:
         """Lift the job pass freeze of ``did`` with the owner's signed word
@@ -553,14 +637,18 @@ class VitalsJobStore(JobStore):
         frozen.
 
         Raises:
-          NotConfirmed: no answer came in time, so the freeze may be lifted
-            or not: ask again with :meth:`frozen`.
+          NotConfirmed: no answer came in time, or none that checks out, so
+            the freeze may be lifted or not: ask again with :meth:`frozen`.
           ValueError: the vitals service refused the word or could not be
             reached, or the freeze is still there after it.
         """
         from vouch.heartbeat.job_freezes import UNFREEZE_ACTION
 
-        now = self.frozen(did)
+        try:
+            now = self.frozen(did)
+        except NotConfirmed as e:
+            # Nothing was sent yet: the freeze is as it was.
+            raise ValueError(f"{e}, so no unfreeze was sent") from None
         if not now["frozen"]:
             return False
         digest = now.get("proofDigest")
@@ -573,14 +661,11 @@ class VitalsJobStore(JobStore):
             resource=f"agents/{did}/{digest}",
             valid_seconds=READ_SECONDS,
         )
-        try:
-            said = self._post("/job-unfreeze", {"did": did, "card": dict(card), "word": word})
-        except _NoReplyInTime as e:
-            raise NotConfirmed(_MAY_HAVE_HAPPENED.format(e)) from None
-        except _NoAnswer as e:
-            raise ValueError(str(e)) from None
-        if said.get("ok") is not True:
-            raise ValueError(f"the vitals service refused the unfreeze: {said.get('reasons')}")
+        said = self._owner_post(
+            "/job-unfreeze", {"did": did, "card": dict(card), "word": word}, "unfreeze"
+        )
+        if said.get("answer") != "unfrozen":
+            raise NotConfirmed("the vitals service did not say the freeze is lifted")
         try:
             still = self.frozen(did)["frozen"]
         except ValueError as e:
@@ -604,6 +689,11 @@ class VitalsJobStore(JobStore):
         if reply.get("ok") is not True:
             reasons = reply.get("reasons")
             said = reasons[0] if isinstance(reasons, list) and reasons else "refused"
+            if said == "answer_not_signed":
+                # The change was made, and only its signed answer failed.
+                raise NotConfirmed(
+                    _MAY_HAVE_HAPPENED.format("the vitals service did not sign its answer")
+                )
             detail = reply.get("detail")
             raise ValueError(f"the vitals service said {said}" + (f": {detail}" if detail else ""))
         try:
@@ -630,7 +720,7 @@ class VitalsJobStore(JobStore):
                 credential=dict(credential),
                 arguments=json_ready(dict(arguments)),
                 livePass=_json_object(live_pass),
-                sessionProof=_json_object(session_proof),
+                sessionProof=_json_object(session_proof, or_list=True),
             )
         except ValueError as e:
             raise _NoAnswer(f"the count request could not be made: {e}") from None

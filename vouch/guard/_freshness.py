@@ -102,13 +102,16 @@ def freshness_refusal(
     job: Optional[Dict[str, Any]] = None,
     session_proof: Any = None,
     call_credential: Any = None,
+    require_post_quantum: bool = True,
 ) -> Refusal:
     """None when the tier's checks pass, else ``(reason, note)``. ``clock``
     gives the time: read for the live pass, and again for what the
     authority source answers. ``job`` is what ``job.passContext`` says for a
     call under a card counted at a vitals service: then the live pass must be
     that card's job pass, and ``session_proof`` a proof of ``call_credential``
-    by the session key it names."""
+    by the session key it names. ``require_post_quantum`` asks for both
+    signatures of the pass and of the session proof. The ML-DSA key of a vitals
+    service is in ``vitals_keys``, beside its Ed25519 key."""
     refusal = _session_refusal(
         tier=tier,
         live_pass=live_pass,
@@ -122,6 +125,7 @@ def freshness_refusal(
         job=job,
         session_proof=session_proof,
         call_credential=call_credential,
+        require_post_quantum=require_post_quantum,
     )
     if refusal is not None:
         return refusal
@@ -276,6 +280,7 @@ def _session_refusal(
     job: Optional[Dict[str, Any]] = None,
     session_proof: Any = None,
     call_credential: Any = None,
+    require_post_quantum: bool = True,
 ) -> Refusal:
     """The session check, in the core: no live pass where the tier requires one
     is "no live session"; a live pass counts only when enough trusted
@@ -287,6 +292,7 @@ def _session_refusal(
     that card's job pass, with a session proof of the call (the job reasons,
     such as "no job pass")."""
     from vouch._corecall import call
+    from vouch.heartbeat.live_pass import _vitals_pin
     from vouch.verifier import _micro
 
     request = {
@@ -295,7 +301,8 @@ def _session_refusal(
         "livePass": list(live_pass) if isinstance(live_pass, tuple) else live_pass,
         "issuer": issuer,
         "issuerKey": _key_text(issuer_key),
-        "vitals": {did: _key_text(key) for did, key in vitals_keys.items()},
+        "vitals": {did: _vitals_pin(key) for did, key in vitals_keys.items()},
+        "requirePostQuantum": require_post_quantum,
         "quorum": quorum,
         "revokedList": revoked_list,
         "now": _micro(now),

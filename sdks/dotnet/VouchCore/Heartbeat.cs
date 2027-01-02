@@ -11,7 +11,12 @@
 //
 // Every rule runs in the Rust core, the same code as the Python reference and
 // every other Vouch Protocol SDK. This file keeps the host's jobs: the clock,
-// randomness, signing with the agent's key, and the timer.
+// randomness, signing with the agent's keys, and the timer.
+//
+// New in 5.1.0: a heartbeat and a live pass each carry two signatures, Ed25519
+// and ML-DSA. The vitals service checks the second one with the agent's ML-DSA
+// key, which you give it beforehand (agentKeys or TrustAgent). postQuantum:
+// false signs with the Ed25519 key alone.
 
 using System;
 using System.Collections.Generic;
@@ -33,7 +38,37 @@ internal static class HeartbeatCore
     [DllImport(Lib)] private static extern IntPtr vouch_canary_secret(out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_canary_commitment([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string secret, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_ed25519_sign([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string seedB64, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string messageB64, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_grant_chain_rules([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string requestJson, out IntPtr err);
     [DllImport(Lib)] private static extern void vouch_string_free(IntPtr s);
+
+    /// <summary>The DID and, when it names one, the ML-DSA key of an agent's line.</summary>
+    internal static (string Did, string? Mldsa) ReadAgentLine(string line)
+    {
+        var request = new JsonObject { ["fn"] = "readAgentLine", ["text"] = line };
+        var answer = (JsonObject)JsonNode.Parse(Take(vouch_grant_chain_rules(Write(request), out IntPtr err), err))!;
+        if (answer["error"] is JsonNode why) throw new VouchException(why.GetValue<string>());
+        JsonNode read = answer["ok"]!;
+        return (Text(read["did"]), read["delegateeKeys"]?["mldsa"]?.GetValue<string>());
+    }
+
+    /// <summary>The agent's ML-DSA key as a Multikey. Throws, saying what to do, when it holds none here.</summary>
+    internal static string MldsaMultikey(AgentIdentity identity)
+    {
+        if (identity.HeldElsewhere || identity.MldsaPublicKeyB64 is not string key || identity.MldsaSecretKeyB64 is null)
+            throw new VouchException(identity.Did
+                + (identity.HeldElsewhere ? " has its key held elsewhere" : " holds no ML-DSA key")
+                + ", so it cannot sign with both signatures. Add one: vouch init --add-post-quantum-key, "
+                + "and load that identity, or set postQuantum: false to sign with the Ed25519 key alone");
+        return Core.Multikey.EncodeMldsaPublic(Convert.FromBase64String(key));
+    }
+
+    /// <summary>Give a "signed" event the ML-DSA key pair: the core makes the second signature with it.</summary>
+    internal static void AddMldsaKeys(AgentIdentity identity, JsonObject signed)
+    {
+        MldsaMultikey(identity); // says what is missing
+        signed["mldsaSecretKey"] = identity.MldsaSecretKeyB64!;
+        signed["mldsaPublicKey"] = identity.MldsaPublicKeyB64!;
+    }
 
     private static readonly JsonDocumentOptions Reading = new() { MaxDepth = 256 };
 
@@ -154,7 +189,7 @@ public sealed class CanaryChain
 
 /// <summary>
 /// One agent's heartbeat session: it makes each heartbeat, signs it with the
-/// agent's key and keeps the canary chain going. A signer that fails moves
+/// agent's keys and keeps the canary chain going. A signer that fails moves
 /// nothing: the next build makes the same heartbeat.
 /// </summary>
 public sealed class HeartbeatSession
@@ -165,20 +200,23 @@ public sealed class HeartbeatSession
     private CanaryChain _chain = new();
 
     /// <summary>A session for one vitals service.</summary>
-    public HeartbeatSession(AgentIdentity identity, string to, string? follow = null)
-        : this(identity, new[] { to }, follow)
+    public HeartbeatSession(AgentIdentity identity, string to, string? follow = null, bool postQuantum = true)
+        : this(identity, new[] { to }, follow, postQuantum)
     {
     }
 
     /// <summary>
     /// A session for the vitals services <paramref name="to"/> (several make a
     /// quorum). <paramref name="follow"/> is the session this one follows, when
-    /// it is known. Throws when <paramref name="to"/> names the agent itself,
-    /// or no vitals service.
+    /// it is known. <paramref name="postQuantum"/> (new in 5.1.0) false signs
+    /// with the Ed25519 key alone, for a vitals service on an older version.
+    /// Throws when <paramref name="to"/> names the agent itself, or no vitals
+    /// service, or the agent holds no ML-DSA key and postQuantum is true.
     /// </summary>
-    public HeartbeatSession(AgentIdentity identity, IReadOnlyList<string> to, string? follow = null)
+    public HeartbeatSession(AgentIdentity identity, IReadOnlyList<string> to, string? follow = null, bool postQuantum = true)
     {
         _identity = identity;
+        PostQuantum = postQuantum;
         var start = new JsonObject
         {
             ["fn"] = "agentStart",
@@ -188,9 +226,14 @@ public sealed class HeartbeatSession
             ["to"] = HeartbeatCore.Addressed(to),
             ["asText"] = true,
         };
+        if (postQuantum) start["mldsaPublicKey"] = HeartbeatCore.MldsaMultikey(identity);
+        else start["postQuantum"] = false;
         if (follow is not null) start["predecessor"] = new JsonObject { ["session"] = follow };
         _state = HeartbeatCore.Text(HeartbeatCore.Rules(start)["agent"]);
     }
+
+    /// <summary>Whether this session signs with both keys (new in 5.1.0).</summary>
+    public bool PostQuantum { get; }
 
     private JsonObject Step(JsonObject request)
         => HeartbeatCore.Rules(new JsonObject { ["fn"] = "agentStep", ["agent"] = _state, ["event"] = request });
@@ -234,11 +277,13 @@ public sealed class HeartbeatSession
     {
         if (built["sign"] is not JsonObject sign) throw new VouchException("no heartbeat waits for a signature");
         byte[] signature = _identity.SignBytes(Convert.FromBase64String(HeartbeatCore.Text(sign["signingInput"])));
+        var signed = new JsonObject { ["type"] = "signed", ["signature"] = Convert.ToBase64String(signature) };
+        if (sign["mldsaSigningInput"] is not null) HeartbeatCore.AddMldsaKeys(_identity, signed);
         JsonObject done = HeartbeatCore.Rules(new JsonObject
         {
             ["fn"] = "agentStep",
             ["agent"] = HeartbeatCore.Text(built["agent"]),
-            ["event"] = new JsonObject { ["type"] = "signed", ["signature"] = Convert.ToBase64String(signature) },
+            ["event"] = signed,
         });
         _state = HeartbeatCore.Text(done["agent"]);
         return (JsonObject)done["request"]!.DeepClone();
@@ -350,11 +395,23 @@ public sealed class Vitals
     /// default). <paramref name="settings"/> holds other settings by their JSON
     /// names: maxMissed, livePassValidity, sessionLineage, agents and the rest.
     /// Throws when a setting cannot be used.
+    /// <para>
+    /// New in 5.1.0: live passes carry both signatures, and a heartbeat needs
+    /// both. <paramref name="agentKeys"/> are the lines of the agents whose
+    /// heartbeats the service takes (<c>agent.AgentLine()</c>, what
+    /// <c>vouch whoami --keys</c> prints); <see cref="TrustAgent(string)"/> adds
+    /// one later. <paramref name="postQuantum"/> false signs live passes with
+    /// the Ed25519 key alone, for guards on an older version.
+    /// <paramref name="requirePostQuantum"/> false takes heartbeats with one
+    /// signature, from agents on an older version. Throws when the identity
+    /// holds no ML-DSA key and postQuantum is not false.
+    /// </para>
     /// </summary>
-    public Vitals(AgentIdentity identity, double? every = null, JsonObject? settings = null)
+    public Vitals(AgentIdentity identity, double? every = null, JsonObject? settings = null,
+        bool? postQuantum = null, bool? requirePostQuantum = null, IReadOnlyList<string>? agentKeys = null)
     {
         JsonObject all = settings is null ? new JsonObject() : (JsonObject)settings.DeepClone();
-        foreach (string own in new[] { "did", "ownKey", "refuseOwn", "verificationMethod" })
+        foreach (string own in new[] { "did", "ownKey", "ownMldsaKey", "refuseOwn", "verificationMethod" })
             if (all.ContainsKey(own))
                 throw new VouchException($"a vitals service takes {own} from its identity: leave it out");
         if (every is double seconds)
@@ -364,6 +421,14 @@ public sealed class Vitals
             all["interval"] = seconds;
         }
         if (!all.ContainsKey("requireAudience")) all["requireAudience"] = true;
+        bool Chosen(string name, bool? option)
+        {
+            if (option is bool value) all[name] = value;
+            if (!all.ContainsKey(name)) all[name] = true;
+            return all[name]?.GetValueKind() != JsonValueKind.False;
+        }
+        Chosen("requirePostQuantum", requirePostQuantum);
+        if (Chosen("postQuantum", postQuantum)) all["ownMldsaKey"] = HeartbeatCore.MldsaMultikey(identity);
         all["did"] = identity.Did;
         all["ownKey"] = HeartbeatCore.Multikey(identity);
         all["refuseOwn"] = true;
@@ -375,6 +440,39 @@ public sealed class Vitals
             ["now"] = HeartbeatCore.Now(),
             ["asText"] = true,
         })["vitals"]);
+        if (agentKeys is not null)
+            foreach (string line in agentKeys) TrustAgent(line);
+    }
+
+    /// <summary>
+    /// Know one more agent (new in 5.1.0): its line (<c>agent.AgentLine()</c>,
+    /// what <c>vouch whoami --keys</c> prints). Take it from the agent's owner,
+    /// never from a heartbeat.
+    /// </summary>
+    public void TrustAgent(string agentLine)
+    {
+        var (did, mldsa) = HeartbeatCore.ReadAgentLine(agentLine);
+        if (mldsa is null)
+            throw new VouchException(did + " names no ML-DSA key: give the agent's line (vouch whoami --keys), or its keys");
+        TrustAgent(did, mldsa);
+    }
+
+    /// <summary>The same for an agent's identity in this program.</summary>
+    public void TrustAgent(AgentIdentity agent)
+        => TrustAgent(agent.Did, agent.MldsaPublicKeyB64 is null ? null : HeartbeatCore.MldsaMultikey(agent),
+            HeartbeatCore.Multikey(agent));
+
+    /// <summary>
+    /// The same from the keys themselves, as Multikeys: the ML-DSA key
+    /// ("u...", what <c>vouch whoami --mldsa-key</c> prints), and the Ed25519
+    /// key too for a DID that is not a did:key.
+    /// </summary>
+    public void TrustAgent(string did, string? mldsa, string? ed25519 = null)
+    {
+        var keys = new JsonObject();
+        if (mldsa is not null) keys["mldsa"] = mldsa;
+        if (ed25519 is not null) keys["ed25519"] = ed25519;
+        Step(new JsonObject { ["type"] = "trustAgent", ["did"] = did, ["keys"] = keys });
     }
 
     /// <summary>The service's DID: what agents name in <c>agent.Heartbeat(to)</c>.</summary>
@@ -410,13 +508,15 @@ public sealed class Vitals
         answer.Remove("sign");
         if (!HeartbeatCore.IsTrue(answer["ok"]) || sign is null) return answer;
         byte[] signature = _identity.SignBytes(Convert.FromBase64String(HeartbeatCore.Text(sign["signingInput"])));
-        JsonObject signed = Step(new JsonObject
+        var finished = new JsonObject
         {
             ["type"] = "signed",
             ["livePass"] = answer["livePass"]!.DeepClone(),
             ["proof"] = sign["proof"]!.DeepClone(),
             ["signature"] = Convert.ToBase64String(signature),
-        });
+        };
+        if (sign["mldsaSigningInput"] is not null) HeartbeatCore.AddMldsaKeys(_identity, finished);
+        JsonObject signed = Step(finished);
         answer["livePass"] = signed["livePass"]!.DeepClone();
         return answer;
     }
@@ -506,14 +606,18 @@ public partial class AgentIdentity
     }
 
     // Called with BeatsLock held.
-    private Beats BeatsFor(IReadOnlyList<string> to)
+    private Beats BeatsFor(IReadOnlyList<string> to, bool? postQuantum)
     {
         if (BeatsByDid.TryGetValue(_did, out Beats? beats))
         {
+            bool opened = beats.Session.PostQuantum;
+            if (postQuantum is bool asked && asked != opened)
+                throw new VouchException("This agent's heartbeat session was opened with postQuantum: "
+                    + (opened ? "true" : "false") + ". Call agent.StopHeartbeats() first.");
             beats.Session.CheckTo(to);
             return beats;
         }
-        var session = new HeartbeatSession(this, to, EndedSessions.GetValueOrDefault(_did));
+        var session = new HeartbeatSession(this, to, EndedSessions.GetValueOrDefault(_did), postQuantum ?? true);
         return BeatsByDid[_did] = new Beats { Session = session };
     }
 
@@ -524,16 +628,19 @@ public partial class AgentIdentity
     /// a fresh time (after a failed send or a lost answer). Throws when
     /// <paramref name="to"/> names this agent, or another vitals service than
     /// the first call named (call <see cref="StopHeartbeats"/> first to move).
+    /// It has both signatures. <paramref name="postQuantum"/> (new in 5.1.0)
+    /// false signs with the Ed25519 key alone, for a service on an older
+    /// version.
     /// </summary>
-    public JsonObject Heartbeat(string to, bool retry = false) => Heartbeat(new[] { to }, retry);
+    public JsonObject Heartbeat(string to, bool retry = false, bool? postQuantum = null) => Heartbeat(new[] { to }, retry, postQuantum);
 
     /// <summary>The same, for several vitals services (a quorum).</summary>
-    public JsonObject Heartbeat(IReadOnlyList<string> to, bool retry = false)
+    public JsonObject Heartbeat(IReadOnlyList<string> to, bool retry = false, bool? postQuantum = null)
     {
         Beats beats;
         lock (BeatsLock)
         {
-            beats = BeatsFor(to);
+            beats = BeatsFor(to, postQuantum);
             if (beats.Timer is not null)
                 throw new VouchException("This agent's heartbeats run on a timer. Read agent.LivePass, or call agent.StopHeartbeats() first.");
         }
@@ -547,18 +654,20 @@ public partial class AgentIdentity
     /// <paramref name="onProblem"/> hears each refusal or failed send in plain
     /// words. The first heartbeat has been answered when this returns.
     /// </summary>
-    public void StartHeartbeats(Vitals vitals, double every = 60, Action<string>? onProblem = null)
-        => StartHeartbeats(vitals.Did, vitals.Answer, every, onProblem);
+    public void StartHeartbeats(Vitals vitals, double every = 60, Action<string>? onProblem = null, bool? postQuantum = null)
+        => StartHeartbeats(vitals.Did, vitals.Answer, every, onProblem, postQuantum);
 
     /// <summary>
     /// The same, for a vitals service elsewhere: <paramref name="did"/> is its
     /// DID, and <paramref name="send"/> delivers a heartbeat and gives back the
     /// service's answer.
     /// </summary>
-    public void StartHeartbeats(string did, Func<JsonObject, JsonObject> send, double every = 60, Action<string>? onProblem = null)
-        => StartBeats(did, send, every, onProblem, null);
+    public void StartHeartbeats(string did, Func<JsonObject, JsonObject> send, double every = 60, Action<string>? onProblem = null,
+        bool? postQuantum = null)
+        => StartBeats(did, send, every, onProblem, null, postQuantum);
 
-    private void StartBeats(string did, Func<JsonObject, JsonObject> send, double every, Action<string>? onProblem, JobBeats? job)
+    private void StartBeats(string did, Func<JsonObject, JsonObject> send, double every, Action<string>? onProblem, JobBeats? job,
+        bool? postQuantum = null)
     {
         if (!(double.IsFinite(every) && every > 0))
             throw new VouchException("every must be a number of seconds above 0");
@@ -567,7 +676,7 @@ public partial class AgentIdentity
         var first = new ManualResetEventSlim();
         lock (BeatsLock)
         {
-            Beats beats = BeatsFor(new[] { did });
+            Beats beats = BeatsFor(new[] { did }, postQuantum);
             if (beats.Timer is not null) throw new VouchException("This agent's heartbeats already run on a timer");
             beats.Stop = stop;
             if (job is not null)

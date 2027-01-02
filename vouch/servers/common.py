@@ -352,7 +352,11 @@ def _resolve_identity(
     if dev:
         if not did:
             raise SetupError("--did is required with --dev, for example --did did:web:localhost")
-        return ResolvedIdentity(did, generate_identity().private_key_jwk, KEY_EPHEMERAL)
+        # A throwaway key holds an ML-DSA key too, so it signs with both keys.
+        made = generate_identity()
+        return ResolvedIdentity(
+            did, made.private_key_jwk, KEY_EPHEMERAL, mldsa=made.mldsa_keypair()
+        )
 
     # VOUCH_DID names the saved identity when --did does not.
     return _identity_from_keystore(

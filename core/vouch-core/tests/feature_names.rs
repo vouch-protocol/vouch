@@ -77,6 +77,8 @@ use vouch_core::sdk::AgentIdentity as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::AgentIdentity as _;
 #[cfg(feature = "sdk")]
+use vouch_core::sdk::AgentIdentity as _;
+#[cfg(feature = "sdk")]
 use vouch_core::sdk::Audit as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::AuditTrail as _;
@@ -142,8 +144,6 @@ fn every_name_in_the_feature_list_exists() {
     let _ = vouch_core::sdk::AgentIdentity::save;
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::AgentIdentity::sign_agent_card;
-    #[cfg(feature = "sdk")]
-    let _ = vouch_core::sdk::AgentIdentity::verify;
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::Guard::check_agent_card;
     #[cfg(feature = "sdk")]

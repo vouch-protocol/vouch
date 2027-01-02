@@ -12,14 +12,18 @@
  *
  * Every rule runs in the Rust core (`./core`), the same code as the Python
  * reference and every other Vouch Protocol SDK. This file keeps the host's
- * jobs: the clock, randomness, signing with the agent's key, and the timer.
+ * jobs: the clock, randomness, signing with the agent's keys, and the timer.
+ *
+ * A heartbeat and a live pass each carry two signatures, Ed25519 and ML-DSA.
+ * The vitals service checks the second one with the agent's ML-DSA key, which
+ * you give it beforehand (`agentKeys`, or `vitals.trustAgent`).
  *
  * @example
  * ```ts
  * import { AgentIdentity, Vitals } from '@vouch-protocol-official/sdk';
  *
  * const agent = await AgentIdentity.create(undefined, { persist: false });
- * const vitals = new Vitals(await AgentIdentity.create(undefined, { persist: false }));
+ * const vitals = new Vitals(await AgentIdentity.create(undefined, { persist: false }), { agentKeys: [agent] });
  * const livePass = await vitals.check(await agent.heartbeat({ to: vitals.did }));
  * console.log((livePass.type as string[]).at(-1)); // LivePass
  * ```
@@ -29,7 +33,10 @@ import * as crypto from 'crypto';
 
 import { core, coreJson } from './core';
 import { jobPassContext, jobRule, jobTime, sessionKeyOf, sessionProof as sessionProofFor } from './job';
-import { encodeEd25519Public } from './multikey';
+import { generateMLDSAKeyPair } from './data-integrity-hybrid';
+import { readAgentLine } from './grant-chain';
+import { encodeEd25519Public, encodeMLDSAPublic } from './multikey';
+import { requiresPostQuantum, signsPostQuantum } from './pq-defaults';
 import type { Signer } from './signer';
 
 /** What the heartbeat code needs of an agent: its DID, key and signer. */
@@ -77,7 +84,7 @@ function asText(heartbeat: string | Json): string {
  * import { AgentIdentity, HeartbeatRefused, Vitals } from '@vouch-protocol-official/sdk';
  *
  * const agent = await AgentIdentity.create(undefined, { persist: false });
- * const vitals = new Vitals(await AgentIdentity.create(undefined, { persist: false }));
+ * const vitals = new Vitals(await AgentIdentity.create(undefined, { persist: false }), { agentKeys: [agent] });
  * const heartbeat = await agent.heartbeat({ to: vitals.did });
  * await vitals.check(heartbeat);
  * try {
@@ -150,16 +157,36 @@ export class CanaryChain {
   }
 }
 
+/** How a heartbeat session signs. */
+export interface HeartbeatSigning {
+  /**
+   * `false` signs with the Ed25519 key alone, for a vitals service on an older
+   * version. Left out, each heartbeat has both signatures, and an agent with
+   * no ML-DSA key is refused.
+   */
+  postQuantum?: boolean;
+}
+
+/** The base64 of the signatures a core rule asks for: `signature`, and `mldsaSignature` when it asks for two. */
+async function signatures(signer: Signer, sign: Json): Promise<Json> {
+  const bytes = (name: string) => new Uint8Array(Buffer.from(sign[name] as string, 'base64'));
+  const out: Json = { signature: Buffer.from(await signer.signBytes(bytes('signingInput'))).toString('base64') };
+  if (typeof sign.mldsaSigningInput === 'string') {
+    out.mldsaSignature = Buffer.from(signer._signBytesMLDSA(bytes('mldsaSigningInput'))).toString('base64');
+  }
+  return out;
+}
+
 /**
  * One agent's heartbeat session: it makes each heartbeat, signs it with the
- * agent's key and keeps the canary chain going. A signer that fails moves
+ * agent's keys and keeps the canary chain going. A signer that fails moves
  * nothing: the next build makes the same heartbeat.
  * @example
  * ```ts
  * import { AgentIdentity, HeartbeatSession, Vitals } from '@vouch-protocol-official/sdk';
  *
  * const agent = await AgentIdentity.create(undefined, { persist: false });
- * const vitals = new Vitals(await AgentIdentity.create(undefined, { persist: false }));
+ * const vitals = new Vitals(await AgentIdentity.create(undefined, { persist: false }), { agentKeys: [agent] });
  * const session = new HeartbeatSession(agent, vitals.did);
  * session.recordAction('submit_claim:HC-001');
  * const livePass = await vitals.check(await session.build());
@@ -173,9 +200,10 @@ export class HeartbeatSession {
   /**
    * @param to the vitals service DID, or the DIDs of several (a quorum).
    * @param follow the session this one follows, when it is known.
-   * @throws Error `to` names the agent itself, or no vitals service.
+   * @throws Error `to` names the agent itself, or no vitals service, or the
+   *   agent has no ML-DSA key and `postQuantum` is not false.
    */
-  constructor(identity: HeartbeatIdentity, to: string | string[], follow?: string) {
+  constructor(identity: HeartbeatIdentity, to: string | string[], follow?: string, signing: HeartbeatSigning = {}) {
     this.identity = identity;
     const start: Json = {
       fn: 'agentStart',
@@ -184,6 +212,9 @@ export class HeartbeatSession {
       sessionId: `urn:uuid:${crypto.randomUUID()}`,
       to,
       asText: true,
+      ...(signsPostQuantum(signing.postQuantum)
+        ? { mldsaPublicKey: identity.signer.publicKeyMLDSAMultikey() }
+        : { postQuantum: false }),
     };
     if (follow !== undefined) start.predecessor = { session: follow };
     this.state = rules(start).agent as string;
@@ -231,12 +262,10 @@ export class HeartbeatSession {
   private async finish(out: Json): Promise<Json> {
     const sign = out.sign as Json | null;
     if (!sign) throw new Error('no heartbeat waits for a signature');
-    const input = new Uint8Array(Buffer.from(sign.signingInput as string, 'base64'));
-    const signature = await this.identity.signer.signBytes(input);
     const done = rules({
       fn: 'agentStep',
       agent: out.agent,
-      event: { type: 'signed', signature: Buffer.from(signature).toString('base64') },
+      event: { type: 'signed', ...(await signatures(this.identity.signer, sign)) },
     });
     this.state = done.agent as string;
     return done.request as Json;
@@ -244,12 +273,14 @@ export class HeartbeatSession {
 
   /**
    * The session key this session's job passes name, and the commitment to its
-   * restart secret, for its first heartbeat; with `predecessorReveal`, the
+   * restart secret, for its first heartbeat, with the session's ML-DSA key when
+   * it signs with both; with `predecessorReveal`, the
    * restart secret of the session it follows. Only before the first heartbeat.
    * @internal
    */
-  _setJobKey(sessionKey: string, restartCommitment: string, predecessorReveal?: string): void {
+  _setJobKey(sessionKey: string, restartCommitment: string, predecessorReveal?: string, sessionMldsaKey?: string): void {
     const event: Json = { type: 'jobKey', sessionKey, restartCommitment };
+    if (sessionMldsaKey !== undefined) event.sessionMldsaKey = sessionMldsaKey;
     if (predecessorReveal !== undefined) event.predecessorReveal = predecessorReveal;
     this.keepStep(event);
   }
@@ -317,6 +348,39 @@ export interface VitalsOptions {
   every?: number;
   /** Other settings, by their JSON names: maxMissed, livePassValidity, sessionLineage, agents... */
   settings?: Json;
+  /**
+   * The agents whose heartbeats this service takes keys for: each agent's
+   * identity, when it is in this program, or its line (`agent.agentLine`, what
+   * `vouch whoami --keys` prints). Or `{ [did]: { mldsa: 'u...' } }`, with
+   * `ed25519` beside it for a DID that is not a did:key. The ML-DSA key checks
+   * the second signature of each heartbeat. {@link Vitals.trustAgent} adds one later.
+   */
+  agentKeys?: Array<HeartbeatIdentity | string> | Record<string, AgentPin>;
+  /** `false` signs live passes with the Ed25519 key alone, for guards on an older version. */
+  postQuantum?: boolean;
+  /** `false` takes heartbeats with one signature, from agents on an older version. */
+  requirePostQuantum?: boolean;
+}
+
+/** The keys that check an agent's heartbeats, as Multikeys. */
+export interface AgentPin {
+  mldsa?: string;
+  /** Only for a DID that is not a did:key. */
+  ed25519?: string;
+}
+
+/** An agent's DID and its keys, from its identity or its line. */
+function pinOf(agent: HeartbeatIdentity | string): [string, AgentPin] {
+  if (typeof agent === 'string') {
+    const { did, delegateeKeys } = readAgentLine(agent);
+    if (!delegateeKeys?.mldsa) {
+      throw new Error(`${did} names no ML-DSA key: give the agent's line (vouch whoami --keys), or its keys`);
+    }
+    return [did, { mldsa: delegateeKeys.mldsa }];
+  }
+  const pin: AgentPin = { ed25519: publicMultikey(agent) };
+  if (agent.signer.hasMLDSAKey()) pin.mldsa = agent.signer.publicKeyMLDSAMultikey();
+  return [agent.did, pin];
 }
 
 /**
@@ -328,7 +392,7 @@ export interface VitalsOptions {
  * import { AgentIdentity, Vitals } from '@vouch-protocol-official/sdk';
  *
  * const agent = await AgentIdentity.create(undefined, { persist: false });
- * const vitals = new Vitals(await AgentIdentity.create(undefined, { persist: false }));
+ * const vitals = new Vitals(await AgentIdentity.create(undefined, { persist: false }), { agentKeys: [agent] });
  * const livePass = await vitals.check(await agent.heartbeat({ to: vitals.did }));
  * agent.stopHeartbeats();
  * ```
@@ -337,10 +401,13 @@ export class Vitals {
   private state: string;
   private readonly identity: HeartbeatIdentity;
 
-  /** @throws Error a setting cannot be used. */
+  /**
+   * @throws Error a setting cannot be used, or the identity has no ML-DSA key
+   *   and `postQuantum` is not false.
+   */
   constructor(identity: HeartbeatIdentity, opts: VitalsOptions = {}) {
     const settings: Json = { ...(opts.settings ?? {}) };
-    for (const own of ['did', 'ownKey', 'refuseOwn', 'verificationMethod']) {
+    for (const own of ['did', 'ownKey', 'ownMldsaKey', 'refuseOwn', 'verificationMethod']) {
       if (own in settings) throw new Error(`a vitals service takes ${own} from its identity: leave it out`);
     }
     if (opts.every !== undefined) {
@@ -350,6 +417,15 @@ export class Vitals {
       settings.interval = opts.every;
     }
     if (!('requireAudience' in settings)) settings.requireAudience = true;
+    if (opts.agentKeys !== undefined) {
+      const given = Array.isArray(opts.agentKeys) ? Object.fromEntries(opts.agentKeys.map(pinOf)) : opts.agentKeys;
+      settings.agentKeys = { ...((settings.agentKeys as Json | undefined) ?? {}), ...given };
+    }
+    const signs = opts.postQuantum ?? (settings.postQuantum as boolean | undefined);
+    const needs = opts.requirePostQuantum ?? (settings.requirePostQuantum as boolean | undefined);
+    settings.postQuantum = signsPostQuantum(signs);
+    settings.requirePostQuantum = requiresPostQuantum(needs);
+    if (settings.postQuantum) settings.ownMldsaKey = identity.signer.publicKeyMLDSAMultikey();
     settings.did = identity.did;
     settings.ownKey = publicMultikey(identity);
     settings.refuseOwn = true;
@@ -360,6 +436,27 @@ export class Vitals {
   /** The service's DID: what agents name in `agent.heartbeat({ to })`. */
   get did(): string {
     return this.identity.did;
+  }
+
+  /**
+   * Know one more agent: its identity or its line (`agent.agentLine`), or its
+   * DID with its keys (`{ mldsa: 'u...' }`, what `vouch whoami --mldsa-key`
+   * prints). Take them from the agent's owner, never from a heartbeat.
+   *
+   * @example
+   * ```ts
+   * import { AgentIdentity, Vitals } from '@vouch-protocol-official/sdk';
+   *
+   * const agent = await AgentIdentity.create(undefined, { persist: false });
+   * const vitals = new Vitals(await AgentIdentity.create(undefined, { persist: false }));
+   * vitals.trustAgent(agent.agentLine);
+   * const livePass = await vitals.check(await agent.heartbeat({ to: vitals.did }));
+   * agent.stopHeartbeats();
+   * ```
+   */
+  trustAgent(agent: HeartbeatIdentity | string, keys?: AgentPin): void {
+    const [did, pin] = typeof agent === 'string' && keys !== undefined ? [agent, keys] : pinOf(agent);
+    this.step({ type: 'trustAgent', did, keys: pin });
   }
 
   private step(event: Json): Json {
@@ -377,8 +474,6 @@ export class Vitals {
     const sign = answer.sign as Json | undefined;
     delete answer.sign;
     if (answer.ok !== true || !sign) return answer;
-    const input = new Uint8Array(Buffer.from(sign.signingInput as string, 'base64'));
-    const signature = await this.identity.signer.signBytes(input);
     const signed = rules({
       fn: 'vitalsStep',
       vitals: this.state,
@@ -387,7 +482,7 @@ export class Vitals {
         type: 'signed',
         livePass: answer.livePass,
         proof: sign.proof,
-        signature: Buffer.from(signature).toString('base64'),
+        ...(await signatures(this.identity.signer, sign)),
       },
     });
     return { ...answer, livePass: (signed.answer as Json).livePass };
@@ -459,17 +554,24 @@ export type HeartbeatTarget =
       askJobPass?: (request: Json, card: Json) => Promise<Json>;
     };
 
+interface MldsaPair {
+  publicKey: Uint8Array;
+  secretKey: Uint8Array;
+}
+
 interface Beats {
   session: HeartbeatSession;
   livePass: Json | null;
   timer: { stop: () => void } | null;
   resend: boolean;
   /**
-   * The current session's job key: its session id, the session key's seed
-   * and its restart secret. Made here, in memory, and never saved. A new
+   * The current session's job keys: its session id, the session key's seed,
+   * its ML-DSA key pair and its restart secret. Made here, in memory, and never saved. A new
    * session gets new ones.
    */
-  job: { sessionId: string; seed: Uint8Array; restart: string } | null;
+  job: { sessionId: string; seed: Uint8Array; restart: string; mldsaKey?: MldsaPair } | null;
+  /** Whether this session signs with both keys. */
+  postQuantum: boolean;
   card: Json | null;
   target: HeartbeatTarget | null;
   jobPass: Json | null;
@@ -504,17 +606,25 @@ function keyTheSession(identity: { did: string }, beats: Beats): void {
       : follows !== null && ended?.sessionId === follows
         ? ended.secret
         : undefined;
-  session._setJobKey(sessionKeyOf(seed), core().canaryCommitment(restart), before);
-  beats.job = { sessionId: session.sessionId, seed, restart };
+  const mldsaKey = beats.postQuantum ? generateMLDSAKeyPair() : undefined;
+  const second = mldsaKey && encodeMLDSAPublic(mldsaKey.publicKey);
+  session._setJobKey(sessionKeyOf(seed), core().canaryCommitment(restart), before, second);
+  beats.job = { sessionId: session.sessionId, seed, restart, mldsaKey };
 }
 
-function beatsFor(identity: HeartbeatIdentity, to: string | string[]): Beats {
+function beatsFor(identity: HeartbeatIdentity, to: string | string[], postQuantum?: boolean): Beats {
   let beats = beatsByDid.get(identity.did);
   if (beats) {
+    if (postQuantum !== undefined && postQuantum !== beats.postQuantum) {
+      throw new Error(
+        `This agent's heartbeat session was opened with postQuantum: ${beats.postQuantum}. ` +
+          'Call agent.stopHeartbeats() first.',
+      );
+    }
     beats.session.checkTo(to);
     return beats;
   }
-  const session = new HeartbeatSession(identity, to, endedSessions.get(identity.did));
+  const session = new HeartbeatSession(identity, to, endedSessions.get(identity.did), { postQuantum });
   beats = {
     session,
     livePass: null,
@@ -524,6 +634,7 @@ function beatsFor(identity: HeartbeatIdentity, to: string | string[]): Beats {
     card: null,
     target: null,
     jobPass: null,
+    postQuantum: signsPostQuantum(postQuantum),
   };
   beatsByDid.set(identity.did, beats);
   return beats;
@@ -565,9 +676,9 @@ async function beat(beats: Beats, target: HeartbeatTarget, did: string): Promise
 /** See `AgentIdentity.heartbeat`. */
 export async function heartbeat(
   identity: HeartbeatIdentity,
-  opts: { to: string | string[]; retry?: boolean },
+  opts: { to: string | string[]; retry?: boolean; postQuantum?: boolean },
 ): Promise<Json> {
-  const beats = beatsFor(identity, opts.to);
+  const beats = beatsFor(identity, opts.to, opts.postQuantum);
   if (beats.timer) {
     throw new Error(
       "This agent's heartbeats run on a timer. Read agent.livePass, or call agent.stopHeartbeats() first.",
@@ -580,7 +691,7 @@ export async function heartbeat(
 export async function startHeartbeats(
   identity: HeartbeatIdentity,
   target: HeartbeatTarget,
-  opts: { every?: number; onProblem?: (problem: string) => void; card?: Json } = {},
+  opts: { every?: number; onProblem?: (problem: string) => void; card?: Json; postQuantum?: boolean } = {},
 ): Promise<void> {
   const every = opts.every ?? 60;
   if (!(typeof every === 'number' && Number.isFinite(every) && every > 0)) {
@@ -591,7 +702,7 @@ export async function startHeartbeats(
   }
   await lastBeats.get(identity.did);
   lastBeats.delete(identity.did);
-  const beats = beatsFor(identity, target.did);
+  const beats = beatsFor(identity, target.did, opts.postQuantum);
   if (beats.timer) throw new Error("This agent's heartbeats already run on a timer");
   beats.card = opts.card ?? null;
   beats.target = target;
@@ -670,6 +781,23 @@ function secondsLeft(pass: Json | null): number {
   return Number.isFinite(until) ? (until - Date.now()) / 1000 : 0;
 }
 
+/** A job pass request signed with both of the agent's keys, for a session that names both of its own. */
+async function bothSignatures(signer: Signer, asked: Json, sessionMldsaKey: string): Promise<Json> {
+  const { seed, ...mldsa } = await signer._bothKeys();
+  const { request } = jobRule<{ request: Json }>('job.passRequestBuild', { ...asked, agentSeed: seed, sessionMldsaKey, ...mldsa });
+  return request;
+}
+
+/** A job pass request signed with the agent's Ed25519 key alone. */
+async function oneSignature(signer: Signer, asked: Json): Promise<Json> {
+  const made = jobRule<{ request: Json; toSign: string }>('job.passRequestToSign', { ...asked, postQuantum: false });
+  const signature = await signer.signBytes(new Uint8Array(Buffer.from(made.toSign, 'hex')));
+  return jobRule<{ request: Json }>('job.passRequestAttach', {
+    request: made.request,
+    signature: Buffer.from(signature).toString('hex'),
+  }).request;
+}
+
 /** See `Agent.jobPass`. */
 export async function jobPassOf(identity: HeartbeatIdentity): Promise<Json | null> {
   const beats = beatsByDid.get(identity.did);
@@ -684,18 +812,15 @@ export async function jobPassOf(identity: HeartbeatIdentity): Promise<Json | nul
   // The key the session's first heartbeat named, for this very session.
   if (!job || job.sessionId !== beats.session.sessionId) return null;
   const key = sessionKeyOf(job.seed);
-  const made = jobRule<{ request: Json; toSign: string }>('job.passRequestToSign', {
+  const second = job.mldsaKey && encodeMLDSAPublic(job.mldsaKey.publicKey);
+  const asked = {
     agent: identity.did,
     sessionId: job.sessionId,
     sessionKey: key,
     card: context.cardDigest,
     created: jobTime(),
-  });
-  const signature = await identity.signer.signBytes(new Uint8Array(Buffer.from(made.toSign, 'hex')));
-  const { request } = jobRule<{ request: Json }>('job.passRequestAttach', {
-    request: made.request,
-    signature: Buffer.from(signature).toString('hex'),
-  });
+  };
+  const request = await (second === undefined ? oneSignature(identity.signer, asked) : bothSignatures(identity.signer, asked, second));
   let answer: Json;
   try {
     answer = await target.askJobPass(request, beats.card);
@@ -705,12 +830,13 @@ export async function jobPassOf(identity: HeartbeatIdentity): Promise<Json | nul
   const got = answer.jobPass as Json | undefined;
   const subject = got?.credentialSubject as Json | undefined;
   const issuer = got?.issuer;
-  // Only a pass for this agent, its session key and this card is kept.
+  // Only a pass for this agent, its session keys and this card is kept.
   if (
     !got ||
     !subject ||
     subject.id !== identity.did ||
     subject.sessionKey !== key ||
+    subject.sessionMldsaKey !== second ||
     subject.job !== context.cardDigest ||
     !Array.isArray(issuer) ||
     issuer.length !== 1 ||
@@ -724,8 +850,10 @@ export async function jobPassOf(identity: HeartbeatIdentity): Promise<Json | nul
 
 /** See `Agent.sessionProof`. */
 export function sessionProofOf(identity: HeartbeatIdentity, credential: Json): Json | null {
-  const job = beatsByDid.get(identity.did)?.job;
-  return job ? sessionProofFor(credential, job.seed) : null;
+  const beats = beatsByDid.get(identity.did);
+  if (!beats?.job) return null;
+  const { seed, mldsaKey } = beats.job;
+  return sessionProofFor(credential, seed, undefined, { mldsaKey, postQuantum: beats.postQuantum });
 }
 
 /**

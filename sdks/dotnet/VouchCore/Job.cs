@@ -140,12 +140,20 @@ public static class Job
     /// <example>
     /// <code>
     /// byte[] seed = RandomNumberGenerator.GetBytes(32);
-    /// string proof = Job.SessionProof(signedCall, seed);
+    /// var session = JsonNode.Parse(Vouch.GenerateMldsa())!; // fresh for each session
+    /// string proof = Job.SessionProof(signedCall, seed, null, (string)session["secret_b64"]!, (string)session["public_b64"]!);
     /// </code>
     /// </example>
-    public static string SessionProof(string callJson, byte[] seed, string? created = null)
-        => BuildSessionProof(LimitRules.Object(callJson, "call"), seed, Time(created))["sessionProof"]?.ToJsonString(TrustNative.Writing)
+    public static string SessionProof(string callJson, byte[] seed, string? created = null,
+        string? mldsaSecretB64 = null, string? mldsaPublicB64 = null, bool postQuantum = true)
+    {
+        if (postQuantum && (mldsaSecretB64 is null || mldsaPublicB64 is null))
+            throw new VouchException("a session proof has two signatures: give the session's ML-DSA key pair (Vouch.GenerateMldsa()), "
+                + "or set postQuantum: false to sign with the Ed25519 key alone");
+        return BuildSessionProof(LimitRules.Object(callJson, "call"), seed, Time(created),
+                postQuantum ? mldsaSecretB64 : null, postQuantum ? mldsaPublicB64 : null)["sessionProof"]?.ToJsonString(TrustNative.Writing)
             ?? throw LimitRules.NoStep();
+    }
 
     /// <summary>
     /// The session key (an Ed25519 Multikey) of a 32-byte session seed. The vitals
@@ -159,7 +167,7 @@ public static class Job
     /// </code>
     /// </example>
     public static string SessionKeyOf(byte[] seed)
-        => LimitRules.Text(BuildSessionProof(new JsonObject(), seed, "1970-01-01T00:00:00Z")["sessionKey"]);
+        => LimitRules.Text(BuildSessionProof(new JsonObject(), seed, "1970-01-01T00:00:00Z", null, null)["sessionKey"]);
 
     /// <summary>Why the proof is not the session key's proof of the call, or null when it holds.</summary>
     /// <param name="sessionProofJson">The session proof.</param>
@@ -168,25 +176,58 @@ public static class Job
     /// <param name="now">A protocol time, or null for now.</param>
     /// <example>
     /// <code>
-    /// string? problem = Job.SessionProofProblem(proof, signedCall, Job.SessionKeyOf(seed)); // null
+    /// string? problem = Job.SessionProofProblem(proof, signedCall, Job.SessionKeyOf(seed), null, sessionMldsaKey); // null
     /// </code>
     /// </example>
-    public static string? SessionProofProblem(string sessionProofJson, string callJson, string sessionKey, string? now = null)
+    public static string? SessionProofProblem(string sessionProofJson, string callJson, string sessionKey, string? now = null,
+        string? sessionMldsaKey = null, bool requirePostQuantum = true)
     {
         ArgumentNullException.ThrowIfNull(sessionKey);
         return LimitRules.MaybeText(Ask("job.sessionProofVerify",
-            ("sessionProof", LimitRules.Object(sessionProofJson, "session proof")),
+            ("sessionProof", SessionProofNode(sessionProofJson)),
             ("call", LimitRules.Object(callJson, "call")),
             ("sessionKey", sessionKey),
+            ("sessionMldsaKey", sessionMldsaKey),
+            ("requirePostQuantum", requirePostQuantum),
             ("now", Time(now)))["problem"]);
     }
 
     /// <summary><c>{sessionProof, sessionKey}</c> for a call by the session key with this seed.</summary>
-    private static JsonObject BuildSessionProof(JsonObject call, byte[] seed, string created)
+    private static JsonObject BuildSessionProof(JsonObject call, byte[] seed, string created, string? mldsaSecretB64, string? mldsaPublicB64)
     {
         ArgumentNullException.ThrowIfNull(seed);
         if (seed.Length != 32) throw new ArgumentException("the session seed must be 32 bytes", nameof(seed));
-        return Ask("job.sessionProofBuild", ("call", call), ("sessionSeed", Convert.ToHexString(seed).ToLowerInvariant()), ("created", created));
+        var request = new JsonObject
+        {
+            ["fn"] = "job.sessionProofBuild",
+            ["call"] = call,
+            ["sessionSeed"] = Convert.ToHexString(seed).ToLowerInvariant(),
+            ["created"] = created,
+        };
+        if (mldsaSecretB64 is null)
+        {
+            request["postQuantum"] = false;
+        }
+        else
+        {
+            request["mldsaSecretKey"] = mldsaSecretB64;
+            request["mldsaPublicKey"] = mldsaPublicB64;
+        }
+        return Ask(request);
+    }
+
+    // A session proof: one proof, or the list of two.
+    private static JsonNode SessionProofNode(string json)
+    {
+        ArgumentNullException.ThrowIfNull(json);
+        try
+        {
+            if (JsonNode.Parse(json) is JsonNode read && read is JsonObject or JsonArray) return read;
+        }
+        catch (JsonException)
+        {
+        }
+        throw new ArgumentException("session proof is not a JSON object or list");
     }
 
     // -- for this package --------------------------------------------------------

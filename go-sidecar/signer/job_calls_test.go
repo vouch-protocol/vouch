@@ -11,7 +11,6 @@ import (
 	"log"
 	"maps"
 	"os"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -532,9 +531,9 @@ func TestJobCallsTheDefaultPolicyAsksForBothSignatures(t *testing.T) {
 	}
 }
 
-// A card for a DID alone names no key: under a pinned owner's card the agent is
-// checked on its Ed25519 proof, and the answer and the log say so.
-func TestJobCallsACardForADIDAloneSaysWhoWasCheckedOnEd25519(t *testing.T) {
+// A card for a DID alone names no key: even under a pinned owner's card the
+// call is refused, and the log says which key is missing.
+func TestJobCallsACardForADIDAloneIsRefusedAndSaysWhichKey(t *testing.T) {
 	signer.RealPQDefaults(t)
 	f := newJobFamily(t, jobPrompt, true)
 	lead, err := signer.NewAgentIdentity("")
@@ -575,10 +574,10 @@ func TestJobCallsACardForADIDAloneSaysWhoWasCheckedOnEd25519(t *testing.T) {
 			t.Fatal(err)
 		}
 		d := guard.CheckCall(request, signer.CheckCallOptions{})
-		// The lead's grant names the helper's key, so both of its signatures count.
-		checked := []string{lead.DID()}
-		if !d.Allowed || !slices.Equal(d.OneSignature, checked) ||
-			d.Note != "only the Ed25519 signature was checked for "+strings.Join(checked, ", ") {
+		// The card names no key of the lead, so the lead's ML-DSA proof cannot
+		// be checked: refused, with the way out, for the helper below it too.
+		want := "a grant does not name the ML-DSA key of " + lead.DID()
+		if d.Allowed || !strings.HasPrefix(d.Note, want) {
 			t.Fatalf("a card that names no key: %+v", d)
 		}
 	}
@@ -604,9 +603,9 @@ func TestJobCallsACardForADIDAloneSaysWhoWasCheckedOnEd25519(t *testing.T) {
 	}
 }
 
-// TestJobCallsALeadsTwoSignaturesUnderAPinnedOwnersCard: a guard that pins only
-// the owner checks the lead's Ed25519 proof and says so. With the lead's
-// ML-DSA key pinned, both proofs are needed.
+// TestJobCallsALeadsTwoSignaturesUnderAPinnedOwnersCard: under a card for a DID
+// alone, a guard that pins only the owner refuses the lead's call. With the
+// lead's ML-DSA key pinned, both proofs are needed and checked.
 func TestJobCallsALeadsTwoSignaturesUnderAPinnedOwnersCard(t *testing.T) {
 	signer.RealPQDefaults(t)
 	f := newJobFamily(t, jobPrompt, true)
@@ -657,8 +656,10 @@ func TestJobCallsALeadsTwoSignaturesUnderAPinnedOwnersCard(t *testing.T) {
 	lead := f.agent.DID()
 	owner := map[string]any{f.owner.DID(): pin(f.owner)}
 	d := check(guardWith(owner), made("C1"))
-	if !d.Allowed || len(d.OneSignature) != 1 || d.OneSignature[0] != lead ||
-		d.Note != "only the Ed25519 signature was checked for "+lead {
+	// The card names no key of the lead, so with only the owner pinned the
+	// lead's ML-DSA proof has no key to be checked with: refused, and the log
+	// says which key is missing.
+	if d.Allowed || !strings.HasPrefix(d.Note, "a grant does not name the ML-DSA key of "+lead) {
 		t.Fatalf("only the owner pinned: %+v", d)
 	}
 	for _, keys := range []map[string]any{{}, {f.owner.DID(): map[string]any{"ed25519": pin(f.owner)["ed25519"]}}} {
@@ -679,7 +680,7 @@ func TestJobCallsALeadsTwoSignaturesUnderAPinnedOwnersCard(t *testing.T) {
 			t.Fatalf("%s, with the lead's key pinned: %+v", name, d)
 		}
 	}
-	if d := check(guard, one); !d.Allowed || d.Note != "" || d.OneSignature != nil {
+	if d := check(guard, one); !d.Allowed || d.Note != "" {
 		t.Fatalf("both proofs, with the lead's key pinned: %+v", d)
 	}
 	wrong := guardWith(map[string]any{f.owner.DID(): pin(f.owner),

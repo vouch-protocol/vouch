@@ -60,9 +60,22 @@ public sealed class JobPassTests
         JsonObject v = JobTesting.Load("session-proof.json");
         byte[] seed = Convert.FromHexString(Text(v["sessionSeed"]));
         string call = JobTesting.Json(v["call"]);
-        JobTesting.Same(v["sessionProof"], Job.SessionProof(call, seed, Text(v["created"])), "the session proof");
+        string secret = Text(v["mldsaSecretKey"]), shown = Text(v["mldsaPublicKey"]), second = Text(v["sessionMldsaKey"]);
+        // An ML-DSA signature differs from run to run, so the second proof is checked by verifying it.
+        string made = Job.SessionProof(call, seed, Text(v["created"]), secret, shown);
+        var proofs = JsonNode.Parse(made)!.AsArray();
+        Assert.Equal(2, proofs.Count);
+        JobTesting.Same(v["sessionProof"]![0], proofs[0]!.ToJsonString(), "the Ed25519 proof");
+        Assert.Null(Job.SessionProofProblem(made, call, Text(v["sessionKey"]), Text(v["created"]), second));
+        JobTesting.Same(v["oneSignature"], Job.SessionProof(call, seed, Text(v["created"]), postQuantum: false), "one signature");
+        var alone = Assert.Throws<VouchException>(() => Job.SessionProof(call, seed));
+        Assert.Contains("postQuantum: false", alone.Message);
+        // A proof made with another ML-DSA key is not this session's.
+        var other = JsonNode.Parse(Vouch.GenerateMldsa())!;
+        string theirs = Job.SessionProof(call, seed, Text(v["created"]), Text(other["secret_b64"]), Text(other["public_b64"]));
+        Assert.NotNull(Job.SessionProofProblem(theirs, call, Text(v["sessionKey"]), Text(v["created"]), second));
         Assert.Equal(Text(v["sessionKey"]), Job.SessionKeyOf(seed));
-        Assert.Throws<ArgumentException>(() => Job.SessionProof(call, seed[..31]));
+        Assert.Throws<ArgumentException>(() => Job.SessionProof(call, seed[..31], null, secret, shown));
         Assert.Throws<ArgumentException>(() => Job.SessionKeyOf(seed[..31]));
     }
 
@@ -72,8 +85,11 @@ public sealed class JobPassTests
         JsonObject v = JobTesting.Load("session-proof.json");
         foreach (JsonNode? check in v["checks"]!.AsArray())
         {
-            string? problem = Job.SessionProofProblem(JobTesting.Json(check!["sessionProof"]), JobTesting.Json(check["call"]),
-                Text(v["sessionKey"]), Text(check["now"]));
+            JsonObject one = check!.AsObject();
+            string? second = one.ContainsKey("sessionMldsaKey") ? one["sessionMldsaKey"]?.GetValue<string>() : Text(v["sessionMldsaKey"]);
+            bool required = one["requirePostQuantum"]?.GetValue<bool>() ?? true;
+            string? problem = Job.SessionProofProblem(JobTesting.Json(check["sessionProof"]), JobTesting.Json(check["call"]),
+                Text(v["sessionKey"]), Text(check["now"]), second, required);
             Assert.True(check["ok"]!.GetValue<bool>() == (problem is null), $"{Text(check["what"])}: {problem}");
         }
     }

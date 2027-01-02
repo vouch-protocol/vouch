@@ -36,7 +36,7 @@ public sealed class JobToolsTests : IDisposable
     {
         Environment.SetEnvironmentVariable("VOUCH_GRANT", null);
         var store = new MemoryJobStore();
-        _card = JobGuardTests.IssueCard(_owner, _lead.Did, Body, store.StoreId);
+        _card = JobGuardTests.IssueCard(_owner, _lead.AgentLine(), Body, store.StoreId);
         // The default settings, with the owner alone pinned.
         _policy = Policy.FromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + _owner.Did
             + "\"],\"keys\":" + PinnedKeys.Text(_owner) + "},\"checks\":{\"revocation\":false},"
@@ -348,7 +348,7 @@ public sealed class JobToolsTests : IDisposable
         foreach (AgentIdentity who in new[] { helper, _lead })
         {
             AgentIdentity worker = AgentIdentity.Create();
-            string chain = who.Delegate(worker.Did, "crm_lookup", "acme-dev", onCard);
+            string chain = who.Delegate(worker.AgentLine(), "crm_lookup", "acme-dev", onCard);
             Assert.Equal(2, Proofs(JsonNode.Parse(chain)!.AsArray()[^1]!));
             string call = worker.SignCall("crm_lookup", Customer("C1"), new SignCallOptions { ParentCredential = chain });
             Assert.Equal("allowed", Code(_guard.CheckCall(call)));
@@ -556,13 +556,14 @@ public sealed class JobToolsTests : IDisposable
     }
 
     // At a guard that pins the card's owner and checks the caller's workload, the binding is held
-    // to the rule the call was checked under: both proofs once the lead's ML-DSA key is pinned, or
-    // published in its DID document.
+    // to the rule the call was checked under: both proofs, with the lead's ML-DSA key named by the
+    // card, pinned, or published in its DID document. A lead whose ML-DSA key nothing names is refused.
     [Theory]
-    [InlineData("no", true, true, "lead", null)]
-    [InlineData("no", false, true, "lead", null)]
-    [InlineData("no", true, false, "lead", null)]
-    [InlineData("no", true, true, "other", "the mTLS peer SPIFFE ID does not match the binding")]
+    [InlineData("no", true, true, "lead", "signature, issuer binding, or validity window failed")]
+    [InlineData("named", true, true, "lead", null)]
+    [InlineData("named", false, true, "lead", "the SPIFFE binding did not verify")]
+    [InlineData("named", true, false, "lead", "signature, issuer binding, or validity window failed")]
+    [InlineData("named", true, true, "other", "the mTLS peer SPIFFE ID does not match the binding")]
     [InlineData("pinned", true, true, "lead", null)]
     [InlineData("pinned", false, true, "lead", "the SPIFFE binding did not verify")]
     [InlineData("pinned", true, false, "lead", "signature, issuer binding, or validity window failed")]
@@ -572,7 +573,7 @@ public sealed class JobToolsTests : IDisposable
     public async Task ACallUnderAPinnedCardIsCheckedAgainstItsWorkload(string known, bool bothOnBinding, bool bothOnCall, string workload, string? detail)
     {
         AgentIdentity lead = known == "published" ? AgentIdentity.Create("lead.example.com") : _lead;
-        string card = JobGuardTests.IssueCard(_owner, lead.Did, Body, _store.StoreId);
+        string card = JobGuardTests.IssueCard(_owner, known == "named" ? lead.AgentLine() : lead.Did, Body, _store.StoreId);
         JsonNode call = await Run(lead, "crm_lookup", Customer("C1"), new SignToolsOptions { ParentCredential = card });
         Assert.Equal(2, Proofs(call));
         string[] methods = call["proof"]!.AsArray().Select(p => p!["verificationMethod"]!.GetValue<string>()).ToArray();
