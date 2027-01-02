@@ -6,7 +6,7 @@ This document lists the maintainers of the Vouch Protocol project.
 
 | Name | GitHub | Email | Role | Since |
 |------|--------|-------|------|-------|
-| Ramprasad Gaddam | [@rampy](https://github.com/rampy) | ram@vouch-protocol.com | Lead Maintainer | Dec 2025 |
+| Ramprasad Gaddam | [@rampy](https://github.com/rampy) | ram@vouch-protocol.org | Lead Maintainer | Dec 2025 |
 
 ## Roles
 
@@ -44,4 +44,4 @@ Maintainers who are no longer active but made significant contributions:
 
 ## Contact
 
-For maintainer-related questions: ram@vouch-protocol.com
+For maintainer-related questions: ram@vouch-protocol.org

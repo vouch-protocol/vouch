@@ -34,7 +34,7 @@ setup(
     version=VERSION,
     description="Typed HTTP client for the Vouch Protocol media server API (sign, verify, audio; vouch media serve), generated from its OpenAPI spec.",
     author="Ramprasad Anandam Gaddam",
-    author_email="hello@vouch-protocol.com",
+    author_email="hello@vouch-protocol.org",
     url="https://github.com/vouch-protocol/vouch",
     project_urls={"Homepage": "https://vouch-protocol.org"},
     license="Apache-2.0",

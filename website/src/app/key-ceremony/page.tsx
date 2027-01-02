@@ -187,7 +187,7 @@ export default function KeyCeremonyPage() {
                 <DocStep title="Detection">
                     <p>
                         Key compromise is detected through KMS audit log monitoring, anomalous signing patterns, or
-                        external reports to ca@vouch-protocol.com.
+                        external reports to ca@vouch-protocol.org.
                     </p>
                 </DocStep>
 
@@ -271,10 +271,10 @@ export default function KeyCeremonyPage() {
                         <strong>Platform Operator:</strong> Operator Weaves (vouch.example)
                     </li>
                     <li>
-                        <strong>CA Email:</strong> ca@vouch-protocol.com
+                        <strong>CA Email:</strong> ca@vouch-protocol.org
                     </li>
                     <li>
-                        <strong>Security Reports:</strong> security@vouch-protocol.com
+                        <strong>Security Reports:</strong> security@vouch-protocol.org
                     </li>
                     <li>
                         <strong>C2PA Conformance:</strong> conformance@c2pa.org

@@ -18,7 +18,7 @@ export default function PrivacyPage() {
                 <p className="font-serif italic text-ink-soft text-[1.05rem] mb-10">
                     What we collect, why, for how long, and what you can do about it. If anything below is unclear,
                     email{' '}
-                    <a className="text-burgundy" href="mailto:privacy@vouch-protocol.com">privacy@vouch-protocol.com</a>.
+                    <a className="text-burgundy" href="mailto:privacy@vouch-protocol.org">privacy@vouch-protocol.org</a>.
                 </p>
 
                 <Section title="What we run">
@@ -31,7 +31,7 @@ export default function PrivacyPage() {
                     <ul>
                         <li><strong>The website itself</strong> (static pages): uses Google Analytics and Cloudflare Web Analytics to measure visits. Google Analytics sets cookies in your browser. Cloudflare Web Analytics does not. Details are just below this list.</li>
                         <li><strong>The Vouch Protocol AI Assistant chat</strong> (the panel at <code>/ask</code> and the floating widget): logs as described below.</li>
-                        <li><strong>The AI email assistant</strong> (replies to <code>ask@vouch-protocol.com</code>): processes your message via Gemini and replies via Resend.</li>
+                        <li><strong>The AI email assistant</strong> (replies to <code>ask@vouch-protocol.org</code>): processes your message via Gemini and replies via Resend.</li>
                         <li><strong>The browser extension</strong> (Chrome and Edge): sends data when you sign text, and when it checks a short link on a page.</li>
                         <li><strong>The short-link service</strong> (<code>vch.sh</code> and <code>api.vouch-protocol.com</code>): stores what was signed, so that others can check it.</li>
                     </ul>
@@ -91,14 +91,14 @@ export default function PrivacyPage() {
 
                 <Section title="What the AI email assistant logs">
                     <p>
-                        Email replies to <code>ask@vouch-protocol.com</code> go through Cloudflare Email Routing &rarr;
+                        Email replies to <code>ask@vouch-protocol.org</code> go through Cloudflare Email Routing &rarr;
                         a Cloudflare Worker &rarr; Gemini &rarr; Resend. The Worker keeps minimal logs: the inbound
                         address, the response code from Gemini and Resend, the timestamp. The full email body is
                         not persisted by us; it&apos;s passed in-memory to Gemini for response generation and to
                         Resend for delivery, both of which apply their own retention policies.
                     </p>
                     <p>
-                        A copy of every inbound email is forwarded to <code>ram@vouch-protocol.com</code> for the
+                        A copy of every inbound email is forwarded to <code>ram@vouch-protocol.org</code> for the
                         maintainer&apos;s visibility, so we can spot misclassified questions and improve.
                     </p>
                 </Section>
@@ -141,7 +141,7 @@ export default function PrivacyPage() {
                     </p>
                     <p>
                         To ask for a signature or a paper record to be deleted, email{' '}
-                        <a className="text-burgundy" href="mailto:privacy@vouch-protocol.com">privacy@vouch-protocol.com</a>.
+                        <a className="text-burgundy" href="mailto:privacy@vouch-protocol.org">privacy@vouch-protocol.org</a>.
                     </p>
                 </Section>
 
@@ -171,7 +171,7 @@ export default function PrivacyPage() {
                         You can:
                     </p>
                     <ul>
-                        <li><strong>Request your data</strong>: email <a className="text-burgundy" href="mailto:privacy@vouch-protocol.com">privacy@vouch-protocol.com</a>. We can&apos;t look up a specific person without an identifier you provide, but if you tell us a session ID, IP prefix, or approximate timestamp, we can return what&apos;s in our logs.</li>
+                        <li><strong>Request your data</strong>: email <a className="text-burgundy" href="mailto:privacy@vouch-protocol.org">privacy@vouch-protocol.org</a>. We can&apos;t look up a specific person without an identifier you provide, but if you tell us a session ID, IP prefix, or approximate timestamp, we can return what&apos;s in our logs.</li>
                         <li><strong>Request deletion</strong>: same address. We delete on next request and confirm.</li>
                         <li><strong>Skip the chat</strong>: every page on this site reads fine without it. The chat is optional.</li>
                         <li><strong>Verify our claims</strong>: the source code is at <a className="text-burgundy" href="https://github.com/vouch-protocol/vouch">github.com/vouch-protocol/vouch</a>. The logging logic is in <code>website-agent/backend/vouch_agent/interactions.py</code>, the short-link service in <code>cloudflare-worker/src/worker.js</code> and the extension in <code>browser-extension/</code>. All are open for inspection.</li>
@@ -182,7 +182,7 @@ export default function PrivacyPage() {
                     <p>
                         Vouch Protocol is a technical specification for developers and AI agent operators. We do not
                         target the service at children under 16 and do not knowingly collect data from them. If you
-                        believe a child has used the service, email <a className="text-burgundy" href="mailto:privacy@vouch-protocol.com">privacy@vouch-protocol.com</a>{' '}
+                        believe a child has used the service, email <a className="text-burgundy" href="mailto:privacy@vouch-protocol.org">privacy@vouch-protocol.org</a>{' '}
                         and we will delete their logs.
                     </p>
                 </Section>
@@ -206,7 +206,7 @@ export default function PrivacyPage() {
                 </Section>
 
                 <footer className="mt-12 pt-6 border-t border-rule text-[0.85rem] text-ink-faint">
-                    Questions? <a className="text-burgundy" href="mailto:privacy@vouch-protocol.com">privacy@vouch-protocol.com</a>{' '}
+                    Questions? <a className="text-burgundy" href="mailto:privacy@vouch-protocol.org">privacy@vouch-protocol.org</a>{' '}
                     or open an issue at{' '}
                     <a className="text-burgundy" href="https://github.com/vouch-protocol/vouch/issues">github.com/vouch-protocol/vouch/issues</a>.
                 </footer>

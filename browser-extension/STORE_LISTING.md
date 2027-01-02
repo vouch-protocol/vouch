@@ -48,7 +48,7 @@ You choose. Nobody is trusted until you press "Trust this key".
 - Your private key is made on your computer and stays there.
 - When you sign, four things are sent to https://api.vouch-protocol.com: the text you selected, the email address of the account your browser is signed in to, your public key and the signature.
 - They are stored for 365 days. Anyone who has the short link (vch.sh/...) can read the text and your email address. So sign only text you are happy to share.
-- To ask for one to be deleted sooner, email privacy@vouch-protocol.com.
+- To ask for one to be deleted sooner, email privacy@vouch-protocol.org.
 - The block copied to your clipboard holds your display name and the short link. If you have not set a display name, your email address is used. If the service does not answer, the block holds the text, your email address, public key and signature instead.
 - On web pages, the extension looks for signed blocks. This happens on your computer. When a block has a Vouch Protocol link (such as vch.sh/...), the extension asks api.vouch-protocol.com for that signature by its ID, without a click from you. It does not send the page's address or the page's text.
 - The service runs on Cloudflare and sees your IP address, as any website does. To limit abuse, it keeps a scrambled (hashed) form of the address for about 2 hours after you sign.

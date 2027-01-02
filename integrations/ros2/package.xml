@@ -10,7 +10,7 @@
     can reach the actuators, and records every allow/deny decision in a
     tamper-evident black box.
   </description>
-  <maintainer email="hello@vouch-protocol.com">Vouch Protocol Contributors</maintainer>
+  <maintainer email="ram@vouch-protocol.org">Ramprasad Gaddam</maintainer>
   <license>Apache-2.0</license>
 
   <url type="website">https://vouch-protocol.org</url>
