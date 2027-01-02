@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import CodeBlock from '@/components/CodeBlock';
+import { SHARED_GEM_URL } from '@/lib/shared-gem';
 
 export const metadata: Metadata = {
     title: 'Tools',
@@ -14,6 +15,7 @@ type Tool = {
     start?: string;
     href?: string;
     hrefLabel?: string;
+    external?: boolean;
     tag?: string;
 };
 
@@ -386,8 +388,9 @@ const GROUPS: Group[] = [
             {
                 name: 'Gemini Gem',
                 blurb: 'The same knowledge inside Gemini. Open the shared Gem and ask it to wire Vouch Protocol into your code.',
-                href: '/help/#gemini-gem-create',
-                hrefLabel: 'How to use →',
+                href: SHARED_GEM_URL,
+                hrefLabel: 'Open the Gem →',
+                external: true,
             },
             {
                 name: 'VS Code extension',
@@ -495,7 +498,17 @@ export default function ToolsPage() {
                                             so every card's code block aligns on the same baseline. */}
                                         <div className="mt-auto">
                                             {tool.start && <Start cmd={tool.start} />}
-                                            {tool.href && (
+                                            {tool.href && tool.external && (
+                                                <a
+                                                    href={tool.href}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="font-mono uppercase text-[0.65rem] tracking-[0.14em] text-ink border-b border-ink no-underline hover:text-burgundy hover:border-burgundy w-fit mt-3 transition-colors block"
+                                                >
+                                                    {tool.hrefLabel || 'Learn more →'}
+                                                </a>
+                                            )}
+                                            {tool.href && !tool.external && (
                                                 <Link
                                                     href={tool.href}
                                                     className="font-mono uppercase text-[0.65rem] tracking-[0.14em] text-ink border-b border-ink no-underline hover:text-burgundy hover:border-burgundy w-fit mt-3 transition-colors block"

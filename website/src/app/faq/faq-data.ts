@@ -2669,7 +2669,7 @@ For your own computer, \`http://localhost:4000\` is fine when your policy lists 
 
 - **Claude skill** for Claude Code: \`/plugin marketplace add vouch-protocol/vouch\`, then \`/plugin install vouch-protocol@vouch\`. Codex reads the same skill: copy its folder to \`~/.agents/skills\`.
 - **OpenAI custom GPT**: paste the files from \`openai-gpt/\` into ChatGPT's GPT builder.
-- **Gemini Gem**: paste the files from \`gemini-gem/\` into a new Gem.
+- **Gemini Gem**: open the [shared Gem](https://gemini.google.com/gem/1uzc1aCAhxcRN9TCjPnQbw8WYPGPO4XSI?usp=sharing), or paste the files from \`gemini-gem/\` into a new Gem of your own.
 - **The Vouch Protocol AI Assistant** on this site. It signs real credentials as it works. Its DID is \`did:web:agent.vouch-protocol.com\`, so you can check what it signs with \`vouch.verify(credential)\`.
 
 For other AI assistants, [llms.txt](https://vouch-protocol.org/llms.txt) is a plain-text map of the protocol.`,

@@ -16615,6 +16615,8 @@ Search.
 
 #### Build steps
 
+The ready-made Gem, the Vouch Protocol Helper, is at https://gemini.google.com/gem/1uzc1aCAhxcRN9TCjPnQbw8WYPGPO4XSI?usp=sharing. To build your own:
+
 1. Open https://gemini.google.com/gems/create and click New Gem.
 2. Paste: Name (from `gemini-gem/name.txt`), Description, Instructions
    (from `gemini-gem/instructions.md`).

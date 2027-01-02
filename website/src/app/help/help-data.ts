@@ -9751,7 +9751,7 @@ Four AI assistants already know Vouch Protocol. They share one knowledge base, s
 
 - **Claude skill**: for Claude Code. It reads your repo, edits files and runs commands, so it suits hands-on integration work.
 - **OpenAI custom GPT**: a configuration you paste into ChatGPT's GPT builder.
-- **Gemini Gem**: a configuration for Google Gemini, handy next to Docs, Sheets and Gmail.
+- **Gemini Gem**: a ready-made Gem for Google Gemini, handy next to Docs, Sheets and Gmail. You can also build your own.
 - **The Vouch Protocol AI Assistant**: the chat helper on this website. It signs real credentials as it works, and you can run your own copy.
 
 ## Installing the Claude skill {#claude-skill-install}
@@ -9879,14 +9879,16 @@ When Vouch Protocol changes an SDK or ships a new cryptosuite, pull the latest \
 
 ## Creating the Gemini Gem {#gemini-gem-create}
 
-### Build steps
+### Open the shared Gem
 
-You need Gemini Advanced or Google AI Pro for all ten knowledge files. The free tier takes fewer files.
+Open the [Vouch Protocol Helper in Gemini](https://gemini.google.com/gem/1uzc1aCAhxcRN9TCjPnQbw8WYPGPO4XSI?usp=sharing) and ask your question. There's nothing to build.
+
+### Build your own
 
 1. Open https://gemini.google.com/gems/create.
 2. Click New Gem.
 3. Paste \`gemini-gem/name.txt\`, \`description.txt\`, and \`instructions.md\`.
-4. Upload all files in \`gemini-gem/knowledge/\`.
+4. Upload \`gemini-gem/knowledge/vouch-knowledge.md\`. It is one file with a section for every topic.
 5. Add the prompts from \`examples.md\` as the Gem's Examples.
 6. Click Preview and run a test prompt.
 7. Save & share (Private / Anyone with the link / Workspace org).
@@ -9900,7 +9902,7 @@ Gems live inside Gemini, so they can use Google Workspace tools. The Vouch Proto
 
 ### Free tier vs Advanced
 
-On the free tier, upload four files: \`overview.md\`, \`quickstart.md\`, \`credential-format.md\` and \`troubleshooting.md\`. Gemini Advanced and Workspace plans take all ten files and longer conversations.
+On the free tier, Gems take less knowledge. If the file is too large, keep the overview, quickstart, credential format and troubleshooting sections. Gemini Advanced and Workspace plans take the full file.
 
 ### Sharing inside your Workspace org
 

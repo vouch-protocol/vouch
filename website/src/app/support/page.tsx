@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { SHARED_GEM_URL } from '@/lib/shared-gem';
 
 export const metadata: Metadata = {
   title: 'Support',
@@ -236,18 +237,31 @@ export default function SupportPage() {
                 <code className="font-mono text-[0.85em]">openai-gpt/</code> into ChatGPT&apos;s GPT builder.
               </p>
             </a>
-            <a
-              href="https://github.com/vouch-protocol/vouch/tree/main/gemini-gem"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="block border border-rule p-5 hover:border-burgundy transition-colors no-underline"
-            >
+            <div className="border border-rule p-5 hover:border-burgundy transition-colors">
               <h3 className="font-serif font-semibold text-[1.1rem] mb-2">Gemini Gem</h3>
-              <p className="text-ink-soft text-[0.9rem] leading-relaxed">
-                Paste the configuration from{' '}
-                <code className="font-mono text-[0.85em]">gemini-gem/</code> into Gemini&apos;s Gem creator.
+              <p className="text-[0.9rem] leading-relaxed mb-2">
+                <a
+                  href={SHARED_GEM_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline decoration-1 underline-offset-2 hover:text-burgundy"
+                >
+                  Open the Vouch Protocol Helper in Gemini
+                </a>
               </p>
-            </a>
+              <p className="text-ink-soft text-[0.9rem] leading-relaxed">
+                Or build your own from{' '}
+                <a
+                  href="https://github.com/vouch-protocol/vouch/tree/main/gemini-gem"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline decoration-1 underline-offset-2 hover:text-burgundy"
+                >
+                  <code className="font-mono text-[0.85em]">gemini-gem/</code>
+                </a>
+                .
+              </p>
+            </div>
           </div>
         </div>
       </section>
