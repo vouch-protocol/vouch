@@ -95,6 +95,7 @@ C/C++ and Swift use the built-in `GITHUB_TOKEN`, so they need no extra secret.
 - **Maven Central**: the `io.github.vouch-protocol` namespace is verified in the Central
   Portal. Only a `jvm-v*` tag uploads. A manual run of the Publish Maven Central workflow
   only builds the jar for all five platforms, checks the bundle and keeps it as an artifact.
+  The two Linux libraries in the jar need glibc 2.17 or newer, and the workflow checks it.
 - **Maven Central signing key**: Central checks each signature against a public keyserver,
   so put the public half of the release key on keyserver.ubuntu.com once:
   `gpg --keyserver keyserver.ubuntu.com --send-keys KEYID`
