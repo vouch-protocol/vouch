@@ -789,8 +789,13 @@ file and checks that it still leads to the same file. A file it can't tie to one
 path counts as `private_data` too: one that was deleted, one with a second name
 (a hard link), or one whose path now leads elsewhere or nowhere. So does a file
 on a path the grant doesn't reach, since the agent could not have opened it
-itself. `vouch run`
-names each stream and what it counted, for example `standard input is the file
+itself. A folder or a device handed in is judged the same way, by its path, so a
+folder's names never reach the agent without the folder's labels. A shell
+here-string or here-document (`<<<` or `<<`) often comes in as a small deleted
+file in `/tmp` or `$TMPDIR`. It counts as `private_data` like any deleted file,
+and `vouch run` says it looks like one: if it carries nothing private, say what
+it carries with `--breaker-start`, for example `--breaker-start untrusted_input`.
+`vouch run` names each stream and what it counted, for example `standard input is the file
 '/data/customers.csv' (private_data, untrusted_input)`. If they carry
 nothing that matters, pass `--breaker-start none`, or name what they carry, for
 example `--breaker-start exfiltration`. A start with all three is refused.

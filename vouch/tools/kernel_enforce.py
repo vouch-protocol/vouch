@@ -322,15 +322,16 @@ def stdio_streams(
     - a terminal, or /dev/null: nothing (the operator's own screen and
       keyboard);
     - a socket: ``untrusted_input`` and ``exfiltration`` (another party, both ways);
-    - anything else (a pipe, a file, a device): ``untrusted_input`` if the agent
-      can read it, ``exfiltration`` if it can write it;
-    - a regular file, as the kernel would judge opening it: also the labels
-      the tree's rule sets give its path. The path is the one the file has
-      now (``/proc/self/fd``), checked by device and inode. A file that can't
-      be tied to one path this way (deleted, with a second name, or whose
-      path leads elsewhere or nowhere in this view) counts as
+    - anything else (a pipe, a file, a folder, a device): ``untrusted_input``
+      if the agent can read it, ``exfiltration`` if it can write it;
+    - a regular file, a folder or a device, as the kernel would judge opening
+      it: also the labels the tree's rule sets give its path. The path is the
+      one it has now (``/proc/self/fd``), checked by device and inode. One
+      that can't be tied to one path this way (deleted, a file with a second
+      name, or whose path leads elsewhere or nowhere in this view) counts as
       ``private_data`` too, and so does one on a path that not every grant
-      of the chain reaches, which the kernel would refuse to open;
+      of the chain reaches, which the kernel would refuse to open. A deleted
+      file that looks like a shell here-string or here-document says so;
     - a closed descriptor: nothing.
 
     Returns:
@@ -369,14 +370,15 @@ def stdio_streams(
             labels.add(LABEL_UNTRUSTED_INPUT)
         if mode in (os.O_WRONLY, os.O_RDWR):
             labels.add(LABEL_EXFILTRATION)
-        if stat.S_ISREG(st.st_mode):
+        kind = _judged_kind(st)
+        if kind:
             path, why = _file_path_of(fd, st)
             if path is None:
                 labels.add(LABEL_PRIVATE_DATA)
-                entry["what"] = "a file that " + why
+                entry["what"] = "a %s that %s" % (kind, why)
             else:
                 labels.update(tree_file_labels(rule_sets, path))
-                entry.update(what="the file %r" % path, path=path)
+                entry.update(what="the %s %r" % (kind, path), path=path)
                 reached = [_reaches(rule_set, path) for rule_set in rule_sets]
                 if not all(reached):
                     # The kernel would refuse to open it, so it is judged
@@ -403,15 +405,55 @@ def _reaches(rule_set: Dict[str, Any], path: str) -> bool:
     )
 
 
+def _judged_kind(st: os.stat_result) -> str:
+    """What a descriptor is, when it is judged by its path: a file, a folder
+    or a device (other than /dev/null and terminals, sorted out before)."""
+    if stat.S_ISREG(st.st_mode):
+        return "file"
+    if stat.S_ISDIR(st.st_mode):
+        return "folder"
+    if stat.S_ISCHR(st.st_mode) or stat.S_ISBLK(st.st_mode):
+        return "device"
+    return ""
+
+
+#: A deleted temporary file at most this big, in a temporary folder, is
+#: most likely a shell here-string or here-document.
+_HERE_DOC_MAX = 1 << 20
+
+
+def _here_doc(shown: str, st: os.stat_result) -> bool:
+    """True when a deleted file is most likely a shell here-string
+    (``<<<``) or here-document (``<<``): small, and in /tmp or the
+    shell's temporary folder ($TMPDIR)."""
+    if not stat.S_ISREG(st.st_mode) or st.st_size > _HERE_DOC_MAX:
+        return False
+    name = shown[: -len(" (deleted)")] if shown.endswith(" (deleted)") else shown
+    folders = {"/tmp", "/var/tmp"}
+    if os.environ.get("TMPDIR"):
+        folders.add(os.path.normpath(os.environ["TMPDIR"]))
+    return os.path.dirname(name) in folders
+
+
 def _file_path_of(fd: int, st: os.stat_result) -> Tuple[Optional[str], str]:
-    """The one path an open file can be judged by, or None and why not."""
-    if st.st_nlink == 0:
-        return None, "was deleted, so it has no path to judge"
-    if st.st_nlink > 1:
-        return None, "has a second name (a hard link), so its labels can't be told"
+    """The one path an open file, folder or device can be judged by, or None
+    and why not."""
     try:
         path = os.readlink("/proc/self/fd/%d" % fd)
     except OSError:
+        path = ""
+    if st.st_nlink == 0:
+        why = "was deleted, so it has no path to judge"
+        if _here_doc(path, st):
+            why += (
+                ". It looks like a shell here-string or here-document (<<< or <<). "
+                "If it carries nothing private, say what it carries with "
+                "--breaker-start, for example --breaker-start untrusted_input"
+            )
+        return None, why
+    if st.st_nlink > 1 and not stat.S_ISDIR(st.st_mode):
+        return None, "has a second name (a hard link), so its labels can't be told"
+    if not path:
         return None, "has no path this process can read"
     if not path.startswith("/"):
         return None, "lies outside this view of the files"

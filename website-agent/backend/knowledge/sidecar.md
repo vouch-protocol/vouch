@@ -493,10 +493,12 @@ third is refused, and `vouch run` says which label it was and what to change.
   `.venv` link is fine.
   Saving a labeled file by renaming a copy over it is refused.
 - The agent's input and output count first: a terminal counts as nothing, a
-  pipe or socket counts. A file handed in (`vouch run ... < customers.csv`)
-  also counts the labels the grant gives its path, and one that can't be tied
-  to one path (deleted, or with a second name), or that the grant doesn't
-  reach, counts as private_data.
+  pipe or socket counts. A file, folder or device handed in (`vouch run ... <
+  customers.csv`) also counts the labels the grant gives its path, and one
+  that can't be tied to one path (deleted, or with a second name), or that the
+  grant doesn't reach, counts as private_data. A shell here-string (`<<<`)
+  often comes in as a deleted file, so it counts as private_data too; `vouch
+  run` says so, and `--breaker-start` says what it really carries.
   `vouch run` names each stream and what it counted. `--breaker-start`
   overrides that. Environment variables are never counted.
 - File labels need BPF LSM. Without it `vouch run` refuses to start, or runs

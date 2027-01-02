@@ -2236,6 +2236,84 @@ def test_a_handed_in_file_that_cant_be_judged_counts_private_data(tmp_path, how,
         os.close(fd)
 
 
+def test_a_handed_in_folder_is_judged_by_its_path(tmp_path):
+    """A folder as a stream lets the agent list its names, so it is judged
+    like a file: the labels of its path, and private_data when no grant
+    reaches it."""
+    from vouch.tools.kernel_enforce import stdio_streams
+
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "inner").mkdir()  # a folder has more than one link; that's fine
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    fd = os.open(str(data), os.O_RDONLY | os.O_DIRECTORY)
+    other = os.open(str(elsewhere), os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        [entry] = stdio_streams(_private_rules(data), (fd,))
+        assert entry["labels"] == ["private_data", "untrusted_input"]
+        assert entry["what"] == "the folder %r" % str(data)
+        [entry] = stdio_streams(_private_rules(data), (other,))
+        assert entry["labels"] == ["private_data", "untrusted_input"]
+        assert entry["what"].startswith("the folder ") and "no grant reaches" in entry["what"]
+    finally:
+        os.close(fd)
+        os.close(other)
+
+
+def test_a_handed_in_device_is_judged_by_its_path(tmp_path):
+    from vouch.tools.kernel_enforce import stdio_streams
+
+    fd = os.open("/dev/zero", os.O_RDONLY)
+    try:
+        [entry] = stdio_streams(_private_rules(tmp_path), (fd,))
+        assert entry["labels"] == ["private_data", "untrusted_input"]
+        assert (
+            entry["what"].startswith("the device '/dev/zero'")
+            and "no grant reaches" in entry["what"]
+        )
+        scope = [{"kind": "file", "path": "/dev/zero", "ops": ["read"], "labels": []}]
+        reached = [compile_grant({"credentialSubject": {"intent": {"kernelScope": scope}}})]
+        [entry] = stdio_streams(reached, (fd,))
+        assert entry["labels"] == ["untrusted_input"]
+    finally:
+        os.close(fd)
+
+
+@pytest.mark.parametrize(
+    "size, where, looks",
+    [(10, "tmpdir", True), (10, "/tmp", True), (10, "other", False), (2 << 20, "tmpdir", False)],
+)
+def test_a_deleted_here_document_is_named(tmp_path, monkeypatch, size, where, looks):
+    """bash and zsh hand a here-string or here-document in as a deleted
+    temporary file. It still counts as private_data, and the start line
+    says what it most likely is and how to say what it carries."""
+    import tempfile
+
+    from vouch.tools.kernel_enforce import stdio_streams
+
+    tmpdir = tmp_path / "shtmp"
+    tmpdir.mkdir()
+    monkeypatch.setenv("TMPDIR", str(tmpdir))
+    if where == "tmpdir":
+        folder = str(tmpdir)
+    elif where == "/tmp":
+        folder = "/tmp"
+    else:
+        folder = str(tmp_path)
+    handle, path = tempfile.mkstemp(dir=folder, prefix="sh-thd.")
+    try:
+        os.write(handle, b"x" * size)
+        os.unlink(path)
+        [entry] = stdio_streams(_private_rules(tmp_path / "data"), (handle,))
+        assert "private_data" in entry["labels"]
+        assert ("here-string or here-document" in entry["what"]) is looks
+        if looks:
+            assert "--breaker-start" in entry["what"]
+    finally:
+        os.close(handle)
+
+
 def test_handed_in_pipes_sockets_and_terminals_keep_their_rule(tmp_path):
     from vouch.tools.kernel_enforce import describe_streams, stdio_streams
 
