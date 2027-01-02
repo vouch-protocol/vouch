@@ -6,14 +6,14 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for suggesting a feature! Please fill out the form below.
+        Thanks for the idea! Short answers are fine.
   
   - type: textarea
     id: problem
     attributes:
       label: Problem Statement
-      description: What problem does this feature solve?
-      placeholder: I'm always frustrated when...
+      description: What are you trying to do, and what gets in the way?
+      placeholder: I want to ... but ...
     validations:
       required: true
   
@@ -21,7 +21,7 @@ body:
     id: solution
     attributes:
       label: Proposed Solution
-      description: Describe the solution you'd like.
+      description: What would you like to happen?
     validations:
       required: true
   
@@ -29,13 +29,13 @@ body:
     id: alternatives
     attributes:
       label: Alternatives Considered
-      description: Other solutions or features you've considered.
+      description: Anything else you tried or thought about.
   
   - type: dropdown
     id: component
     attributes:
       label: Component
-      description: Which component would this affect?
+      description: Which part is this about? Pick Other if you are not sure.
       options:
         - Signer
         - Verifier
@@ -49,4 +49,4 @@ body:
     id: context
     attributes:
       label: Additional Context
-      description: Any other context or screenshots.
+      description: Anything else, such as a screenshot.

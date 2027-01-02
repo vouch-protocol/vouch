@@ -185,6 +185,7 @@ https://github.com/vouch-protocol/vouch
 
 - Discord: https://discord.gg/mMqx5cG9Y
 - Issues: https://github.com/vouch-protocol/vouch/issues
+- Bugs, feature requests, feedback and questions: https://vouch-protocol.org/support/#tell-us (report a security problem privately at https://github.com/vouch-protocol/vouch/security/advisories/new, never in a public issue)
 
 ### Accountable-autonomy runtime
 

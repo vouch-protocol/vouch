@@ -16,6 +16,7 @@ type Tool = {
     href?: string;
     hrefLabel?: string;
     external?: boolean;
+    secondary?: { label: string; href: string };
     tag?: string;
 };
 
@@ -25,6 +26,11 @@ type Group = {
     intro: string;
     tools: Tool[];
 };
+
+// Opens a new GitHub discussion with the title and a first line filled in.
+const ASK_FOR_GPT_URL =
+    'https://github.com/vouch-protocol/vouch/discussions/new?category=ideas&title=Shared%20Vouch%20Protocol%20GPT&body=' +
+    encodeURIComponent('I would like a ready-made Vouch Protocol GPT that I can open in ChatGPT.\n\nWhat I want to use it for: ');
 
 const GROUPS: Group[] = [
     {
@@ -384,6 +390,7 @@ const GROUPS: Group[] = [
                 blurb: 'The same knowledge inside ChatGPT. Build your own GPT from openai-gpt/ in the GPT builder, then ask it to wire Vouch Protocol into your code.',
                 href: '/help/#openai-gpt-build',
                 hrefLabel: 'Build guide →',
+                secondary: { label: 'Want a ready-made GPT? Ask for one', href: ASK_FOR_GPT_URL },
             },
             {
                 name: 'Gemini Gem',
@@ -515,6 +522,16 @@ export default function ToolsPage() {
                                                 >
                                                     {tool.hrefLabel || 'Learn more →'}
                                                 </Link>
+                                            )}
+                                            {tool.secondary && (
+                                                <a
+                                                    href={tool.secondary.href}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="block mt-3 text-[0.85rem] text-ink-soft underline decoration-1 underline-offset-2 hover:text-burgundy"
+                                                >
+                                                    {tool.secondary.label}
+                                                </a>
                                             )}
                                         </div>
                                     </article>

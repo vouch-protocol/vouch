@@ -49,6 +49,7 @@ const FOOTER_GROUPS = [
       { label: 'About', href: '/about/' },
       { label: 'Contributors', href: '/contributors/' },
       { label: 'Adopters', href: '/adopters/' },
+      { label: 'Feedback', href: '/support/#tell-us' },
       { label: 'Discord', href: 'https://discord.gg/mMqx5cG9Y', external: true },
       { label: 'GitHub issues', href: 'https://github.com/vouch-protocol/vouch/issues', external: true },
       { label: 'X / Twitter', href: 'https://x.com/Vouch_Protocol', external: true },

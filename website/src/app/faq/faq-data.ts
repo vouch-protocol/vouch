@@ -2617,12 +2617,24 @@ To see it sooner, shorten the cache (\`StatusListFetcher(cache_ttl_seconds=60)\`
 Run it with \`--verbose\` to see the startup details.`,
       },
       {
+        q: 'How do I report a bug or ask for a feature?',
+        a: `Pick the link that fits. You need a free GitHub account.
+
+- [Report a bug](https://github.com/vouch-protocol/vouch/issues/new?template=bug_report.yml)
+- [Request a feature](https://github.com/vouch-protocol/vouch/issues/new?template=feature_request.yml)
+- [Share feedback](https://github.com/vouch-protocol/vouch/discussions/new?category=general)
+- [Ask a question](https://github.com/vouch-protocol/vouch/discussions/new?category=q-a)
+
+For a security problem, [report it privately](https://github.com/vouch-protocol/vouch/security/advisories/new). Never put it in a public issue.`,
+        helpLinks: [{ label: 'Support', href: '/support/#tell-us' }],
+      },
+      {
         q: 'How do I report a security issue?',
         a: `Privately, through the process in [SECURITY.md](https://github.com/vouch-protocol/vouch/blob/main/SECURITY.md). Please don't open a public GitHub issue for a vulnerability.`,
       },
       {
         q: 'Where can I ask questions?',
-        a: `- [GitHub issues](https://github.com/vouch-protocol/vouch/issues) for questions about the specification or the code
+        a: `- [GitHub Discussions](https://github.com/vouch-protocol/vouch/discussions/new?category=q-a) for questions about the specification or the code
 - [Discord](https://discord.gg/mMqx5cG9Y) for quick questions and community chat`,
       },
       {
