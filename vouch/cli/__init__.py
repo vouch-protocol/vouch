@@ -7281,6 +7281,16 @@ def cmd_scan(args) -> int:
     return 0
 
 
+def _breaker_start(value: Optional[str]) -> Optional[List[str]]:
+    """Turn --breaker-start's comma list (or "none") into labels."""
+    if value is None:
+        return None
+    value = value.strip()
+    if value.lower() == "none" or value == "":
+        return []
+    return [part.strip() for part in value.split(",") if part.strip()]
+
+
 def cmd_run(args) -> int:
     """Run a command inside a file-access fence (``vouch run -- <command>``).
 
@@ -7331,9 +7341,11 @@ def cmd_run(args) -> int:
                 kernel_enforce.load_grant_file(args.grant),
                 trusted_issuer=args.grant_issuer,
                 check_status=not args.grant_offline,
+                breaker_start=_breaker_start(args.breaker_start),
             )
         elif (
             args.audit
+            or args.breaker_start is not None
             or args.kernel_optional
             or args.grant_offline
             or args.allow_privileged_agent
@@ -7342,9 +7354,9 @@ def cmd_run(args) -> int:
             or args.grant_any_issuer
         ):
             print(
-                "vouch run: --audit, --kernel-optional, --grant-offline, --grant-issuer, "
-                "--grant-any-issuer, --allow-privileged-agent and --grant-without-landlock "
-                "need --grant",
+                "vouch run: --audit, --breaker-start, --kernel-optional, --grant-offline, "
+                "--grant-issuer, --grant-any-issuer, --allow-privileged-agent and "
+                "--grant-without-landlock need --grant",
                 file=sys.stderr,
             )
             return fence.EXIT_LAUNCHER_ERROR
@@ -8883,6 +8895,17 @@ def _run_command(argv: "list[str] | None") -> int:
             "With --grant and --allow-unfenced, run even where Landlock is unavailable; "
             "without the BPF security programs nothing then keeps the agent out of the "
             "user's other processes"
+        ),
+    )
+    p_run.add_argument(
+        "--breaker-start",
+        dest="breaker_start",
+        metavar="LABELS",
+        help=(
+            "With a grant that labels its entries, what the agent's standard streams "
+            "already give it: a comma list of private_data, untrusted_input and "
+            "exfiltration, or none (default: worked out from the streams; a socket "
+            "counts as untrusted_input and exfiltration, a terminal as nothing)"
         ),
     )
     p_run.add_argument(

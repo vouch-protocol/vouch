@@ -6598,6 +6598,29 @@ Anything not listed is refused. That covers every file open, create, remove and 
 - \`vouch run\` stops if the kernel can't enforce both the file and the connection rules, if the agent would run as root, or if a grant has been revoked. \`--kernel-optional\`, \`--allow-privileged-agent\` and \`--grant-offline\` turn those checks off, and the report says so.
 - If the helper stops, \`vouch run\` ends all of the agent's processes at once.
 
+## Two of three, never all three
+
+An agent that holds private data, reads content you do not control, and can send data out can be talked into leaking. So a grant entry can carry labels, and the kernel keeps count:
+
+\`\`\`json
+"kernelScope": [
+  {"kind": "file", "path": "/srv/customers", "ops": ["read"], "labels": ["private_data"]},
+  {"kind": "file", "path": "/srv/work", "ops": ["read", "write"], "labels": []},
+  {"kind": "connect", "host": "api.example.com", "port": 443}
+]
+\`\`\`
+
+- The labels are \`private_data\`, \`untrusted_input\` and \`exfiltration\`, the same names \`vouch trifecta\` uses.
+- Any two pass in one run. The step that would add the third is refused, and \`vouch run\` says which label it was and what to change: drop the label, or split the job into two runs.
+- A \`connect\` or \`icmp\` entry without labels counts as \`exfiltration\` and \`untrusted_input\`. A host name and port 53 must keep both.
+- Once any entry has labels, every entry that allows write must list its labels too (\`[]\` for none).
+- No link may be made in a labeled place. No link, folder or file with a second name (a hard link) may be moved into or within one, so copy it in instead. A labeled folder that already holds a file with a second name is refused before the agent starts, and the message gives the command that fixes it. So is one with a mount that shows it at a second path, when the grant reaches that path with fewer labels. A link that leads out only gets a warning, since what is read through it counts the labels of where it leads, so a Python `.venv` link is fine. A program that saves a labeled file by writing a copy and renaming it over the old one is refused, so it has to write in place.
+- The agent's input and output count first: a terminal counts as nothing, a pipe or socket counts. A file, folder or device handed in, as in \`vouch run ... < customers.csv\`, also counts the labels the grant gives its path, and one that can't be tied to one path (deleted, or with a second name), or that the grant doesn't reach, counts as private_data. A shell here-string (\`<<<\`) often comes in as a deleted file, so it counts as private_data too; \`vouch run\` says so, and \`--breaker-start\` says what it really carries. \`vouch run\` names each stream and what it counted. \`--breaker-start none\` says they carry nothing, and \`--breaker-start untrusted_input,exfiltration\` is right when a program drives the terminal. Environment variables are never counted, so keep secrets out of them.
+- File labels need BPF LSM. Without it \`vouch run\` refuses to start, or runs with the count off under \`--kernel-optional\`.
+- The report's \`kernel.breaker\` gives \`state\`, \`start\` and \`trips\`.
+
+Try it in your browser at [vouch-protocol.org/demos/trifecta/](/demos/trifecta/).
+
 The full guide is [docs/fenced-run.md](https://github.com/vouch-protocol/vouch/blob/main/docs/fenced-run.md).
 `,
       },
@@ -9666,6 +9689,7 @@ Exit code 125 means the policy was refused, or the fence can't be enforced on th
 - \`--grant <FILE>\` have the kernel enforce a signed grant's \`kernelScope\` (needs \`--grant-issuer\`)
 - \`--grant-issuer <DID>\` the DID that must have issued the root grant; \`--grant-any-issuer\` accepts any issuer
 - \`--audit <FILE>\` write each kernel allow and deny decision as a JSON line
+- \`--breaker-start <LABELS>\` with a labeled grant, what the agent's input and output already carry: a comma list of \`private_data\`, \`untrusted_input\` and \`exfiltration\`, or \`none\`
 - \`--kernel-optional\`, \`--allow-privileged-agent\`, \`--grant-offline\` run with a grant even where the kernel cannot enforce all of it, as root, or without a revocation check; the report says so
 
 ## Attribution

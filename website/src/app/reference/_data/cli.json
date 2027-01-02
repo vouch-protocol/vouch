@@ -3587,7 +3587,7 @@
       "path": "run",
       "summary": "Run an agent inside a file-access fence (vouch run -- python agent.py)",
       "description": "Run a command where the kernel only lets it reach its workspace, the system runtime folders, and the paths listed here. The Vouch Protocol key store always stays outside.",
-      "usage": "vouch run [-h] [--workspace DIR] [--ro PATH] [--rx PATH] [--rw PATH] [--protect PATH] [--drop-env NAME] [--no-system-paths] [--allow-unfenced] [--allow-local-services] [--report FILE] [--plan] [--grant FILE] [--grant-issuer DID] [--grant-any-issuer] [--audit FILE] [--kernel-optional] [--grant-offline] [--allow-privileged-agent] [--grant-without-landlock] [--ebpf-helper CMD] ...",
+      "usage": "vouch run [-h] [--workspace DIR] [--ro PATH] [--rx PATH] [--rw PATH] [--protect PATH] [--drop-env NAME] [--no-system-paths] [--allow-unfenced] [--allow-local-services] [--report FILE] [--plan] [--grant FILE] [--grant-issuer DID] [--grant-any-issuer] [--audit FILE] [--kernel-optional] [--grant-offline] [--allow-privileged-agent] [--grant-without-landlock] [--breaker-start LABELS] [--ebpf-helper CMD] ...",
       "group": false,
       "source": "python",
       "options": [
@@ -3819,6 +3819,19 @@
           "repeatable": false,
           "takesValue": false,
           "useWhen": "Use it with --grant and --allow-unfenced on a kernel without Landlock. Without the BPF security programs, nothing then keeps the agent out of your other processes."
+        },
+        {
+          "name": "--breaker-start LABELS",
+          "flags": [
+            "--breaker-start"
+          ],
+          "positional": false,
+          "help": "With a grant that labels its entries, what the agent's standard streams already give it: a comma list of private_data, untrusted_input and exfiltration, or none (default: worked out from the streams; a socket counts as untrusted_input and exfiltration, a terminal as nothing)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it with a grant whose entries carry breaker labels, when vouch run counts the agent's input and output wrongly. Pass none when a pipe carries nothing that matters, or untrusted_input,exfiltration when a program drives the terminal.",
+          "newIn": "5.1.2"
         },
         {
           "name": "--ebpf-helper CMD",

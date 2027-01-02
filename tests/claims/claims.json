@@ -2616,6 +2616,22 @@
       ]
     },
     {
+      "id": "cl-kernel-breaker-second-name-refused-at-start",
+      "source": "CHANGELOG.md",
+      "text": "A labeled folder that already holds a file with a second name is refused before the agent starts.",
+      "tests": [
+        "ebpf/enforcer::TestBreakerSecondNameRefusedAtStart",
+        "ebpf/enforcer::TestBreakerBindMountRefusedAtStart",
+        "ebpf/enforcer::TestCheckLabeledFolderLinksOut",
+        "ebpf/enforcer::TestCheckLabeledFolderOtherMounts",
+        "ebpf/enforcer::TestCheckNoSecondNames",
+        "ebpf/enforcer::TestBreakerNoSecondNameInsideLabels"
+      ],
+      "languages": [
+        "go"
+      ]
+    },
+    {
       "id": "cl-44-a-link-in-the-keys-folder-is-not-followed",
       "source": "CHANGELOG.md",
       "text": "A link in `~/.vouch/keys` that may lead to a key is not followed, and the message says so.",
@@ -2633,6 +2649,19 @@
         "go",
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-kernel-breaker-link-out-of-labels-only-warns",
+      "source": "CHANGELOG.md",
+      "text": "A link in the folder that leads outside it is never refused: what is read through it counts the labels of the place it leads to.",
+      "tests": [
+        "ebpf/enforcer::TestCheckLabeledFolderLinksOut",
+        "ebpf/enforcer::TestResolveOut",
+        "ebpf/enforcer::TestBreakerLinksOutOfLabels"
+      ],
+      "languages": [
+        "go"
       ]
     },
     {
@@ -2736,6 +2765,19 @@
         "go",
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-kernel-breaker-second-path-refused-when-reached-with-fewer-labels",
+      "source": "CHANGELOG.md",
+      "text": "A mount that shows the folder at a second path is refused only when the grant reaches that other place with fewer labels.",
+      "tests": [
+        "ebpf/enforcer::TestCheckLabeledFolderOtherMounts",
+        "ebpf/enforcer::TestBreakerBindMountRefusedAtStart",
+        "ebpf/enforcer::TestBreakerLabelsOnBtrfs"
+      ],
+      "languages": [
+        "go"
       ]
     },
     {
@@ -3660,6 +3702,17 @@
         "rust",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "cl-kernel-breaker-here-document-named-and-counted-private",
+      "source": "CHANGELOG.md",
+      "text": "A shell here-string or here-document (`<<<` or `<<`) often comes in as a deleted file, so it counts as `private_data` too, and `vouch run` says so and names the `--breaker-start` override.",
+      "tests": [
+        "tests/test_fence_kernel.py::test_a_deleted_here_document_is_named"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -7173,6 +7226,23 @@
       ]
     },
     {
+      "id": "cl-kernel-breaker-handed-in-file-counts-its-path",
+      "source": "CHANGELOG.md",
+      "text": "One that can't be tied to one path, such as a deleted file or one with a second name, or that lies on a path the grant doesn't reach, counts as `private_data`.",
+      "tests": [
+        "tests/test_fence_kernel.py::test_a_handed_in_file_counts_the_labels_of_its_path",
+        "tests/test_fence_kernel.py::test_a_handed_in_file_that_cant_be_judged_counts_private_data",
+        "tests/test_fence_kernel.py::test_handed_in_pipes_sockets_and_terminals_keep_their_rule",
+        "ebpf/enforcer::TestBreakerHandedInFileCountsFromTheStart",
+        "tests/test_fence_kernel.py::test_a_handed_in_folder_is_judged_by_its_path",
+        "tests/test_fence_kernel.py::test_a_handed_in_device_is_judged_by_its_path"
+      ],
+      "languages": [
+        "python",
+        "go"
+      ]
+    },
+    {
       "id": "cl-44-one-that-goes-on-after-it-is-refused-as",
       "source": "CHANGELOG.md",
       "text": "One that goes on after it is refused as `replica_chain_too_long`.",
@@ -9617,6 +9687,22 @@
       ]
     },
     {
+      "id": "cl-kernel-breaker-third-label-refused-and-explained",
+      "source": "CHANGELOG.md",
+      "text": "The step that would add the third is refused, and `vouch run` says which label it was and what to change.",
+      "tests": [
+        "ebpf/enforcer::TestBreakerRefusesTheThird",
+        "ebpf/enforcer::TestBreakerStateIsTheTrees",
+        "ebpf/enforcer::TestBreakerChildLabelCountsAtTheRoot",
+        "ebpf/enforcer::TestBreakerNetworkLabels",
+        "tests/test_fence_kernel.py::test_breaker_trip_is_explained"
+      ],
+      "languages": [
+        "go",
+        "python"
+      ]
+    },
+    {
       "id": "cl-limits-a-full-memory-store-refuses",
       "source": "CHANGELOG.md",
       "text": "The store in memory holds up to 100,000 records and 256 MiB, and when it is full a payment is refused with `limit_record_full`.",
@@ -10588,6 +10674,19 @@
       "languages": [
         "python",
         "rust"
+      ]
+    },
+    {
+      "id": "cl-kernel-breaker-file-labels-need-bpf-lsm",
+      "source": "CHANGELOG.md",
+      "text": "Without it, `vouch run` refuses to start.",
+      "tests": [
+        "tests/test_fence_kernel.py::test_breaker_without_bpf_lsm_refuses_to_start",
+        "ebpf/enforcer::TestBreakerPlanRefusals"
+      ],
+      "languages": [
+        "python",
+        "go"
       ]
     },
     {

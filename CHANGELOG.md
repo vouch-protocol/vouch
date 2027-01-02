@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **An agent can no longer hold private data, untrusted input and a way out all at once.** A grant can now label what it lets an agent reach: `private_data` for data that must not leak, `untrusted_input` for content you do not control, and `exfiltration` for a way to send data out. These are the same three names `vouch trifecta` uses. The kernel counts which of the three the agent and its sub-agents have touched in one run. Any two pass. The step that would add the third is refused, and `vouch run` says which label it was and what to change.
+  - For example, an agent reads your customer file, then fetches a web page. When it then tries to send anything to the web, the kernel says no.
+  - It works in any order, and from any process of the agent, and it cannot be reset during the run.
+  - Without labels, a grant works exactly as before, and its rule fingerprint stays the same.
+  - A network entry for a host name, or for port 53 (name lookups), always counts as `untrusted_input` and `exfiltration`. Other names can share a host's address, and name lookups carry data both ways.
+  - Once any entry in a grant chain has labels, every file entry that allows write, in every grant of the chain, must list `labels` too. Write `[]` for none. In such a chain, name lookups and host names must keep both network labels too.
+  - No link may be made in a labeled place. No link, folder or file with a second name (a hard link) may be moved into or within one. Copy it in instead.
+  - A labeled folder that already holds a file with a second name is refused before the agent starts. The message names the file and gives the command that fixes it. A mount that shows the folder at a second path is refused only when the grant reaches that other place with fewer labels. The message then says to label a folder with no second path or narrow the grant. A link in the folder that leads outside it is never refused: what is read through it counts the labels of the place it leads to. Such links get a one-line warning, and the run starts, so a Python `.venv` link or a dotfile link is fine. If a file gets a second name during the run, it can no longer be opened under its labeled name.
+  - File labels need BPF LSM in the kernel. Without it, `vouch run` refuses to start. With `--kernel-optional` it runs with the breaker off, and says so.
+  - `vouch run --breaker-start` says what the agent's input and output already carry. By default it is worked out from them: a terminal counts as nothing, and a pipe or a socket counts. A file, folder or device handed in, as in `vouch run ... < /data/customers.csv`, also counts the labels the grant gives its path, the same as if the agent had opened it. One that can't be tied to one path, such as a deleted file or one with a second name, or that lies on a path the grant doesn't reach, counts as `private_data`. A shell here-string or here-document (`<<<` or `<<`) often comes in as a deleted file, so it counts as `private_data` too, and `vouch run` says so and names the `--breaker-start` override. `vouch run` names each stream and what it counted, and `--breaker-start none` says they carry nothing.
+
 ## [5.1.1] - 2027-01-02
 
 Package numbers: PyPI `vouch-protocol` 5.1.1, npm `@vouch-protocol-official/sdk` 6.1.1 and `core-wasm` 5.1.1, crates.io `vouch-core` and `vouch-core-uniffi` 5.1.1, NuGet `VouchProtocol.Core` 5.1.1, Swift 5.1.1, Java 5.1.1 (built from source) and the Go sidecar 1.1.1. The other packages did not change, so their numbers stay the same.

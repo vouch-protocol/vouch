@@ -20,6 +20,7 @@ const RULES: &[&str] = &[
     "commitCheck",
     "kernelRules",
     "kernelNarrower",
+    "kernelChainBreaker",
     "scanText",
 ];
 
@@ -37,6 +38,7 @@ pub fn rules_json(request: &Value) -> Result<Value> {
         "commitCheck" => commit_check::commit_check_json(request),
         "kernelRules" => kernel_rules::kernel_rules_json(request),
         "kernelNarrower" => kernel_rules::kernel_narrower_json(request),
+        "kernelChainBreaker" => kernel_rules::kernel_chain_breaker_json(request),
         "scanText" => key_scan::scan_text_json(request),
         _ => unknown_rule(RULES),
     }?;

@@ -339,6 +339,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--grant-offline`: Use it on a machine with no network, such as an air-gapped lab. The grant's revocation status is not checked, so a revoked grant would still be accepted.
 - `--allow-privileged-agent`: Use it with --grant when the agent runs as administrator or with capabilities. Kernel rules cannot hold back such an agent, so use it only when you accept that.
 - `--grant-without-landlock`: Use it with --grant and --allow-unfenced on a kernel without Landlock. Without the BPF security programs, nothing then keeps the agent out of your other processes.
+- `--breaker-start LABELS`: Use it with a grant whose entries carry breaker labels, when vouch run counts the agent's input and output wrongly. Pass none when a pipe carries nothing that matters, or untrusted_input,exfiltration when a program drives the terminal.
 - `--ebpf-helper CMD`: Use it when the vouch-ebpf helper is not on your PATH, or you want to try a build of it from another folder. It can also come from VOUCH_EBPF_HELPER.
 
 ## vouch mcp-signer

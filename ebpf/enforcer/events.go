@@ -2,6 +2,9 @@ package enforcer
 
 import (
 	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/netip"
 	"os"
 	"strconv"
@@ -29,6 +32,19 @@ type Event struct {
 	PID      uint32   `json:"pid"`
 	TID      uint32   `json:"tid"`
 	Comm     string   `json:"comm"`
+	// Labels are the breaker labels of the object, for a labeled one.
+	Labels []string `json:"labels,omitempty"`
+	// Breaker is the tree's breaker state around this decision.
+	Breaker *BreakerChange `json:"breaker,omitempty"`
+}
+
+// BreakerChange is the breaker state before and after one decision. On a
+// trip the state is unchanged and Refused lists the labels that would have
+// made all three.
+type BreakerChange struct {
+	Before  []string `json:"before"`
+	After   []string `json:"after"`
+	Refused []string `json:"refused,omitempty"`
 }
 
 var hookNames = map[uint32]string{
@@ -41,7 +57,7 @@ var hookNames = map[uint32]string{
 	31: "connect_handed_in", 32: "sendmsg_handed_in", 33: "bind", 34: "fcntl", 35: "ioctl",
 	36: "setnice", 37: "setioprio", 38: "setscheduler", 39: "prlimit", 40: "ptrace", 41: "setsockopt",
 	42: "sysv_ipc", 43: "key", 44: "notify", 45: "file_setattr", 46: "mqueue",
-	47: "egress4", 48: "egress6",
+	47: "egress4", 48: "egress6", 49: "ingress4", 50: "ingress6", 51: "setrlimit",
 }
 
 var reasonNames = map[uint32]string{
@@ -49,7 +65,8 @@ var reasonNames = map[uint32]string{
 	4: "one_use_grant_already_used", 5: "path_unreadable_or_too_long", 6: "tree_broken_or_too_deep",
 	7: "no_room_to_report", 8: "never_allowed_for_an_agent", 9: "socket_family_not_allowed",
 	10: "path_holds_a_single_use_path", 11: "socket_kind_not_allowed", 12: "process_outside_the_agent_tree",
-	13: "packet_form_not_allowed",
+	13: "packet_form_not_allowed", 14: "breaker_tripped", 15: "breaker_busy",
+	16: "file_has_a_second_name", 17: "link_or_folder_under_labels",
 }
 
 func cString(b []int8) string {
@@ -105,8 +122,9 @@ func (e *Enforcer) decode(raw enforcerEvent) Event {
 	case 13, 14, 15, 16, 31, 32:
 		addr := netip.AddrFrom16(raw.Addr).Unmap()
 		ev.Object = netip.AddrPortFrom(addr, raw.Port).String()
-	case 47, 48:
-		// A packet: its destination, and the IP protocol it carries.
+	case 47, 48, 49, 50:
+		// A packet: its destination (or, arriving, its source), and the
+		// IP protocol it carries.
 		addr := netip.AddrFrom16(raw.Addr).Unmap()
 		if raw.Extra[1] == netICMP {
 			ev.Object = addr.String() + " ping"
@@ -140,6 +158,8 @@ func (e *Enforcer) decode(raw enforcerEvent) Event {
 		ev.Object = "operation " + strconv.Itoa(int(raw.Extra[0])) + " command " + strconv.Itoa(int(int32(raw.Extra[1])))
 	case 43:
 		ev.Object = "permission " + strconv.Itoa(int(raw.Extra[0]))
+	case 51:
+		ev.Object = "resource " + strconv.Itoa(int(raw.Extra[1]))
 	case 19, 20, 23, 24, 25, 26, 27, 30, 39, 45, 46:
 		ev.Object = ""
 	default:
@@ -147,17 +167,106 @@ func (e *Enforcer) decode(raw enforcerEvent) Event {
 	}
 	e.mu.Lock()
 	groups := e.groups
+	breaker := e.plan != nil && e.plan.on
 	e.mu.Unlock()
+	var group *Group
 	for _, g := range groups {
 		if g.ID == raw.Cgroup {
 			ev.RuleSet = g.Digest
+			group = g
 		}
 	}
 	if raw.Rule != noRule {
 		r := int(raw.Rule)
 		ev.Rule = &r
 	}
+	if labels := raw.Breaker & labelAll; labels != 0 {
+		ev.Labels = LabelNames(labels)
+		before, after := (raw.Breaker>>8)&labelAll, (raw.Breaker>>16)&labelAll
+		ev.Breaker = &BreakerChange{Before: LabelNames(before), After: LabelNames(after)}
+		if raw.Breaker&breakerTripped != 0 {
+			ev.Breaker.Refused = LabelNames(labels &^ before)
+		}
+	}
+	if breaker {
+		// The agent chooses file names and its own process name and
+		// number. In a tree with the breaker on they could carry what the
+		// breaker keeps in, so reports name only the rule's pattern and a
+		// keyed hash of the rest.
+		ev.Comm, ev.PID, ev.TID = "", 0, 0
+		switch {
+		case isPathHook(raw.Hook):
+			ev.Object = e.hidePath(group, raw.Rule, ev.Object)
+		case isAddressHook(raw.Hook):
+			// An address a rule names is the rule's; one no rule names
+			// is the agent's choice.
+			if raw.Rule == noRule {
+				ev.Object = e.hideValue(ev.Object)
+			}
+		default:
+			// Numbers the agent passes (commands, arguments, process
+			// numbers, signals, socket kinds) are left out; the hook and
+			// the reason say what was refused.
+			ev.Object = ""
+		}
+	}
 	return ev
+}
+
+// isPathHook reports whether a hook's object is a file path.
+func isPathHook(hook uint32) bool {
+	switch hook {
+	case 13, 14, 15, 16, 31, 32, 47, 48, 49, 50, 34, 35, 17, 18, 33, 21, 22, 29, 36, 37, 38, 40,
+		41, 42, 43, 51, 19, 20, 23, 24, 25, 26, 27, 30, 39, 45, 46:
+		return false
+	}
+	return true
+}
+
+// isAddressHook reports whether a hook's object is a network address.
+func isAddressHook(hook uint32) bool {
+	switch hook {
+	case 13, 14, 15, 16, 31, 32, 47, 48, 49, 50:
+		return true
+	}
+	return false
+}
+
+// hideValue writes a value as "#" and a keyed hash of it.
+func (e *Enforcer) hideValue(value string) string {
+	if value == "" {
+		return ""
+	}
+	mac := hmac.New(sha256.New, e.hashKey[:])
+	mac.Write([]byte(value))
+	return "#" + hex.EncodeToString(mac.Sum(nil)[:16])
+}
+
+// hidePath writes a path as the covering rule's pattern followed by "/#"
+// and a keyed hash of the rest, or "#" and a keyed hash of the whole path
+// when no rule covers it.
+func (e *Enforcer) hidePath(g *Group, rule uint32, path string) string {
+	if path == "" {
+		return ""
+	}
+	mac := hmac.New(sha256.New, e.hashKey[:])
+	if g != nil && rule != noRule && int(rule) < len(g.Rules.Rules) {
+		r := g.Rules.Rules[rule]
+		if r.Kind == "file" && covers(r.Path, path) {
+			rest := strings.TrimPrefix(strings.TrimPrefix(path, r.Path), "/")
+			if rest == "" {
+				return r.Path
+			}
+			mac.Write([]byte(rest))
+			base := strings.TrimSuffix(r.Path, "/")
+			return base + "/#" + hex.EncodeToString(mac.Sum(nil)[:16])
+		}
+	}
+	return e.hideValue(path)
+}
+
+func covers(p, x string) bool {
+	return p == "/" || p == x || strings.HasPrefix(x, p+"/")
 }
 
 var bootID = sync.OnceValue(func() string {

@@ -2643,7 +2643,14 @@ char *vouch_transport_rules(const char *request_json, char **err_out);
  * with the rule's name in "fn": "toolSign", "toolCheck", "toolDigest",
  * "trifecta", "integrationChallenge", "integrationAnswer",
  * "integrationVerify", "integrationBlock", "commitCheck", "kernelRules",
- * "kernelNarrower" and "scanText".
+ * "kernelNarrower", "kernelChainBreaker" and "scanText".
+ *
+ * "kernelRules" compiles a grant's kernel scope. Its entries may carry
+ * breaker labels ("private_data", "untrusted_input", "exfiltration"), and
+ * an optional "chainBreaker": true says another grant of the same chain
+ * uses them, which makes the checks stricter and leaves the rule set as it
+ * is. "kernelChainBreaker" with "grants" (each grant's JSON text) gives
+ * that flag for a whole chain.
  *
  * The library wipes its copy of the request, which may hold a seed or a
  * text with a key in it. NULL (with *err_out set) on a request it cannot

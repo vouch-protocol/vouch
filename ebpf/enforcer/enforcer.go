@@ -80,6 +80,8 @@ type Group struct {
 	Rules    rules.RuleSet
 	Bindings []Binding
 	parent   *Group
+	// placed is set once a process is placed in the group.
+	placed bool
 }
 
 // Parent returns the group above this one, or nil at the root.
@@ -100,6 +102,10 @@ type Enforcer struct {
 	base   string // folder made for this tree, under CgroupParent
 	groups []*Group
 	limits Limits
+	plan   *treePlan // the breaker's view of the whole tree
+	// hashKey keys the hashes that stand in for agent-chosen names in the
+	// reports of a tree with the breaker on. It is never reported.
+	hashKey [32]byte
 
 	mu     sync.Mutex
 	serial uint64
@@ -114,6 +120,7 @@ type maps struct {
 	Members   *ebpf.Map
 	NetRules  *ebpf.Map
 	Stats     *ebpf.Map
+	Breakers  *ebpf.Map
 }
 
 type cgroupProgram struct {
@@ -136,6 +143,7 @@ var cgroupPrograms = []struct {
 	{"vouch_sendmsg6", ebpf.AttachCGroupUDP6Sendmsg},
 	{"vouch_sock_create", ebpf.AttachCGroupInetSockCreate},
 	{"vouch_egress", ebpf.AttachCGroupInetEgress},
+	{"vouch_ingress", ebpf.AttachCGroupInetIngress},
 }
 
 // The security programs, loaded where the kernel runs BPF LSM. Every one of
@@ -160,7 +168,7 @@ var lsmPrograms = []string{
 	"vouch_sem_alloc", "vouch_sem_associate", "vouch_sem_semctl", "vouch_sem_semop",
 	"vouch_msg_queue_alloc", "vouch_msg_queue_associate", "vouch_msg_queue_msgctl",
 	"vouch_msg_queue_msgsnd", "vouch_msg_queue_msgrcv", "vouch_key_permission",
-	"vouch_inode_create", "vouch_inode_unlink",
+	"vouch_inode_create", "vouch_inode_unlink", "vouch_task_setrlimit",
 }
 
 var optionalLSMPrograms = map[string]string{
@@ -283,6 +291,8 @@ func New(opts Options) (*Enforcer, error) {
 				delete(spec.Programs, name)
 			}
 		}
+		// The breaker's own LSM program goes with the others; its table
+		// stays, for the connection and packet programs.
 		delete(spec.Maps, "utimes_paths")
 		delete(spec.Maps, "scratch_space")
 	}
@@ -295,7 +305,11 @@ func New(opts Options) (*Enforcer, error) {
 	e.maps = maps{
 		Events: coll.Maps["events"], Denials: coll.Maps["denials"], FileRules: coll.Maps["file_rules"],
 		Grants: coll.Maps["grants"], Members: coll.Maps["members"], NetRules: coll.Maps["net_rules"],
-		Stats: coll.Maps["stats"],
+		Stats: coll.Maps["stats"], Breakers: coll.Maps["breakers"],
+	}
+	if _, err := rand.Read(e.hashKey[:]); err != nil {
+		e.closeLoaded()
+		return nil, err
 	}
 	for _, c := range cgroupPrograms {
 		if opts.unattached[c.name] {
@@ -553,6 +567,9 @@ func (e *Enforcer) addGroup(parent *Group, set rules.RuleSet, digest string, nar
 		if !e.owns(parent) {
 			return nil, errors.New("the parent group does not belong to this tree")
 		}
+		if parent.placed && e.plan != nil && e.plan.on {
+			return nil, errors.New("the breaker keeps processes in the leaf group only, and the parent group already holds processes")
+		}
 		if narrowOnly {
 			if err := rules.CheckNarrower(set, parent.Rules); err != nil {
 				return nil, fmt.Errorf("the child rule set is wider than its parent: %w", err)
@@ -567,7 +584,11 @@ func (e *Enforcer) addGroup(parent *Group, set rules.RuleSet, digest string, nar
 	if err := checkProtected(set, []string{e.support.CgroupMount, "/sys/fs/bpf"}); err != nil {
 		return nil, err
 	}
-	bound, bindings, err := e.bind(set)
+	if err := e.planFor(parent, set); err != nil {
+		return nil, err
+	}
+	bound := e.plan.bound
+	bindings, err := e.bindInto(set, bound)
 	if err != nil {
 		return nil, err
 	}
@@ -613,56 +634,12 @@ func (e *Enforcer) owns(g *Group) bool {
 	return false
 }
 
-func (e *Enforcer) bind(set rules.RuleSet) (map[string][]netip.Addr, []Binding, error) {
-	bound := map[string][]netip.Addr{}
-	var bindings []Binding
-	for _, r := range set.Rules {
-		if !isNetKind(r.Kind) {
-			continue
-		}
-		addrs, ok := bound[r.Host]
-		if !ok {
-			if a, err := netip.ParseAddr(r.Host); err == nil {
-				addrs = []netip.Addr{a}
-			} else {
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				found, err := e.opts.Resolve(ctx, r.Host)
-				cancel()
-				if err != nil {
-					return nil, nil, fmt.Errorf("looking up %s: %w", r.Host, err)
-				}
-				seen := map[netip.Addr]bool{}
-				for _, a := range found {
-					a = a.Unmap().WithZone("")
-					if !seen[a] {
-						seen[a] = true
-						addrs = append(addrs, a)
-					}
-				}
-				if len(addrs) == 0 {
-					return nil, nil, fmt.Errorf("looking up %s: no addresses", r.Host)
-				}
-			}
-			bound[r.Host] = addrs
-		}
-		b := Binding{Host: r.Host, Port: r.Port}
-		if r.Kind == rules.KindICMP {
-			b.Kind = rules.KindICMP
-		}
-		for _, a := range addrs {
-			b.Addresses = append(b.Addresses, a.String())
-		}
-		bindings = append(bindings, b)
-	}
-	return bound, bindings, nil
-}
-
 // load writes a group's rows into the kernel tables. The member row goes in
 // last: until it is there, the group's processes are not treated as an
 // agent, and no process is placed in the group before AddGroup returns.
 func (e *Enforcer) load(g *Group, bound map[string][]netip.Addr) error {
 	if e.support.Files {
-		files, err := fileEntries(g.ID, g.Rules)
+		files, err := fileEntriesIn(g.ID, g.Rules, e.plan)
 		if err != nil {
 			return err
 		}
@@ -672,7 +649,7 @@ func (e *Enforcer) load(g *Group, bound map[string][]netip.Addr) error {
 			}
 		}
 	}
-	nets, err := netEntries(g.ID, g.Rules, bound)
+	nets, err := netEntriesIn(g.ID, g.Rules, bound, e.plan)
 	if err != nil {
 		return err
 	}
@@ -690,6 +667,17 @@ func (e *Enforcer) load(g *Group, bound map[string][]netip.Addr) error {
 	if g.parent != nil {
 		m.Parent = g.parent.ID
 	}
+	if e.plan != nil && e.plan.on {
+		// The breaker state goes in before the first labeled row can be
+		// reached, which is when this member row goes in.
+		root := g.ID
+		if len(e.groups) > 0 {
+			root = e.groups[0].ID
+		}
+		if err := e.writeSlot(root); err != nil {
+			return err
+		}
+	}
 	if err := e.maps.Members.Update(&g.ID, &m, ebpf.UpdateNoExist); err != nil {
 		return fmt.Errorf("registering the group: %w", err)
 	}
@@ -700,7 +688,10 @@ func (e *Enforcer) load(g *Group, bound map[string][]netip.Addr) error {
 // counting as an agent before its rules go.
 func (e *Enforcer) unload(g *Group) {
 	_ = e.maps.Members.Delete(&g.ID)
-	if files, err := fileEntries(g.ID, g.Rules); err == nil {
+	if g.parent == nil {
+		_ = e.maps.Breakers.Delete(&g.ID)
+	}
+	if files, err := fileEntriesIn(g.ID, g.Rules, e.plan); err == nil {
 		for _, f := range files {
 			_ = e.maps.FileRules.Delete(&f.Key)
 		}
@@ -755,7 +746,39 @@ func (e *Enforcer) Place(g *Group, pid int) error {
 	if pid <= 0 {
 		return errors.New("not a process id")
 	}
-	return os.WriteFile(filepath.Join(g.Path, "cgroup.procs"), []byte(strconv.Itoa(pid)), 0)
+	if err := e.checkLeaf(g); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(g.Path, "cgroup.procs"), []byte(strconv.Itoa(pid)), 0); err != nil {
+		return err
+	}
+	g.placed = true
+	return nil
+}
+
+// checkLeaf keeps a breaker tree's processes in its leaf: the group made
+// from the last rule set of the planned chain, with no group below it. The
+// start checks work out what the chain reaches as what every planned grant
+// reaches at once, which is true only there.
+func (e *Enforcer) checkLeaf(g *Group) error {
+	if e.plan == nil || !e.plan.on {
+		return nil
+	}
+	for _, x := range e.groups {
+		if x.parent == g {
+			return errors.New("the breaker keeps processes in the leaf group only, and this group has a group below it")
+		}
+	}
+	have := map[string]bool{}
+	for x := g; x != nil; x = x.parent {
+		have[x.Rules.Digest()] = true
+	}
+	for d := range e.plan.digests {
+		if !have[d] {
+			return errors.New("the breaker keeps processes in the leaf group only, and the planned chain goes deeper than this group")
+		}
+	}
+	return nil
 }
 
 // Stats counts the kernel's decisions. Allows and refusals are reported on
@@ -767,6 +790,11 @@ type Stats struct {
 	Spent             uint64 `json:"grantsSpent"`
 	UnreportedAllows  uint64 `json:"unreportedAllows"`
 	UnreportedDenials uint64 `json:"unreportedDenials"`
+	// BreakerTrips counts operations the two-of-three breaker refused.
+	BreakerTrips uint64 `json:"breakerTrips"`
+	// IngressDropped counts packets kept from a breaker tree. They are
+	// counted only, so traffic from outside cannot crowd the denials out.
+	IngressDropped uint64 `json:"ingressDropped"`
 }
 
 // Stats reads the decision counters.
@@ -776,7 +804,7 @@ func (e *Enforcer) Stats() Stats {
 		_ = e.maps.Stats.Lookup(&i, &v)
 		return v
 	}
-	return Stats{UnreportedAllows: read(0), Denied: read(1), Allowed: read(2), Spent: read(3), UnreportedDenials: read(4)}
+	return Stats{UnreportedAllows: read(0), Denied: read(1), Allowed: read(2), Spent: read(3), UnreportedDenials: read(4), BreakerTrips: read(5), IngressDropped: read(6)}
 }
 
 // GrantLive reports whether a group's one-use grant for rule index i is

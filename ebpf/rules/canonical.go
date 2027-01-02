@@ -20,6 +20,13 @@ func (s RuleSet) Value() map[string]any {
 			ops[i] = op
 		}
 		m := map[string]any{"kind": r.Kind, "ops": ops, "singleUse": r.SingleUse}
+		if s.Breaker {
+			labels := make([]any, len(r.Labels))
+			for i, l := range r.Labels {
+				labels[i] = l
+			}
+			m["labels"] = labels
+		}
 		switch r.Kind {
 		case KindFile:
 			m["path"] = r.Path

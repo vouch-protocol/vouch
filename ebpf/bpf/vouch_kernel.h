@@ -121,7 +121,18 @@ enum bpf_map_type {
 /* include/uapi/asm-generic/socket.h (x86-64 and arm64) */
 #define SOL_SOCKET 1
 #define SO_PASSCRED 16
+#define SOL_IP 0
+#define SOL_IPV6 41
+#define IP_RECVERR 11
+#define IP_RECVERR_RFC4884 26
+#define IPV6_RECVERR 25
+#define IPV6_RECVERR_RFC4884 31
 #define SO_PASSPIDFD 76
+
+/* include/uapi/linux/stat.h */
+#define S_IFMT 00170000
+#define S_IFLNK 0120000
+#define S_IFDIR 0040000
 
 /* include/linux/security.h */
 #define LSM_PRLIMIT_WRITE 2
@@ -202,10 +213,13 @@ struct dentry {
 	struct dentry *d_parent;
 	struct qstr d_name;
 	struct super_block *d_sb;
+	struct inode *d_inode;
 };
 
 struct inode {
 	struct super_block *i_sb;
+	unsigned short i_mode;
+	unsigned int i_nlink;
 };
 
 struct vfsmount {

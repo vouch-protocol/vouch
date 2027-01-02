@@ -873,6 +873,30 @@ It uses a small helper program, \`vouch-ebpf\`, and needs administrator rights t
         helpLinks: [{ label: 'Kernel enforcement from a grant', href: '/help/#fenced-run' }],
       },
       {
+        q: 'Can the kernel stop an agent that holds private data, untrusted input and a way out all at once?',
+        a: `Yes, with labels in the grant you give \`vouch run --grant\`. Each entry can say what it is: \`private_data\` (data that must not leak), \`untrusted_input\` (content you do not control) or \`exfiltration\` (a way to send data out). These are the same three names \`vouch trifecta\` uses.
+
+\`\`\`json
+[
+  {"kind": "file", "path": "/srv/customers", "ops": ["read"], "labels": ["private_data"]},
+  {"kind": "file", "path": "/srv/work", "ops": ["read", "write"], "labels": []},
+  {"kind": "connect", "host": "api.example.com", "port": 443}
+]
+\`\`\`
+
+The kernel counts which of the three the agent and its sub-agents have touched in one run. Any two pass. The step that would add the third is refused, in any order, and the count can't be reset during the run. Here, once the agent has read the customer files, a connection to api.example.com is refused, because a host name always counts as \`exfiltration\` and \`untrusted_input\`. \`vouch run\` then tells you which label was refused and what to change.
+
+A few rules keep the count honest:
+
+- Once any entry has labels, every entry that allows write must list its labels too. Write \`[]\` for none.
+- A host name, and port 53 for name lookups, always keep \`exfiltration\` and \`untrusted_input\`.
+- No link may be made in a labeled place. No link, folder or file with a second name (a hard link) may be moved into or within one, so copy it in instead. A labeled folder that already holds a file with a second name is refused before the agent starts, and the message gives the command that fixes it. So is one with a mount that shows it at a second path, when the grant reaches that path with fewer labels. A link that leads out only gets a warning, since what is read through it counts the labels of where it leads, so a Python `.venv` link is fine.
+- The agent's input and output count from the start: a terminal counts as nothing, a pipe or socket counts. A file, folder or device handed in, as in \`vouch run ... < customers.csv\`, also counts the labels the grant gives its path, and one that can't be tied to one path (deleted, or with a second name), or that the grant doesn't reach, counts as private_data. A shell here-string (\`<<<\`) often comes in as a deleted file, so it counts as private_data too; \`vouch run\` says so, and \`--breaker-start\` says what it really carries. \`vouch run\` names each stream and what it counted. \`--breaker-start\` says what they carry.
+
+File labels need BPF LSM in the kernel. Without it \`vouch run\` refuses to start, or runs with the count off under \`--kernel-optional\`. A grant without labels works exactly as before.`,
+        helpLinks: [{ label: 'Kernel enforcement from a grant', href: '/help/#fenced-run' }],
+      },
+      {
         q: 'Can someone who copies my agent\'s key file work under its job card?',
         a: `Not when the card is counted at your vitals service. Name it in the card: \`countedAt: {"vitals": "<its DID>"}\`. If the service also has a post-quantum key, the card can name that too, in \`vitalsKeys\` beside it (new in 5.1.0).
 

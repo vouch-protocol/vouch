@@ -23,11 +23,22 @@
 //! 6. The digest is `"u"` and the base64url (no padding) of the bytes
 //!    `0x12 0x20` and the SHA-256 of the rule set in canonical form (RFC 8785).
 //!
+//! Any entry may also carry `labels` for the two-of-three breaker:
+//! `private_data`, `untrusted_input` and `exfiltration`. The breaker is on
+//! when any entry lists one. Then every rule carries its sorted labels, a
+//! `connect` or `icmp` entry without labels gets `exfiltration` and
+//! `untrusted_input`, a writable file entry must list its labels, and a host
+//! name or port 53 must keep both network labels. Without labels, or with
+//! only empty lists, the rule set is exactly as before.
+//!
 //! Requests (the `kernelRules` and `kernelNarrower` rules of
 //! `vouch_tool_rules`):
 //!
 //! ```text
-//! kernelRules    {"fn","grant": text} or {"fn","scope": [...]}
+//! kernelRules    {"fn","grant": text} or {"fn","scope": [...]}, and
+//!                optionally "chainBreaker": true when another grant of the
+//!                same chain turns the breaker on (stricter checks, the same
+//!                rule set)
 //!                -> {"ruleSet","canonical","digest"} | {"refused": reason}
 //! kernelNarrower {"fn","child","parent"}, each a kernel scope (a list) or a
 //!                rule set exactly as kernelRules gives it
@@ -36,7 +47,7 @@
 //!
 //! Only `"narrower": true` means yes. A refusal has no `narrower` member.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 
 use base64::Engine;
 use serde_json::{json, Map, Value};
@@ -67,6 +78,22 @@ const OP_PING: &str = "ping";
 const OP_READ: &str = "read";
 const OP_WRITE: &str = "write";
 
+// The breaker's labels are the three classes `vouch trifecta` names.
+use crate::trifecta::{
+    EXFILTRATION as LABEL_EXFILTRATION, PRIVATE_DATA as LABEL_PRIVATE_DATA,
+    UNTRUSTED_INPUT as LABEL_UNTRUSTED_INPUT,
+};
+/// The two-of-three breaker's classes, in sorted order.
+/// Name lookups: a connect entry for this port always keeps the network
+/// labels.
+const DNS_PORT: u16 = 53;
+
+const LABELS: [&str; 3] = [
+    LABEL_EXFILTRATION,
+    LABEL_PRIVATE_DATA,
+    LABEL_UNTRUSTED_INPUT,
+];
+
 /// One rule of a rule set.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Rule {
@@ -77,6 +104,9 @@ struct Rule {
     read: bool,
     write: bool,
     single_use: bool,
+    /// The rule's breaker labels (sorted, merged by union). Written only
+    /// when the scope has the breaker on.
+    labels: BTreeSet<&'static str>,
 }
 
 impl Rule {
@@ -88,6 +118,7 @@ impl Rule {
             read: false,
             write: false,
             single_use: false,
+            labels: BTreeSet::new(),
         }
     }
 
@@ -109,7 +140,7 @@ impl Rule {
     }
 
     /// The rule as JSON, its members in the order Python writes them.
-    fn to_json(&self) -> Value {
+    fn to_json(&self, breaker: bool) -> Value {
         let mut out = Map::new();
         out.insert("kind".into(), Value::from(self.kind));
         match self.kind {
@@ -126,6 +157,12 @@ impl Rule {
         }
         out.insert("ops".into(), Value::from(self.ops()));
         out.insert("singleUse".into(), Value::from(self.single_use));
+        if breaker {
+            out.insert(
+                "labels".into(),
+                Value::from(self.labels.iter().copied().collect::<Vec<_>>()),
+            );
+        }
         Value::Object(out)
     }
 }
@@ -493,6 +530,85 @@ fn port_of(raw: Option<&Value>, i: usize) -> Checked<u16> {
     }
 }
 
+/// An entry's `labels`, or None when it has no such field.
+fn labels_of(entry: &Map<String, Value>, i: usize) -> Checked<Option<BTreeSet<&'static str>>> {
+    let raw = match entry.get("labels") {
+        None => return Ok(None),
+        Some(raw) => raw,
+    };
+    let list = raw
+        .as_array()
+        .ok_or_else(|| entry_error(i, ": labels must be a list"))?;
+    let mut out = BTreeSet::new();
+    for item in list {
+        match item.as_str().and_then(|s| LABELS.iter().find(|l| **l == s)) {
+            Some(label) => {
+                out.insert(*label);
+            }
+            None => {
+                return Err(entry_error(
+                    i,
+                    ": labels are \"private_data\", \"untrusted_input\" and \"exfiltration\"",
+                ))
+            }
+        }
+    }
+    Ok(Some(out))
+}
+
+/// The breaker is on when any entry has a non-empty `labels` list.
+fn breaker_on(scope: &[Value]) -> bool {
+    scope.iter().any(|entry| {
+        entry
+            .get("labels")
+            .and_then(Value::as_array)
+            .is_some_and(|list| !list.is_empty())
+    })
+}
+
+/// A network entry's labels: the default when it lists none and the
+/// breaker is on. A host name must keep "exfiltration" and "untrusted_input", since
+/// other names can share its addresses.
+fn network_labels(
+    labels: Option<BTreeSet<&'static str>>,
+    host: &str,
+    port: u16,
+    on: bool,
+    chain: bool,
+    i: usize,
+) -> Checked<BTreeSet<&'static str>> {
+    let labels = match labels {
+        None if on => {
+            return Ok([LABEL_EXFILTRATION, LABEL_UNTRUSTED_INPUT]
+                .into_iter()
+                .collect())
+        }
+        None => return Ok(BTreeSet::new()),
+        // With the breaker off in the whole chain, empty lists change
+        // nothing.
+        Some(labels) if !on && !chain => return Ok(labels),
+        Some(labels) => labels,
+    };
+    if parse_address(host).is_none()
+        && !(labels.contains(LABEL_EXFILTRATION) && labels.contains(LABEL_UNTRUSTED_INPUT))
+    {
+        return Err(entry_error(
+            i,
+            &format!(
+                ": labels for the host name {} must include \"exfiltration\" and \"untrusted_input\", \
+                 because other names can share its addresses; use an IP address for fewer",
+                py_repr_str(host)
+            ),
+        ));
+    }
+    if port == DNS_PORT
+        && !(labels.contains(LABEL_EXFILTRATION) && labels.contains(LABEL_UNTRUSTED_INPUT))
+    {
+        return Err(entry_error(i, ": labels for port 53 must include \"exfiltration\" and \"untrusted_input\", because name lookups carry data out and bring answers in"));
+    }
+    Ok(labels)
+}
+
 /// Whether `ops`, when present, is exactly the one-item list `[op]`.
 fn only_op(entry: &Map<String, Value>, op: &str) -> bool {
     match entry.get("ops") {
@@ -502,8 +618,17 @@ fn only_op(entry: &Map<String, Value>, op: &str) -> bool {
     }
 }
 
-/// Turn a kernel scope list into its rules, sorted.
-fn compile_rules(scope: &Value) -> Checked<Vec<Rule>> {
+/// Turn a kernel scope list into its rules, sorted, and whether the
+/// breaker is on.
+fn compile_rules(scope: &Value) -> Checked<(Vec<Rule>, bool)> {
+    compile_rules_in(scope, false)
+}
+
+/// `compile_rules` for a grant of a chain whose breaker another grant turns
+/// on (`chain`): every writable file entry must then list its labels, and
+/// network labels are checked. It changes what is refused, never the rule
+/// set or its digest.
+fn compile_rules_in(scope: &Value, chain: bool) -> Checked<(Vec<Rule>, bool)> {
     let scope = scope
         .as_array()
         .ok_or_else(|| "kernelScope is not a list".to_string())?;
@@ -518,6 +643,7 @@ fn compile_rules(scope: &Value) -> Checked<Vec<Rule>> {
     let mut files: BTreeMap<Vec<u8>, Rule> = BTreeMap::new();
     let mut nets: BTreeMap<(Vec<u8>, u16), Rule> = BTreeMap::new();
     let mut pings: BTreeMap<Vec<u8>, Rule> = BTreeMap::new();
+    let on = breaker_on(scope);
     for (i, entry) in scope.iter().enumerate() {
         let entry = entry
             .as_object()
@@ -529,20 +655,34 @@ fn compile_rules(scope: &Value) -> Checked<Vec<Rule>> {
         let single = single_use(entry, i)?;
         match kind {
             KIND_FILE => {
-                only_fields(entry, i, &["kind", "path", "ops", "singleUse"])?;
+                only_fields(entry, i, &["kind", "path", "ops", "singleUse", "labels"])?;
                 let path = normalize_path(entry.get("path"), i)?;
                 let (read, write) = file_ops(entry.get("ops"), i)?;
+                let labels = labels_of(entry, i)?;
+                if (on || chain) && labels.is_none() && write {
+                    return Err(entry_error(
+                        i,
+                        ": with labels in use, an entry that allows write must list its \
+                         labels (an empty list for none)",
+                    ));
+                }
                 let rule = files
                     .entry(path.as_bytes().to_vec())
                     .or_insert_with(|| Rule::new(KIND_FILE, path, 0));
                 rule.read |= read;
                 rule.write |= write;
                 rule.single_use |= single;
+                rule.labels.extend(labels.unwrap_or_default());
             }
             KIND_CONNECT => {
-                only_fields(entry, i, &["kind", "host", "port", "ops", "singleUse"])?;
+                only_fields(
+                    entry,
+                    i,
+                    &["kind", "host", "port", "ops", "singleUse", "labels"],
+                )?;
                 let host = normalize_host(entry.get("host"), i)?;
                 let port = port_of(entry.get("port"), i)?;
+                let labels = network_labels(labels_of(entry, i)?, &host, port, on, chain, i)?;
                 if !only_op(entry, OP_CONNECT) {
                     return Err(entry_error(
                         i,
@@ -553,16 +693,20 @@ fn compile_rules(scope: &Value) -> Checked<Vec<Rule>> {
                     .entry((host.as_bytes().to_vec(), port))
                     .or_insert_with(|| Rule::new(KIND_CONNECT, host, port));
                 rule.single_use |= single;
+                rule.labels.extend(labels);
             }
             KIND_ICMP => {
-                only_fields(entry, i, &["kind", "host", "ops"])?;
+                only_fields(entry, i, &["kind", "host", "ops", "labels"])?;
                 let host = normalize_host(entry.get("host"), i)?;
+                let labels = network_labels(labels_of(entry, i)?, &host, 0, on, chain, i)?;
                 if !only_op(entry, OP_PING) {
                     return Err(entry_error(i, ": an icmp entry's ops must be [\"ping\"]"));
                 }
                 pings
                     .entry(host.as_bytes().to_vec())
-                    .or_insert_with(|| Rule::new(KIND_ICMP, host, 0));
+                    .or_insert_with(|| Rule::new(KIND_ICMP, host, 0))
+                    .labels
+                    .extend(labels);
             }
             other => {
                 return Err(entry_error(
@@ -575,17 +719,19 @@ fn compile_rules(scope: &Value) -> Checked<Vec<Rule>> {
             }
         }
     }
-    Ok(nets
-        .into_values()
-        .chain(files.into_values())
-        .chain(pings.into_values())
-        .collect())
+    Ok((
+        nets.into_values()
+            .chain(files.into_values())
+            .chain(pings.into_values())
+            .collect(),
+        on,
+    ))
 }
 
-fn rule_set_json(rules: &[Rule]) -> Value {
+fn rule_set_json(rules: &[Rule], breaker: bool) -> Value {
     json!({
         "profile": PROFILE_ID,
-        "rules": rules.iter().map(Rule::to_json).collect::<Vec<_>>(),
+        "rules": rules.iter().map(|rule| rule.to_json(breaker)).collect::<Vec<_>>(),
     })
 }
 
@@ -606,7 +752,9 @@ fn rule_set_digest(canonical: &[u8]) -> String {
 /// not in its short form, an extra member) is refused.
 fn side(value: &Value, name: &str) -> Checked<Vec<Rule>> {
     if value.is_array() {
-        return compile_rules(value).map_err(|why| format!("{name}: {why}"));
+        return compile_rules(value)
+            .map(|(rules, _)| rules)
+            .map_err(|why| format!("{name}: {why}"));
     }
     let not_compiled =
         || format!("{name} is not a kernel scope or a rule set as kernelRules gives it");
@@ -630,8 +778,8 @@ fn side(value: &Value, name: &str) -> Checked<Vec<Rule>> {
         }
         scope.push(Value::Object(entry));
     }
-    let compiled = compile_rules(&Value::Array(scope)).map_err(|_| not_compiled())?;
-    if &rule_set_json(&compiled) != value {
+    let (compiled, breaker) = compile_rules(&Value::Array(scope)).map_err(|_| not_compiled())?;
+    if &rule_set_json(&compiled, breaker) != value {
         return Err(not_compiled());
     }
     Ok(compiled)
@@ -734,7 +882,18 @@ fn refused(reason: Refusal) -> Value {
 
 /// A grant to its rules and their digest.
 pub(crate) fn kernel_rules_json(request: &Value) -> Result<Value> {
-    let members = object(request, &["fn", "grant", "scope"])?;
+    let members = object(request, &["fn", "grant", "scope", "chainBreaker"])?;
+    // Whether another grant of the chain turns the breaker on. Optional, so
+    // a request without it is read as before.
+    let chain = match members.get("chainBreaker") {
+        None => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => {
+            return Err(CoreError::Json(
+                "\"chainBreaker\" must be true or false".into(),
+            ))
+        }
+    };
     let parsed;
     let scope = match (members.get("grant"), members.get("scope")) {
         (Some(Value::String(text)), None) => {
@@ -763,14 +922,50 @@ pub(crate) fn kernel_rules_json(request: &Value) -> Result<Value> {
             ))
         }
     };
-    let rules = match compile_rules(scope) {
-        Ok(rules) => rules,
+    let (rules, breaker) = match compile_rules_in(scope, chain) {
+        Ok(compiled) => compiled,
         Err(why) => return Ok(refused(why)),
     };
-    let rule_set = rule_set_json(&rules);
+    let rule_set = rule_set_json(&rules, breaker);
     let canonical = crate::jcs::canonicalize_to_string(&rule_set);
     let digest = rule_set_digest(canonical.as_bytes());
     Ok(json!({ "ruleSet": rule_set, "canonical": canonical, "digest": digest }))
+}
+
+/// Whether any grant of a chain turns the breaker on: true when one of them
+/// has a kernel scope entry with a non-empty `labels` list. A grant whose
+/// scope cannot be read counts as none. Pass the answer as `chainBreaker`
+/// when compiling each grant of the chain. The same rule as Python's
+/// `chain_breaker_on`.
+pub fn chain_breaker_on(grants: &[Value]) -> bool {
+    grants.iter().any(|grant| match kernel_scope_of(grant) {
+        Ok(Value::Array(scope)) => breaker_on(scope),
+        _ => false,
+    })
+}
+
+/// `chain_breaker_on` over grants given as their JSON text, so a caller in
+/// any language gets the chain flag without working it out itself.
+pub(crate) fn kernel_chain_breaker_json(request: &Value) -> Result<Value> {
+    let members = object(request, &["fn", "grants"])?;
+    let Some(Value::Array(texts)) = members.get("grants") else {
+        return Err(CoreError::Json(
+            "\"grants\" must be a list of the chain's grants, each as its JSON text".into(),
+        ));
+    };
+    let mut grants = Vec::with_capacity(texts.len());
+    for text in texts {
+        let Value::String(text) = text else {
+            return Err(CoreError::Json(
+                "\"grants\" must be a list of the chain's grants, each as its JSON text".into(),
+            ));
+        };
+        // A grant that cannot be read counts as none, as in Python and Go.
+        if let Ok(grant) = crate::authority_state::parse_json_no_duplicates(text) {
+            grants.push(grant);
+        }
+    }
+    Ok(json!({ "chainBreaker": chain_breaker_on(&grants) }))
 }
 
 /// Whether one rule set allows no more than another.
@@ -802,6 +997,94 @@ mod tests {
 
     fn compile(scope: Value) -> Value {
         kernel_rules_json(&json!({"fn": "kernelRules", "scope": scope})).unwrap()
+    }
+
+    #[test]
+    fn chain_breaker_on_reads_every_grant() {
+        let grant = |scope: Value| {
+            json!({"credentialSubject": {"intent": {"kernelScope": scope}}}).to_string()
+        };
+        let plain = grant(json!([{"kind": "file", "path": "/srv", "ops": ["read"]}]));
+        let empty = grant(json!([{"kind": "file", "path": "/srv", "ops": ["read"], "labels": []}]));
+        let labeled = grant(
+            json!([{"kind": "file", "path": "/srv", "ops": ["read"], "labels": ["private_data"]}]),
+        );
+        let ask = |grants: Value| {
+            kernel_chain_breaker_json(&json!({"fn": "kernelChainBreaker", "grants": grants}))
+        };
+        assert_eq!(ask(json!([plain, empty])).unwrap()["chainBreaker"], false);
+        assert_eq!(
+            ask(json!([plain, "not json", labeled])).unwrap()["chainBreaker"],
+            true
+        );
+        assert_eq!(ask(json!([])).unwrap()["chainBreaker"], false);
+        assert!(ask(json!("x")).is_err());
+        assert!(ask(json!([{}])).is_err());
+    }
+
+    #[test]
+    fn chain_breaker_is_stricter_and_keeps_the_rule_set() {
+        let work = json!([{"kind": "file", "path": "/srv/work", "ops": ["read", "write"]}]);
+        let alone = compile(work.clone());
+        assert!(alone["ruleSet"].is_object());
+        let chained =
+            kernel_rules_json(&json!({"fn": "kernelRules", "scope": work, "chainBreaker": true}))
+                .unwrap();
+        assert!(chained["refused"].is_string());
+        let empty =
+            json!([{"kind": "file", "path": "/srv/work", "ops": ["read", "write"], "labels": []}]);
+        let chained =
+            kernel_rules_json(&json!({"fn": "kernelRules", "scope": empty, "chainBreaker": true}))
+                .unwrap();
+        assert_eq!(chained["digest"], alone["digest"]);
+        for bad in [json!("yes"), json!(1), json!(null)] {
+            let request = json!({"fn": "kernelRules", "scope": [], "chainBreaker": bad});
+            assert!(kernel_rules_json(&request).is_err(), "{request}");
+        }
+    }
+
+    #[test]
+    fn labels_turn_the_breaker_on_and_leave_old_scopes_alone() {
+        let plain = compile(json!([{"kind": "file", "path": "/srv", "ops": ["read"]}]));
+        let empty =
+            compile(json!([{"kind": "file", "path": "/srv", "ops": ["read"], "labels": []}]));
+        assert_eq!(plain, empty);
+        assert!(plain["ruleSet"]["rules"][0].get("labels").is_none());
+        let on = compile(json!([
+            {"kind": "file", "path": "/srv", "ops": ["read"], "labels": ["private_data"]},
+            {"kind": "file", "path": "/srv", "ops": ["read"], "labels": ["untrusted_input", "private_data"]},
+            {"kind": "connect", "host": "api.example.com", "port": 443},
+        ]));
+        let rules = &on["ruleSet"]["rules"];
+        assert_eq!(
+            rules[0]["labels"],
+            json!(["exfiltration", "untrusted_input"])
+        );
+        assert_eq!(
+            rules[1]["labels"],
+            json!(["private_data", "untrusted_input"])
+        );
+        let lowered = compile(json!([
+            {"kind": "connect", "host": "db.example.com", "port": 5432, "labels": ["private_data"]},
+        ]));
+        assert!(lowered["refused"]
+            .as_str()
+            .unwrap()
+            .contains("must include"));
+        let unlabeled_write = compile(json!([
+            {"kind": "file", "path": "/a", "ops": ["read"], "labels": ["private_data"]},
+            {"kind": "file", "path": "/b", "ops": ["write"]},
+        ]));
+        assert!(unlabeled_write["refused"]
+            .as_str()
+            .unwrap()
+            .contains("must list its labels"));
+        // A labeled rule set is taken back as a side of kernelNarrower.
+        let answer = kernel_narrower_json(&json!({
+            "fn": "kernelNarrower", "child": on["ruleSet"], "parent": on["ruleSet"],
+        }))
+        .unwrap();
+        assert!(answer.get("refused").is_none(), "{answer}");
     }
 
     fn host(raw: &str) -> Checked<String> {

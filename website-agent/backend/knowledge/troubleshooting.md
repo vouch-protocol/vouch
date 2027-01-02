@@ -695,6 +695,20 @@ Check that:
 - TLS handshake at the network boundary: if the sidecar is over the network,
   make sure its TLS certificate is valid
 
+### `vouch run` says the two-of-three breaker refused a step
+
+The agent saw "operation not permitted". Its grant labels what it may reach,
+and that step would have given it all three of `private_data`,
+`untrusted_input` and `exfiltration` in one run.
+
+- The message names the label the step would have added and what the agent
+  already held. The audit file (`--audit`) lists every refusal.
+- Drop that label from the grant entry the agent needed, if it is wrong, or
+  split the job into two runs that each need only two of the three.
+- If the count started too high, check the start line: a pipe or socket on
+  the agent's input or output counts. Pass `--breaker-start none` when they
+  carry nothing that matters.
+
 ### `vouch run` stops with exit code 125
 
 The launcher refused the policy, or the kernel can't enforce the fence.
