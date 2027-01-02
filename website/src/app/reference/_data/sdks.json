@@ -18664,13 +18664,13 @@
     }
   ],
   "released": {
-    "version": "5.1.0",
-    "next": "5.1.1",
+    "version": "5.1.1",
+    "next": "5.1.2",
     "packages": {
-      "python": "5.1.0",
-      "typescript": "6.1.0",
-      "dotnet": "5.1.0",
-      "swift": "5.1.0"
+      "python": "5.1.1",
+      "typescript": "6.1.1",
+      "dotnet": "5.1.1",
+      "swift": "5.1.1"
     }
   }
 }
