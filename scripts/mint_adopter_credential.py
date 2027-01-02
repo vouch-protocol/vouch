@@ -6,12 +6,16 @@ signs a Verifiable Credential attesting that an independent system integrates
 a part of Vouch Protocol against the published schema. The credential traces
 back to the root authority through the attached delegation.
 
-The issuer key is read from the environment:
-  VOUCH_ADOPTER_PRIVATE_KEY  Ed25519 private key JWK (JSON string)
-  VOUCH_ADOPTER_DID          Issuer DID, e.g. did:web:vouch-protocol.com:adopters
+The issuer keys are read from the environment:
+  VOUCH_ADOPTER_PRIVATE_KEY   Ed25519 private key JWK (JSON string)
+  VOUCH_ADOPTER_MLDSA_SECRET  base64 of the issuer's ML-DSA-44 secret key.
+                              Needed once the issuer's DID document lists
+                              #key-2: the certificate then carries both proofs.
+
+The issuer DID is the one the --parent grant names as its delegatee, and
+did:web:vouch-protocol.org:adopters with no grant.
 
 Example:
-  export VOUCH_ADOPTER_DID='did:web:vouch-protocol.com:adopters'
   export VOUCH_ADOPTER_PRIVATE_KEY='{"kty":"OKP","crv":"Ed25519",...}'
   python scripts/mint_adopter_credential.py \\
       --slug invinoveritas --name invinoveritas --by babyblueviper1 \\
@@ -27,12 +31,22 @@ import json
 import os
 import sys
 
-from vouch import Signer
+SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
+if SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, SCRIPTS_DIR)
+
+import verify_root_chain as checks  # noqa: E402
+from vouch import Signer  # noqa: E402
 
 # An integration record attests a fact at a point in time. Like the contributor
 # badge it does not meaningfully expire; revocation, not expiry, retires it.
 DEFAULT_VALID_DAYS = 365 * 100
+# A name inside signed grants and badges, so it stays on .com.
 ADOPTER_RESOURCE = "https://vouch-protocol.com/adopters"
+KIND = "adopters"
+MLDSA_SECRET_ENV = "VOUCH_ADOPTER_MLDSA_SECRET"
+# Where the issuer's DID document is read from (a test points it elsewhere).
+REPO = checks.REPO_ROOT
 
 
 def mint_credential(
@@ -46,9 +60,14 @@ def mint_credential(
     did: str,
     valid_days: int = DEFAULT_VALID_DAYS,
     parent_credential: dict | list | None = None,
+    mldsa_keypair: tuple | None = None,
 ) -> dict:
-    """Return a signed Vouch Credential attesting a reference integration."""
-    signer = Signer(private_key=private_key, did=did)
+    """Return a signed Vouch Credential attesting a reference integration.
+
+    With the issuer's ML-DSA-44 `mldsa_keypair` (public, secret) it carries
+    both proofs; without it, the Ed25519 proof alone.
+    """
+    signer = Signer(private_key=private_key, did=did, mldsa_keypair=mldsa_keypair)
     intent = {
         "action": "attest",
         "target": f"adopter:{slug}",
@@ -69,6 +88,7 @@ def mint_credential(
         intent=intent,
         valid_seconds=valid_days * 86400,
         parent_credential=parent_credential,
+        post_quantum=mldsa_keypair is not None,
     )
 
 
@@ -89,18 +109,20 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     private_key = os.getenv("VOUCH_ADOPTER_PRIVATE_KEY")
-    did = os.getenv("VOUCH_ADOPTER_DID")
-    if not private_key or not did:
-        print(
-            "VOUCH_ADOPTER_PRIVATE_KEY and VOUCH_ADOPTER_DID must be set to mint a credential.",
-            file=sys.stderr,
-        )
+    if not private_key:
+        print("VOUCH_ADOPTER_PRIVATE_KEY must be set to mint a credential.", file=sys.stderr)
         return 1
 
     parent_credential = None
     if args.parent and os.path.exists(args.parent):
         with open(args.parent, encoding="utf-8") as handle:
             parent_credential = json.load(handle)
+    try:
+        did = checks.badge_issuer(parent_credential, KIND)
+        mldsa_keypair = checks.issuer_mldsa(did, MLDSA_SECRET_ENV, REPO)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
 
     credential = mint_credential(
         slug=args.slug,
@@ -112,6 +134,7 @@ def main(argv: list[str] | None = None) -> int:
         private_key=private_key,
         did=did,
         parent_credential=parent_credential,
+        mldsa_keypair=mldsa_keypair,
     )
 
     text = json.dumps(credential, indent=2)

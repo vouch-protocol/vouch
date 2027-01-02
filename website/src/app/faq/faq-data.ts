@@ -2765,6 +2765,23 @@ The badge is a real signed credential, so anyone can check it. New to the projec
         helpLinks: [{ label: 'The Verified Contributor badge', href: '/help/#verified-contributor' }],
       },
       {
+        q: 'My certificate says vouch-protocol.com. Is it still good?',
+        a: `Yes. The project signs its certificates as \`did:web:vouch-protocol.org\` now. Contributor, adopter and conformance certificates issued before the move to .org name the earlier identity, \`did:web:vouch-protocol.com\`.
+
+It's the same signer with the same keys, so those certificates keep verifying. Nothing needs to be re-issued.
+
+To check any certificate, old or new, trust the project root under both names:
+
+\`\`\`python
+vouch.verify(credential, trusted_root=["vouch-protocol.org", "vouch-protocol.com"])
+\`\`\`
+
+An older contributor or adopter certificate carries one signature (Ed25519), so add \`require_post_quantum=False\` when you check one of those.
+
+Each certificate is still checked against the identity it names. One signed as .com never passes as .org, or the other way round.`,
+        helpLinks: [{ label: 'The Verified Contributor badge', href: '/help/#verified-contributor' }],
+      },
+      {
         q: 'Any tips for using this site?',
         a: `- The sun or moon icon at the top switches between light and dark. The site remembers your choice.
 - Every code block has a copy button in its top-right corner.

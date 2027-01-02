@@ -1,25 +1,36 @@
 {
   "@context": [
     "https://www.w3.org/ns/did/v1",
-    "https://w3id.org/security/suites/jws-2020/v1"
+    "https://w3id.org/security/suites/jws-2020/v1",
+    "https://w3id.org/security/multikey/v1"
   ],
-  "id": "did:web:vouch-protocol.com:contributors",
+  "id": "did:web:vouch-protocol.org:contributors",
+  "alsoKnownAs": [
+    "did:web:vouch-protocol.com:contributors"
+  ],
   "verificationMethod": [
     {
-      "id": "did:web:vouch-protocol.com:contributors#key-1",
+      "id": "did:web:vouch-protocol.org:contributors#key-1",
       "type": "JsonWebKey2020",
-      "controller": "did:web:vouch-protocol.com:contributors",
+      "controller": "did:web:vouch-protocol.org:contributors",
       "publicKeyJwk": {
         "kty": "OKP",
         "crv": "Ed25519",
         "x": "jwY_F3Voku9N8DzR3HuQcmSW1tjUcuTqhGfYuMiKYkw"
       }
+    },
+    {
+      "id": "did:web:vouch-protocol.org:contributors#key-2",
+      "type": "Multikey",
+      "controller": "did:web:vouch-protocol.org:contributors",
+      "publicKeyMultibase": "ukCQsp6ECAHamXIl7BoiWWZ6hsz2UuK2KMbBJrqsbA4qERaMjOuLIdhGjCQrS-zkrrYUsedvc5bSS3eiKd1abRGMzhxzhqLNDOljGZXHQygBR0eXA3dwSYgb04nf_oSH-dl6ogFy4VKuFWdBeQ3TPkKYoNk2w22gVYgDvQRURsgSGaXlHygdVMbupqcbMkJXTUwdzLVz7aaSWnRM1Et8OHx1UCJqb2eg4FyAKHssQXHqaPdKvEhiYNVtNafs2dpq_U4oftSSQQsSPlJJzAjztNFbjCmfeh6o78bCoV8a5Fp5pHS1c9yve0VURPo2hxjxwJ4E0JkwtnqbbN7X4H8mMXi8aGi6XR8nwNUMaKt1Tm9xQJghwMSuMYDCnLJbg_HMs0M7x87OQ_PowKAkqbW6b1ItpbJYwNMyFPtg39Z4_23w6S3QNJgi8vAOZ-Bue0hkmAqWDwM91dWAjyEepZe6ExarY_NXvXEjKgvsBrrAOba9axVqdAk2epZlc71R1ytw6CmDrjkMOJz5uUKq55J-g7BALU0iVpHeVf-JyUMaPJuxT-Tck2zYjNbfJR0Axe8djpo0zyoI5N7So8090B2SNz-C47psfae30-ewLsmhPGY0ZRkSUndEo6JfsROsX71f3CV6kWxJ3BnkzlrfxXjcQsG1DCfe5VpXSH8WwKZOX_t5y9Wvykod28u7pO9vqa32lRquo6RrCObkK5lYQDq6WPhIJG9NCu1K0aJVDPsezAIzVAaW24NFol8KxbMbH-qWKZeLc8iH_uTZFRt9_Dgoe9Z_taKziv0mrxYHMaNcXA1QdoPsDjhNsIEkmgAl2zm8k6GHOsefS3nQMJWFkE4DA41Z_6sP5VaIpnEhhlPb5HuGoYjtHdhhU3-vcq65sAGKTEVTNzVy8ZJCSfqMlTYbl3PYptduG8yoEakW_BCucvwtwjAlOVMZhwmIzg_y2Olqvhuirx-4ijCI49dtnef__9HKwFHfwJVSaKlNJrGISXs7zJyeF53FqLM0lFJ4ZzcDC5JrQNzrMYOVHTyGZTE1gjxDTPu_9kDX_yXcgjjm5LihK89ZD8howchapMNvZSPDC_x9PB4Tc7X5Xe9fJ_H7jejZP-rq3ZpLrX9oa6KIK4FGcMHxp-_J5C0vrxcxpWOlyR3_CnntAF5EK8EFesQb3tJ8zdQvvFHSimZDYKsd5O4hhFOAhwcKo2nqTqG3QyaUHejb40IOfAgf5lWjNrBSDvkdbo_ZkqCivO-eKMpLmtfos-KieM0q-Vqlr88tAcgTr9IVsvrciVgrJlJUknOQGMz47euXgRYCpWZDEuWKi9KYi-mBmjhuheoE53xpc36QbPbJ2rSZFVdjph5fDRSZWkNfP9K7VqlTsx1_VnPnD69l1g5lTtw2MFomUZvoD25i7HNZCMZhv37YvxvOYjQC-CZcKAhEpxsi6CNwyaOBl6Oe4F3KWRYp-nLAe8Bso_nAgSvjTRMcJRqz87BeTNXgbs73VVsHZZUMH_W-AzZpOtk5bxSRRpxMjXkByIperk2AqWt_4V1X51ZfZnYzklHWPy6GGLGedUtsQF00-A0crDFu5eMq96mHMjq9fqS5N-OY3MiAu4zpJq_c8rVqkAebNf2KurWfDWQ0zQvkcLHs4QpGo1O--euj8ihQ4wK7qqNTDqw1otd3T6-5lQlVRbwRrttcInfjqm0lVJ4SXs1_EvJGk84vKG8d18N2nPHX_exnCFLSnKA8U4GeydR_1ZnyOA0zB"
     }
   ],
   "authentication": [
-    "did:web:vouch-protocol.com:contributors#key-1"
+    "did:web:vouch-protocol.org:contributors#key-1"
   ],
   "assertionMethod": [
-    "did:web:vouch-protocol.com:contributors#key-1"
+    "did:web:vouch-protocol.org:contributors#key-1",
+    "did:web:vouch-protocol.org:contributors#key-2"
   ]
 }
