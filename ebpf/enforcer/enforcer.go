@@ -80,6 +80,8 @@ type Group struct {
 	Rules    rules.RuleSet
 	Bindings []Binding
 	parent   *Group
+	// placed is set once a process is placed in the group.
+	placed bool
 }
 
 // Parent returns the group above this one, or nil at the root.
@@ -565,6 +567,9 @@ func (e *Enforcer) addGroup(parent *Group, set rules.RuleSet, digest string, nar
 		if !e.owns(parent) {
 			return nil, errors.New("the parent group does not belong to this tree")
 		}
+		if parent.placed && e.plan != nil && e.plan.on {
+			return nil, errors.New("the breaker keeps processes in the leaf group only, and the parent group already holds processes")
+		}
 		if narrowOnly {
 			if err := rules.CheckNarrower(set, parent.Rules); err != nil {
 				return nil, fmt.Errorf("the child rule set is wider than its parent: %w", err)
@@ -741,7 +746,39 @@ func (e *Enforcer) Place(g *Group, pid int) error {
 	if pid <= 0 {
 		return errors.New("not a process id")
 	}
-	return os.WriteFile(filepath.Join(g.Path, "cgroup.procs"), []byte(strconv.Itoa(pid)), 0)
+	if err := e.checkLeaf(g); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(g.Path, "cgroup.procs"), []byte(strconv.Itoa(pid)), 0); err != nil {
+		return err
+	}
+	g.placed = true
+	return nil
+}
+
+// checkLeaf keeps a breaker tree's processes in its leaf: the group made
+// from the last rule set of the planned chain, with no group below it. The
+// start checks work out what the chain reaches as what every planned grant
+// reaches at once, which is true only there.
+func (e *Enforcer) checkLeaf(g *Group) error {
+	if e.plan == nil || !e.plan.on {
+		return nil
+	}
+	for _, x := range e.groups {
+		if x.parent == g {
+			return errors.New("the breaker keeps processes in the leaf group only, and this group has a group below it")
+		}
+	}
+	have := map[string]bool{}
+	for x := g; x != nil; x = x.parent {
+		have[x.Rules.Digest()] = true
+	}
+	for d := range e.plan.digests {
+		if !have[d] {
+			return errors.New("the breaker keeps processes in the leaf group only, and the planned chain goes deeper than this group")
+		}
+	}
+	return nil
 }
 
 // Stats counts the kernel's decisions. Allows and refusals are reported on

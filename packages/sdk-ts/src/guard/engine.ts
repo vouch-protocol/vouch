@@ -642,6 +642,13 @@ export interface CheckExtras {
   singleUse?: boolean;
   /** Runs on the would-be allow, before the credential is marked used: a decision it returns is the answer. */
   then?: (decision: Decision) => Decision | undefined | Promise<Decision | undefined>;
+  /**
+   * Runs last, on a call every other check let through, after the mark and the
+   * late checks: it takes what the call uses up, such as one of a task grant's
+   * calls, so a call refused earlier takes nothing. A decision it returns is
+   * the answer.
+   */
+  take?: () => Decision | undefined | Promise<Decision | undefined>;
 }
 
 /** Receives the guard's one line per decision (see `GuardOptions.log`). */
@@ -1943,6 +1950,8 @@ export class Guard {
             const looked = await this.lastLook(credential, counted);
             if (looked) return withExtra(looked, { issuer: shown, passport });
           }
+          const took = await this.takeLast(extras, allowed, shown, passport);
+          if (took) return took;
           if (call.amount === undefined) this.sayUncounted(call, credential);
           return allowed;
         }
@@ -1985,9 +1994,34 @@ export class Guard {
       if (refusal) return refusal;
     }
 
+    const took = await this.takeLast(extras, allowed, shown, passport);
+    if (took) return took;
+
     // 10. Allow.
     if (call.amount === undefined) this.sayUncounted(call, credential);
     return allowed;
+  }
+
+  /**
+   * Run the call's `take`, when it has one, as the last step before the yes.
+   * A trail that cannot take the entry refuses first, so it takes nothing, and
+   * the credential may be sent again.
+   */
+  private async takeLast(
+    extras: CheckExtras,
+    allowed: Decision,
+    shown: string | undefined,
+    passport: Record<string, unknown>,
+  ): Promise<Decision | undefined> {
+    if (extras.take === undefined) return undefined;
+    if (this.recording?.required && !auditReady(this.recording)) {
+      const key = this.marked.get(allowed);
+      if (key !== undefined) (this.store as { releaseKey?: (key: string) => void }).releaseKey?.(key);
+      return deny(REASON_AUDIT_NOT_WRITTEN, undefined, { issuer: shown, note: 'audit_not_written' });
+    }
+    let refusal = extras.take();
+    if (refusal instanceof Promise) refusal = await refusal;
+    return refusal ? withExtra({ ...refusal, allowed: false }, { issuer: shown, passport }) : undefined;
   }
 
   /**

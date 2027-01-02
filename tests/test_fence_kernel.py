@@ -187,6 +187,8 @@ FAKE_HELPER = textwrap.dedent(
     if "breakerStart" in request and mode != "no-breaker":
         ready["breaker"] = "on"
         ready["breakerStart"] = request["breakerStart"]
+        if mode == "warn":
+            ready["breakerWarnings"] = ["the labeled folder '/srv/x' holds 1 link(s) that lead outside it"]
     if os.environ.get("FAKE_CGROUP"):
         group["cgroup"] = os.environ["FAKE_CGROUP"]
         ready["killFile"] = os.environ["FAKE_KILL_FILE"]
@@ -2152,6 +2154,133 @@ def test_stdio_labels(tmp_path):
         right.close()
 
 
+def _private_rules(folder):
+    scope = [{"kind": "file", "path": str(folder), "ops": ["read"], "labels": ["private_data"]}]
+    return [compile_grant({"credentialSubject": {"intent": {"kernelScope": scope}}})]
+
+
+def test_a_handed_in_file_counts_the_labels_of_its_path(tmp_path):
+    """``vouch run ... < /data/customers.csv``: the file is judged as the
+    kernel would judge opening it, so a labeled one counts private_data."""
+    from vouch.tools.kernel_enforce import stdio_streams
+
+    data = tmp_path / "data"
+    data.mkdir()
+    csv = data / "customers.csv"
+    csv.write_text("x")
+    other = tmp_path / "other.txt"
+    other.write_text("x")
+    rules = _private_rules(data)
+    fd = os.open(str(csv), os.O_RDONLY)
+    plain = os.open(str(other), os.O_RDONLY)
+    try:
+        [entry] = stdio_streams(rules, (fd,))
+        assert entry["labels"] == ["private_data", "untrusted_input"]
+        assert entry["path"] == str(csv) and str(csv) in entry["what"]
+        # A path no grant reaches: the kernel would refuse to open it, so it
+        # counts as private data, and the start line says why.
+        [entry] = stdio_streams(rules, (plain,))
+        assert entry["labels"] == ["private_data", "untrusted_input"]
+        assert "no grant reaches this path, so it counts as private data" in entry["what"]
+        # Reached by one grant of the chain and not the other: the same.
+        wide = _private_rules(tmp_path)
+        [entry] = stdio_streams(wide + rules, (plain,))
+        assert entry["labels"] == ["private_data", "untrusted_input"]
+        assert "not every grant of the chain reaches this path" in entry["what"]
+        # Reached, without labels: only untrusted_input.
+        open_scope = [{"kind": "file", "path": str(tmp_path), "ops": ["read"], "labels": []}]
+        reached = [compile_grant({"credentialSubject": {"intent": {"kernelScope": open_scope}}})]
+        [entry] = stdio_streams(reached, (plain,))
+        assert entry["labels"] == ["untrusted_input"] and "counts as private" not in entry["what"]
+    finally:
+        os.close(fd)
+        os.close(plain)
+
+
+@pytest.mark.parametrize(
+    "how", ["deleted", "second name", "moved", "leads elsewhere", "out of view"]
+)
+def test_a_handed_in_file_that_cant_be_judged_counts_private_data(tmp_path, how, monkeypatch):
+    """A file that can't be tied to the one path it has now counts
+    private_data, whatever the rules say about where it seems to be."""
+    from vouch.tools.kernel_enforce import stdio_streams
+
+    data = tmp_path / "data"
+    data.mkdir()
+    path = tmp_path / "plain.txt"  # outside the labeled folder
+    path.write_text("x")
+    fd = os.open(str(path), os.O_RDONLY)
+    try:
+        if how == "deleted":
+            path.unlink()
+        elif how == "second name":
+            os.link(str(path), str(data / "hidden.txt"))
+        elif how == "moved":
+            # Its path now is inside the labeled folder, which is what counts.
+            os.rename(str(path), str(data / "moved.txt"))
+        else:
+            # Another mount over the path, or one this process can't see,
+            # shows up as a path that leads elsewhere or nowhere.
+            other = tmp_path / "other.txt"
+            other.write_text("y")
+            shown = str(other) if how == "leads elsewhere" else "/no/such/mount/plain.txt"
+            real = os.readlink
+            monkeypatch.setattr(
+                os, "readlink", lambda p: shown if p == "/proc/self/fd/%d" % fd else real(p)
+            )
+        [entry] = stdio_streams(_private_rules(data), (fd,))
+        assert "private_data" in entry["labels"] and "untrusted_input" in entry["labels"]
+        if how != "moved":
+            assert "path" not in entry and entry["what"].startswith("a file that ")
+    finally:
+        os.close(fd)
+
+
+def test_handed_in_pipes_sockets_and_terminals_keep_their_rule(tmp_path):
+    from vouch.tools.kernel_enforce import describe_streams, stdio_streams
+
+    read_end, write_end = os.pipe()
+    left, right = socket.socketpair()
+    null = os.open(os.devnull, os.O_RDWR)
+    try:
+        got = stdio_streams(_private_rules(tmp_path), (read_end, left.fileno(), null, write_end))
+        assert [e["labels"] for e in got] == [
+            ["untrusted_input"],
+            ["exfiltration", "untrusted_input"],
+            [],
+            ["exfiltration"],
+        ]
+        said = describe_streams(got)
+        assert (
+            "is a pipe (untrusted_input)" in said
+            and "is a socket (exfiltration, untrusted_input)" in said
+        )
+        assert "is /dev/null (nothing)" in said
+    finally:
+        for fd in (read_end, write_end, null):
+            os.close(fd)
+        left.close()
+        right.close()
+
+
+def test_all_three_from_the_streams_names_them(tmp_path, keys, monkeypatch):
+    from vouch.tools import kernel_enforce
+
+    streams = [
+        {
+            "fd": 0,
+            "name": "standard input",
+            "what": "the file '/data/c.csv'",
+            "labels": ["private_data", "untrusted_input"],
+        },
+        {"fd": 1, "name": "standard output", "what": "a pipe", "labels": ["exfiltration"]},
+    ]
+    monkeypatch.setattr(kernel_enforce, "stdio_streams", lambda rule_sets: streams)
+    plan = plan_kernel([_grant(keys.root, BREAKER_SCOPE)])
+    with pytest.raises(KernelRefusedError, match="standard input is the file '/data/c.csv'"):
+        kernel_enforce.KernelSession.start(plan, ["/bin/true"])
+
+
 def test_breaker_start_goes_to_the_helper_and_the_report(tmp_path, keys, fake_helper):
     marker = tmp_path / "ws" / "marker"
     audit = tmp_path / "audit.jsonl"
@@ -2176,6 +2305,24 @@ def test_breaker_start_goes_to_the_helper_and_the_report(tmp_path, keys, fake_he
     assert status["breaker"] == "on" and status["breakerStart"] == []
     kernel = json.loads(report.read_text())["kernel"]
     assert kernel["breaker"] == {"state": ["private_data"], "start": [], "trips": 1}
+
+
+def test_breaker_warnings_are_told_and_the_run_starts(tmp_path, keys, fake_helper):
+    marker = tmp_path / "ws" / "marker"
+    plan = plan_kernel([_grant(keys.root, BREAKER_SCOPE)], breaker_start=[])
+    ws = _workspace(tmp_path)
+    policy = fence.FencePolicy(workspace=str(ws), read_execute=(sys.prefix, sys.base_prefix))
+    told = []
+    code = fence.run_fenced(
+        [sys.executable, "-c", "open('%s', 'w').write('ran')" % marker],
+        policy,
+        allow_unfenced=True,
+        kernel=plan,
+        kernel_helper=fake_helper("warn"),
+        notice=told.append,
+    )
+    assert code == 0 and marker.read_text() == "ran"
+    assert any("lead outside it" in m for m in told)
 
 
 AGENT_CORE = textwrap.dedent(
@@ -2276,20 +2423,25 @@ def test_breaker_trip_is_explained(tmp_path, keys, fake_helper):
 def test_breaker_start_from_the_streams_is_said(tmp_path, keys, fake_helper, monkeypatch):
     from vouch.tools import kernel_enforce
 
-    monkeypatch.setattr(kernel_enforce, "stdio_labels", lambda rule_sets: ["exfiltration"])
+    stdout = {"fd": 1, "name": "standard output", "what": "a pipe", "labels": ["exfiltration"]}
+    terminal = {"fd": 0, "name": "standard input", "what": "a terminal", "labels": []}
+    monkeypatch.setattr(kernel_enforce, "stdio_streams", lambda rule_sets: [terminal, stdout])
     code, notices = _breaker_run(tmp_path, keys, fake_helper("ready"), start=None)
     assert code == 0
     assert any(
-        "counts exfiltration from the start" in n and "--breaker-start none" in n for n in notices
+        "counts exfiltration from the start" in n
+        and "standard input is a terminal (nothing); standard output is a pipe (exfiltration)" in n
+        and "--breaker-start none" in n
+        for n in notices
     )
     log = [json.loads(line) for line in fake_helper.log.read_text().splitlines()]
     assert log[0]["request"]["breakerStart"] == ["exfiltration"]
     # Nothing counted: the terminal counts as nothing, and the notice says
     # what to do when a program drives it.
-    monkeypatch.setattr(kernel_enforce, "stdio_labels", lambda rule_sets: [])
+    monkeypatch.setattr(kernel_enforce, "stdio_streams", lambda rule_sets: [terminal])
     code, notices = _breaker_run(tmp_path / "c", keys, fake_helper("ready"), start=None)
     assert any(
-        "the terminal counts as nothing" in n
+        "counts nothing from the start (standard input is a terminal (nothing))" in n
         and "--breaker-start untrusted_input,exfiltration" in n
         for n in notices
     )

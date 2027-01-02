@@ -12,6 +12,7 @@ import {
   IssuingEpochs,
   LimitStore,
   MemoryLimitStore,
+  MemoryReplayStore,
   Signer,
   TaskGrantGuard,
   buildDecisionRecord,
@@ -21,6 +22,7 @@ import {
   inputPolicy,
   peerGrant,
   publishTo,
+  replayKey,
   signDecisionRecord,
   signGovernedCall,
   signOwnerRequest,
@@ -295,6 +297,86 @@ describe('a task, end to end', () => {
     );
     expect(verifyDecisionRecord(record, governor.did)).toEqual({ ok: true, reason: null });
     expect(verifyDecisionRecord({ ...record, requestId: 'r-2' }, governor.did).ok).toBe(false);
+  });
+
+  /** A tool taking send_email under a task grant of `calls` calls, marking in `store`, and a way to sign a call. */
+  async function grantTool(calls: number, store: MemoryReplayStore) {
+    const [owner, governor, worker] = [await party(), await party(), await party()];
+    const levels = new InputLevels(new Guard(inputPolicy(owner.did, governor.did), { log: false, audit: false }), {
+      ownerDid: owner.did,
+      workerDid: worker.did,
+    });
+    const request = 'send the note to ana@example.com';
+    const assignment = await levels.assign({
+      owner_policy: request,
+      owner_signature: {
+        credential: await signOwnerRequest(owner.signer, request, { governorDid: governor.did, validSeconds: 300 }),
+      },
+    });
+    const standing = await owner.signer.sign({
+      intent: { action: 'send_email', target: 'mail', resource: 'tool-call', delegatee: governor.did },
+      validSeconds: 600,
+    });
+    const plan = await compileTask(governor.signer, {
+      tools: { send_email: { arguments: { to: { value: 'ana@example.com', source: 'owner' } }, calls } },
+      assignment,
+      standing,
+      worker: worker.did,
+      target: 'mail',
+    });
+    const guard = new Guard(toolPolicy({ owner: owner.did, target: 'mail', tools: { send_email: 'routine' } }), {
+      log: false,
+      audit: false,
+      replayStore: store,
+    });
+    const tool = new TaskGrantGuard(guard, { governorDid: governor.did });
+    const sign = async (): Promise<any> =>
+      (
+        await signGovernedCall(worker.signer, plan.grants.send_email, 'send_email', { to: 'ana@example.com' }, {
+          target: 'mail',
+          anchors: [{ type: 'artifact', claim: 'asked', ref: 'urn:request:1', evidenceHash: 'uAAAA' }],
+        })
+      ).credential;
+    const left = async (): Promise<number> => {
+      let n = 0;
+      while ((await tool.check(await sign(), 'send_email', { to: 'ana@example.com' })).allowed) {
+        n += 1;
+        expect(n).toBeLessThan(100);
+      }
+      return n;
+    };
+    return { tool, sign, left };
+  }
+
+  /** The replay key the guard marks for `credential`. */
+  function replayKeyOf(credential: any): string {
+    const issuer = typeof credential.issuer === 'string' ? credential.issuer : credential.issuer.id;
+    const proofs = Array.isArray(credential.proof) ? credential.proof : [credential.proof];
+    const proof = proofs.find((p: any) => p.cryptosuite === 'eddsa-jcs-2022');
+    return replayKey(issuer, proof.proofValue);
+  }
+
+  it('takes no call of the grant for a call refused at the last step', async () => {
+    const store = new MemoryReplayStore();
+    const { tool, sign, left } = await grantTool(2, store);
+    // Used already, elsewhere on the same store: the guard's mark refuses it,
+    // after the grant's rule said yes.
+    const used = await sign();
+    expect(store.checkAndMark(replayKeyOf(used), Date.now() + 3_600_000, Date.now())).toBe(true);
+    const refused = await tool.check(used, 'send_email', { to: 'ana@example.com' });
+    expect(refused).toMatchObject({ allowed: false, reason: 'credential already used' });
+    // A credential that does not verify is refused too.
+    const wrong = await sign();
+    wrong.credentialSubject.intent.target = 'other-tool';
+    expect((await tool.check(wrong, 'send_email', { to: 'ana@example.com' })).allowed).toBe(false);
+    expect(await left()).toBe(2);
+  });
+
+  it('never runs more calls at once than the grant allows', async () => {
+    const { tool, sign } = await grantTool(3, new MemoryReplayStore());
+    const credentials = await Promise.all(Array.from({ length: 24 }, () => sign()));
+    const decisions = await Promise.all(credentials.map((c) => tool.check(c, 'send_email', { to: 'ana@example.com' })));
+    expect(decisions.filter((d) => d.allowed).length).toBe(3);
   });
 
   it('hands the tool exactly the arguments the worker signed, or refuses', async () => {

@@ -469,13 +469,33 @@
     {
       "id": "cl-task-grant-late-refusal-takes-no-call",
       "source": "CHANGELOG.md",
-      "text": "**A task grant's call is counted only when the call is allowed.** In the Go sidecar, a call refused at the last step, such as one sent twice, no longer uses one of the grant's calls.",
+      "text": "**A task grant's call is used up only when the call is allowed, in every language.** Before, a call refused at the last step still used up one of the grant's calls, so the owner got fewer calls than they gave.",
       "tests": [
         "go-sidecar/signer::TestACallRefusedAfterTheGrantRuleTakesNoCall",
-        "go-sidecar/signer::TestManyCallsAtOnceNeverRunPastTheGrant"
+        "go-sidecar/signer::TestManyCallsAtOnceNeverRunPastTheGrant",
+        "tests/test_governor.py::test_f5_a_call_refused_after_the_grant_rule_takes_no_call",
+        "tests/test_governor.py::test_f5_a_call_the_trail_cannot_take_takes_no_call",
+        "tests/test_governor.py::test_f5_many_calls_at_once_never_run_past_the_grant",
+        "packages/sdk-ts/tests/limits-governor.test.ts::takes no call of the grant for a call refused at the last step",
+        "packages/sdk-ts/tests/limits-governor.test.ts::never runs more calls at once than the grant allows",
+        "core/vouch-core/src/sdk/governor.rs::a_call_refused_after_the_grant_rule_takes_no_call",
+        "core/vouch-core/src/sdk/governor.rs::a_call_the_replay_store_cannot_mark_takes_no_call",
+        "core/vouch-core/src/sdk/governor.rs::many_calls_at_once_never_run_past_the_grant",
+        "sdks/dotnet/VouchCore.Tests/LimitGovernorTests.cs::ACallRefusedAfterTheGrantRuleTakesNoCall",
+        "sdks/dotnet/VouchCore.Tests/LimitGovernorTests.cs::ManyCallsAtOnceNeverRunPastTheGrant",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/LimitGovernorTest.java::aCallRefusedAfterTheGrantRuleTakesNoCall",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/LimitGovernorTest.java::manyCallsAtOnceNeverRunPastTheGrant",
+        "sdks/swift/Tests/VouchCoreTests/LimitGovernorTests.swift::testACallRefusedAfterTheGrantRuleTakesNoCall",
+        "sdks/swift/Tests/VouchCoreTests/LimitGovernorTests.swift::testManyCallsAtOnceNeverRunPastTheGrant"
       ],
       "languages": [
-        "go"
+        "python",
+        "typescript",
+        "go",
+        "rust",
+        "dotnet",
+        "java",
+        "swift"
       ]
     },
     {
@@ -2116,6 +2136,21 @@
       ]
     },
     {
+      "id": "cl-kernel-breaker-handed-in-file-counts-its-path",
+      "source": "CHANGELOG.md",
+      "text": "A file that can't be tied to one path, such as a deleted file or one with a second name, or that lies on a path the grant doesn't reach, counts as `private_data`.",
+      "tests": [
+        "tests/test_fence_kernel.py::test_a_handed_in_file_counts_the_labels_of_its_path",
+        "tests/test_fence_kernel.py::test_a_handed_in_file_that_cant_be_judged_counts_private_data",
+        "tests/test_fence_kernel.py::test_handed_in_pipes_sockets_and_terminals_keep_their_rule",
+        "ebpf/enforcer::TestBreakerHandedInFileCountsFromTheStart"
+      ],
+      "languages": [
+        "python",
+        "go"
+      ]
+    },
+    {
       "id": "cl-limits-a-file-that-is-not-a-limit-file-is-refused",
       "source": "CHANGELOG.md",
       "text": "A file that is not a limit file, an empty one too, is refused and never read as nothing spent.",
@@ -2605,6 +2640,9 @@
       "text": "A labeled folder that already holds a file with a second name is refused before the agent starts.",
       "tests": [
         "ebpf/enforcer::TestBreakerSecondNameRefusedAtStart",
+        "ebpf/enforcer::TestBreakerBindMountRefusedAtStart",
+        "ebpf/enforcer::TestCheckLabeledFolderLinksOut",
+        "ebpf/enforcer::TestCheckLabeledFolderOtherMounts",
         "ebpf/enforcer::TestCheckNoSecondNames",
         "ebpf/enforcer::TestBreakerNoSecondNameInsideLabels"
       ],
@@ -2630,6 +2668,19 @@
         "go",
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-kernel-breaker-link-out-of-labels-only-warns",
+      "source": "CHANGELOG.md",
+      "text": "A link in the folder that leads outside it is never refused: what is read through it counts the labels of the place it leads to.",
+      "tests": [
+        "ebpf/enforcer::TestCheckLabeledFolderLinksOut",
+        "ebpf/enforcer::TestResolveOut",
+        "ebpf/enforcer::TestBreakerLinksOutOfLabels"
+      ],
+      "languages": [
+        "go"
       ]
     },
     {
@@ -2733,6 +2784,19 @@
         "go",
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-kernel-breaker-second-path-refused-when-reached-with-fewer-labels",
+      "source": "CHANGELOG.md",
+      "text": "A mount that shows the folder at a second path is refused only when the grant reaches that other place with fewer labels.",
+      "tests": [
+        "ebpf/enforcer::TestCheckLabeledFolderOtherMounts",
+        "ebpf/enforcer::TestBreakerBindMountRefusedAtStart",
+        "ebpf/enforcer::TestBreakerLabelsOnBtrfs"
+      ],
+      "languages": [
+        "go"
       ]
     },
     {

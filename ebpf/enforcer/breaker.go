@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"io/fs"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -90,6 +92,42 @@ type treePlan struct {
 	netLabels map[netLabelKey]uint32
 	// bound holds the addresses each host was bound to, once for the tree.
 	bound map[string][]netip.Addr
+	// warnings are what the start checks found worth telling, without
+	// refusing.
+	warnings []string
+}
+
+// reach tells whether every grant of the chain has a file rule that
+// reaches path, and the labels the kernel counts there. It assumes the
+// tree's processes all sit in the leaf group, under every planned grant at
+// once; Place makes sure of that (checkLeaf).
+func (p *treePlan) reach(path string) (bool, uint32) {
+	for _, set := range p.sets {
+		covered := false
+		for _, r := range set.Rules {
+			if r.Kind == rules.KindFile && rules.Covers(r.Path, path) {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			return false, 0
+		}
+	}
+	return true, p.fileLabelsAt(path)
+}
+
+// filePaths lists the file rule paths of the whole chain.
+func (p *treePlan) filePaths() []string {
+	var out []string
+	for _, set := range p.sets {
+		for _, r := range set.Rules {
+			if r.Kind == rules.KindFile {
+				out = append(out, r.Path)
+			}
+		}
+	}
+	return out
 }
 
 // effectiveLabels is what one rule of a grant adds to the tree's view. A
@@ -186,9 +224,11 @@ func (e *Enforcer) buildPlan(sets []rules.RuleSet, start []string, bound map[str
 		if err := checkCaseSensitive(path); err != nil {
 			return nil, err
 		}
-		if err := checkNoSecondNames(path, maxLabeledEntries); err != nil {
+		found, err := checkLabeledFolder(path, maxLabeledEntries, "/proc/self/mountinfo", p.reach, p.filePaths())
+		if err != nil {
 			return nil, err
 		}
+		p.warnings = append(p.warnings, found.warnings...)
 	}
 	if labeledFiles && !e.support.Files {
 		return nil, fmt.Errorf("%w: the grant labels files for the two-of-three breaker, and file rules need BPF security programs (BPF LSM): %s",
@@ -339,24 +379,24 @@ func checkCaseSensitive(pattern string) error {
 	// written through a link would never match, and its labels would be
 	// lost.
 	if real, err := filepath.EvalSymlinks(near); err != nil {
-		return fmt.Errorf("the labeled path %s: resolving %s: %v", pattern, near, err)
+		return fmt.Errorf("the labeled path %q: resolving %q: %v", pattern, near, err)
 	} else if real != near {
-		return fmt.Errorf("the labeled path %s goes through a link: the kernel sees %s; write the label on the real path", pattern, real+strings.TrimPrefix(pattern, near))
+		return fmt.Errorf("the labeled path %q goes through a link: the kernel sees %q; write the label on the real path", pattern, real+strings.TrimPrefix(pattern, near))
 	}
 	var lst unix.Stat_t
 	if near == pattern && unix.Lstat(pattern, &lst) == nil && lst.Mode&unix.S_IFMT == unix.S_IFREG && lst.Nlink > 1 {
-		return fmt.Errorf("the labeled file %s has %d names; a second name would carry none of its labels", pattern, lst.Nlink)
+		return fmt.Errorf("the labeled file %q has %d names; a second name would carry none of its labels", pattern, lst.Nlink)
 	}
 	var fs unix.Statfs_t
 	if err := unix.Statfs(near, &fs); err != nil {
-		return fmt.Errorf("the labeled path %s: reading its file system: %v", pattern, err)
+		return fmt.Errorf("the labeled path %q: reading its file system: %v", pattern, err)
 	}
 	if _, ok := caseSensitiveFS[int64(fs.Type)]; !ok {
-		return fmt.Errorf("the labeled path %s is on a file system (type 0x%x) that may give it another spelling; the breaker takes labels only on ext4, xfs, btrfs, f2fs, bcachefs, tmpfs and ramfs", pattern, fs.Type)
+		return fmt.Errorf("the labeled path %q is on a file system (type 0x%x) that may give it another spelling; the breaker takes labels only on ext4, xfs, btrfs, f2fs, bcachefs, tmpfs and ramfs", pattern, fs.Type)
 	}
 	for dir := near; ; dir = filepath.Dir(dir) {
 		if folds(dir) {
-			return fmt.Errorf("the labeled path %s lies in %s, a folder that ignores letter case", pattern, dir)
+			return fmt.Errorf("the labeled path %q lies in %q, a folder that ignores letter case", pattern, dir)
 		}
 		if dir == "/" {
 			return nil
@@ -368,57 +408,354 @@ func checkCaseSensitive(pattern string) error {
 // more entries is refused, never checked in part.
 const maxLabeledEntries = 200000
 
-// checkNoSecondNames refuses a labeled folder that holds a file with a
-// second name (a hard link). The kernel refuses to open it under the
-// labeled name, but its other name may lie under a row with no labels, and
-// opening it there reads the same data with no label counted. Links are
-// not followed, and the walk stays on the folder's own file system: a
-// folder mounted from elsewhere inside it is refused, as is a folder too
-// big or too unreadable to check whole.
-func checkNoSecondNames(pattern string, limit int) error {
-	var top unix.Stat_t
-	if err := unix.Lstat(pattern, &top); err != nil {
+// reachFunc tells what the planned chain gives a path: whether every
+// grant of it has a file rule that reaches the path, and the labels the
+// kernel then counts there.
+type reachFunc func(path string) (reached bool, labels uint32)
+
+// folderCheck is what one labeled folder's check found that is worth
+// telling without refusing.
+type folderCheck struct {
+	warnings []string
+}
+
+// checkLabeledFolder refuses a labeled folder whose data can be reached
+// under a path that carries fewer labels:
+//   - a file in it with a second name (a hard link). The kernel refuses to
+//     open it under the labeled name, but the other name may lie under a
+//     row with no labels;
+//   - a mount that shows the folder, a part of it, or a folder mounted
+//     inside it at a second path the chain reaches with fewer labels.
+//
+// A link in it that leads outside it is never refused, only named in a
+// warning. The kernel judges what is opened through a link by where it
+// leads, with that place's own labels, so the link adds no reach: it is
+// the same as opening the target by its own name.
+//
+// Links are not followed during the walk. A folder too big or too
+// unreadable to check whole is refused, never checked in part.
+func checkLabeledFolder(pattern string, limit int, mountinfo string, reach reachFunc, rulePaths []string) (folderCheck, error) {
+	var out folderCheck
+	top, err := statxNoFollow(pattern)
+	if err != nil {
 		if err == unix.ENOENT {
-			return nil // nothing there yet, and agents make no hard links
+			return out, nil // nothing there yet, and agents make no hard links
 		}
-		return fmt.Errorf("the labeled path %s: %v", pattern, err)
+		return out, fmt.Errorf("the labeled path %q: %v", pattern, err)
 	}
 	if top.Mode&unix.S_IFMT != unix.S_IFDIR {
-		return nil // a labeled file itself is checked by checkCaseSensitive
+		return out, nil // a labeled file itself is checked by checkCaseSensitive
 	}
-	seen, found, first, names := 0, 0, "", uint64(0)
-	err := filepath.WalkDir(pattern, func(path string, d fs.DirEntry, err error) error {
+	if top.Mask&unix.STATX_MNT_ID == 0 {
+		return out, fmt.Errorf("the labeled folder %q can't be checked for other mounts: this kernel gives no mount IDs (Linux 5.8 or newer does)", pattern)
+	}
+	mounts, err := readMounts(mountinfo)
+	if err != nil {
+		return out, fmt.Errorf("the labeled folder %q can't be checked for other mounts: %v", pattern, err)
+	}
+	dirfd, err := unix.Open(pattern, unix.O_PATH|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return out, fmt.Errorf("the labeled folder %q: %v", pattern, err)
+	}
+	defer unix.Close(dirfd)
+	checked := map[uint64]bool{}
+	checkMount := func(path string, id uint64) error {
+		if checked[id] {
+			return nil
+		}
+		checked[id] = true
+		return checkOtherMounts(pattern, path, id, mounts, reach, rulePaths)
+	}
+	if err := checkMount(pattern, top.Mnt_id); err != nil {
+		return out, err
+	}
+	seen := 0
+	var seconds, outside []string
+	var names uint32
+	err = filepath.WalkDir(pattern, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return fmt.Errorf("the labeled folder %s can't be checked whole: %v", pattern, err)
+			return fmt.Errorf("the labeled folder %q can't be checked whole: %v", pattern, err)
 		}
 		seen++
 		if seen > limit {
-			return fmt.Errorf("the labeled folder %s holds more than %d entries, too many to check for files with a second name; label a smaller folder", pattern, limit)
+			return fmt.Errorf("the labeled folder %q holds more than %d entries, too many to check for files with a second name; label a smaller folder", pattern, limit)
 		}
 		if d.Type()&fs.ModeSymlink != 0 {
+			leaves, err := linkLeaves(dirfd, pattern, path)
+			if err != nil {
+				return fmt.Errorf("the labeled folder %q can't be checked whole: %v", pattern, err)
+			}
+			if leaves {
+				outside = append(outside, path)
+			}
 			return nil
 		}
-		var st unix.Stat_t
-		if err := unix.Lstat(path, &st); err != nil {
-			return fmt.Errorf("the labeled folder %s can't be checked whole: %v", pattern, err)
+		st, err := statxNoFollow(path)
+		if err != nil {
+			return fmt.Errorf("the labeled folder %q can't be checked whole: %v", pattern, err)
 		}
-		if st.Dev != top.Dev {
-			return fmt.Errorf("the labeled folder %s holds %s, which is on another file system; label that folder on its own, or move it out", pattern, path)
+		// A change of mount ID is a mount. A change of device alone is a
+		// nested btrfs or bcachefs subvolume, part of the same mount.
+		if st.Mnt_id != top.Mnt_id {
+			if err := checkMount(path, st.Mnt_id); err != nil {
+				return err
+			}
 		}
 		if st.Mode&unix.S_IFMT != unix.S_IFDIR && st.Nlink > 1 {
-			if found == 0 {
-				first, names = path, uint64(st.Nlink)
+			if len(seconds) == 0 {
+				names = st.Nlink
 			}
-			found++
+			seconds = append(seconds, path)
 		}
 		return nil
 	})
 	if err != nil {
-		return err
+		return out, err
 	}
-	if found > 0 {
-		return fmt.Errorf("the labeled folder %s holds %d file(s) with a second name (a hard link), such as %s with %d names; their other names would carry none of the labels. %s",
-			pattern, found, first, names, secondNameFix(pattern, first))
+	if len(seconds) > 0 {
+		return out, fmt.Errorf("the labeled folder %q holds %d file(s) with a second name (a hard link): %s (the first has %d names); their other names would carry none of the labels. %s",
+			pattern, len(seconds), somePaths(seconds), names, secondNameFix(pattern, seconds[0]))
+	}
+	if len(outside) > 0 {
+		out.warnings = append(out.warnings, fmt.Sprintf("the labeled folder %q holds %d link(s) that lead, or may lead, outside it: %s. What is opened through them carries the labels of where they lead, not the folder's",
+			pattern, len(outside), somePaths(outside)))
+	}
+	return out, nil
+}
+
+// somePaths names up to three paths, quoted, and says how many more.
+func somePaths(paths []string) string {
+	var b strings.Builder
+	for i, p := range paths {
+		if i == 3 {
+			fmt.Fprintf(&b, " and %d more", len(paths)-3)
+			break
+		}
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		fmt.Fprintf(&b, "%q", p)
+	}
+	return b.String()
+}
+
+// labelWords names a set of labels for a message.
+func labelWords(bits uint32) string {
+	if bits == 0 {
+		return "no labels"
+	}
+	return strings.Join(LabelNames(bits), " and ")
+}
+
+// lessReach reports a path the chain reaches with fewer labels than its
+// counterpart has, when second shows what orig holds: second itself, or
+// anything below it that a rule names, or the counterpart of a rule below
+// orig.
+func lessReach(orig, second string, reach reachFunc, rulePaths []string) (at string, want, got uint32, less bool) {
+	candidates := []string{second}
+	for _, rp := range rulePaths {
+		if rp != second && within(rp, second) {
+			candidates = append(candidates, rp)
+		}
+		if rp != orig && within(rp, orig) {
+			candidates = append(candidates, second+strings.TrimPrefix(rp, orig))
+		}
+	}
+	for _, c := range candidates {
+		ok, got := reach(c)
+		if !ok {
+			continue
+		}
+		_, want := reach(orig + strings.TrimPrefix(c, second))
+		if want&^got != 0 {
+			return c, want, got, true
+		}
+	}
+	return "", 0, 0, false
+}
+
+func statxNoFollow(path string) (unix.Statx_t, error) {
+	var st unix.Statx_t
+	err := unix.Statx(unix.AT_FDCWD, path, unix.AT_SYMLINK_NOFOLLOW|unix.AT_STATX_SYNC_AS_STAT,
+		unix.STATX_TYPE|unix.STATX_MODE|unix.STATX_NLINK|unix.STATX_MNT_ID, &st)
+	return st, err
+}
+
+// within reports whether path is dir or lies under it.
+func within(path, dir string) bool {
+	return path == dir || strings.HasPrefix(path, strings.TrimSuffix(dir, "/")+"/")
+}
+
+// linkLeaves reports whether a link in the labeled folder leads, or may
+// lead, outside it. The link is resolved from a descriptor of the folder
+// that may not leave it (RESOLVE_BENEATH): EXDEV or ELOOP means it leads
+// out. A link whose text holds ".." counts as leading out even when it
+// points to nothing yet, since the parts it names may appear later; an
+// absolute link, which RESOLVE_BENEATH always refuses, is followed to see
+// whether it points back inside.
+func linkLeaves(dirfd int, folder, link string) (bool, error) {
+	rel, err := filepath.Rel(folder, link)
+	if err != nil {
+		return false, err
+	}
+	text, err := os.Readlink(link)
+	if err != nil {
+		return false, fmt.Errorf("reading the link %q: %v", link, err)
+	}
+	if hasDotDot(text) {
+		return true, nil
+	}
+	fd, err := unix.Openat2(dirfd, rel, &unix.OpenHow{
+		Flags:   unix.O_PATH | unix.O_CLOEXEC,
+		Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_MAGICLINKS,
+	})
+	switch err {
+	case nil:
+		unix.Close(fd)
+		return false, nil
+	case unix.ENOENT:
+		if !filepath.IsAbs(text) {
+			return false, nil // points to nothing yet, inside the folder
+		}
+	case unix.EXDEV, unix.ELOOP:
+	default:
+		return false, fmt.Errorf("resolving the link %q: %v", link, err)
+	}
+	if !filepath.IsAbs(text) {
+		return true, nil
+	}
+	to, known, err := resolveOut(link)
+	if err != nil {
+		return false, err
+	}
+	return !known || !within(to, folder), nil
+}
+
+// hasDotDot reports whether a path names ".." anywhere.
+func hasDotDot(path string) bool {
+	for _, part := range strings.Split(path, "/") {
+		if part == ".." {
+			return true
+		}
+	}
+	return false
+}
+
+// resolveOut follows a link to where it leads. For a target that doesn't
+// exist yet, the part that does is resolved and the rest is added as
+// written. Nothing is cleaned before links are followed, so a ".." after a
+// link goes up from where the link leads. A missing rest that holds ".."
+// can't be known until its parts exist, so then known is false and the
+// caller must assume the worst.
+func resolveOut(link string) (to string, known bool, err error) {
+	if real, err := filepath.EvalSymlinks(link); err == nil {
+		return real, true, nil
+	}
+	to, err = os.Readlink(link)
+	if err != nil {
+		return "", false, err
+	}
+	if !filepath.IsAbs(to) {
+		to = filepath.Dir(link) + "/" + to
+	}
+	rest := ""
+	for dir := to; ; {
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			if rest == "" {
+				return real, true, nil
+			}
+			if hasDotDot(rest) {
+				return "", false, nil
+			}
+			return real + "/" + rest, true, nil
+		}
+		i := strings.LastIndex(strings.TrimSuffix(dir, "/"), "/")
+		if i <= 0 {
+			return "", false, fmt.Errorf("resolving the link %q: nothing of %q exists", link, to)
+		}
+		name := strings.TrimSuffix(dir, "/")[i+1:]
+		if rest == "" {
+			rest = name
+		} else {
+			rest = name + "/" + rest
+		}
+		dir = dir[:i]
+	}
+}
+
+// mountLine is one line of /proc/self/mountinfo.
+type mountLine struct {
+	id           uint64
+	dev          string // major:minor of the file system, as mountinfo gives it
+	root, target string
+}
+
+func readMounts(mountinfo string) ([]mountLine, error) {
+	data, err := os.ReadFile(mountinfo)
+	if err != nil {
+		return nil, err
+	}
+	var lines []mountLine
+	for _, text := range strings.Split(string(data), "\n") {
+		f := strings.Fields(text)
+		if len(f) == 0 {
+			continue
+		}
+		if len(f) < 5 {
+			return nil, fmt.Errorf("a line of %s can't be read", mountinfo)
+		}
+		id, err := strconv.ParseUint(f[0], 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("a line of %s can't be read", mountinfo)
+		}
+		lines = append(lines, mountLine{id: id, dev: f[2], root: unescapeMount(f[3]), target: unescapeMount(f[4])})
+	}
+	return lines, nil
+}
+
+// checkOtherMounts refuses when another mount of the file system that
+// holds path (on mount id) shows it, or a part of it, at a second path the
+// chain reaches with fewer labels. The mount is found by its ID alone:
+// mountinfo gives the file system's own device, which for a btrfs
+// subvolume is not the one stat gives.
+func checkOtherMounts(folder, path string, id uint64, mounts []mountLine, reach reachFunc, rulePaths []string) error {
+	var own *mountLine
+	for i := range mounts {
+		if mounts[i].id == id {
+			own = &mounts[i]
+		}
+	}
+	if own == nil || !within(path, own.target) {
+		return fmt.Errorf("the labeled folder %q can't be checked for other mounts: the mount of %q is not in mountinfo", folder, path)
+	}
+	rel, err := filepath.Rel(own.target, path)
+	if err != nil {
+		return fmt.Errorf("the labeled folder %q can't be checked for other mounts: %v", folder, err)
+	}
+	// Where path lies inside its file system.
+	inFS := filepath.Join(own.root, rel)
+	for _, m := range mounts {
+		if m.id == own.id || m.dev != own.dev {
+			continue
+		}
+		var orig, second string
+		switch {
+		case within(m.root, inFS): // the mount shows path or a part of it
+			sub, _ := filepath.Rel(inFS, m.root)
+			orig, second = filepath.Join(path, sub), m.target
+		case within(inFS, m.root): // the mount holds path
+			sub, _ := filepath.Rel(m.root, inFS)
+			orig, second = path, filepath.Join(m.target, sub)
+		default:
+			continue
+		}
+		if second == orig {
+			continue // the same place, mounted over itself
+		}
+		if at, want, got, less := lessReach(orig, second, reach, rulePaths); less {
+			return fmt.Errorf("the labeled folder %q can also be reached at %q, through another mount of the same file system, and the grant reaches %q with %s where the folder has %s. Label a folder that has no second path, or narrow the grant so it doesn't reach %q. As a last resort, unmount it with: umount %s",
+				folder, second, at, labelWords(got), labelWords(want), second, shellQuote(m.target))
+		}
 	}
 	return nil
 }
@@ -504,6 +841,17 @@ func (e *Enforcer) bindInto(set rules.RuleSet, bound map[string][]netip.Addr) ([
 		bindings = append(bindings, b)
 	}
 	return bindings, nil
+}
+
+// BreakerWarnings are what the start checks of the planned tree found
+// worth telling the person, without refusing.
+func (e *Enforcer) BreakerWarnings() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.plan == nil {
+		return nil
+	}
+	return append([]string(nil), e.plan.warnings...)
 }
 
 // BreakerOn reports whether the tree's breaker is on.

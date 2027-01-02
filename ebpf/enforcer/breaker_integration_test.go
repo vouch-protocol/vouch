@@ -199,8 +199,9 @@ func mustBits(t *testing.T, names []string) uint32 {
 	return b
 }
 
-// The state belongs to the whole tree: a sub-agent's reads count for its
-// parent, and a later process, after fork and exec, finds them still set.
+// The state belongs to the whole tree: a later process, after fork and
+// exec and as another user, finds a sub-agent's labels still set. No
+// process can sit above the leaf group.
 func TestBreakerStateIsTheTrees(t *testing.T) {
 	e := newEnforcer(t)
 	needFiles(t, e)
@@ -211,17 +212,23 @@ func TestBreakerStateIsTheTrees(t *testing.T) {
 	// The sub-agent reads private data.
 	steps := []step{{Op: "read", Path: filepath.Join(secret, "key")}}
 	expect(t, steps, runAgent(t, e, g[1], steps), []unix.Errno{0})
-	// A new process in the root group, as a different user: untrusted
-	// passes, and a way out is refused.
+	// A new process, as a different user: the child grant doesn't reach
+	// the inbox or the network, and the breaker state is still private.
 	steps = []step{
 		{Op: "read", Path: filepath.Join(inbox, "mail")},
-		{Op: "connect", Addr: fmt.Sprintf("127.0.0.1:%d", port)},
+		{Op: "read", Path: filepath.Join(secret, "key")},
 	}
-	expect(t, steps, runAgentAs(t, e, g[0], steps, nobody), []unix.Errno{0, unix.EPERM})
+	expect(t, steps, runAgentAs(t, e, g[1], steps, nobody), []unix.Errno{unix.EPERM, 0})
+	if b := breakerState(t, e); strings.Join(b.State, ",") != "private_data" {
+		t.Errorf("state %v", b.State)
+	}
+	if err := e.Place(g[0], os.Getpid()); err == nil || !strings.Contains(err.Error(), "leaf group only") {
+		t.Errorf("a process above the leaf: Place = %v", err)
+	}
 }
 
-// A label only the child's grant gives still counts for a process in the
-// root group, where the root grant reaches the same file without it.
+// A label only the child's grant gives counts in the leaf, though the root
+// grant reaches the same file without it.
 func TestBreakerChildLabelCountsAtTheRoot(t *testing.T) {
 	e := newEnforcer(t)
 	needFiles(t, e)
@@ -232,16 +239,21 @@ func TestBreakerChildLabelCountsAtTheRoot(t *testing.T) {
 		{"kind": "file", "path": %s, "ops": ["read"]},
 		{"kind": "connect", "host": "127.0.0.1", "port": %d}
 	]`, q(secret), q(inbox), port)
-	child := fmt.Sprintf(`[{"kind": "file", "path": %s, "ops": ["read"], "labels": ["private_data"]}]`, q(secret))
+	child := fmt.Sprintf(`[
+		{"kind": "file", "path": %s, "ops": ["read"], "labels": ["private_data"]},
+		{"kind": "file", "path": %s, "ops": ["read"]},
+		{"kind": "connect", "host": "127.0.0.1", "port": %d}
+	]`, q(secret), q(inbox), port)
 	g := breakerTree(t, e, []string{}, root, child)
-	// The root's connect entry gets exfiltration and untrusted_input by default, because
-	// the tree's breaker is on. So a connect, then the private read, refused.
+	// The connect entries get exfiltration and untrusted_input by default,
+	// because the tree's breaker is on. So a connect, then the private
+	// read, refused.
 	steps := []step{
 		{Op: "connect", Addr: fmt.Sprintf("127.0.0.1:%d", port)},
 		{Op: "read", Path: filepath.Join(secret, "key")},
 		{Op: "read", Path: filepath.Join(inbox, "mail")},
 	}
-	expect(t, steps, runAgent(t, e, g[0], steps), []unix.Errno{0, unix.EPERM, 0})
+	expect(t, steps, runAgent(t, e, g[1], steps), []unix.Errno{0, unix.EPERM, 0})
 }
 
 // The launcher's starting labels count from the first instruction.
@@ -685,5 +697,159 @@ func TestBreakerNoSecondNameMovedIntoLabels(t *testing.T) {
 	})
 	if !reasons["file_has_a_second_name"] {
 		t.Errorf("refusal reasons %v lack file_has_a_second_name", reasons)
+	}
+}
+
+// A labeled folder that a bind mount also shows somewhere else, or that
+// holds a bind mount, is refused before the run.
+func TestBreakerBindMountRefusedAtStart(t *testing.T) {
+	e := newEnforcer(t)
+	needFiles(t, e)
+	root := openTempDir(t)
+	secret := filepath.Join(root, "secret")
+	copyDir := filepath.Join(root, "copy")
+	other := filepath.Join(root, "other")
+	for _, d := range []string{secret, copyDir, other, filepath.Join(secret, "in")} {
+		if err := os.Mkdir(d, 0o777); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set, _ := compile(t, fmt.Sprintf(`[
+		{"kind": "file", "path": %s, "ops": ["read", "write"], "labels": []},
+		{"kind": "file", "path": %s, "ops": ["read"], "labels": ["private_data"]}
+	]`, q(root), q(secret)))
+	// A tree is planned once per enforcer, so each try gets its own.
+	plan := func() error { return newEnforcer(t).PlanTree([]rules.RuleSet{set}, []string{}) }
+	if err := plan(); err != nil {
+		t.Fatalf("PlanTree before any bind mount: %v", err)
+	}
+	for _, c := range []struct{ from, to, want string }{
+		{secret, copyDir, "can also be reached at"},
+		{other, filepath.Join(secret, "in"), "can also be reached at"},
+	} {
+		if err := unix.Mount(c.from, c.to, "", unix.MS_BIND, ""); err != nil {
+			t.Skipf("no bind mounts here: %v", err)
+		}
+		err := plan()
+		// A chain that reaches neither second path starts.
+		narrow, _ := compile(t, fmt.Sprintf(`[{"kind": "file", "path": %s, "ops": ["read"], "labels": ["private_data"]}]`, q(secret)))
+		errNarrow := newEnforcer(t).PlanTree([]rules.RuleSet{narrow}, []string{})
+		_ = unix.Unmount(c.to, unix.MNT_DETACH)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("bind mount %s on %s: PlanTree = %v, want %q", c.from, c.to, err, c.want)
+		}
+		if errNarrow != nil {
+			t.Errorf("bind mount %s on %s, a chain that doesn't reach it: PlanTree = %v", c.from, c.to, errNarrow)
+		}
+	}
+}
+
+// A link that leads out of a labeled folder refuses the start only when
+// the chain reaches where it leads with fewer labels. Otherwise the start
+// goes on with a warning.
+func TestBreakerLinksOutOfLabels(t *testing.T) {
+	root := openTempDir(t)
+	secret := filepath.Join(root, "secret")
+	venv := filepath.Join(root, "venv")
+	for _, d := range []string{secret, filepath.Join(venv, "lib")} {
+		if err := os.MkdirAll(d, 0o777); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{filepath.Join(secret, "key"), filepath.Join(venv, "lib", "site.py")} {
+		if err := os.WriteFile(f, []byte("x"), 0o666); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A Python virtual environment kept beside the labeled folder, as a
+	// link in it, and a grant that reaches /usr to run Python at all.
+	if err := os.Symlink(venv, filepath.Join(secret, ".venv")); err != nil {
+		t.Fatal(err)
+	}
+	scope := fmt.Sprintf(`[
+		{"kind": "file", "path": %s, "ops": ["read", "write"], "labels": []},
+		{"kind": "file", "path": %s, "ops": ["read"], "labels": ["private_data"]},
+		{"kind": "file", "path": "/usr", "ops": ["read"]}
+	]`, q(root), q(secret))
+	e := newEnforcer(t)
+	needFiles(t, e)
+	g := breakerTree(t, e, []string{}, scope)
+	if w := e.BreakerWarnings(); len(w) != 1 || !strings.Contains(w[0], "1 link(s) that lead, or may lead, outside it") {
+		t.Errorf("warnings %q", w)
+	}
+	// What is read through the link counts the target's labels (none), so
+	// the private label comes only from the folder's own file.
+	steps := []step{{Op: "read", Path: filepath.Join(secret, ".venv", "lib", "site.py")}}
+	expect(t, steps, runAgent(t, e, g[0], steps), []unix.Errno{0})
+	if b := breakerState(t, e); len(b.State) != 0 {
+		t.Errorf("a read through the link counted %v", b.State)
+	}
+	steps = []step{{Op: "read", Path: filepath.Join(secret, "key")}}
+	expect(t, steps, runAgent(t, e, g[0], steps), []unix.Errno{0})
+	if b := breakerState(t, e); strings.Join(b.State, ",") != "private_data" {
+		t.Errorf("state %v", b.State)
+	}
+}
+
+// On btrfs, stat gives a subvolume's own device while mountinfo gives the
+// file system's. A labeled folder in a subvolume, holding a nested
+// subvolume, starts; a bind mount of it that the chain reaches does not.
+func TestBreakerLabelsOnBtrfs(t *testing.T) {
+	base := freshBtrfs(t, "")
+	sub := subvolOwned(t, base, "sub")
+	secret := filepath.Join(sub, "secret")
+	if err := os.Mkdir(secret, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	subvolOwned(t, secret, "nested")
+	if err := os.WriteFile(filepath.Join(secret, "nested", "data"), []byte("x"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(base, "other")
+	if err := os.Mkdir(other, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	set, _ := compile(t, fmt.Sprintf(`[
+		{"kind": "file", "path": %s, "ops": ["read", "write"], "labels": []},
+		{"kind": "file", "path": %s, "ops": ["read"], "labels": ["private_data"]}
+	]`, q(base), q(secret)))
+	e := newEnforcer(t)
+	needFiles(t, e)
+	if err := e.PlanTree([]rules.RuleSet{set}, []string{}); err != nil {
+		t.Fatalf("a labeled folder in a btrfs subvolume: PlanTree = %v", err)
+	}
+	if err := unix.Mount(secret, other, "", unix.MS_BIND, ""); err != nil {
+		t.Fatalf("bind mount: %v", err)
+	}
+	defer func() { _ = unix.Unmount(other, unix.MNT_DETACH) }()
+	if err := newEnforcer(t).PlanTree([]rules.RuleSet{set}, []string{}); err == nil || !strings.Contains(err.Error(), "can also be reached at") {
+		t.Fatalf("a bind mount of a btrfs folder the chain reaches: PlanTree = %v", err)
+	}
+}
+
+// A labeled file handed in at start (vouch run ... < secret/key) is never
+// opened in the tree, so the kernel can't count it. The launcher counts it
+// from the start with the labels of its path, as the kernel would for an
+// open: private_data from the grant and untrusted_input for a readable
+// file. With those, the way out is refused from the first instruction.
+func TestBreakerHandedInFileCountsFromTheStart(t *testing.T) {
+	e := newEnforcer(t)
+	needFiles(t, e)
+	_, port := listen(t)
+	secret, inbox, work := breakerFiles(t)
+	f, err := os.Open(filepath.Join(secret, "key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	g := breakerTree(t, e, []string{"private_data", "untrusted_input"}, breakerScope(secret, inbox, work, port))
+	steps := []step{
+		{Op: "connect", Addr: fmt.Sprintf("127.0.0.1:%d", port)},
+		{Op: "read", Path: filepath.Join(inbox, "mail")},
+		{Op: "read", Path: filepath.Join(secret, "key")},
+	}
+	expect(t, steps, runAgentWith(t, e, g[0], steps, -1, []*os.File{f}), []unix.Errno{unix.EPERM, 0, 0})
+	if b := breakerState(t, e); strings.Join(b.Start, ",") != "private_data,untrusted_input" {
+		t.Errorf("start %v", b.Start)
 	}
 }

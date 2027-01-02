@@ -499,9 +499,37 @@ public final class Guard {
 
     /** {@link #check} with one more rule, asked after every other check passed. */
     Decision checkHooked(String credential, Call call, Map<String, Object> arguments, LastCheck last) {
+        return checkHooked(credential, call, arguments, last, null);
+    }
+
+    /**
+     * {@link #checkHooked(String, Call, Map, LastCheck)} with a {@code take},
+     * run after that. It takes what the call uses up, such as one of a task
+     * grant's calls, as the very last step of a call every other check let
+     * through: after the mark and every late check. A call refused earlier
+     * takes nothing. It is handed the yes and gives the refusal, or null.
+     */
+    Decision checkHooked(String credential, Call call, Map<String, Object> arguments, LastCheck last,
+            LastCheck take) {
         Map<String, Object>[] sent = holder();
         return spanned("function", sent, decided(() -> call.action(),
-                () -> decide(credential, sent[0] = callJson(call), arguments, null, last), () -> shown(sent[0])));
+                () -> takeLast(decide(credential, sent[0] = callJson(call), arguments, null, last), take),
+                () -> shown(sent[0])));
+    }
+
+    /**
+     * Runs {@code take} on a call that is allowed, as the last step before the
+     * yes. A trail that cannot take the entry refuses first, so it takes nothing.
+     */
+    private Decision takeLast(Decision decision, LastCheck take) {
+        if (take == null || !decision.allowed()) return decision;
+        if (!auditReady()) return Decision.auditNotWritten(null);
+        Decision refusal = take.refusal(decision);
+        if (refusal == null) return decision;
+        if (refusal.allowed()) {
+            throw new BadAnswer("a refusal that allows");
+        }
+        return refusal;
     }
 
     /** Record and log a refusal made before the guard was asked. */

@@ -1598,6 +1598,78 @@ def test_f5_a_declared_call_count_is_enforced(w):
     assert plan.sources == {"search": {"q": {"source": "data"}}}
 
 
+def _pre_marked(w, credential):
+    """Mark ``credential`` used in the tool's replay store, as another guard
+    on the same store would have."""
+    from vouch.verifier import replay_identity
+
+    parsed = json.loads(credential) if isinstance(credential, str) else credential
+    key, until = replay_identity(parsed, 0, datetime.now(timezone.utc))
+    assert w.tool_store.check_and_mark_sync(key, until + 3600, time.time())
+
+
+def _calls_left(w, guard, chain):
+    left = 0
+    while guard.check(
+        w.call("send_email", GOOD_EMAIL, chain=chain).credential, "send_email", GOOD_EMAIL
+    ).allowed:
+        left += 1
+        assert left < 100
+    return left
+
+
+def test_f5_a_call_refused_after_the_grant_rule_takes_no_call(w):
+    chain = _task(w, {"send_email": {"arguments": RULES["send_email"], "calls": 2}})["send_email"]
+    guard = w.tool_guard()
+    # Used already, elsewhere on the same store: the guard's mark refuses it,
+    # after the grant's rule said yes.
+    used = w.call("send_email", GOOD_EMAIL, chain=chain).credential
+    _pre_marked(w, used)
+    refused = guard.check(used, "send_email", GOOD_EMAIL)
+    assert (refused.allowed, refused.reason) == (False, "credential already used")
+    # Refused before the rule: a credential that ended, and a wrong key.
+    ended = w.call("send_email", GOOD_EMAIL, chain=chain, valid_seconds=30).credential
+    late = w.tool_guard(clock=_later(60), skew="0s").check(ended, "send_email", GOOD_EMAIL)
+    assert not late.allowed
+    wrong = w.forge("send_email", GOOD_EMAIL, chain=chain)
+    wrong = _resign(json.loads(wrong) if isinstance(wrong, str) else wrong, w.outsider)
+    assert not guard.check(wrong, "send_email", GOOD_EMAIL).allowed
+    assert _calls_left(w, guard, chain) == 2
+
+
+def test_f5_a_call_the_trail_cannot_take_takes_no_call(w, monkeypatch):
+    chain = _task(w, {"send_email": {"arguments": RULES["send_email"], "calls": 2}})["send_email"]
+    guard = w.tool_guard()
+    first = w.call("send_email", GOOD_EMAIL, chain=chain).credential
+    with monkeypatch.context() as patched:
+        patched.setattr(guard._guard, "_audit_ready", lambda: False)
+        refused = guard.check(first, "send_email", GOOD_EMAIL)
+    assert (refused.allowed, refused.reason) == (False, "audit not written")
+    assert guard.check(first, "send_email", GOOD_EMAIL).allowed  # it can be sent again
+    assert _calls_left(w, guard, chain) == 1
+
+
+def test_f5_many_calls_at_once_never_run_past_the_grant(w):
+    import threading
+
+    chain = _task(w, {"send_email": {"arguments": RULES["send_email"], "calls": 3}})["send_email"]
+    guard = w.tool_guard()
+    credentials = [w.call("send_email", GOOD_EMAIL, chain=chain).credential for _ in range(24)]
+    start = threading.Barrier(len(credentials))
+    allowed = []
+
+    def run(credential):
+        start.wait()
+        allowed.append(guard.check(credential, "send_email", GOOD_EMAIL).allowed)
+
+    threads = [threading.Thread(target=run, args=(c,)) for c in credentials]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert sum(allowed) == 3
+
+
 def test_f5_replaying_an_accepted_call_uses_none_of_the_count(w):
     chain = _task(w, {"send_email": {"arguments": RULES["send_email"], "calls": 2}})["send_email"]
     guard = w.tool_guard()

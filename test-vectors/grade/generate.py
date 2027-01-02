@@ -36,13 +36,17 @@ from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from vouch.crypto import data_integrity, multikey
+from vouch.crypto.jcs import canonicalize
 from vouch.guard._cards import read_card
 from vouch.profiles.reputation.grade import evidence_signals
 from vouch.status.list import StatusList
 from vouch.profiles.reputation.grade import (
+    TOO_LARGE,
+    TOO_MANY_VALUES,
     KEY_FORMATS,
     declared_did_signals,
     did_signals,
+    read_typed,
     parse_json,
     score_signals,
 )
@@ -1257,6 +1261,360 @@ def hardening_cases() -> list:
     return cases
 
 
+ED25519_L = 2**252 + 27742317777372353535851937790883648493
+TWO_CONTEXTS = ["https://www.w3.org/ns/credentials/v2", "https://example.org/extra/v1"]
+
+
+def _signed_by_hand(cred: dict, proof_context=None, signature=None) -> dict:
+    """The credential signed by KEY1 over the Data Integrity signing input,
+    built here and not by the SDK: with the proof carrying `proof_context`
+    as its own @context when given, and with `signature(message)` in place of
+    the real signature when given."""
+    signed = copy.deepcopy(cred)
+    signed.pop("proof", None)
+    proof = {
+        "type": "DataIntegrityProof",
+        "cryptosuite": "eddsa-jcs-2022",
+        "created": "2026-01-01T00:00:00Z",
+        "verificationMethod": f"{DID}#key-1",
+        "proofPurpose": "assertionMethod",
+    }
+    if proof_context is not None:
+        proof["@context"] = proof_context
+    config = dict(proof)
+    if "@context" not in config:
+        config["@context"] = signed["@context"]
+    message = hashlib.sha256(canonicalize(config)).digest()
+    message += hashlib.sha256(canonicalize(signed)).digest()
+    raw = signature(message) if signature else KEY1.sign(message)
+    proof["proofValue"] = "z" + multikey._b58encode(raw)
+    signed["proof"] = proof
+    return signed
+
+
+def _s_not_below_order(message: bytes) -> bytes:
+    """KEY1's signature with L added to S: the same equation, spelled with an
+    S that is not below the group order."""
+    real = KEY1.sign(message)
+    s = int.from_bytes(real[32:], "little") + ED25519_L
+    return real[:32] + s.to_bytes(32, "little")
+
+
+def _r_of_small_order(message: bytes) -> bytes:
+    """A signature by KEY1's owner with R the identity point and S = h a:
+    [S]B = R + [h]A holds, so a check that lets a small-order R through
+    accepts it. The Rust core refuses such an R."""
+    seed = KEY1.private_bytes(
+        serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption()
+    )
+    digest = bytearray(hashlib.sha512(seed).digest()[:32])
+    digest[0] &= 248
+    digest[31] &= 127
+    digest[31] |= 64
+    a = int.from_bytes(bytes(digest), "little")
+    r = (1).to_bytes(32, "little")
+    h = int.from_bytes(hashlib.sha512(r + _raw_pub(KEY1) + message).digest(), "little")
+    return r + (h % ED25519_L * a % ED25519_L).to_bytes(32, "little")
+
+
+def _list_with(**extra) -> dict:
+    """The base status list with members added to its subject."""
+    lst = copy.deepcopy(_status_list())
+    lst.pop("proof")
+    lst["credentialSubject"].update(extra)
+    return lst
+
+
+def _two_eddsa_proofs() -> dict:
+    lst = _status_list()
+    lst["proof"] = [lst["proof"], copy.deepcopy(lst["proof"])]
+    return lst
+
+
+def _forged_card() -> list:
+    """A card whose credential is signed by the domain's key, with a proof
+    value replaced by the stranger's signature over the same input."""
+    card = _card(_card_credential())
+    card["vouchCredential"]["proof"]["proofValue"] = _card(_card_credential(key=STRANGER))[
+        "vouchCredential"
+    ]["proof"]["proofValue"]
+    return [card]
+
+
+def proof_cases() -> list:
+    """How a proof is read: its own @context, the strict signature rules,
+    values that programs read differently, and how many Ed25519 proofs."""
+    two_contexts = dict(_list_with(), **{"@context": TWO_CONTEXTS})
+    edited = _signed_by_hand(two_contexts)
+    edited["proof"]["@context"] = ["https://other.example/context/v1"]
+    broken = _status_list()
+    broken["credentialSubject"]["note"] = "\ud800"
+    cases = [
+        (
+            "status-list-proof-with-its-own-context",
+            "The status list's proof carries its own @context, the first of the list's "
+            "two, and is signed over it.",
+            _signed_by_hand(two_contexts, proof_context=TWO_CONTEXTS[:1]),
+        ),
+        (
+            "status-list-proof-context-changed",
+            "The status list's proof was signed over the list's @context, then given "
+            "another @context of its own.",
+            edited,
+        ),
+        *[
+            (
+                f"status-list-proof-context-{slug}",
+                f"The proof's own @context ends in {shown_proof} and the list's in "
+                f"{shown_doc}, signed over the proof's.",
+                _signed_by_hand(
+                    dict(_list_with(), **{"@context": [TWO_CONTEXTS[0], doc_value]}),
+                    proof_context=[TWO_CONTEXTS[0], proof_value],
+                ),
+            )
+            for slug, shown_proof, shown_doc, proof_value, doc_value in (
+                ("1-and-1.0", "1", "1.0", 1, 1.0),
+                ("10-and-1e1", "10", "1e1 (read as 10.0)", 10, 1e1),
+                ("same-number", "1", "1", 1, 1),
+            )
+        ],
+        (
+            "status-list-signature-s-not-below-order",
+            "The status list's signature is KEY1's with L added to S.",
+            _signed_by_hand(_list_with(), signature=_s_not_below_order),
+        ),
+        (
+            "status-list-signature-r-of-small-order",
+            "The status list is signed by KEY1's owner with R the identity point.",
+            _signed_by_hand(_list_with(), signature=_r_of_small_order),
+        ),
+        (
+            "status-list-with-a-number-too-large",
+            "The status list, signed, holds the whole number 2^60 + 1.",
+            _signed_by_hand(_list_with(count=2**60 + 1)),
+        ),
+        (
+            "status-list-with-a-lone-surrogate",
+            "The status list holds a text with a lone surrogate.",
+            broken,
+        ),
+        (
+            "status-list-with-two-eddsa-proofs",
+            "The status list carries the same good eddsa-jcs-2022 proof twice.",
+            _two_eddsa_proofs(),
+        ),
+    ]
+    out = [_case(name, text, documents={LIST_URL: lst}) for name, text, lst in cases]
+    out.append(
+        _case(
+            "card-with-a-forged-proof",
+            "The card's credential names the domain's key, but its proof value is "
+            "the stranger's signature.",
+            cards=_forged_card(),
+        )
+    )
+    return out
+
+
+#: What a person may type as the domain, and the domain graded (None: refused).
+TYPED_DOMAINS = [
+    "agent.example.com",
+    "  Agent.Example.COM  ",
+    "https://agent.example.com/",
+    "http://agent.example.com/.well-known/did.json",
+    "agent.example.com:443",
+    "HTTPS://agent.example.com:8443/a2a?x=1",
+    "xn--bcher-kva.example",
+    "agent.xn--p1ai",
+    "b\u00fccher.example",
+    "agent.example.com\nother.example",
+    "agent.example.com/\nx",
+    "agent .example.com",
+    "\u00a0agent.example.com",
+    "127.0.0.1",
+    "[::1]",
+    "localhost",
+    "printer.local",
+    "metadata.internal",
+    "dev.localhost",
+    "user@agent.example.com",
+    "agent.example.com#frag",
+    "agent",
+    "",
+    "ftp://agent.example.com",
+    "agent.example.c0m",
+    "agent.example.k\u212a",
+    ".example.com",
+    "a..example.com",
+    "-a.example.com",
+    "a-.example.com",
+    "example.com.",
+    "a" * 63 + ".example.com",
+    "a" * 64 + ".example.com",
+    ".".join(["a" * 63] * 3 + ["b" * 57]) + ".com",
+    ".".join(["a" * 63] * 3 + ["b" * 58]) + ".com",
+    "https://agent.example.com:443",
+    "agent.example.com/a2a",
+    "agent.example.com/",
+]
+
+
+# Lists of 64 KB of zeros and one byte more, once decoded, written out as
+# fixed text: gzip output differs between Python versions (the header's
+# operating-system byte) and zlib builds, and the vector must not.
+LIST_OF_64_KB = (
+    "uH4sIAAAAAAAC_-3BAQEAAACAkP6v7ggKAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAauuOl9cAAAEA"
+)
+LIST_PAST_64_KB = (
+    "uH4sIAAAAAAAC_-3BAQEAAACCIP-vriFAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwA3zQw3lAQABAA"
+)
+assert _gunzip_b64u(LIST_OF_64_KB) == bytes(64 * 1024)
+assert _gunzip_b64u(LIST_PAST_64_KB) == bytes(64 * 1024 + 1)
+
+
+def _no_key_vm(fragment: str) -> dict:
+    return {"id": f"{DID}#{fragment}", "type": "Multikey", "controller": DID}
+
+
+def limit_cases() -> list:
+    """What a site may send: documents larger than the grader reads, more
+    verification methods than it reads, a key text too long to read, a status
+    list too large once decoded, and status-list services past the first two.
+    fetchedAs names what the fetch refused, by where it was ("didDocument",
+    "card 0" or a status list URL): TOO_LARGE or TOO_MANY_VALUES."""
+    base_vms = BASE_DOC["verificationMethod"]
+    other = "https://grade.example/credentials/status/2.json"
+    third = "https://grade.example/credentials/status/3.json"
+    three = SERVICE + [
+        {"id": f"{DID}#suspension", "type": "BitstringStatusList", "serviceEndpoint": other},
+        {"id": f"{DID}#third", "type": "BitstringStatusList", "serviceEndpoint": third},
+    ]
+    cases = [
+        dict(
+            _case("did-document-too-large", "A DID document larger than 32 KB.", doc=None),
+            fetchedAs={"didDocument": "TOO_LARGE"},
+        ),
+        dict(
+            _case("card-too-large", "An agent card larger than 32 KB.", cards=[None]),
+            fetchedAs={"card 0": "TOO_LARGE"},
+        ),
+        dict(
+            _case("status-list-too-large", "A status list larger than 32 KB.", documents={}),
+            fetchedAs={LIST_URL: "TOO_LARGE"},
+        ),
+        dict(
+            _case(
+                "did-document-too-many-values",
+                "A DID document of more than 500 values.",
+                doc=None,
+            ),
+            fetchedAs={"didDocument": "TOO_MANY_VALUES"},
+        ),
+        dict(
+            _case("card-too-many-values", "An agent card of more than 500 values.", cards=[None]),
+            fetchedAs={"card 0": "TOO_MANY_VALUES"},
+        ),
+        dict(
+            _case(
+                "status-list-too-many-values",
+                "A status list of more than 500 values.",
+                documents={},
+            ),
+            fetchedAs={LIST_URL: "TOO_MANY_VALUES"},
+        ),
+        _case(
+            "methods-8-are-read",
+            "8 verification methods, the most the grader reads.",
+            doc=dict(
+                BASE_DOC,
+                verificationMethod=base_vms + [_no_key_vm(f"extra-{i}") for i in range(6)],
+            ),
+        ),
+        _case(
+            "methods-9-are-too-many",
+            "9 verification methods.",
+            doc=dict(
+                BASE_DOC,
+                verificationMethod=base_vms + [_no_key_vm(f"extra-{i}") for i in range(7)],
+            ),
+        ),
+        _case(
+            "embedded-methods-count-too",
+            "Two listed verification methods and 7 written out in assertionMethod.",
+            doc=dict(
+                BASE_DOC,
+                assertionMethod=BASE_DOC["assertionMethod"]
+                + [_no_key_vm(f"extra-{i}") for i in range(7)],
+            ),
+        ),
+        _case(
+            "base58-key-text-of-1800-is-read",
+            "A private-key Multikey of 1,800 base58btc characters, the longest the grader "
+            "reads: read, and refused as a private key.",
+            doc=_multikey_only(_varint(0x1317) + bytes([7]) * 1316),
+        ),
+        _case(
+            "base58-key-text-too-long",
+            "The same codec in 1,802 characters, longer than the grader reads: not read.",
+            doc=_multikey_only(_varint(0x1317) + bytes([7]) * 1317),
+        ),
+        _case(
+            "status-list-decodes-to-64-kb",
+            "An encodedList of 64 KB once decoded, the most the grader reads.",
+            documents={LIST_URL: _status_list(encoded=LIST_OF_64_KB)},
+        ),
+        _case(
+            "status-list-decodes-past-64-kb",
+            "An encodedList one byte over 64 KB once decoded.",
+            documents={LIST_URL: _status_list(encoded=LIST_PAST_64_KB)},
+        ),
+        _case(
+            "third-status-list-is-not-fetched",
+            "Three status-list services; only the first two are fetched.",
+            doc=dict(BASE_DOC, service=three),
+            documents={third: _status_list()},
+        ),
+    ]
+    return cases
+
+
+FETCH_MARKERS = {"TOO_LARGE": TOO_LARGE, "TOO_MANY_VALUES": TOO_MANY_VALUES}
+
+
+def as_fetched(case: dict) -> tuple:
+    """The DID document, cards and fetcher of a case, with what fetchedAs
+    names replaced by what the fetch gives for it."""
+    marked = {where: FETCH_MARKERS[what] for where, what in case.get("fetchedAs", {}).items()}
+    document = marked.get("didDocument", case["didDocument"])
+    cards = [marked.get(f"card {i}", c) for i, c in enumerate(case["cards"])]
+
+    def fetch(url):
+        return marked[url] if url in marked else case["documents"].get(url)
+
+    return document, cards, fetch
+
+
+# Bodies around the value limit: the count is of commas and brackets in the
+# text, inside strings too, so both graders count the same bytes.
+VALUE_BODIES = [
+    "[" + "0," * 499 + "0]",
+    "[" + "0," * 500 + "0]",
+    "{}" + "," * 499,
+    '{"a": "' + "," * 499 + '"}',
+    '{"a": "' + "," * 500 + '"}',
+    "[" * 501,
+]
+
+
+def _too_many_values(body: bytes) -> bool:
+    from vouch.net import ssrf
+    from vouch.profiles.reputation.grade import MAX_VALUES
+
+    return ssrf._too_many_values(body, MAX_VALUES)
+
+
 AGENT = "agent.grade.example"
 DID_KEY = "did:key:" + multikey.encode_ed25519_public(_raw_pub(KEY1))
 PATH_DID = f"did:web:{AGENT}:agents:one"
@@ -1452,12 +1810,19 @@ def declared_cases() -> list:
 def main() -> None:
     now = datetime(2026, 11, 11, tzinfo=timezone.utc)
     out = []
-    for case in cases() + identity_cases() + key_format_cases() + hardening_cases():
-        documents = case["documents"]
-        document = case["didDocument"]
+    every = (
+        cases()
+        + identity_cases()
+        + key_format_cases()
+        + hardening_cases()
+        + proof_cases()
+        + limit_cases()
+    )
+    for case in every:
+        document, cards, fetch = as_fetched(case)
         if "didDocumentBody" in case:
             document = parse_json(case["didDocumentBody"].encode("utf-8"))
-        signals = did_signals(case["did"], document, case["cards"], documents.get, now)
+        signals = did_signals(case["did"], document, cards, fetch, now)
         case["expected"] = signals
         case["scored"] = score_signals(signals)
         out.append(case)
@@ -1472,13 +1837,19 @@ def main() -> None:
         "description": "Identity and evidence checks of the grader: whether the DID "
         "resolves, its verification method, post-quantum key, revocation status list and "
         "agent-card identity, with the score they earn. Fetches are replaced by the "
-        "documents map. keyFormats is the table of keys the grader reads. declaredCases "
+        "documents map; fetchedAs names what the fetch refused, by where it was "
+        '("didDocument", "card 0" or a status list URL): TOO_LARGE or TOO_MANY_VALUES. '
+        "valueCounts pairs a body with whether it holds more than 500 values. keyFormats "
+        "is the table of keys the grader reads. declaredCases "
         "are the Agent Trust Index's check of a DID an agent card names, with documents "
-        "by DID.",
+        "by DID. typedDomains is what a person may type as the domain, the domain "
+        "graded (null: refused) and the note shown when a port or path was dropped.",
         "now": NOW,
         "keyFormats": KEY_FORMATS,
         "cases": out,
         "declaredCases": declared,
+        "typedDomains": [[typed, *(read_typed(typed) or (None, None))] for typed in TYPED_DOMAINS],
+        "valueCounts": [[body, _too_many_values(body.encode())] for body in VALUE_BODIES],
     }
     path = Path(__file__).with_name("vector.json")
     path.write_text(json.dumps(vector, indent=2) + "\n")

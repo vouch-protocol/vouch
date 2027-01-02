@@ -3385,10 +3385,18 @@ third is refused, and `vouch run` says which label it was and what to change.
   second name (a hard link) may be moved into or within one: copy it in
   instead. A labeled folder that already holds a file with a second name is
   refused before the agent starts, and the message gives the fix command.
+  So is one with a mount that shows it at a second path, when the grant
+  reaches that path with fewer labels. A link that leads out only gets a
+  warning, since what is read through it counts where it leads, so a Python
+  `.venv` link is fine.
   Saving a labeled file by renaming a copy over it is refused.
 - The agent's input and output count first: a terminal counts as nothing, a
-  pipe or socket counts. `--breaker-start` overrides that. Environment
-  variables are never counted.
+  pipe or socket counts. A file handed in (`vouch run ... < customers.csv`)
+  also counts the labels the grant gives its path, and one that can't be tied
+  to one path (deleted, or with a second name), or that the grant doesn't
+  reach, counts as private_data.
+  `vouch run` names each stream and what it counted. `--breaker-start`
+  overrides that. Environment variables are never counted.
 - File labels need BPF LSM. Without it `vouch run` refuses to start, or runs
   with the count off under `--kernel-optional`.
 - A grant without labels works exactly as before, with the same digest.

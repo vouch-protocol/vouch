@@ -754,11 +754,26 @@ How labels work:
   message names the first such file, says how many there are, and gives the
   command that fixes it: a copy of its own (`cp -p FILE FILE.copy && mv
   FILE.copy FILE`), or in a git clone that shares files with another,
-  `git -C REPO repack -a -d && git -C REPO prune-packed`. The check doesn't
-  follow links and stays on the folder's own file system: a folder mounted
-  from elsewhere inside it, or a folder with more than 200,000 entries, is
-  refused too. If a file gets a second name during the run, it can no longer
-  be opened under its labeled name.
+  `git -C REPO repack -a -d && git -C REPO prune-packed`. If a file gets a
+  second name during the run, it can no longer be opened under its labeled
+  name.
+- A link inside the folder that leads outside it is never refused. The
+  kernel judges what is opened through a link by the place it leads to, with
+  that place's own labels, so the link gives no way around them. Such links
+  get a one-line warning that names up to three of them, and the run starts.
+  This covers a Python `.venv` link or a dotfile link. A link whose target
+  holds `..` is counted as leading out, even if it points to nothing yet.
+- The same check looks for a second path to the folder's contents through a
+  mount, and refuses only when the grant reaches that path with fewer labels
+  than the folder has: a mount that shows the folder, a part of it, or a
+  folder above it at a second path (a bind mount), and a mount inside the
+  folder whose contents are shown at a second path too. A refusal names the
+  place and its labels. The simplest fix is to label a folder that has no
+  second path, or to narrow the grant so it doesn't reach the other path;
+  unmounting is the last resort. On btrfs, a nested subvolume
+  is part of the folder and is checked like any other folder in it. The
+  check doesn't follow links while it walks. A folder with more than 200,000
+  entries, or one it can't read whole, is refused, never checked in part.
 - A labeled path must be written as the real path: one that goes through a
   link, a labeled file with a second name (a hard link), and a labeled path on
   a file system that can ignore letter case are refused before the agent starts.
@@ -767,7 +782,16 @@ The agent's standard input and output are open before it starts, so `vouch run`
 counts them first: a terminal or `/dev/null` counts as nothing, a socket as
 `untrusted_input` and `exfiltration`, a pipe or file you can read from as
 `untrusted_input`, and one the agent writes to as `exfiltration` (for example
-`vouch run ... | tee log`). `vouch run` prints what it counted. If they carry
+`vouch run ... | tee log`). A file handed in, as in `vouch run ... <
+/data/customers.csv`, also counts the labels the grant gives its path, the same
+as if the agent had opened it there. `vouch run` finds that path from the open
+file and checks that it still leads to the same file. A file it can't tie to one
+path counts as `private_data` too: one that was deleted, one with a second name
+(a hard link), or one whose path now leads elsewhere or nowhere. So does a file
+on a path the grant doesn't reach, since the agent could not have opened it
+itself. `vouch run`
+names each stream and what it counted, for example `standard input is the file
+'/data/customers.csv' (private_data, untrusted_input)`. If they carry
 nothing that matters, pass `--breaker-start none`, or name what they carry, for
 example `--breaker-start exfiltration`. A start with all three is refused.
 

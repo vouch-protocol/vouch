@@ -3984,18 +3984,23 @@ def _start_kernel(
     if session.enforced and breaker and session.ready.get("breaker") == "on":
         start = session.ready.get("breakerStart") or []
         if kernel.breaker_start is None:
+            from vouch.tools.kernel_enforce import describe_streams
+
+            streams = describe_streams(session.streams)
             if start:
                 said = (
                     "the two-of-three breaker counts %s from the start: the agent's standard "
-                    "streams (a pipe, a file or a socket) already give it that. If they carry "
-                    "nothing private, untrusted or outgoing, pass --breaker-start none"
-                    % _label_list(start)
+                    "streams already give it that (%s). If they carry nothing private, "
+                    "untrusted or outgoing, pass --breaker-start none"
+                    % (_label_list(start), streams)
                 )
             else:
                 said = (
-                    "the two-of-three breaker counts nothing from the start: the terminal "
-                    "counts as nothing. If a program drives this terminal, use "
-                    "--breaker-start untrusted_input,exfiltration"
+                    "the two-of-three breaker counts nothing from the start (%s). If a "
+                    "program drives this terminal, use --breaker-start "
+                    "untrusted_input,exfiltration" % (streams or "no open streams")
                 )
             (notice or logger.warning)(said)
+        for warning in session.ready.get("breakerWarnings") or []:
+            (notice or logger.warning)(str(warning))
     return session

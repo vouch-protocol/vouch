@@ -22,8 +22,9 @@
 // "breakerStart": the labels the agent's standard streams already give it
 // (["exfiltration"] for an output that reaches another party, say), and every
 // grant's writable file entries must state their labels. The ready line
-// then says "breaker": "on", and the done line gives the breaker's final
-// state.
+// then says "breaker": "on", with "breakerWarnings" when the start checks
+// found something to tell without refusing, and the done line gives the
+// breaker's final state.
 //
 // After "ready" the launcher sends {"place": PID} for its agent process, which
 // must be a direct child of the launcher running as the same user, and gets
@@ -291,6 +292,9 @@ func serve(args []string, in io.Reader, out io.Writer) int {
 	if b, on := e.Breaker(); on {
 		ready["breaker"] = "on"
 		ready["breakerStart"] = b.Start
+		if w := e.BreakerWarnings(); len(w) > 0 {
+			ready["breakerWarnings"] = w
+		}
 	} else {
 		ready["breaker"] = "off"
 	}

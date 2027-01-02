@@ -71,6 +71,18 @@
                     <a class="variable" href="#STATUS_LIST_MAX_SERVICES">STATUS_LIST_MAX_SERVICES</a>
             </li>
             <li>
+                    <a class="variable" href="#MAX_REDIRECTS">MAX_REDIRECTS</a>
+            </li>
+            <li>
+                    <a class="variable" href="#MAX_METHODS">MAX_METHODS</a>
+            </li>
+            <li>
+                    <a class="variable" href="#MAX_VALUES">MAX_VALUES</a>
+            </li>
+            <li>
+                    <a class="variable" href="#MAX_BASE58_LEN">MAX_BASE58_LEN</a>
+            </li>
+            <li>
                     <a class="variable" href="#Fetcher">Fetcher</a>
             </li>
             <li>
@@ -128,6 +140,24 @@
                     <a class="variable" href="#NOT_JSON_REASON">NOT_JSON_REASON</a>
             </li>
             <li>
+                    <a class="class" href="#TooLarge">TooLarge</a>
+                            <ul class="memberlist">
+                </ul>
+
+            </li>
+            <li>
+                    <a class="variable" href="#TOO_LARGE">TOO_LARGE</a>
+            </li>
+            <li>
+                    <a class="class" href="#TooManyValues">TooManyValues</a>
+                            <ul class="memberlist">
+                </ul>
+
+            </li>
+            <li>
+                    <a class="variable" href="#TOO_MANY_VALUES">TOO_MANY_VALUES</a>
+            </li>
+            <li>
                     <a class="function" href="#parse_json">parse_json</a>
             </li>
             <li>
@@ -177,6 +207,15 @@
             </li>
             <li>
                     <a class="function" href="#fetch_did_document">fetch_did_document</a>
+            </li>
+            <li>
+                    <a class="function" href="#normalize_domain">normalize_domain</a>
+            </li>
+            <li>
+                    <a class="function" href="#dropped_note">dropped_note</a>
+            </li>
+            <li>
+                    <a class="function" href="#read_typed">read_typed</a>
             </li>
             <li>
                     <a class="function" href="#inspect_domain">inspect_domain</a>
@@ -338,7 +377,7 @@ offline, here and in the web grader.</p>
                 <section id="DID_DOCUMENT_MAX_BYTES">
                     <div class="attr variable">
             <span class="name">DID_DOCUMENT_MAX_BYTES</span>        =
-<span class="default_value">1048576</span>
+<span class="default_value">32768</span>
 
         
     </div>
@@ -350,7 +389,7 @@ offline, here and in the web grader.</p>
                 <section id="STATUS_LIST_MAX_BYTES">
                     <div class="attr variable">
             <span class="name">STATUS_LIST_MAX_BYTES</span>        =
-<span class="default_value">1048576</span>
+<span class="default_value">32768</span>
 
         
     </div>
@@ -362,7 +401,7 @@ offline, here and in the web grader.</p>
                 <section id="CARD_MAX_BYTES">
                     <div class="attr variable">
             <span class="name">CARD_MAX_BYTES</span>        =
-<span class="default_value">262144</span>
+<span class="default_value">32768</span>
 
         
     </div>
@@ -386,7 +425,7 @@ offline, here and in the web grader.</p>
                 <section id="STATUS_LIST_MAX_DECODED_BYTES">
                     <div class="attr variable">
             <span class="name">STATUS_LIST_MAX_DECODED_BYTES</span>        =
-<span class="default_value">16777216</span>
+<span class="default_value">65536</span>
 
         
     </div>
@@ -398,11 +437,59 @@ offline, here and in the web grader.</p>
                 <section id="STATUS_LIST_MAX_SERVICES">
                     <div class="attr variable">
             <span class="name">STATUS_LIST_MAX_SERVICES</span>        =
-<span class="default_value">3</span>
+<span class="default_value">2</span>
 
         
     </div>
     <a class="headerlink" href="#STATUS_LIST_MAX_SERVICES"></a>
+    
+    
+
+                </section>
+                <section id="MAX_REDIRECTS">
+                    <div class="attr variable">
+            <span class="name">MAX_REDIRECTS</span>        =
+<span class="default_value">2</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MAX_REDIRECTS"></a>
+    
+    
+
+                </section>
+                <section id="MAX_METHODS">
+                    <div class="attr variable">
+            <span class="name">MAX_METHODS</span>        =
+<span class="default_value">8</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MAX_METHODS"></a>
+    
+    
+
+                </section>
+                <section id="MAX_VALUES">
+                    <div class="attr variable">
+            <span class="name">MAX_VALUES</span>        =
+<span class="default_value">500</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MAX_VALUES"></a>
+    
+    
+
+                </section>
+                <section id="MAX_BASE58_LEN">
+                    <div class="attr variable">
+            <span class="name">MAX_BASE58_LEN</span>        =
+<span class="default_value">1800</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MAX_BASE58_LEN"></a>
     
     
 
@@ -619,6 +706,61 @@ NaN, Infinity or -Infinity, which JSON has no words for.</p>
         
     </div>
     <a class="headerlink" href="#NOT_JSON_REASON"></a>
+    
+    
+
+                </section>
+                <section id="TooLarge">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">TooLarge</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#TooLarge"></a>
+    
+            <div class="docstring"><p>Stands for a fetched document larger than the grader reads.</p>
+</div>
+
+
+                </section>
+                <section id="TOO_LARGE">
+                    <div class="attr variable">
+            <span class="name">TOO_LARGE</span>        =
+<span class="default_value">TOO_LARGE</span>
+
+        
+    </div>
+    <a class="headerlink" href="#TOO_LARGE"></a>
+    
+    
+
+                </section>
+                <section id="TooManyValues">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">TooManyValues</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#TooManyValues"></a>
+    
+            <div class="docstring"><p>Stands for a fetched document that holds more values than the grader
+reads.</p>
+</div>
+
+
+                </section>
+                <section id="TOO_MANY_VALUES">
+                    <div class="attr variable">
+            <span class="name">TOO_MANY_VALUES</span>        =
+<span class="default_value">TOO_MANY_VALUES</span>
+
+        
+    </div>
+    <a class="headerlink" href="#TOO_MANY_VALUES"></a>
     
     
 
@@ -895,6 +1037,63 @@ card's url, an https URL on the domain.</li>
 did:web resolution: its JSON value, NOT_JSON when the body is not strict
 JSON, or None when nothing could be fetched. <code>vouch grade</code> and the Agent
 Trust Index read every did:web through this, as the web grader does.</p>
+</div>
+
+
+                </section>
+                <section id="normalize_domain">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">normalize_domain</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">raw</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#normalize_domain"></a>
+    
+            <div class="docstring"><p>The domain to grade from what a person typed, or None.</p>
+
+<p>Spaces around it, a leading http:// or https://, a path and a port are
+dropped, and it is lowercased. It must be printable ASCII, and what is
+left must be a plain public host name: labels of 1 to 63 letters, digits
+or hyphens with no hyphen at either end, at most 253 characters, no IP
+address, no localhost, .local or .internal name. The web grader reads the
+domain the same way, and test-vectors/grade pins it for both, so
+<code>vouch grade https://agent.example.com/</code> and the web form grade the same
+DID.</p>
+</div>
+
+
+                </section>
+                <section id="dropped_note">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">dropped_note</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">domain</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#dropped_note"></a>
+    
+            <div class="docstring"><p>What the answer says when a port or a path was dropped.</p>
+</div>
+
+
+                </section>
+                <section id="read_typed">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">read_typed</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">raw</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#read_typed"></a>
+    
+            <div class="docstring"><p>(domain, note) for what a person typed, or None: the domain to grade
+(see <code><a href="#normalize_domain">normalize_domain</a></code>), and the note to show when a port or a path
+(more than a lone "/") was dropped, else None. The web grader's
+readTyped does the same.</p>
 </div>
 
 

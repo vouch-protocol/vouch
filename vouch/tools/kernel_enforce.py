@@ -59,13 +59,16 @@ import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import IO, Any, Dict, List, Optional, Sequence
+from typing import IO, Any, Dict, List, Optional, Sequence, Tuple
 
 from vouch.tools.kernel_rules import (
     LABELS,
     LABEL_EXFILTRATION,
+    LABEL_PRIVATE_DATA,
     LABEL_UNTRUSTED_INPUT,
+    KIND_FILE,
     KernelRuleError,
+    _covers,
     breaker_on,
     chain_breaker_on,
     check_narrower,
@@ -83,6 +86,7 @@ __all__ = [
     "load_grant_file",
     "plan_kernel",
     "stdio_labels",
+    "stdio_streams",
 ]
 
 #: Environment variable naming the helper command, for example
@@ -304,8 +308,13 @@ def _is_null_device(st: os.stat_result) -> bool:
     return stat.S_ISCHR(st.st_mode) and st.st_rdev == null.st_rdev
 
 
-def stdio_labels(rule_sets: Sequence[Dict[str, Any]], fds: Sequence[int] = (0, 1, 2)) -> List[str]:
-    """The breaker labels the launcher's standard streams give the agent.
+_STREAM_NAMES = {0: "standard input", 1: "standard output", 2: "standard error"}
+
+
+def stdio_streams(
+    rule_sets: Sequence[Dict[str, Any]], fds: Sequence[int] = (0, 1, 2)
+) -> List[Dict[str, Any]]:
+    """What each of the launcher's standard streams gives the agent.
 
     The agent's streams are open before its first instruction, so no kernel
     check sees what passes through them. Each one counts:
@@ -314,25 +323,41 @@ def stdio_labels(rule_sets: Sequence[Dict[str, Any]], fds: Sequence[int] = (0, 1
       keyboard);
     - a socket: ``untrusted_input`` and ``exfiltration`` (another party, both ways);
     - anything else (a pipe, a file, a device): ``untrusted_input`` if the agent
-      can read it, ``exfiltration`` if it can write it, plus, for a file, the
-      labels its path has under the rule sets;
+      can read it, ``exfiltration`` if it can write it;
+    - a regular file, as the kernel would judge opening it: also the labels
+      the tree's rule sets give its path. The path is the one the file has
+      now (``/proc/self/fd``), checked by device and inode. A file that can't
+      be tied to one path this way (deleted, with a second name, or whose
+      path leads elsewhere or nowhere in this view) counts as
+      ``private_data`` too, and so does one on a path that not every grant
+      of the chain reaches, which the kernel would refuse to open;
     - a closed descriptor: nothing.
+
+    Returns:
+        One entry per open descriptor: ``fd``, ``name`` (for example
+        "standard input"), ``what`` (what it is, in words), ``labels`` and,
+        for a file, ``path``.
     """
     import fcntl
 
-    out: set = set()
+    out: List[Dict[str, Any]] = []
     for fd in fds:
         try:
             st = os.fstat(fd)
         except OSError:
             continue
+        entry: Dict[str, Any] = {"fd": fd, "name": _STREAM_NAMES.get(fd, "descriptor %d" % fd)}
+        out.append(entry)
+        labels: set = set()
         if stat.S_ISSOCK(st.st_mode):
-            out.update((LABEL_UNTRUSTED_INPUT, LABEL_EXFILTRATION))
+            entry.update(what="a socket", labels=[LABEL_EXFILTRATION, LABEL_UNTRUSTED_INPUT])
             continue
         if _is_null_device(st):
+            entry.update(what="/dev/null", labels=[])
             continue
         try:
             if os.isatty(fd):
+                entry.update(what="a terminal", labels=[])
                 continue
         except OSError:
             pass
@@ -341,17 +366,80 @@ def stdio_labels(rule_sets: Sequence[Dict[str, Any]], fds: Sequence[int] = (0, 1
         except OSError:
             mode = os.O_RDWR
         if mode in (os.O_RDONLY, os.O_RDWR):
-            out.add(LABEL_UNTRUSTED_INPUT)
+            labels.add(LABEL_UNTRUSTED_INPUT)
         if mode in (os.O_WRONLY, os.O_RDWR):
-            out.add(LABEL_EXFILTRATION)
+            labels.add(LABEL_EXFILTRATION)
         if stat.S_ISREG(st.st_mode):
-            try:
-                path = os.readlink("/proc/self/fd/%d" % fd)
-            except OSError:
-                path = ""
-            if path.startswith("/"):
-                out.update(tree_file_labels(rule_sets, path))
+            path, why = _file_path_of(fd, st)
+            if path is None:
+                labels.add(LABEL_PRIVATE_DATA)
+                entry["what"] = "a file that " + why
+            else:
+                labels.update(tree_file_labels(rule_sets, path))
+                entry.update(what="the file %r" % path, path=path)
+                reached = [_reaches(rule_set, path) for rule_set in rule_sets]
+                if not all(reached):
+                    # The kernel would refuse to open it, so it is judged
+                    # the strict way.
+                    labels.add(LABEL_PRIVATE_DATA)
+                    entry["what"] += (
+                        ": no grant reaches this path, so it counts as private data"
+                        if not any(reached)
+                        else ": not every grant of the chain reaches this path, so it "
+                        "counts as private data"
+                    )
+        elif stat.S_ISFIFO(st.st_mode):
+            entry["what"] = "a pipe"
+        else:
+            entry["what"] = "a device"
+        entry["labels"] = sorted(labels)
+    return out
+
+
+def _reaches(rule_set: Dict[str, Any], path: str) -> bool:
+    """True when a file rule of the grant covers the path."""
+    return any(
+        rule["kind"] == KIND_FILE and _covers(rule["path"], path) for rule in rule_set["rules"]
+    )
+
+
+def _file_path_of(fd: int, st: os.stat_result) -> Tuple[Optional[str], str]:
+    """The one path an open file can be judged by, or None and why not."""
+    if st.st_nlink == 0:
+        return None, "was deleted, so it has no path to judge"
+    if st.st_nlink > 1:
+        return None, "has a second name (a hard link), so its labels can't be told"
+    try:
+        path = os.readlink("/proc/self/fd/%d" % fd)
+    except OSError:
+        return None, "has no path this process can read"
+    if not path.startswith("/"):
+        return None, "lies outside this view of the files"
+    try:
+        now = os.lstat(path)
+    except OSError:
+        return None, "lies outside this view of the files (%r is not there)" % path
+    if (now.st_dev, now.st_ino) != (st.st_dev, st.st_ino):
+        return None, "is not what %r now leads to" % path
+    return path, ""
+
+
+def stdio_labels(rule_sets: Sequence[Dict[str, Any]], fds: Sequence[int] = (0, 1, 2)) -> List[str]:
+    """The breaker labels the launcher's standard streams give the agent,
+    all together (see :func:`stdio_streams`)."""
+    out: set = set()
+    for entry in stdio_streams(rule_sets, fds):
+        out.update(entry["labels"])
     return sorted(out)
+
+
+def describe_streams(streams: Sequence[Dict[str, Any]]) -> str:
+    """The streams and their labels, in words, for the start line."""
+    return "; ".join(
+        "%s is %s (%s)"
+        % (e["name"], e["what"], ", ".join(e["labels"]) if e["labels"] else "nothing")
+        for e in streams
+    )
 
 
 def find_helper(explicit: Optional[str] = None) -> Optional[List[str]]:
@@ -429,6 +517,9 @@ class KernelSession:
     _unconfirmed: bool = False
     _audit_error: Optional[str] = None
     _first_trip: Optional[Dict[str, Any]] = None
+    #: What each standard stream gave the breaker's start, when the
+    #: launcher worked it out (see :func:`stdio_streams`).
+    streams: List[Dict[str, Any]] = field(default_factory=list)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
     @property
@@ -481,15 +572,18 @@ class KernelSession:
             KernelRefusedError: The helper refused the grants or digests.
         """
         start: Optional[List[str]] = None
+        streams: List[Dict[str, Any]] = []
         if plan.breaker:
             start = plan.breaker_start
             if start is None:
-                start = stdio_labels(plan.rule_sets)
+                streams = stdio_streams(plan.rule_sets)
+                start = sorted({label for e in streams for label in e["labels"]})
             if len(start) == len(LABELS):
                 raise KernelRefusedError(
                     "the agent's standard streams already give it all three of private "
-                    "data, untrusted content and a way out (%s); pass --breaker-start to "
-                    "say what they carry" % ", ".join(start)
+                    "data, untrusted content and a way out (%s)%s; pass --breaker-start to "
+                    "say what they carry"
+                    % (", ".join(start), ": " + describe_streams(streams) if streams else "")
                 )
         if not helper:
             return cls(status="off", reason="the vouch-ebpf helper is not installed")
@@ -509,7 +603,7 @@ class KernelSession:
         except OSError as exc:
             errors.close()
             return cls(status="off", reason="the vouch-ebpf helper could not start: %s" % exc)
-        session = cls(status="starting", _proc=proc, _audit=audit, _errors=errors)
+        session = cls(status="starting", _proc=proc, _audit=audit, _errors=errors, streams=streams)
         request: Dict[str, Any] = {
             "launcher": os.getpid(),
             "grants": plan.grants,

@@ -19,18 +19,12 @@ CORS is open (`*`) because the responses are public and carry no secrets.
 ## Deploy
 
 ```bash
-cd agent-trust-index/grader-worker
-npm install -g wrangler   # if needed
-wrangler login
-wrangler deploy
+cd agent-trust-index/grader-worker && npx wrangler login && npx wrangler deploy
 ```
 
-That publishes it at `https://vouch-grader.<your-subdomain>.workers.dev`.
-
-To serve it at a clean custom domain (recommended, and the default the website
-form points at), add a route in the Cloudflare dashboard for
-`grade.vouch-protocol.com`, or uncomment the `routes` block in `wrangler.toml`
-and redeploy.
+`wrangler.toml` already routes the custom domain `grade.vouch-protocol.com`,
+the default the website form points at. The workers.dev URL stays available
+too. `npx wrangler deploy --dry-run` builds the worker without publishing it.
 
 ## Point the website at it
 
@@ -79,9 +73,53 @@ node --test agent-trust-index/grader-worker/test/
 
 ## Safety
 
-The worker validates the domain (rejects IP literals, localhost, and internal
-names) so it cannot be pointed at private infrastructure. Every fetch, including
+The worker reads the domain the way `vouch grade` does (`normalizeDomain`,
+pinned for both by `typedDomains` in the shared vector): it drops a leading
+`https://`, a path and a port, and refuses IP literals, localhost and internal
+names, so it cannot be pointed at private infrastructure. Every fetch, including
 the status-list URLs a DID document names, goes through `guardedFetchJson`:
-https only, a host whose every A and AAAA answer (looked up over DNS-over-HTTPS)
-is a public address, redirects followed by hand and re-checked hop by hop, a
-size cap per document, and a time limit per fetch.
+https only, a host whose every A and AAAA answer (looked up over DNS-over-HTTPS,
+once per host for each grade) is a public address, redirects followed by hand
+and re-checked hop by hop (none for the DID document, at most two for the
+others). Each hop, its body included, gets at most 5 seconds, and one fetch at
+most 15 seconds in all, redirects included. A host that is slow, breaks off or
+answers with something odd counts as serving nothing; the answer is still a
+grade.
+
+When a port or a path was dropped from the domain given, the report says so in
+`note`: `graded agent.example.com (the port and path are not part of this DID)`.
+A domain that is not a public host name gets `400` with
+`{"error": "invalid_or_missing_domain"}`. An error inside a grade gets `502`
+with `{"error": "grading_failed"}`. Neither error answer is cached.
+
+## Limits
+
+A grade is meant to fit the Workers Free plan: 10 ms of CPU and 50 requests. So
+a site may send only this much, and `vouch grade` reads the same limits the
+same way:
+
+| What | Most the grader reads | Real sizes |
+| --- | --- | --- |
+| DID document, agent card, status list | 32 KB each | vouch-protocol.com's DID document is 4.7 KB |
+| Values in one of them (commas and brackets) | 500 | 34 in that DID document |
+| Verification methods in a DID document | 8 | 3 in that DID document |
+| A base58 key text | 1,800 characters | an ML-DSA-44 key written in base58 is 1,795 |
+| A status list, once unzipped | 64 KB | the usual list is 16 KB |
+| Status-list services fetched | the first 2 | one for revocation, one for suspension |
+
+Anything past a limit gets a grade with the reason, for example
+`DID document is larger than 32 KB` or
+`DID document has more than 8 verification methods`. It is never an error.
+A running grader remembers up to 64 keys it has already read, so a key is decoded and imported once, however many checks read it.
+
+One grade makes at most 35 requests, DNS lookups included.
+
+CPU is measured on Node, the closest stand-in for a Worker, through the whole
+worker with the site and DNS stood in for:
+`node agent-trust-index/grader-worker/bench/costliest-grade.mjs`. It fails
+when the median of the costliest grade a site can ask for reaches 8 ms. On a
+shared development machine that grade took 6 to 7.5 ms at the median, with
+about 1 request in 10 over 10 ms and the slowest near 25 ms. A normal grade
+took about 2.5 ms. Node runs hashing, signature checks and unzipping on helper
+threads and counts them all, so a Worker's own figure can only be read after
+deploying, from the CPU time the dashboard shows.

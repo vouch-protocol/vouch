@@ -750,6 +750,105 @@ static void compiling_signing_and_checking_a_task() {
         canonical(signing.at("reasonedSubject")));
 }
 
+// The vector's transfer grant of two calls, checked by a tool whose guard keeps
+// its marks in `store`, and a way to sign a fresh call.
+static const char* const kTransfer = "{\"to_account\": \"LANDLORD-7\", \"amount\": 1200}";
+
+struct TransferTool {
+  std::shared_ptr<vouch::MemoryReplayStore> store = std::make_shared<vouch::MemoryReplayStore>();
+  std::shared_ptr<Clock> now;
+  std::unique_ptr<gov::TaskGrantGuard> check;
+  std::function<std::string()> sign;
+
+  TransferTool() {
+    const Json vector = vector_of("governor/vector.json");
+    const Json& compile = vector.at("compile");
+    const std::string when = compile.at("request").at("now").as_text();
+    const auto governor = person(vector, "governor");
+    const auto worker = person(vector, "worker");
+    Json params = Json::object();
+    for (const std::string& name : compile.at("request").names()) {
+      if (name != "governor" && name != "now") params.set(name, compile.at("request").at(name));
+    }
+    const gov::TaskPlan plan = gov::compile_task(governor, params.dump(), at_time(when));
+    now = std::make_shared<Clock>(at_time(when));
+    vouch::GuardOptions options;
+    options.clock = [now = now] { return *now; };
+    options.audit = vouch::Audit::off();
+    options.log = [](const std::string&) {};
+    options.replay_store = store;
+    check = std::make_unique<gov::TaskGrantGuard>(vouch::Guard(bank_policy(vector), std::move(options)),
+                                                  governor.did());
+    const std::string anchors = vector.at("signing").at("call").at("anchors").dump();
+    const std::string grant = plan.grants.at("transfer");
+    sign = [worker, grant, anchors, when] {
+      gov::CallSigning at_when;
+      at_when.now = at_time(when);
+      return gov::sign_governed_call(worker, grant, "transfer", kTransfer, "bank-tool", anchors, at_when)
+          .credential;
+    };
+  }
+
+  // The calls the tool still lets through, one fresh credential each.
+  int calls_left() {
+    int left = 0;
+    while (left < 100 && check->check(sign(), "transfer", kTransfer).allowed()) left++;
+    return left;
+  }
+};
+
+// The replay key the guard marks for `credential`.
+static std::string replay_key_of(const std::string& credential) {
+  const Json read = Json::parse(credential);
+  const Json& issuer = read.at("issuer");
+  for (const Json& proof : read.at("proof").as_list()) {
+    if (proof.at("cryptosuite").as_text() != "eddsa-jcs-2022") continue;
+    return vouch::replay_key(issuer.is_text() ? issuer.as_text() : issuer.at("id").as_text(),
+                             proof.at("proofValue").as_text());
+  }
+  throw vouch::VouchError("no eddsa-jcs-2022 proof");
+}
+
+static void a_call_refused_after_the_grant_rule_takes_no_call() {
+  TransferTool tool;
+  // This credential was used already, elsewhere on the same store: the guard's
+  // mark refuses it, after the grant's rule said yes.
+  const std::string used = tool.sign();
+  const std::chrono::duration<double> since = tool.now->time_since_epoch();
+  CHECK(tool.store->check_and_mark(replay_key_of(used), since.count() + 3600, since.count()));
+  const vouch::Decision refused = tool.check->check(used, "transfer", kTransfer);
+  CHECK(!refused.allowed());
+  CHECK(refused.reason() == vouch::REASON_ALREADY_USED);
+  // A credential that does not verify is refused too.
+  Json wrong = Json::parse(tool.sign());
+  Json subject = wrong.at("credentialSubject");
+  Json intent = subject.at("intent");
+  intent.set("target", Json::text("other-tool"));
+  subject.set("intent", std::move(intent));
+  wrong.set("credentialSubject", std::move(subject));
+  CHECK(!tool.check->check(wrong.dump(), "transfer", kTransfer).allowed());
+  // The grant still has both of its calls.
+  CHECK(tool.calls_left() == 2);
+}
+
+static void many_calls_at_once_never_run_past_the_grant() {
+  TransferTool tool;
+  std::vector<std::string> credentials;
+  for (int i = 0; i < 24; i++) credentials.push_back(tool.sign());
+  std::atomic<int> allowed{0};
+  std::atomic<bool> start{false};
+  std::vector<std::thread> threads;
+  for (const std::string& credential : credentials) {
+    threads.emplace_back([&tool, &allowed, &start, &credential] {
+      while (!start.load()) std::this_thread::yield();
+      if (tool.check->check(credential, "transfer", kTransfer).allowed()) allowed++;
+    });
+  }
+  start = true;
+  for (std::thread& thread : threads) thread.join();
+  CHECK(allowed.load() == 2);
+}
+
 static void every_input_of_the_shared_vector_gets_its_level() {
   const Json vector = vector_of("governor/vector.json");
   const auto owner = person(vector, "owner");
@@ -1016,6 +1115,8 @@ int main(int, char** argv) {
       {"a_score_and_a_ledger_work", a_score_and_a_ledger_work},
       {"the_task_cases_of_the_shared_vector_hold", the_task_cases_of_the_shared_vector_hold},
       {"compiling_signing_and_checking_a_task", compiling_signing_and_checking_a_task},
+      {"a call refused after the grant rule takes no call", a_call_refused_after_the_grant_rule_takes_no_call},
+      {"many calls at once never run past the grant", many_calls_at_once_never_run_past_the_grant},
       {"every_input_of_the_shared_vector_gets_its_level", every_input_of_the_shared_vector_gets_its_level},
       {"an_owner_request_counts_once", an_owner_request_counts_once},
       {"the_epoch_cases_of_the_shared_vector_hold", the_epoch_cases_of_the_shared_vector_hold},

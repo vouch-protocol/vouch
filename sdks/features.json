@@ -2638,7 +2638,7 @@
         "ReputationDecision.allowed", "ReputationDecision.below", "ReputationDecision.composite",
         "ReputationDecision.reasons", "TaskPlan", "TaskPlan.grants", "TaskPlan.policyHash",
         "TaskPlan.sources", "TaskPlan.validSeconds", "IssuingEpochs.epoch(_:)", "LevelAssignment",
-        "LevelAssignment.atLevel(_:)"
+        "LevelAssignment.atLevel(_:)", "kernel_rules::chain_breaker_on"
       ]
     },
     {
