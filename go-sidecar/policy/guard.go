@@ -70,6 +70,7 @@ func (p *Policy) GuardPolicy() signer.GuardPolicy {
 		ClockSkew:                  signer.Seconds(p.ClockSkew),
 		RequirePostQuantum:         signer.Bool(p.RequirePostQuantum),
 		RequirePostQuantumJobCards: p.RequirePostQuantumJobCards,
+		SigningHybrid:              signer.Bool(p.Signing.Hybrid),
 		RequireSuites:              append([]string(nil), p.RequireSuites...),
 		FetchHosts:                 append([]string(nil), p.Network.FetchHosts...),
 		NoDIDResolution:            !p.Network.DIDResolution,

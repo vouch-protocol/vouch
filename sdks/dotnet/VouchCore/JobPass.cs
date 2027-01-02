@@ -59,7 +59,12 @@ public partial class AgentIdentity
         if (Job.PassContext(card.ToJsonString(TrustNative.Writing)) is not string context)
             throw new VouchException("the job card is not counted at a vitals service (countedAt.vitals)");
         string vitals = JsonNode.Parse(context)!["vitals"]!.GetValue<string>();
-        var store = new VitalsJobStore(url, vitals, vitals, timeout: TimeSpan.FromSeconds(10), network: options.Network);
+        // The key the card names beside its vitals service checks the second
+        // signature of that service's answers, as the card's DID names it.
+        JsonObject held = Job.Ask("job.heldVitalsKeys", ("card", card.DeepClone()));
+        string? key = (held["keys"] as JsonObject)?["mldsa"]?.GetValue<string>();
+        var store = new VitalsJobStore(url, vitals, vitals, timeout: TimeSpan.FromSeconds(10), network: options.Network,
+            mldsaKey: key);
         StartBeats(vitals, heartbeat => store.Post("/heartbeat", heartbeat), options.Every, options.OnProblem,
             new JobBeats { Card = card, Vitals = vitals, Store = store, OnProblem = options.OnProblem });
     }
@@ -102,8 +107,14 @@ public partial class AgentIdentity
             ("card", job.Card.DeepClone()), ("held", job.Held?.DeepClone()), ("vitals", job.Vitals), ("now", HeartbeatCore.Now()));
         if (asked["signingInput"] is not JsonNode input) return asked["jobPass"] as JsonObject;
         byte[] signature = SignBytes(Convert.FromBase64String(HeartbeatCore.Text(input)));
-        JsonObject sent = Job.Ask("job.passSend", ("request", asked["request"]!.DeepClone()),
-            ("signature", Convert.ToBase64String(signature)), ("card", job.Card.DeepClone()));
+        var send = new JsonObject
+        {
+            ["fn"] = "job.passSend", ["request"] = asked["request"]!.DeepClone(),
+            ["signature"] = Convert.ToBase64String(signature), ["card"] = job.Card.DeepClone(),
+        };
+        // A session with an ML-DSA session key asks with both signatures.
+        if (asked["request"]?["sessionMldsaKey"] is JsonValue) HeartbeatCore.AddMldsaKeys(this, send);
+        JsonObject sent = Job.Ask(send);
         JsonObject answer = job.Store.Post("/job-pass", (JsonObject)sent["body"]!);
         JsonObject taken = Job.Ask("job.passTake", ("answer", answer.DeepClone()), ("agent", _did),
             ("key", job.Key!.DeepClone()), ("card", job.Card.DeepClone()));
@@ -120,11 +131,15 @@ public partial class AgentIdentity
     public string? SessionProof(string credential)
     {
         if (RunningBeats() is not Beats beats) return null;
-        JsonNode? seed;
-        lock (beats.JobLock) seed = beats.Job?.Key?["sessionSeed"]?.DeepClone();
-        if (seed is null) return null;
-        return Job.Ask("job.sessionProofBuild", ("call", JsonNode.Parse(credential)), ("sessionSeed", seed),
-            ("created", HeartbeatCore.Now()))["sessionProof"]!.ToJsonString(TrustNative.Writing);
+        JsonNode? key;
+        lock (beats.JobLock) key = beats.Job?.Key?.DeepClone();
+        if (key?["sessionSeed"] is not JsonNode seed) return null;
+        // A session with an ML-DSA session key signs its proofs with both keys.
+        JsonNode? secret = key["sessionMldsaSecretKey"];
+        return Job.Ask("job.sessionProofBuild", ("call", JsonNode.Parse(credential)), ("sessionSeed", seed.DeepClone()),
+            ("created", HeartbeatCore.Now()), ("postQuantum", secret is not null),
+            ("mldsaSecretKey", secret?.DeepClone()), ("mldsaPublicKey", key["sessionMldsaPublicKey"]?.DeepClone()))
+            ["sessionProof"]!.ToJsonString(TrustNative.Writing);
     }
 
     // What goes with a call under a job card that a vitals service counts: null for any other

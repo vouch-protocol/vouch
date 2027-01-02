@@ -571,7 +571,7 @@ def test_a_live_pass_epoch_of_the_wrong_type_is_a_refusal_never_a_raise(bad):
 
 def test_unlisted_lineage_keeps_little_text_and_stays_in_its_byte_budget():
     clock = Clock()
-    reg = LineageRegistry(max_unlisted_bytes=15_000)
+    reg = LineageRegistry(max_unlisted_bytes=7_500)
     v = enforce(clock, lineage=reg)
     agents = [did_key_signer() for _ in range(12)]
     for agent in agents:
@@ -584,7 +584,7 @@ def test_unlisted_lineage_keeps_little_text_and_stays_in_its_byte_budget():
     texts = [r for r in reg._succ[first].values() if r.get("opening")]  # noqa: SLF001
     # Old: every succession kept its opening text.
     assert len(texts) == 1
-    assert sum(reg._bytes.values()) <= 15_000  # noqa: SLF001
+    assert sum(reg._bytes.values()) <= 7_500  # noqa: SLF001
     assert reg.head(agents[0].did) is None  # the least recently used went first
     assert reg.head(agents[-1].did) is not None
 

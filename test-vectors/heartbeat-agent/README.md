@@ -9,7 +9,9 @@ runs it with `pytest tests/test_heartbeat_vectors.py`.
 
 - `agent`: the key name (see `keys`), the DID, the `sessionId`, the
   `audience`, the `predecessor` it follows, how many `earlierReveals` it
-  carries, and an `authorityState` or `null`. With a lineage file the
+  carries, an `authorityState` or `null`, and `postQuantum`: false here, so each
+  heartbeat has the Ed25519 signature alone (an ML-DSA signature is different
+  each time). With a lineage file the
   `predecessor` is `null`, because the file decides it.
 - `lineageStore`: `null` for no lineage file; `create` for a file made with
   the key; `missing` for a lineage folder without the file; `file` for the

@@ -691,7 +691,7 @@ def _live_pass_cases(add) -> None:
             **kw,
         )
         for i, p in enumerate(signed_by):
-            v = sign_live_pass(v, signer(p), co_sign=i > 0)
+            v = sign_live_pass(v, signer(p), co_sign=i > 0, post_quantum=False)
         return v
 
     one = live_pass(VITALS[:1], VITALS[:1])
@@ -705,6 +705,8 @@ def _live_pass_cases(add) -> None:
             "threshold": threshold,
             "now": now,
             "clockSkewSeconds": 30,
+            # The live passes here have the Ed25519 signature alone.
+            "requirePostQuantum": False,
         }
         inp.update(extra)
         add({"id": cid, "op": "live_pass", "input": inp})
@@ -712,7 +714,7 @@ def _live_pass_cases(add) -> None:
     sv("live_pass.single_valid", one, VITALS[0].did)
     sv("live_pass.quorum_met", three_two_signed, vdids, threshold=2)
     sv("live_pass.quorum_not_met", three_one_signed, vdids, threshold=2)
-    twice = sign_live_pass(three_one_signed, signer(VITALS[0]), co_sign=True)
+    twice = sign_live_pass(three_one_signed, signer(VITALS[0]), co_sign=True, post_quantum=False)
     sv("live_pass.one_key_counts_once", twice, vdids, threshold=2)
     copy_a = live_pass(VITALS, VITALS[:1])
     copy_b = live_pass(
@@ -751,6 +753,7 @@ def _live_pass_cases(add) -> None:
         "issuer": AGENT.did,
         "now": b.NOW,
         "clockSkewSeconds": 30,
+        "requirePostQuantum": False,
     }
     add(
         {

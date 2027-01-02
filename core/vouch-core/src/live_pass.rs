@@ -22,7 +22,7 @@ use crate::authority_state::{self, FreshnessRule, MAX_AUTHORITY_EPOCH};
 use crate::data_integrity;
 use crate::error::{CoreError, Result};
 use crate::grant_chain::{py_repr, py_repr_float};
-use crate::record_proof::SecondProof;
+use crate::record_proof::{SecondProof, MLDSA_KEY_MISSING, POST_QUANTUM_REQUIRED};
 use crate::revoked_list::RevokedList;
 use crate::time::{check_clock_skew, parse_protocol_time_ns, window_state_ns, WindowState};
 
@@ -347,7 +347,44 @@ pub fn key_from_json(v: &Value) -> Option<(Vec<u8>, Option<String>)> {
 /// `vitals_key_map` reads them: every entry is a DID with a usable key,
 /// the key given for a did:key is the key it carries, and no two vitals services
 /// share a key.
+///
+/// Only the Ed25519 keys: [`trusted_vitals`] gives the ML-DSA keys too.
 pub fn vitals_key_map(value: &Value) -> Result<Vec<(String, Vec<u8>)>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); value);
+    Ok(trusted_vitals(value)?
+        .into_iter()
+        .map(|v| (v.did, v.ed25519))
+        .collect())
+}
+
+/// A trusted vitals service and its keys, as the guard pins them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrustedVitals {
+    pub did: String,
+    pub ed25519: Vec<u8>,
+    /// Its ML-DSA public key (raw), which checks the second signature. No
+    /// did:key carries it, so it is always pinned.
+    pub mldsa: Option<Vec<u8>>,
+}
+
+impl TrustedVitals {
+    /// The two keys as [`verify_live_pass_with`] takes them.
+    fn pin(&self) -> Value {
+        json!({
+            "ed25519": crate::multikey::encode_ed25519_public(&self.ed25519).unwrap_or_default(),
+            "mldsa": self
+                .mldsa
+                .as_ref()
+                .and_then(|k| crate::multikey::encode_mldsa_public(k).ok()),
+        })
+    }
+}
+
+/// [`vitals_key_map`] with each service's ML-DSA key: a key may be written
+/// `{"ed25519": key, "mldsa": "u" Multikey}`, as a policy's `trust.keys` has
+/// it (for a did:key the `ed25519` part may be left out). No two services
+/// share an ML-DSA key either.
+pub fn trusted_vitals(value: &Value) -> Result<Vec<TrustedVitals>> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); value);
     let items: Vec<(String, Option<&Value>)> = match value {
         Value::Object(m) => m.iter().map(|(d, k)| (d.clone(), Some(k))).collect(),
@@ -372,7 +409,7 @@ pub fn vitals_key_map(value: &Value) -> Result<Vec<(String, Vec<u8>)>> {
             "expected vitals services must name at least one vitals service",
         ));
     }
-    let mut out: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut out: Vec<TrustedVitals> = Vec::new();
     for (did, given) in items {
         if !did.starts_with("did:") {
             return Err(bad(format!(
@@ -385,9 +422,17 @@ pub fn vitals_key_map(value: &Value) -> Result<Vec<(String, Vec<u8>)>> {
         } else {
             None
         };
-        let key = match given.filter(|g| !g.is_null()) {
-            None => own.clone(),
-            Some(g) => key_from_json(g).map(|(k, _)| k),
+        let (given, mldsa) = match given {
+            None => (Value::Null, None),
+            Some(g) => crate::record_proof::pin_keys(g).ok_or_else(|| {
+                bad(format!(
+                    "the ML-DSA key given for {did} must be a Multikey (\"u\", base64url)"
+                ))
+            })?,
+        };
+        let key = match &given {
+            Value::Null => own.clone(),
+            g => key_from_json(g).map(|(k, _)| k),
         };
         let Some(key) = key else {
             return Err(bad(format!(
@@ -401,10 +446,17 @@ pub fn vitals_key_map(value: &Value) -> Result<Vec<(String, Vec<u8>)>> {
                 )));
             }
         }
-        if let Some((other, _)) = out.iter().find(|(_, k)| k == &key) {
-            return Err(bad(format!("{did} and {other} share one key")));
+        if let Some(other) = out
+            .iter()
+            .find(|v| v.ed25519 == key || (mldsa.is_some() && v.mldsa == mldsa))
+        {
+            return Err(bad(format!("{did} and {} share one key", other.did)));
         }
-        out.push((did, key));
+        out.push(TrustedVitals {
+            did,
+            ed25519: key,
+            mldsa,
+        });
     }
     Ok(out)
 }
@@ -542,18 +594,18 @@ fn proof_times_ok(p: &Map<String, Value>, at_us: i128, skew_ns: i128) -> bool {
     window_state_ns(at_us.saturating_mul(1000), None, expires, skew_ns) == WindowState::Ok
 }
 
-/// True when one of `proofs` is an assertionMethod proof by one of the
-/// issuers (by `only_did` when given) that verifies under `key` and whose
+/// The first of `proofs` that is an assertionMethod Ed25519 proof by one of
+/// the issuers (by `only_did` when given), verifies under `key`, and whose
 /// own `created` and `expires` hold at `at_us`.
-fn proof_verifies(
+fn first_proof<'p>(
     unsigned: &Map<String, Value>,
-    proofs: &[Value],
+    proofs: &'p [Value],
     issuers: &[Value],
     key: &[u8],
     only_did: Option<&str>,
     at_us: i128,
     skew_ns: i128,
-) -> bool {
+) -> Option<&'p Value> {
     for proof in proofs {
         let Some(p) = proof.as_object() else { continue };
         if p.get("proofPurpose").and_then(Value::as_str) != Some("assertionMethod") {
@@ -582,11 +634,100 @@ fn proof_verifies(
             data_integrity::verify_proof(&Value::Object(candidate), key),
             Ok(true)
         ) {
-            return true;
+            return Some(proof);
         }
     }
-    false
+    None
 }
+
+/// Whether a vitals service signed the pass: None when it did, with both its
+/// keys, or with its Ed25519 key alone under [`SecondProof::Skipped`]. The
+/// rule of every signed record (`record_proof::signature_problem`), for each
+/// service's own proofs in the pass:
+///
+/// - every ML-DSA proof names one of the pass's issuers;
+/// - a service has one Ed25519 proof and at most one ML-DSA proof;
+/// - a pass of one issuer whose `proof` is a list (`lone_set`) has the
+///   ML-DSA proof;
+/// - under the opt-out, an ML-DSA proof that is there must still hold when
+///   `mldsa` is given.
+///
+/// Else `live_pass_signature_invalid`, `live_pass_malformed:proof set`, or
+/// what its second signature lacks: `post_quantum_required` or
+/// `mldsa_key_missing`. `mldsa` is the key the caller pinned, never one the
+/// pass names.
+#[allow(clippy::too_many_arguments)]
+fn pass_problem(
+    unsigned: &Map<String, Value>,
+    proofs: &[Value],
+    issuers: &[Value],
+    (key, mldsa): (&[u8], Option<&[u8]>),
+    only_did: Option<&str>,
+    second: SecondProof,
+    lone_set: bool,
+    at_us: i128,
+    skew_ns: i128,
+) -> Option<&'static str> {
+    let Some(first) = first_proof(unsigned, proofs, issuers, key, only_did, at_us, skew_ns) else {
+        return Some(SIGNATURE_INVALID);
+    };
+    let method = first.get("verificationMethod").and_then(Value::as_str);
+    let did = crate::verification_method::method_did(method.unwrap_or_default());
+    let is_mldsa =
+        |p: &Value| crate::hybrid::Suite::of_proof(p).is_some_and(|s| s.mldsa_level().is_some());
+    let names_an_issuer = |p: &Value| {
+        issuers
+            .iter()
+            .filter_map(Value::as_str)
+            .any(|i| crate::credentials::proof_bound_to_issuer(p, i))
+    };
+    if proofs.iter().any(|p| is_mldsa(p) && !names_an_issuer(p)) {
+        return Some(SET_MALFORMED);
+    }
+    // Copies of one pass may carry the same proofs: each counts once.
+    let mut own: Vec<&Value> = Vec::new();
+    for p in proofs {
+        if crate::credentials::proof_bound_to_issuer(p, did) && !own.contains(&p) {
+            own.push(p);
+        }
+    }
+    let eddsa = own
+        .iter()
+        .filter(|p| crate::hybrid::Suite::of_proof(p) == Some(crate::hybrid::Suite::Eddsa))
+        .count();
+    let seconds: Vec<&Value> = own.iter().copied().filter(|p| is_mldsa(p)).collect();
+    if eddsa != 1 || seconds.len() > 1 || eddsa + seconds.len() != own.len() {
+        return Some(SET_MALFORMED);
+    }
+    let rule = second.with_key(mldsa);
+    let Some(p) = seconds.first() else {
+        return match (rule.needs_both(), lone_set) {
+            (true, _) => Some(POST_QUANTUM_REQUIRED),
+            (false, true) => Some(SET_MALFORMED),
+            (false, false) => None,
+        };
+    };
+    let Some(mldsa) = rule.mldsa_public else {
+        return rule.needs_both().then_some(MLDSA_KEY_MISSING);
+    };
+    let timed = p
+        .as_object()
+        .is_some_and(|m| proof_times_ok(m, at_us, skew_ns));
+    let mut pair = unsigned.clone();
+    pair.insert("proof".into(), json!([first, p]));
+    let holds = timed
+        && matches!(
+            crate::hybrid::verify_dual_signed_by(&Value::Object(pair), did, key, mldsa),
+            Ok(true)
+        );
+    (!holds).then_some(SIGNATURE_INVALID)
+}
+
+/// A pass whose proofs are not one Ed25519 proof and at most one ML-DSA
+/// proof per service, each naming an issuer.
+const SET_MALFORMED: &str = "live_pass_malformed:proof set";
+
+const SIGNATURE_INVALID: &str = "live_pass_signature_invalid";
 
 /// The most clock drift a live pass is ever given, in seconds. A live pass
 /// lasts 30 seconds, so a stopped or offline vitals service is honoured for
@@ -621,10 +762,35 @@ fn unsigned_of(live_pass: &Map<String, Value>) -> Map<String, Value> {
 /// One vitals service's live pass: `Ok(Ok(()))`, `Ok(Err(reason))`, or an error
 /// for a caller mistake (a skew outside 0..120). `vitals_key` is the
 /// key as given (a did:key DID, a Multikey or a JWK); `subject_key` is the
-/// agent's own key (the key its credential verified under).
+/// agent's own key (the key its credential verified under). Both the
+/// service's signatures are checked, so its key is given as
+/// `{"ed25519": key, "mldsa": "u" Multikey}`.
 pub fn verify_live_pass(
     live_pass: &Value,
     vitals_key: Option<&Value>,
+    at_us: i128,
+    clock_skew_seconds: i64,
+    allow_self_issued: bool,
+    subject_key: Option<&[u8]>,
+) -> Result<core::result::Result<(), String>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); live_pass, vitals_key);
+    verify_live_pass_with(
+        live_pass,
+        vitals_key,
+        SecondProof::Required,
+        at_us,
+        clock_skew_seconds,
+        allow_self_issued,
+        subject_key,
+    )
+}
+
+/// [`verify_live_pass`] with what is asked of the service's ML-DSA proof.
+/// With [`SecondProof::Skipped`] its Ed25519 key alone is enough.
+pub fn verify_live_pass_with(
+    live_pass: &Value,
+    vitals_key: Option<&Value>,
+    second: SecondProof,
     at_us: i128,
     clock_skew_seconds: i64,
     allow_self_issued: bool,
@@ -643,21 +809,28 @@ pub fn verify_live_pass(
             "live_pass_unverified:no vitals service key supplied".into()
         ));
     };
-    let Some((key, key_did)) = key_from_json(given) else {
+    let Some((given, mldsa)) = crate::record_proof::pin_keys(given) else {
+        return Ok(Err(
+            "live_pass_unverified:vitals service key has an unusable ML-DSA key".into(),
+        ));
+    };
+    let Some((key, key_did)) = key_from_json(&given) else {
         return Ok(Err(
             "live_pass_unverified:vitals service key is not an Ed25519 key".into(),
         ));
     };
-    if !proof_verifies(
+    if let Some(why) = pass_problem(
         &unsigned_of(obj),
         &proofs_of(obj),
         &issuer_list(obj),
-        &key,
+        (&key, mldsa.as_deref()),
         key_did.as_deref(),
+        second,
+        matches!(obj.get("proof"), Some(Value::Array(_))) && issuer_list(obj).len() == 1,
         at_us,
         skew,
     ) {
-        return Ok(Err("live_pass_signature_invalid".into()));
+        return Ok(Err(why.into()));
     }
     if let Some(reason) = window_reason(from, until, at_us, skew) {
         return Ok(Err(reason.into()));
@@ -672,9 +845,48 @@ pub fn verify_live_pass(
 /// live pass with a proof set, or a list of copies of one live pass, each with
 /// its own proofs). Errors for a caller mistake: a skew outside 0..120, a
 /// vitals service map that cannot be read, a threshold outside 1..N.
+///
+/// Both signatures of each service count, and this has no place for the
+/// ML-DSA keys that check the second: call [`verify_live_pass_quorum_with`].
 pub fn verify_live_pass_quorum(
     live_pass: &Value,
     vitals_services: &[(String, Vec<u8>)],
+    threshold: i64,
+    at_us: i128,
+    clock_skew_seconds: i64,
+    subject_key: Option<&[u8]>,
+) -> Result<core::result::Result<(), String>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); live_pass);
+    verify_live_pass_quorum_with(
+        live_pass,
+        &no_mldsa_keys(vitals_services),
+        SecondProof::Required,
+        threshold,
+        at_us,
+        clock_skew_seconds,
+        subject_key,
+    )
+}
+
+fn no_mldsa_keys(vitals_services: &[(String, Vec<u8>)]) -> Vec<TrustedVitals> {
+    vitals_services
+        .iter()
+        .map(|(did, key)| TrustedVitals {
+            did: did.clone(),
+            ed25519: key.clone(),
+            mldsa: None,
+        })
+        .collect()
+}
+
+/// [`verify_live_pass_quorum`] with each service's ML-DSA key, and what is
+/// asked of the second proof. When the services that signed with their
+/// Ed25519 key would be enough, the refusal says what the second signature
+/// lacks: `post_quantum_required` or `mldsa_key_missing`.
+pub fn verify_live_pass_quorum_with(
+    live_pass: &Value,
+    vitals_services: &[TrustedVitals],
+    second: SecondProof,
     threshold: i64,
     at_us: i128,
     clock_skew_seconds: i64,
@@ -729,18 +941,41 @@ pub fn verify_live_pass_quorum(
         return Ok(Err("live_pass_malformed:too many proofs".into()));
     }
     let issuers = issuer_list(base_obj);
+    // One service's pass, as a proof list: it carries the ML-DSA proof.
+    let lone_set = issuers.len() == 1
+        && copies.len() == 1
+        && matches!(base_obj.get("proof"), Some(Value::Array(_)));
     let mut count = 0i64;
-    for (did, key) in vitals_services {
-        if issuers.iter().any(|i| i.as_str() == Some(did.as_str()))
-            && proof_verifies(&unsigned, &proofs, &issuers, key, Some(did), at_us, skew)
-        {
-            if agent_keys.contains(key) {
+    let mut lacking: Vec<&'static str> = Vec::new();
+    for service in vitals_services {
+        if !issuers.iter().any(|i| i.as_str() == Some(&service.did)) {
+            continue;
+        }
+        match pass_problem(
+            &unsigned,
+            &proofs,
+            &issuers,
+            (&service.ed25519, service.mldsa.as_deref()),
+            Some(&service.did),
+            second,
+            lone_set,
+            at_us,
+            skew,
+        ) {
+            None if agent_keys.contains(&service.ed25519) => {
                 return Ok(Err("live_pass_self_issued".into()));
             }
-            count += 1;
+            None => count += 1,
+            Some(SIGNATURE_INVALID) => {}
+            Some(why) => lacking.push(why),
         }
     }
     if count < threshold {
+        if let Some(why) = lacking.first() {
+            if count + lacking.len() as i64 >= threshold {
+                return Ok(Err((*why).into()));
+            }
+        }
         return Ok(Err(format!("live_pass_quorum_not_met:{count}<{threshold}")));
     }
     if let Some(reason) = window_reason(from, until, at_us, skew) {
@@ -785,6 +1020,55 @@ pub fn session_refusal(
     clock_skew_seconds: i64,
 ) -> Refusal {
     crate::nesting::deep_guard!(refuse(REASON_NO_SESSION, crate::nesting::TOO_DEEP); live_pass);
+    session_refusal_with(
+        require_session,
+        trust_threshold,
+        live_pass,
+        issuer,
+        issuer_key,
+        &no_mldsa_keys(vitals_services),
+        SecondProof::Required,
+        quorum,
+        at_us,
+        clock_skew_seconds,
+    )
+}
+
+/// The words of a refusal for the guard's log: what a missing second
+/// signature or key asks of the operator, with both ways to fix it.
+fn second_signature_words(why: &str, vitals: &str) -> Option<String> {
+    let vitals = crate::record_proof::shown(vitals);
+    match why {
+        MLDSA_KEY_MISSING => Some(format!(
+            "{why}: this guard has no ML-DSA key for the vitals service {vitals}, so it cannot \
+             check the second signature of its live passes. Add \"mldsa\": \"u...\" to its entry \
+             in trust.keys (the service prints the key with vouch whoami --mldsa-key), or set \
+             credential.requirePostQuantum to false"
+        )),
+        POST_QUANTUM_REQUIRED => Some(format!(
+            "{why}: the live pass from {vitals} has one signature and needs two. Update the \
+             vitals service, or set credential.requirePostQuantum to false on this side"
+        )),
+        _ => None,
+    }
+}
+
+/// [`session_refusal`] with each service's ML-DSA key, and what is asked of
+/// the second proof.
+#[allow(clippy::too_many_arguments)]
+pub fn session_refusal_with(
+    require_session: bool,
+    trust_threshold: f64,
+    live_pass: Option<&Value>,
+    issuer: &str,
+    issuer_key: Option<&[u8]>,
+    vitals_services: &[TrustedVitals],
+    second: SecondProof,
+    quorum: i64,
+    at_us: i128,
+    clock_skew_seconds: i64,
+) -> Refusal {
+    crate::nesting::deep_guard!(refuse(REASON_NO_SESSION, crate::nesting::TOO_DEEP); live_pass);
     let Some(live_pass) = live_pass else {
         return if require_session {
             refuse(REASON_NO_SESSION, "live_pass_missing")
@@ -803,12 +1087,11 @@ pub fn session_refusal(
         v => v,
     };
     let verdict = if vitals_services.len() == 1 && quorum <= 1 && !live_pass.is_array() {
-        let (did, key) = &vitals_services[0];
-        let key_text =
-            Value::String(crate::multikey::encode_ed25519_public(key).unwrap_or_default());
-        verify_live_pass(
+        let service = &vitals_services[0];
+        verify_live_pass_with(
             live_pass,
-            Some(&key_text),
+            Some(&service.pin()),
+            second,
             at_us,
             clock_skew_seconds,
             false,
@@ -817,7 +1100,7 @@ pub fn session_refusal(
         .map(|r| {
             r.and_then(|()| {
                 let issuers = live_pass.as_object().map(issuer_ids).unwrap_or_default();
-                if issuers.iter().any(|i| i == did) {
+                if issuers.contains(&service.did) {
                     Ok(())
                 } else {
                     Err("live_pass_signature_invalid".to_string())
@@ -825,9 +1108,10 @@ pub fn session_refusal(
             })
         })
     } else {
-        verify_live_pass_quorum(
+        verify_live_pass_quorum_with(
             live_pass,
             vitals_services,
+            second,
             quorum,
             at_us,
             clock_skew_seconds,
@@ -836,7 +1120,16 @@ pub fn session_refusal(
     };
     match verdict {
         Err(_) => return refuse(REASON_NO_SESSION, "live_pass_malformed:ValueError"),
-        Ok(Err(why)) => return refuse(REASON_NO_SESSION, note(&why)),
+        Ok(Err(why)) => {
+            let named = one.as_object().map(issuer_ids).unwrap_or_default();
+            // The service whose key is missing, not one that has its key.
+            let lacks = vitals_services
+                .iter()
+                .find(|v| named.contains(&v.did) && v.mldsa.is_none())
+                .or_else(|| vitals_services.iter().find(|v| named.contains(&v.did)));
+            let words = lacks.and_then(|v| second_signature_words(&why, &v.did));
+            return refuse(REASON_NO_SESSION, words.unwrap_or_else(|| note(&why)));
+        }
         Ok(Ok(())) => {}
     }
     subject_and_trust(one, issuer, trust_threshold, at_us)
@@ -876,6 +1169,10 @@ pub(crate) struct JobPassCheck<'a> {
     /// Its Ed25519 key: the guard's pin, or the did:key's own. None when the
     /// guard has no key for it, or revoked it.
     pub vitals_key: Option<Vec<u8>>,
+    /// Its ML-DSA key, from the guard's pin.
+    pub vitals_mldsa: Option<Vec<u8>>,
+    /// What is asked of the pass's and the session proof's second signature.
+    pub second: SecondProof,
     /// The digest of the card the call works under.
     pub card_digest: &'a str,
     /// When the card ends, in Unix seconds, when known.
@@ -959,7 +1256,7 @@ pub(crate) fn job_pass_refusal(
     if now - from > JOB_PASS_SECONDS {
         return job_refuse(CODE_PASS_STALE, "the pass is more than 30 seconds old");
     }
-    let Some(key) = job.vitals_key.as_deref() else {
+    let Some(key) = job.vitals_key.clone() else {
         return job_refuse(
             CODE_PASS_WRONG_VITALS,
             format!(
@@ -968,10 +1265,15 @@ pub(crate) fn job_pass_refusal(
             ),
         );
     };
-    let key_text = Value::String(crate::multikey::encode_ed25519_public(key).unwrap_or_default());
-    match verify_live_pass(
+    let service = TrustedVitals {
+        did: job.vitals.into(),
+        ed25519: key,
+        mldsa: job.vitals_mldsa.clone(),
+    };
+    match verify_live_pass_with(
         live_pass,
-        Some(&key_text),
+        Some(&service.pin()),
+        job.second,
         at_us,
         JOB_SKEW_SECONDS,
         false,
@@ -984,7 +1286,10 @@ pub(crate) fn job_pass_refusal(
         Ok(Err(why)) if why.starts_with("live_pass_malformed") => {
             return job_refuse(CODE_PASS_MISSING, note(&why))
         }
-        Ok(Err(why)) => return job_refuse(CODE_PASS_WRONG_VITALS, note(&why)),
+        Ok(Err(why)) => {
+            let words = second_signature_words(&why, job.vitals);
+            return job_refuse(CODE_PASS_WRONG_VITALS, words.unwrap_or_else(|| note(&why)));
+        }
         Ok(Ok(())) => {}
     }
     let subject = obj.get("credentialSubject");
@@ -1010,7 +1315,14 @@ pub(crate) fn job_pass_refusal(
             "there is no signed call for the session proof",
         );
     };
-    if let Some(why) = crate::session_proof::problem(proof, call, session_key, now) {
+    if let Some(why) = crate::session_proof::problem_with(
+        proof,
+        call,
+        session_key,
+        member("sessionMldsaKey"),
+        job.second,
+        now,
+    ) {
         return job_refuse(CODE_PROOF_INVALID, why);
     }
     // The proof must be made while its pass held: a time before or after
@@ -1019,7 +1331,9 @@ pub(crate) fn job_pass_refusal(
         text.and_then(|t| crate::time::parse_protocol_time_ns(t).ok())
             .map(|ns| (ns / 1_000_000_000) as i64)
     };
-    let made = at(proof.get("created").and_then(Value::as_str));
+    // Both proofs name one time (session_proof checks that).
+    let first = crate::record_proof::proofs_in(proof).first();
+    let made = at(first.and_then(|p| p.get("created")).and_then(Value::as_str));
     let from = at(obj.get("validFrom").and_then(Value::as_str));
     let until = at(obj.get("validUntil").and_then(Value::as_str));
     match (made, from, until) {
@@ -1423,7 +1737,9 @@ pub fn live_pass_detail(reason: &str, note: &str) -> Option<&'static str> {
 /// "livePass", "issuer", "issuerKey", "vitals services" ({DID: key} or a list of
 /// did:keys), "revokedList" (the text of the server's own
 /// [`crate::revoked_list`]: a vitals service it names does not count), "quorum",
-/// "now", "clockSkewSeconds"}` to `{"refusal": null or {"reason", "note"}}`.
+/// "now", "clockSkewSeconds", "requirePostQuantum" (true when absent)}` to
+/// `{"refusal": null or {"reason", "note"}}`. A key may be `{"ed25519",
+/// "mldsa"}`: the ML-DSA key checks the second signature.
 ///
 /// For a call under a card counted at a vitals service the request also
 /// holds `"job": {vitals, cardDigest, cardUntil?}` (what `job.passContext`
@@ -1442,8 +1758,9 @@ pub fn session_refusal_json(request: &Value) -> Result<Value> {
         None => Vec::new(),
         Some(Value::Object(m)) if m.is_empty() => Vec::new(),
         Some(Value::Array(a)) if a.is_empty() => Vec::new(),
-        Some(v) => vitals_key_map(v)?,
+        Some(v) => trusted_vitals(v)?,
     };
+    let second = SecondProof::from_json(obj.get("requirePostQuantum"))?;
     // With vitals services named, the threshold and the quorum decide whether a
     // live pass counts, so each must be given; a wrong type is never read as
     // a default.
@@ -1462,7 +1779,7 @@ pub fn session_refusal_json(request: &Value) -> Result<Value> {
     let revoked = RevokedList::of_request(obj.get("revokedList")).map_err(bad)?;
     let vitals_services: Vec<_> = vitals_services
         .into_iter()
-        .filter(|(did, _)| !revoked.as_ref().is_some_and(|list| list.names(did)))
+        .filter(|v| !revoked.as_ref().is_some_and(|list| list.names(&v.did)))
         .collect();
     let require_session = strict_bool(obj, "requireSession")?.unwrap_or(false);
     let issuer = obj.get("issuer").and_then(Value::as_str).unwrap_or("");
@@ -1493,19 +1810,28 @@ pub fn session_refusal_json(request: &Value) -> Result<Value> {
             Some(Value::Object(m)) => m.get(vitals).filter(|k| !k.is_null()).cloned(),
             _ => None,
         };
-        let vitals_key = match pinned {
-            Some(k) => Some(
-                key_from_json(&k)
+        let (pinned, vitals_mldsa) = match &pinned {
+            Some(pin) => crate::record_proof::pin_keys(pin)
+                .ok_or_else(|| bad(format!("the ML-DSA key for {vitals} is not a Multikey")))?,
+            None => (Value::Null, None),
+        };
+        let vitals_key = match &pinned {
+            Value::Null if vitals.starts_with("did:key:") => {
+                authority_state::did_key_ed25519(vitals)
+            }
+            Value::Null => None,
+            k => Some(
+                key_from_json(k)
                     .map(|(k, _)| k)
                     .ok_or_else(|| bad(format!("the key for {vitals} is not an Ed25519 key")))?,
             ),
-            None if vitals.starts_with("did:key:") => authority_state::did_key_ed25519(vitals),
-            None => None,
         }
         .filter(|_| !revoked.as_ref().is_some_and(|list| list.names(vitals)));
         let check = JobPassCheck {
             vitals,
             vitals_key,
+            vitals_mldsa,
+            second,
             card_digest,
             card_until_s,
             session_proof: obj.get("sessionProof").filter(|v| !v.is_null()),
@@ -1516,7 +1842,7 @@ pub fn session_refusal_json(request: &Value) -> Result<Value> {
         {
             return Ok(json!({"refusal": {
                 "reason": crate::job::reason_for(code),
-                "note": note(&detail),
+                "note": detail,
                 "code": code,
                 "detail": detail,
             }}));
@@ -1524,13 +1850,14 @@ pub fn session_refusal_json(request: &Value) -> Result<Value> {
         let one = live_pass.expect("a job pass was checked");
         return Ok(refusal_json(subject_and_trust(one, issuer, threshold, at)));
     }
-    Ok(refusal_json(session_refusal(
+    Ok(refusal_json(session_refusal_with(
         require_session,
         threshold,
         live_pass,
         issuer,
         opt_key(obj, "issuerKey")?.as_deref(),
         &vitals_services,
+        second,
         quorum,
         at,
         skew,
@@ -1608,8 +1935,9 @@ pub fn authority_refusal_json(request: &Value) -> Result<Value> {
 }
 
 /// A live pass on its own, for any verifier: `{"livePass", "vitals" ({DID:
-/// key} or a list of did:keys), "threshold" (default 1), "subjectKey",
-/// "now", "clockSkewSeconds", "allowSelfIssued"}` to `{"ok", "reason"}`.
+/// key}, a list of did:keys, or one service's key), "threshold" (default 1), "subjectKey",
+/// "now", "clockSkewSeconds", "allowSelfIssued", "requirePostQuantum" (true
+/// when absent)}` to `{"ok", "reason"}`. A key may be `{"ed25519", "mldsa"}`.
 /// With one vitals service, a threshold of 1 and a single live pass, the live pass's
 /// one proof is checked (`verify_live_pass`); otherwise M of N.
 pub fn verify_live_pass_json(request: &Value) -> Result<Value> {
@@ -1626,22 +1954,27 @@ pub fn verify_live_pass_json(request: &Value) -> Result<Value> {
     let allow_self_issued = strict_bool(obj, "allowSelfIssued")?.unwrap_or(false);
     let single = match &vitals_value {
         Value::String(_) => Some(vitals_value.clone()),
+        // One service's two keys, and not a map of services by their DIDs.
+        Value::Object(keys) if keys.contains_key("ed25519") => Some(vitals_value.clone()),
         _ => None,
     };
+    let second = SecondProof::from_json(obj.get("requirePostQuantum"))?;
     let verdict = if let Some(key) = single {
-        verify_live_pass(
+        verify_live_pass_with(
             &live_pass,
             Some(&key),
+            second,
             at,
             skew,
             allow_self_issued,
             subject.as_deref(),
         )?
     } else {
-        let vitals_services = vitals_key_map(&vitals_value)?;
-        verify_live_pass_quorum(
+        let vitals_services = trusted_vitals(&vitals_value)?;
+        verify_live_pass_quorum_with(
             &live_pass,
             &vitals_services,
+            second,
             threshold,
             at,
             skew,
@@ -1683,6 +2016,205 @@ crate::nesting::nested_fields!(AuthorityFacts; last_seen_epoch, state, trusted_a
 mod tests {
     use super::*;
     use crate::data_integrity::BuildProofOptions;
+    use crate::pq::{MlDsaKeyPair, MlDsaLevel};
+
+    // The live passes of these tests carry the Ed25519 proof alone, unless a
+    // test says both.
+    fn verify_live_pass(
+        live_pass: &Value,
+        key: Option<&Value>,
+        at_us: i128,
+        skew: i64,
+        allow_self_issued: bool,
+        subject_key: Option<&[u8]>,
+    ) -> Result<core::result::Result<(), String>> {
+        let one = SecondProof::Skipped;
+        verify_live_pass_with(
+            live_pass,
+            key,
+            one,
+            at_us,
+            skew,
+            allow_self_issued,
+            subject_key,
+        )
+    }
+
+    fn verify_live_pass_quorum(
+        live_pass: &Value,
+        vitals: &[(String, Vec<u8>)],
+        threshold: i64,
+        at_us: i128,
+        skew: i64,
+        subject_key: Option<&[u8]>,
+    ) -> Result<core::result::Result<(), String>> {
+        let (vitals, one) = (no_mldsa_keys(vitals), SecondProof::Skipped);
+        verify_live_pass_quorum_with(live_pass, &vitals, one, threshold, at_us, skew, subject_key)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn session_refusal(
+        require_session: bool,
+        trust_threshold: f64,
+        live_pass: Option<&Value>,
+        issuer: &str,
+        issuer_key: Option<&[u8]>,
+        vitals: &[(String, Vec<u8>)],
+        quorum: i64,
+        at_us: i128,
+        skew: i64,
+    ) -> Refusal {
+        session_refusal_with(
+            require_session,
+            trust_threshold,
+            live_pass,
+            issuer,
+            issuer_key,
+            &no_mldsa_keys(vitals),
+            SecondProof::Skipped,
+            quorum,
+            at_us,
+            skew,
+        )
+    }
+
+    fn one_signature(request: &Value) -> Value {
+        let mut request = request.clone();
+        request["requirePostQuantum"] = json!(false);
+        request
+    }
+
+    fn session_refusal_json(request: &Value) -> Result<Value> {
+        super::session_refusal_json(&one_signature(request))
+    }
+
+    fn verify_live_pass_json(request: &Value) -> Result<Value> {
+        super::verify_live_pass_json(&one_signature(request))
+    }
+
+    // Makes fresh ML-DSA keys, which a no_std build has no randomness for.
+    #[cfg(feature = "std")]
+    #[test]
+    fn both_signatures_of_a_live_pass_are_asked_for() {
+        let (did, seed) = did_key(1);
+        let (other_did, other_seed) = did_key(2);
+        let agent = did_key(3).0;
+        let new_key = || MlDsaKeyPair::generate(MlDsaLevel::L44).unwrap();
+        let (own, theirs) = (new_key(), new_key());
+        let text =
+            |k: &MlDsaKeyPair| crate::multikey::encode_mldsa_public(&k.public_key()).unwrap();
+        let mut unsigned = live_pass(&did, &seed, &agent);
+        unsigned.as_object_mut().unwrap().remove("proof");
+        let now = unsigned["validFrom"].as_str().unwrap().to_string();
+        let sign = |doc: &Value, did: &str, seed: &[u8; 32], key: &MlDsaKeyPair| {
+            let second = crate::hybrid::PqSigner {
+                key,
+                verification_method: &format!("{did}#key-2"),
+            };
+            let method = crate::verification_method::ed25519_method(did);
+            crate::hybrid::sign_set(doc, seed, &method, Some(second), None, &now).unwrap()
+        };
+        let ask = |pass: &Value, vitals: Value, threshold: i64| {
+            let answer = super::verify_live_pass_json(&json!({
+                "livePass": pass, "vitals": vitals, "threshold": threshold, "now": now,
+            }));
+            answer.unwrap()["reason"].as_str().unwrap().to_string()
+        };
+        let mut pins = json!({});
+        pins[&did] = json!({ "mldsa": text(&own) });
+        let signed = sign(&unsigned, &did, &seed, &own);
+        assert_eq!(ask(&signed, pins.clone(), 1), "live_pass_ok");
+        // One service's keys, as a policy's trust.keys has them.
+        let one = |key: &MlDsaKeyPair| json!({"ed25519": did, "mldsa": text(key)});
+        assert_eq!(ask(&signed, one(&own), 1), "live_pass_ok");
+        assert_ne!(ask(&signed, one(&theirs), 1), "live_pass_ok");
+        // No key for the second signature, or another one.
+        assert_eq!(ask(&signed, json!([did]), 1), MLDSA_KEY_MISSING);
+        assert_eq!(ask(&signed, json!(did), 1), MLDSA_KEY_MISSING);
+        let mut wrong = json!({});
+        wrong[&did] = json!({ "mldsa": text(&theirs) });
+        assert_ne!(ask(&signed, wrong, 1), "live_pass_ok");
+        // One signature: as 5.0.0 made it, or with the second taken off.
+        for kept in 0..2 {
+            let mut stripped = signed.clone();
+            stripped["proof"] = signed["proof"][kept].clone();
+            let why = ask(&stripped, pins.clone(), 1);
+            match kept {
+                0 => assert_eq!(why, POST_QUANTUM_REQUIRED),
+                _ => assert_ne!(why, "live_pass_ok"),
+            }
+        }
+        // The two signatures of two passes.
+        let mut later = unsigned.clone();
+        later["credentialSubject"]["sessionId"] = json!("urn:uuid:other");
+        let other_pass = sign(&later, &did, &seed, &own);
+        let mut mixed = signed.clone();
+        mixed["proof"][1] = other_pass["proof"][1].clone();
+        assert_ne!(ask(&mixed, pins.clone(), 1), "live_pass_ok");
+
+        // The opt-out takes the Ed25519 signature alone, but a second signature
+        // that is there must hold when the key is known, as on every record.
+        let lax = |pass: &Value, vitals: Value| {
+            let answer = super::verify_live_pass_json(&json!({
+                "livePass": pass, "vitals": vitals, "threshold": 1, "now": now,
+                "requirePostQuantum": false,
+            }));
+            answer.unwrap()["reason"].as_str().unwrap().to_string()
+        };
+        let mut ed_alone = signed.clone();
+        ed_alone["proof"] = signed["proof"][0].clone();
+        assert_eq!(lax(&ed_alone, pins.clone()), "live_pass_ok");
+        assert_eq!(lax(&signed, pins.clone()), "live_pass_ok");
+        let mut other_key = json!({});
+        other_key[&did] = json!({ "mldsa": text(&theirs) });
+        assert_eq!(lax(&mixed, pins.clone()), "live_pass_quorum_not_met:0<1");
+        assert_eq!(lax(&signed, other_key), "live_pass_quorum_not_met:0<1");
+        // With no ML-DSA key known there is nothing to check it with.
+        assert_eq!(lax(&mixed, json!([did])), "live_pass_ok");
+        // The shape is checked whatever the keys, as on every record: a list
+        // with the Ed25519 proof alone, a second ML-DSA proof, or an ML-DSA
+        // proof that names a DID that is not the pass's issuer.
+        let mut listed_alone = signed.clone();
+        listed_alone["proof"] = json!([signed["proof"][0]]);
+        let mut doubled = signed.clone();
+        doubled["proof"]
+            .as_array_mut()
+            .unwrap()
+            .push(other_pass["proof"][1].clone());
+        let stranger = sign(&unsigned, &other_did, &other_seed, &theirs);
+        let mut foreign = signed.clone();
+        foreign["proof"][1] = stranger["proof"][1].clone();
+        let mut foreign_extra = signed.clone();
+        foreign_extra["proof"]
+            .as_array_mut()
+            .unwrap()
+            .push(stranger["proof"][1].clone());
+        for pass in [&listed_alone, &doubled, &foreign, &foreign_extra] {
+            assert_eq!(lax(pass, json!([did])), SET_MALFORMED);
+            assert_eq!(lax(pass, pins.clone()), SET_MALFORMED);
+        }
+        for pass in [&doubled, &foreign, &foreign_extra] {
+            assert_eq!(ask(pass, json!(did), 1), SET_MALFORMED);
+        }
+        // Asked for both, the list with Ed25519 alone lacks the second.
+        assert_eq!(ask(&listed_alone, pins.clone(), 1), POST_QUANTUM_REQUIRED);
+
+        // A quorum: each service counts with both its signatures.
+        let mut two = unsigned.clone();
+        two["issuer"] = json!([did, other_did]);
+        let mut whole = sign(&two, &did, &seed, &own);
+        let second = sign(&two, &other_did, &other_seed, &theirs);
+        let more = second["proof"].as_array().unwrap().clone();
+        whole["proof"].as_array_mut().unwrap().extend(more);
+        pins[&other_did] = json!({ "mldsa": text(&theirs) });
+        assert_eq!(ask(&whole, pins.clone(), 2), "live_pass_ok");
+        whole["proof"].as_array_mut().unwrap().pop();
+        assert_eq!(ask(&whole, pins.clone(), 2), POST_QUANTUM_REQUIRED);
+        assert_eq!(ask(&whole, pins.clone(), 1), "live_pass_ok");
+        // One ML-DSA key never counts for two services.
+        pins[&other_did] = json!({ "mldsa": text(&own) });
+        assert!(trusted_vitals(&pins).is_err());
+    }
 
     fn did_key(seed: u8) -> (String, [u8; 32]) {
         let s = [seed; 32];

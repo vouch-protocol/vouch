@@ -387,6 +387,8 @@ class GuardExtrasTest {
     private static LivePass.Check checkLivePass(Map<String, Object> c) {
         LivePass.Options options = new LivePass.Options();
         options.at = Instant.parse((String) c.get("now"));
+        // The shared live pass has the Ed25519 signature alone.
+        options.requirePostQuantum = false;
         return LivePass.verify(GuardNative.write(c.get("livePass")), (String) c.get("vitalsKey"), options);
     }
 

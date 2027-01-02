@@ -121,10 +121,31 @@ public enum Job {
     /// `_meta` member ``sessionProofMetaKey`` in MCP, or in `Call`'s
     /// `sessionProof`. `created` is `YYYY-MM-DDTHH:MM:SSZ` (nil: now).
     ///
-    /// - Throws: ``VouchError`` when the seed is not 32 bytes, or the core
-    ///   refused the request.
-    public static func sessionProof(_ call: String, sessionSeed: Data, created: String? = nil) throws -> String {
-        let answer = try buildSessionProof(try object(call, "the call"), sessionSeed, created ?? now())
+    /// It has two signatures (new in 5.1.0), so it is a list of two proofs:
+    /// give the session's own ML-DSA key pair (``Vouch/generateMldsa(level:)``),
+    /// made with each session key, kept in memory and never written down.
+    /// `postQuantum` false signs with the Ed25519 session key alone, for a
+    /// guard on an older version, and gives one proof.
+    ///
+    /// - Throws: ``VouchError`` when the seed is not 32 bytes, two signatures
+    ///   are wanted and there is no ML-DSA key, or the core refused the request.
+    public static func sessionProof(
+        _ call: String, sessionSeed: Data, created: String? = nil, mldsaKey: MlDsaKeyPair? = nil,
+        postQuantum: Bool = true
+    ) throws -> String {
+        var second = [Json.Member("postQuantum", .bool(false))]
+        if postQuantum {
+            guard let pair = mldsaKey else {
+                throw VouchError.Core(
+                    message: "a session proof has two signatures: give mldsaKey, the session's ML-DSA key pair "
+                        + "(Vouch.generateMldsa()), or postQuantum: false to sign with the Ed25519 key alone")
+            }
+            second = [
+                Json.Member("mldsaSecretKey", .string(pair.secretKey.base64EncodedString())),
+                Json.Member("mldsaPublicKey", .string(pair.publicKey.base64EncodedString())),
+            ]
+        }
+        let answer = try buildSessionProof(try object(call, "the call"), sessionSeed, created ?? now(), second)
         guard let proof = answer["sessionProof"] else { throw VouchError.Core(message: "the core gave no session proof") }
         return proof.text
     }
@@ -134,7 +155,8 @@ public enum Job {
     ///
     /// - Throws: ``VouchError`` when the seed is not 32 bytes.
     public static func sessionKeyOf(_ sessionSeed: Data) throws -> String {
-        let answer = try buildSessionProof(.object([]), sessionSeed, "1970-01-01T00:00:00Z")
+        let answer = try buildSessionProof(
+            .object([]), sessionSeed, "1970-01-01T00:00:00Z", [Json.Member("postQuantum", .bool(false))])
         guard let key = answer["sessionKey"]?.string else { throw VouchError.Core(message: "the core gave no session key") }
         return key
     }
@@ -142,21 +164,33 @@ public enum Job {
     /// Why `proof` is not the session key's proof of `call` at `now` (nil: now),
     /// or nil when it holds.
     ///
+    /// Both signatures are asked for (new in 5.1.0): `sessionMldsaKey` is the
+    /// one the verified job pass names. `requirePostQuantum` false checks the
+    /// Ed25519 signature alone.
+    ///
     /// - Throws: ``VouchError`` when the core refused the request.
     public static func sessionProofProblem(
-        _ proof: String, call: String, sessionKey: String, now: String? = nil
+        _ proof: String, call: String, sessionKey: String, now: String? = nil, sessionMldsaKey: String? = nil,
+        requirePostQuantum: Bool = true
     ) throws -> String? {
+        guard let read = try? JsonReader.read(proof), read.members != nil || read.isList else {
+            throw VouchError.Core(message: "the session proof is not a JSON object or a list of two")
+        }
         let answer = try ask(
             "job.sessionProofVerify",
             [
-                Json.Member("sessionProof", try object(proof, "the session proof")),
+                Json.Member("sessionProof", read),
                 Json.Member("call", try object(call, "the call")), Json.Member("sessionKey", .string(sessionKey)),
                 Json.Member("now", .string(now ?? Job.now())),
+                Json.Member("sessionMldsaKey", .text(sessionMldsaKey)),
+                Json.Member("requirePostQuantum", .bool(requirePostQuantum)),
             ])
         return answer["problem"]?.string
     }
 
-    private static func buildSessionProof(_ call: Json, _ seed: Data, _ created: String) throws -> Json {
+    private static func buildSessionProof(
+        _ call: Json, _ seed: Data, _ created: String, _ second: [Json.Member]
+    ) throws -> Json {
         guard seed.count == 32 else { throw VouchError.Core(message: "the session seed must be 32 bytes") }
         let hex = seed.map { String(format: "%02x", $0) }.joined()
         return try ask(
@@ -164,7 +198,7 @@ public enum Job {
             [
                 Json.Member("call", call), Json.Member("sessionSeed", .string(hex)),
                 Json.Member("created", .string(created)),
-            ])
+            ] + second)
     }
 
     /// One call of the core's job rules. A refusal is thrown in the core's words.

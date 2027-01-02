@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Function;
 import java.util.logging.Logger;
 
 /**
@@ -56,7 +57,9 @@ final class TryReporter {
     }
 
     private final AgentIdentity identity;
-    private final ReportTaker store;
+    private final boolean postQuantum;
+    // The store for one card: with the vitals service's key the card names.
+    private final Function<Object, ReportTaker> storeFor;
     private final Clock clock;
     private final Object lock = new Object();
     // (card digest, agent) -> the tries not yet sent, oldest first.
@@ -67,10 +70,17 @@ final class TryReporter {
     private final AtomicLong done = new AtomicLong();
     private Thread worker;
 
-    /** {@code clock} dates each report: the guard passes its own clock. */
-    TryReporter(AgentIdentity identity, ReportTaker store, Clock clock) {
+    /**
+     * {@code clock} dates each report: the guard passes its own clock. Reports
+     * are signed with both of the identity's keys, or with the Ed25519 key alone
+     * when {@code postQuantum} is false. Refused now when they cannot be signed:
+     * such a report would never be sent.
+     */
+    TryReporter(AgentIdentity identity, boolean postQuantum, Function<Object, ReportTaker> storeFor, Clock clock) {
+        if (postQuantum) identity.liveMldsaKey("a guard's report", "set signing.hybrid to false in the policy");
         this.identity = identity;
-        this.store = store;
+        this.postQuantum = postQuantum;
+        this.storeFor = storeFor;
         this.clock = clock;
     }
 
@@ -93,7 +103,9 @@ final class TryReporter {
                             given = null;
                         }
                     }
-                    if (given instanceof Map) ask.put(name, given);
+                    if (given instanceof Map || (given instanceof List && name.equals("sessionProof"))) {
+                        ask.put(name, given);
+                    }
                 }
             }
             Object found = Job.ask("job.reportNote", ask).get("try");
@@ -161,9 +173,16 @@ final class TryReporter {
             ask.put("member", next.key.get(1));
             ask.put("tries", tries);
             ask.put("now", Job.time(clock.instant()));
+            if (postQuantum) {
+                String[] pair = identity.mldsaPair();
+                ask.put("mldsaSecretKey", pair[0]);
+                ask.put("mldsaPublicKey", pair[1]);
+            } else {
+                ask.put("postQuantum", false);
+            }
             Map<String, Object> made = Job.ask("job.reportBuild", ask);
-            ask.clear();  // drops the seed
-            store.report(GuardNative.write(made.get("report")), GuardNative.write(next.card));
+            ask.clear();  // drops the keys
+            storeFor.apply(next.card).report(GuardNative.write(made.get("report")), GuardNative.write(next.card));
         } catch (RuntimeException e) {
             LOGGER.warning("Vouch Protocol: a report of " + batch.size() + " tries by " + next.key.get(1)
                     + " could not be sent (" + e.getMessage() + "); it goes with the next try");

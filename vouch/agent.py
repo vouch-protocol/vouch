@@ -1200,14 +1200,21 @@ class AgentIdentity:
 
     # -- heartbeats -----------------------------------------------------------
 
-    def heartbeat(self, to: Any = None, *, retry: bool = False) -> Dict[str, Any]:
+    def heartbeat(
+        self, to: Any = None, *, retry: bool = False, post_quantum: Optional[bool] = None
+    ) -> Dict[str, Any]:
         """Make and sign this agent's next heartbeat, for a vitals service to check.
 
         A heartbeat tells a vitals service "I am still here". The vitals service answers
         with a live pass, which a guard asks for before it lets a call
         through::
 
+            vitals = Vitals(vitals_identity, agent_keys=[agent])
             live_pass = vitals.check(agent.heartbeat(to=vitals.did))
+
+        It is signed with both of this agent's keys, Ed25519 and ML-DSA. The
+        vitals service checks the second signature with the ML-DSA key it was
+        given for this agent (``vouch whoami --mldsa-key`` prints it).
 
         The agent keeps its heartbeat session between calls, so each
         heartbeat follows the one before it. There is one session per agent:
@@ -1224,6 +1231,9 @@ class AgentIdentity:
             or a list of them. Needed on the first call.
           retry: send the last heartbeat again, signed with a later time, when
             the send failed or the answer was lost.
+          post_quantum: False signs this session's heartbeats with the Ed25519
+            key alone, for a vitals service on an older version. Said once, on
+            the call that opens the session.
 
         Returns:
           The signed heartbeat, as the dict that goes on the wire.
@@ -1234,7 +1244,7 @@ class AgentIdentity:
         """
         from vouch.heartbeat import _beats as beats
 
-        return beats.heartbeat(self, to, retry)
+        return beats.heartbeat(self, to, retry, post_quantum)
 
     def start_heartbeats(
         self,
@@ -1244,6 +1254,8 @@ class AgentIdentity:
         on_problem: Optional[Callable[[Exception], Any]] = None,
         vitals_did: Any = None,
         card: Any = None,
+        vitals_keys: Optional[Mapping[str, str]] = None,
+        post_quantum: Optional[bool] = None,
     ) -> None:
         """Keep sending heartbeats on a timer, until :meth:`stop_heartbeats`.
 
@@ -1268,6 +1280,16 @@ class AgentIdentity:
             service (``countedAt.vitals``). Left out, it is the card this
             identity holds (from :meth:`helper`, or the one given once),
             when that card names one.
+          vitals_keys: the ML-DSA key of each vitals service at an address,
+            ``{DID: "u..."}`` (``vouch whoami --mldsa-key`` prints it there).
+            It checks the second signature of what the service signs for this
+            agent, such as its note that a job is paused. Without it the note
+            does not count, and this agent keeps to its own timer. A card that
+            names the key beside its vitals service (``countedAt.vitalsKeys``,
+            made with ``vitals_did="DID=KEY"``) gives it too.
+          post_quantum: False signs the heartbeats, and the session proofs of
+            calls, with the Ed25519 key alone, for a vitals service or a guard
+            on an older version.
 
         Raises:
           HeartbeatError: the timer already runs, ``to`` cannot be used, or an
@@ -1281,7 +1303,8 @@ class AgentIdentity:
             counted = (job_of(dict(self._held[0])) or {}).get("countedAt") or {}
             if counted.get("vitals"):
                 card = self._held[0]
-        beats.start(self, to, every, on_problem, vitals_did, card)
+        keys = None if vitals_keys is None else dict(vitals_keys)
+        beats.start(self, to, every, on_problem, vitals_did, card, keys, post_quantum)
 
     def stop_heartbeats(self) -> None:
         """Stop the heartbeats and end the session. It waits for the send in

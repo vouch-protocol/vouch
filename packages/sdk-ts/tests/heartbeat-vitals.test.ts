@@ -82,6 +82,9 @@ function expectView(e: Json, quorum: boolean): Json {
   return { ...e, reasons: e.reasons.map(kind), livePass: pass };
 }
 
+/** What the reference's own vitals service keeps for job passes; the core's gives live passes alone. */
+const JOB_PASS_MEMBERS = ['session_key', 'session_mldsa_key', 'job_restart_commitment', 'job_clean'];
+
 function playVitals(c: Json): void {
   const quorum = Array.isArray(c.settings.quorumMembers) && c.settings.quorumMembers.length > 0;
   const settings = { ...c.settings, agentKeys: c.agentKeys, revoked: c.revoked };
@@ -97,6 +100,9 @@ function playVitals(c: Json): void {
     const got: Json = {};
     const want: Json = {};
     for (const k of ['expect', 'session', 'lineage']) if (k in s) want[k] = s[k];
+    if (want.session) {
+      want.session = Object.fromEntries(Object.entries(want.session).filter(([k]) => !JOB_PASS_MEMBERS.includes(k)));
+    }
     if (s.event.type === 'heartbeat') {
       got.expect = answerView(step(s.now, s.event), quorum);
       want.expect = expectView(s.expect, quorum);
@@ -124,7 +130,7 @@ function playVitals(c: Json): void {
 }
 
 describe('the vitals vectors', () => {
-  for (const file of ['vector.json', 'random.json']) {
+  for (const file of ['vector.json', 'both-signatures.json', 'random.json']) {
     const v = load('heartbeat-vitals', file);
     for (const c of v.cases) {
       it(`${file}: ${c.name}`, () => playVitals(c));
@@ -154,6 +160,7 @@ function playAgent(v: Json, c: Json): void {
     predecessor: c.agent.predecessor,
     authorityState: c.agent.authorityState,
     asText: true,
+    postQuantum: false,
   };
   if (c.lineageStore === 'create') start.lineage = { file: null, create: true };
   if (c.lineageStore === 'missing') start.lineage = { file: null, create: false };
@@ -326,6 +333,7 @@ describe('heartbeats through the SDK', () => {
     const start = rules({
       fn: 'agentStart',
       asText: true,
+      postQuantum: false,
       did: a.did,
       publicKey: a.did.slice('did:key:'.length),
       sessionId: 'urn:uuid:00000000-0000-4000-8000-000000000001',

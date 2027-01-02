@@ -68,6 +68,16 @@ enum Json: Sendable {
         return texts.count == items.count ? texts : nil
     }
 
+    var isList: Bool {
+        if case .array = self { return true }
+        return false
+    }
+
+    var isFalse: Bool {
+        if case .bool(false) = self { return true }
+        return false
+    }
+
     var isNull: Bool {
         if case .null = self { return true }
         return false

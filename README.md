@@ -965,10 +965,13 @@ agent = resolve_signer()
 keys = vouch.generate_identity()
 raw = base64.urlsafe_b64decode(json.loads(keys.public_key_jwk)["x"] + "==")
 vitals_signer = vouch.Signer(
-  private_key=keys.private_key_jwk, did="did:key:" + multikey.encode_ed25519_public(raw)
+  private_key=keys.private_key_jwk,
+  did="did:key:" + multikey.encode_ed25519_public(raw),
+  mldsa_keypair=keys.mldsa_keypair(),
 )
+# agent_keys: the vitals service checks both of the agent's signatures.
 vitals = HeartbeatVitals(
-  vitals_did=vitals_signer.did, interval_seconds=60, max_missed_intervals=2
+  vitals_did=vitals_signer.did, agent_keys=[agent], interval_seconds=60, max_missed_intervals=2
 )
 
 # The agent keeps its session chain on disk, so a restart continues where it left off.

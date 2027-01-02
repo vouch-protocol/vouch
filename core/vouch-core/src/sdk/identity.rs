@@ -448,6 +448,26 @@ impl AgentIdentity {
         Some((secret.to_string(), public.to_string()))
     }
 
+    /// The ML-DSA key pair that makes the second signature of `what`. The
+    /// error says how to add one, or to sign with one signature by `one`.
+    pub(crate) fn record_key(&self, what: &str, one: &str) -> Result<crate::pq::MlDsaKeyPair> {
+        let held = match &self.key {
+            Key::Here(_) => self.mldsa_key_texts(),
+            Key::Elsewhere { .. } => None,
+        };
+        let (secret, public) = held.ok_or_else(|| {
+            refused(&format!(
+                "{} has no ML-DSA key here, and {what} has two signatures. Add one: vouch init \
+                 --add-post-quantum-key. Or sign with one: {one}",
+                self.did
+            ))
+        })?;
+        crate::pq::MlDsaKeyPair::from_bytes(
+            &identity::decode_b64(&secret, "mldsaSecretKey")?,
+            &identity::decode_b64(&public, "mldsaPublicKey")?,
+        )
+    }
+
     /// The ML-DSA public key, of whatever level the identity holds, if it
     /// holds one.
     pub fn mldsa_public_key(&self) -> Option<Vec<u8>> {

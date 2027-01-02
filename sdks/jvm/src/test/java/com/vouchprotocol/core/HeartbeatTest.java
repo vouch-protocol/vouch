@@ -39,6 +39,10 @@ class HeartbeatTest {
         made.forEach(AgentIdentity::stopHeartbeats);
     }
 
+    private Vitals service(AgentIdentity... known) {
+        return new Vitals(agent(), new Vitals.Options().agentKeys(known));
+    }
+
     private static HeartbeatRefused refused(Vitals vitals, String heartbeat) {
         return assertThrows(HeartbeatRefused.class, () -> vitals.check(heartbeat));
     }
@@ -57,7 +61,7 @@ class HeartbeatTest {
     @Test
     void givesALivePassForAHeartbeatAndTheNextOne() {
         AgentIdentity a = agent();
-        Vitals vitals = new Vitals(agent());
+        Vitals vitals = service(a);
         String pass = vitals.check(a.heartbeat(vitals.did()));
         Map<String, Object> read = JsonReader.objectStrict(pass);
         assertTrue(((List<?>) read.get("type")).contains("LivePass"));
@@ -70,7 +74,7 @@ class HeartbeatTest {
     @Test
     void refusesAChangedHeartbeat() {
         AgentIdentity a = agent();
-        Vitals vitals = new Vitals(agent());
+        Vitals vitals = service(a);
         String heartbeat = a.heartbeat(vitals.did());
         Map<String, Object> digest = new LinkedHashMap<>(GuardNative.object(
                 JsonReader.objectStrict(heartbeat).get("behavioralDigest")));
@@ -83,7 +87,7 @@ class HeartbeatTest {
     @Test
     void refusesTheSameHeartbeatTwice() {
         AgentIdentity a = agent();
-        Vitals vitals = new Vitals(agent());
+        Vitals vitals = service(a);
         String heartbeat = a.heartbeat(vitals.did());
         vitals.check(heartbeat);
         HeartbeatRefused e = refused(vitals, heartbeat);
@@ -96,7 +100,7 @@ class HeartbeatTest {
     void refusesAHeartbeatUnderAnotherAgentsName() {
         AgentIdentity a = agent();
         AgentIdentity b = agent();
-        Vitals vitals = new Vitals(agent());
+        Vitals vitals = service(a);
         HeartbeatRefused e = refused(vitals, changed(a.heartbeat(vitals.did()), "subject_did", b.did()));
         assertTrue(e.reasons().get(0).startsWith("signature_"), e.reasons().toString());
     }
@@ -104,8 +108,8 @@ class HeartbeatTest {
     @Test
     void refusesAHeartbeatMeantForAnotherServiceAndKeepsToTheFirstOne() {
         AgentIdentity a = agent();
-        Vitals one = new Vitals(agent());
-        Vitals two = new Vitals(agent());
+        Vitals one = service(a);
+        Vitals two = service(a);
         assertEquals(List.of("audience_mismatch"), refused(two, a.heartbeat(one.did())).reasons());
         String said = message(() -> a.heartbeat(two.did()));
         assertTrue(said.contains("already sends its heartbeats to"), said);
@@ -117,8 +121,9 @@ class HeartbeatTest {
         String said = message(() -> a.heartbeat(a.did()));
         assertTrue(said.contains("cannot be its own vitals service"), said);
         // A heartbeat made by hand under the service's own DID and key.
-        Vitals vitals = new Vitals(a);
+        Vitals vitals = new Vitals(a, new Vitals.Options().requirePostQuantum(false));
         Map<String, Object> start = Heartbeats.ask("fn", "agentStart", "asText", true, "did", a.did(),
+                "postQuantum", false,
                 "publicKey", Heartbeats.multikey(a), "sessionId", "urn:uuid:00000000-0000-4000-8000-000000000001",
                 "audience", vitals.did());
         CanaryChain.Step step = new CanaryChain().next();
@@ -134,7 +139,7 @@ class HeartbeatTest {
     @Test
     void refusesHeartbeatsOutOfOrder() {
         AgentIdentity a = agent();
-        Vitals vitals = new Vitals(agent());
+        Vitals vitals = service(a);
         HeartbeatSession session = new HeartbeatSession(a, vitals.did());
         session.recordAction("submit_claim:HC-001");
         session.recordApiCall("https://files/x", 12, "reports/q3");
@@ -154,7 +159,8 @@ class HeartbeatTest {
     @Test
     void lapsesASessionThatMissedTooManyHeartbeats() {
         AgentIdentity a = agent();
-        Vitals vitals = new Vitals(agent(), new Vitals.Options().settings(Map.of("maxMissed", 0)));
+        Vitals vitals = new Vitals(agent(),
+                new Vitals.Options().settings(Map.of("maxMissed", 0)).agentKeys(a));
         HeartbeatSession session = new HeartbeatSession(a, vitals.did());
         String first = session.build();
         session.build();
@@ -189,8 +195,9 @@ class HeartbeatTest {
         };
         AgentIdentity a = AgentIdentity.fromBackend(keys.did(), Heartbeats.multikey(keys), sign);
         made.add(a);
-        Vitals vitals = new Vitals(agent());
-        HeartbeatSession session = new HeartbeatSession(a, vitals.did());
+        // A key held elsewhere signs with the Ed25519 key alone.
+        Vitals vitals = new Vitals(agent(), new Vitals.Options().postQuantum(false).requirePostQuantum(false));
+        HeartbeatSession session = new HeartbeatSession(a, vitals.did(), null, false);
         vitals.check(session.build());
         works[0] = false;
         assertEquals("the signing backend did not sign", message(session::build));
@@ -217,7 +224,7 @@ class HeartbeatTest {
     @Test
     void keepsALivePassOnATimerAndTellsAboutProblems() {
         AgentIdentity a = agent();
-        Vitals vitals = new Vitals(agent());
+        Vitals vitals = service(a);
         a.startHeartbeats(vitals);
         assertNotNull(a.livePass());
         assertTrue(message(() -> a.heartbeat(vitals.did())).contains("run on a timer"));
@@ -248,7 +255,7 @@ class HeartbeatTest {
         }, 0.03, problem -> {
             problems.add(problem);
             throw new IllegalStateException("a failing handler");
-        });
+        }, false);
         assertTrue(three.await(20, TimeUnit.SECONDS), "the timer stopped");
         a.stopHeartbeats();
         int count = seen.size();
@@ -295,7 +302,7 @@ class HeartbeatTest {
     @Test
     void keepsTheFirstLivePassWithAVeryLongInterval() {
         AgentIdentity a = agent();
-        a.startHeartbeats(ELSEWHERE, h -> "{\"ok\":true,\"livePass\":{\"id\":\"p\",\"validUntil\":\"2999-01-01T00:00:00Z\"}}", 1e18, null);
+        a.startHeartbeats(ELSEWHERE, h -> "{\"ok\":true,\"livePass\":{\"id\":\"p\",\"validUntil\":\"2999-01-01T00:00:00Z\"}}", 1e18, null, false);
         assertTrue(a.livePass().contains("\"p\""));
         a.stopHeartbeats();
     }

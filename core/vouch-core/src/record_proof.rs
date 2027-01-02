@@ -241,7 +241,7 @@ pub(crate) fn signer_of(record: &Value) -> Option<&str> {
 }
 
 /// `did` for one line of a log: a name out of a record can hold anything.
-fn shown(did: &str) -> String {
+pub(crate) fn shown(did: &str) -> String {
     did.chars()
         .take(256)
         .map(|c| if c.is_control() { '?' } else { c })
@@ -309,13 +309,36 @@ impl ProofProblem {
     }
 }
 
+/// What a check that answers in words says of `what` (such as "the answer"),
+/// signed by `signer` (such as "the vitals service").
+pub(crate) fn problem_words(problem: ProofProblem, what: &str, signer: &str) -> String {
+    match problem {
+        ProofProblem::PostQuantumRequired => format!(
+            "{POST_QUANTUM_REQUIRED}: {what} has one signature and needs two. Sign it with both \
+             keys, or check one signature with requirePostQuantum false"
+        ),
+        ProofProblem::MldsaKeyMissing => format!(
+            "{MLDSA_KEY_MISSING}: {what} has two signatures, and the ML-DSA key of {signer} was \
+             not given. Give that key, or check one signature with requirePostQuantum false"
+        ),
+        ProofProblem::NotByParty => format!("{what}'s proof names another key"),
+        ProofProblem::Missing => format!("{what} has no proof"),
+        _ => format!("{what}'s proof does not verify"),
+    }
+}
+
 /// The proofs of a record: the one, or each of a set. None when there is
 /// none.
 pub(crate) fn proofs(record: &Value) -> Option<&[Value]> {
-    match record.get("proof") {
-        Some(one @ Value::Object(_)) => Some(core::slice::from_ref(one)),
-        Some(Value::Array(set)) if !set.is_empty() => Some(set),
-        _ => None,
+    Some(proofs_in(record.get("proof")?)).filter(|set| !set.is_empty())
+}
+
+/// The proofs of a `proof` member: the one, or each of a set.
+pub(crate) fn proofs_in(proof: &Value) -> &[Value] {
+    match proof {
+        one @ Value::Object(_) => core::slice::from_ref(one),
+        Value::Array(set) => set,
+        _ => &[],
     }
 }
 

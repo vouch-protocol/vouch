@@ -785,16 +785,6 @@
           ]
         },
         {
-          "reason": "the signer's DID document could not be fetched, so its ML-DSA key is not known",
-          "meaning": "The call is under a job card, its signer (did:web or did:webvh) publishes its keys in a DID document, and the server could not read that document.",
-          "fix": "Make the document reachable from the server (network.didResolution), or pin both keys of the signer in trust.keys.",
-          "help": "The signer publishes its keys in a DID document, and the server could not read it, so it cannot tell which second key the signer has. Try again when the document can be reached, or pin both of the signer's keys on the server.",
-          "code": null,
-          "sources": [
-            "core/vouch-core/src/decision.rs"
-          ]
-        },
-        {
           "reason": "no ML-DSA key to check the post-quantum proof with",
           "meaning": "The credential carries an ML-DSA proof, and the verifier has no ML-DSA key for the issuer. A did:key names only the Ed25519 key.",
           "fix": "Publish the ML-DSA key in the issuer's DID document, or pin it in trust.keys under mldsa.",
@@ -1553,16 +1543,6 @@
           ]
         },
         {
-          "reason": "live_pass_signature_invalid",
-          "meaning": "The live pass's signature does not verify under the vitals service's key.",
-          "fix": "Send the live pass unchanged, issued by a trusted vitals service.",
-          "help": "The live pass's signature does not match it. Send the live pass unchanged, as a trusted vitals service issued it.",
-          "code": null,
-          "sources": [
-            "core/vouch-core/src/live_pass.rs"
-          ]
-        },
-        {
           "reason": "live_pass_self_issued",
           "meaning": "The live pass was issued by the agent to itself.",
           "fix": "Get live passes from a separate vitals service.",
@@ -1577,6 +1557,16 @@
           "meaning": "In a quorum, the copies of the live pass from different vitals services do not say the same thing.",
           "fix": "Send copies of one live pass from each quorum member.",
           "help": "The copies of the live pass from different vitals services do not say the same thing. Send copies of one live pass from each vitals service.",
+          "code": null,
+          "sources": [
+            "core/vouch-core/src/live_pass.rs"
+          ]
+        },
+        {
+          "reason": "live_pass_signature_invalid",
+          "meaning": "The live pass's signature does not verify under the vitals service's key.",
+          "fix": "Send the live pass unchanged, issued by a trusted vitals service.",
+          "help": "The live pass's signature does not match it. Send the live pass unchanged, as a trusted vitals service issued it.",
           "code": null,
           "sources": [
             "core/vouch-core/src/live_pass.rs"

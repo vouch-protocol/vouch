@@ -448,6 +448,13 @@ fn a_card_text_names_the_keys_of_its_vitals_service() {
     );
     let card = crate::job::Card::read(job).unwrap();
     assert_eq!(card.to_json(), *job);
+    // The agent that holds the card reads the key beside the service's DID.
+    let held = crate::job::rules_json(&json!({
+        "fn": "job.heldVitalsKeys",
+        "card": {"credentialSubject": {"intent": issued["intent"].clone()}},
+    }))
+    .unwrap();
+    assert_eq!(held, json!({"vitals": did, "keys": {"mldsa": key}}));
     // The person who signs reads which service counts, never its key.
     for from in [json!({"body": body}), json!({"card": job})] {
         let mut request = from;

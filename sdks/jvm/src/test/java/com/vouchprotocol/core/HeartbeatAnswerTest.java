@@ -39,7 +39,8 @@ class HeartbeatAnswerTest {
 
     private static String start(AgentIdentity who, String did, String session, String predecessor) {
         Map<String, Object> request = map("fn", "agentStart", "did", did,
-                "publicKey", Heartbeats.multikey(who), "sessionId", session, "audience", VITALS, "asText", true);
+                "publicKey", Heartbeats.multikey(who), "sessionId", session, "audience", VITALS, "asText", true,
+                "postQuantum", false);
         if ("genesis".equals(predecessor)) {
             request.put("predecessor", predecessor);
         } else if (predecessor != null) {

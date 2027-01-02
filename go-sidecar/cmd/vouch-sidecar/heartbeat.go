@@ -17,6 +17,11 @@ package main
 // to one interval, and goes on signing meanwhile. Guards that need a live
 // pass refuse the sidecar's calls once its last pass ends.
 //
+// Each heartbeat carries two signatures, Ed25519 and ML-DSA, unless
+// signing.hybrid is false, and a live pass must carry both too, checked with
+// the vitals service's ML-DSA key from trust.keys, unless
+// credential.requirePostQuantum is false.
+//
 // Each session makes a session key in memory and names it in its signed
 // first heartbeat, with a commitment to a restart secret. The sidecar keeps
 // its lineage and that secret on disk (heartbeat_store.go), so after a
@@ -42,6 +47,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pqdefault"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
@@ -63,8 +69,14 @@ type httpVitals struct {
 	did     string
 	client  *http.Client
 	trusted []string
-	// keys are the pinned keys (Multikey) of the trusted services.
-	keys map[string]string
+	// keys are the pinned keys (Multikey) of the trusted services, and
+	// mldsaKeys their pinned ML-DSA keys, which check the second signature
+	// of a live pass.
+	keys      map[string]string
+	mldsaKeys map[string]string
+	// requirePostQuantum asks for both signatures on a live pass
+	// (credential.requirePostQuantum).
+	requirePostQuantum bool
 	// ctx ends the request in flight when the sidecar stops.
 	ctx context.Context
 	// unsure is true when the last Answer failed after the heartbeat may
@@ -102,10 +114,14 @@ func newHTTPVitals(address string, trusted []string, keys map[string]signer.Guar
 		// the policy names, or nowhere.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	v := &httpVitals{base: base, did: trusted[0], client: client, trusted: trusted, keys: map[string]string{}, ctx: context.Background()}
+	v := &httpVitals{base: base, did: trusted[0], client: client, trusted: trusted, keys: map[string]string{},
+		mldsaKeys: map[string]string{}, requirePostQuantum: pqdefault.On(), ctx: context.Background()}
 	for _, did := range trusted {
 		if k, ok := keys[did]; ok && k.Ed25519 != "" {
 			v.keys[did] = k.Ed25519
+		}
+		if k, ok := keys[did]; ok && k.MLDSA != "" {
+			v.mldsaKeys[did] = k.MLDSA
 		}
 	}
 	return v, nil
@@ -119,7 +135,14 @@ func (v *httpVitals) checkPass(pass map[string]any, ownKey, ownDID, sessionID st
 	if !pinned && !strings.HasPrefix(v.did, "did:key:") {
 		return fmt.Errorf("the live pass from %s cannot be checked: put its key in trust.keys", v.did)
 	}
-	verdict, err := signer.VerifyLivePass(pass, map[string]string{v.did: key}, signer.LivePassOptions{SubjectKey: ownKey})
+	if v.requirePostQuantum && v.mldsaKeys[v.did] == "" {
+		return fmt.Errorf("mldsa_key_missing: the live pass from %s has two signatures, and the second cannot be "+
+			"checked: put its ML-DSA key (vouch whoami --mldsa-key) in trust.keys as \"mldsa\", or set "+
+			"credential.requirePostQuantum to false", v.did)
+	}
+	verdict, err := signer.VerifyLivePass(pass, map[string]string{v.did: key}, signer.LivePassOptions{
+		SubjectKey: ownKey, MLDSAKeys: v.mldsaKeys, RequirePostQuantum: signer.Bool(v.requirePostQuantum),
+	})
 	if err != nil {
 		return err
 	}
@@ -201,7 +224,9 @@ type sidecarBeats struct {
 	// firstWait is the first wait after a failure (firstRetryWait; shorter
 	// in tests).
 	firstWait time.Duration
-	log       *slog.Logger
+	// postQuantum signs each heartbeat with both keys (signing.hybrid).
+	postQuantum bool
+	log         *slog.Logger
 
 	// Signatures not yet reported in a heartbeat, and the time of the last
 	// signature (Unix nanoseconds). Signing touches only these.
@@ -234,7 +259,8 @@ func newSidecarBeats(s *signer.Signer, target *httpVitals, store *beatStore, eve
 		log = slog.New(slog.DiscardHandler)
 	}
 	ownKey, _ := s.PublicKeyMultikey()
-	return &sidecarBeats{signer: s, ownKey: ownKey, target: target, store: store, every: every, firstWait: firstRetryWait, log: log}
+	return &sidecarBeats{signer: s, ownKey: ownKey, target: target, store: store, every: every, firstWait: firstRetryWait, log: log,
+		postQuantum: pqdefault.On()}
 }
 
 // signed counts one signature made at at. It never blocks.
@@ -364,7 +390,7 @@ func (b *sidecarBeats) open(retry func() bool) *signer.HeartbeatSession {
 
 // options are the session's: a session key, and the lineage the last run kept.
 func (b *sidecarBeats) options() signer.HeartbeatOptions {
-	opts := signer.HeartbeatOptions{SessionKey: true}
+	opts := signer.HeartbeatOptions{SessionKey: true, PostQuantum: signer.Bool(b.postQuantum)}
 	if b.store != nil {
 		lineage := b.store.lineage
 		opts.Lineage, opts.Restart, opts.Save = &lineage, b.store.restart, b.store.save

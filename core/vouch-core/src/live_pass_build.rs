@@ -75,6 +75,9 @@ pub struct LivePassParts<'a> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct JobPassParts<'a> {
     pub session_key: &'a str,
+    /// The session's ML-DSA key (a "u" Multikey). A guard that asks for both
+    /// signatures refuses a pass without it.
+    pub session_mldsa_key: Option<&'a str>,
     pub card_digest: &'a str,
 }
 
@@ -193,6 +196,12 @@ pub fn build_live_pass(parts: &LivePassParts) -> Result<Map<String, Value>> {
             return Err(refuse("the card digest must be a non-empty string"));
         }
         subject.insert("sessionKey".into(), job.session_key.into());
+        if let Some(key) = job.session_mldsa_key {
+            if crate::session_proof::session_mldsa_key_bytes(key).is_none() {
+                return Err(refuse("sessionMldsaKey must be an ML-DSA Multikey"));
+            }
+            subject.insert("sessionMldsaKey".into(), key.into());
+        }
         subject.insert("job".into(), job.card_digest.into());
     }
     let (Some(valid_from), Some(valid_until)) = (written(issued), written(expires)) else {
@@ -389,6 +398,7 @@ mod tests {
         p.valid_seconds = 30;
         p.job = Some(JobPassParts {
             session_key: &key,
+            session_mldsa_key: None,
             card_digest: "uCARD",
         });
         let pass = build_live_pass(&p).unwrap();
@@ -408,6 +418,7 @@ mod tests {
         assert!(build_live_pass(&q).is_err());
         p.job = Some(JobPassParts {
             session_key: "zNotAKey",
+            session_mldsa_key: None,
             card_digest: "uCARD",
         });
         assert!(build_live_pass(&p).is_err());

@@ -78,11 +78,24 @@ def write_policy(document: Dict[str, Any]) -> str:
     return path
 
 
+def _one_signature() -> List[str]:
+    """The flags for one signature, in a test that runs with the opt-out
+    (tests/_classical.py); none under the real defaults."""
+    import inspect
+
+    from vouch.servers.vitals.server import create_vitals_app
+
+    if inspect.signature(create_vitals_app).parameters["post_quantum"].default is not False:
+        return []
+    return ["--no-post-quantum-passes", "--no-require-post-quantum"]
+
+
 def parse_vitals_args(add_arguments: Callable[[Any], None], argv: Sequence[str]) -> Any:
     """Parse old-style vitals service flags into args that carry ``--policy``."""
     rest, document = policy_from_flags(argv)
     parser = argparse.ArgumentParser()
     add_arguments(parser)
+    rest += _one_signature()
     if "--policy" in rest:
         return parser.parse_args(rest)
     return parser.parse_args(rest + ["--policy", write_policy(document)])

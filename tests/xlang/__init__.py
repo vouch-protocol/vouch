@@ -457,7 +457,12 @@ def _python_case(op: str, inp: Dict[str, Any]) -> Dict[str, Outcome]:
         from vouch.heartbeat import lineage
 
         def eq():
-            ok, reason = lineage.verify_equivocation_proof(inp["proof"], inp["publicKey"])
+            ok, reason = lineage.verify_equivocation_proof(
+                inp["proof"],
+                inp["publicKey"],
+                # The shared cases hold heartbeats with one signature.
+                require_post_quantum=False,
+            )
             return {"valid": ok, "reason": reason}
 
         got["py"] = _guarded(eq)
@@ -481,6 +486,7 @@ def _live_pass_py(inp: Dict[str, Any]) -> Outcome:
         at_time=at,
         clock_skew_seconds=inp.get("clockSkewSeconds", 30),
         subject_public_key=inp.get("subjectKey"),
+        require_post_quantum=inp.get("requirePostQuantum", True),
     )
     if isinstance(vitals_services, str):
         ok, why = live_pass.verify_live_pass(inp["livePass"], vitals_services, **kw)

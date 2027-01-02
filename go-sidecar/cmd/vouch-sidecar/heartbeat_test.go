@@ -32,6 +32,8 @@ const beatEvery = 250 * time.Millisecond
 type fakeVitals struct {
 	t      *testing.T
 	vitals *signer.Vitals
+	// mldsa is the service's ML-DSA key, "" when it signs with one key.
+	mldsa  string
 	server *httptest.Server
 	down   atomic.Bool
 	// loseNext counts the vitals answers to lose: a heartbeat the service
@@ -73,6 +75,7 @@ func newFakeVitals(t *testing.T, opts ...signer.VitalsOption) *fakeVitals {
 		t.Fatal(err)
 	}
 	f := &fakeVitals{t: t, vitals: v}
+	f.mldsa, _ = id.Signer().PublicKeyMLDSAMultikey()
 	f.server = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.server.Close)
 	return f

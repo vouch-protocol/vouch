@@ -342,7 +342,7 @@ def test_a_tampered_live_pass_and_a_journal_opening_fail(tmp_path):
     lines = open(journal).read().splitlines()
     for n, line in enumerate(lines):
         entry = json.loads(line)
-        if entry.get("op") == "head" and entry["entry"].get("opening"):
+        if entry.get("op") in ("head", "succ") and entry["entry"].get("opening"):
             opening = json.loads(entry["entry"]["opening"])
             opening["behavioralDigest"] = {"apiCalls": 999}
             entry["entry"]["opening"] = json.dumps(opening)

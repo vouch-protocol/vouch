@@ -63,13 +63,14 @@ describe('a guard reports tries under a card that names it', () => {
       report: inbox.got[0],
       now: String(inbox.got[0].validFrom),
       watchedBy: [guard.did],
+      requirePostQuantum: false,
     });
     expect(said).toMatchObject({ kind: 'guard', by: guard.did, job: digest, member: agent.did });
     expect(said.tries).toEqual([{ credential: off, arguments: OFF }]);
     // Another guard's name does not check out.
     const other = await AgentIdentity.create(undefined, { persist: false });
     expect(() =>
-      jobRule('job.reportVerify', { report: inbox.got[0], now: String(inbox.got[0].validFrom), watchedBy: [other.did] }),
+      jobRule('job.reportVerify', { report: inbox.got[0], now: String(inbox.got[0].validFrom), watchedBy: [other.did], requirePostQuantum: false }),
     ).toThrow();
   });
 

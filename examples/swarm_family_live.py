@@ -67,6 +67,7 @@ class Demo:
         self.lead = AgentIdentity(persist=False)
         vitals = AgentIdentity(persist=False)
         self.vitals_did = vitals.did
+        self.vitals_key = vitals.signer.public_key_mldsa_multikey()
         self.store = MemoryJobStore()
         signer = self.owner.signer
         # The owner's keys, pinned at the vitals service as in a policy's trust.keys.
@@ -118,13 +119,23 @@ class Demo:
         for action in ("read_file", "run_tests", "crm_lookup", "send_email", "deploy", "payroll"):
             rules = rules.allow(action, resource="job:*/*")
         for _ in range(3):  # three servers, one count
-            store = VitalsJobStore(url, vitals=self.vitals_did, store_id=self.store.store_id)
+            store = VitalsJobStore(
+                url,
+                vitals=self.vitals_did,
+                store_id=self.store.store_id,
+                mldsa_key=self.vitals_key,
+            )
             self.guards.append(
                 Guard(rules, job_store=store, replay_store=MemoryReplayStore(), audit=False)
             )
         from vouch.job.family import family_code_as, view_link
 
-        owner_store = VitalsJobStore(url, vitals=self.vitals_did, store_id=self.store.store_id)
+        owner_store = VitalsJobStore(
+            url,
+            vitals=self.vitals_did,
+            store_id=self.store.store_id,
+            mldsa_key=self.vitals_key,
+        )
         return view_link(owner_store, family_code_as(owner_store, self.owner, self.card))
 
     def pause(self, seconds: float) -> None:
@@ -236,7 +247,10 @@ class Demo:
         from vouch.job.vitals import VitalsJobStore
 
         store = VitalsJobStore(
-            f"http://127.0.0.1:{self.port}", vitals=self.vitals_did, store_id=self.store.store_id
+            f"http://127.0.0.1:{self.port}",
+            vitals=self.vitals_did,
+            store_id=self.store.store_id,
+            mldsa_key=self.vitals_key,
         )
         store.stop(sign_stop(self.owner, self.card), self.card)
         d = self.call(0, "run_tests", {})

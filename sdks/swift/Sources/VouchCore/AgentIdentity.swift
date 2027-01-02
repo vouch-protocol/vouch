@@ -497,6 +497,36 @@ public struct AgentIdentity {
         return (secret, publicKey)
     }
 
+    /// This identity's ML-DSA public key as a "u" Multikey, for the second
+    /// signature of a live message. Refused when it holds none, saying how to
+    /// add one or how to sign with one signature (`optOut`). It never signs
+    /// with one on its own.
+    func liveMldsaKey(_ what: String, _ optOut: String) throws -> String {
+        if ownMldsa() != nil, let key = mldsaPublicKey { return try Multikey.encodeMldsaPublic(key) }
+        if backend != nil {
+            throw VouchError.Core(message: "\(what) has two signatures, and the key of \(did) is held elsewhere, "
+                + "so this identity signs with the Ed25519 key alone: \(optOut)")
+        }
+        throw VouchError.Core(message: "\(what) has two signatures, and \(did) holds no ML-DSA key. Add one with "
+            + "`vouch init --did \(did) --add-post-quantum-key`, then open it again with AgentIdentity.load, or "
+            + "\(optOut) to sign with the Ed25519 key alone")
+    }
+
+    /// An agent's line (``agentLine()``) as its DID and ML-DSA Multikey.
+    static func readAgentLine(_ line: String) throws -> (did: String, mldsa: String) {
+        let read = try JsonReader.read(
+            grantChainRules(
+                requestJson: Json.object([
+                    Json.Member("fn", .string("readAgentLine")), Json.Member("text", .string(line)),
+                ]).text))
+        if let error = read["error"]?.string { throw VouchError.Core(message: error) }
+        guard let did = read["ok"]?["did"]?.string, let mldsa = read["ok"]?["delegateeKeys"]?["mldsa"]?.string else {
+            throw VouchError.Core(
+                message: "\(line) names no ML-DSA key: give the agent's line (vouch whoami --keys), or its key")
+        }
+        return (did, mldsa)
+    }
+
     /// Save this identity in the keystore (~/.vouch/keys) or in `keyDir`, locked
     /// with `passphrase`. With none a random lock is made and kept in the OS
     /// vault (the macOS Keychain, Windows DPAPI, systemd-creds or the Secret

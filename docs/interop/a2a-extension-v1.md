@@ -234,7 +234,7 @@ The credential above is shortened too: it leaves out the chain of grants, among 
 
 An A2A 0.3 message has other field names around it (`"kind": "message"`, `"role": "user"`). The signed call is in the same place.
 
-**Signatures.** The owner's job card, a helper's grant and a helper's call each carry both signatures by default, Ed25519 and ML-DSA. The grant names the helper's second key, so the receiver needs only the owner's two keys. A sender can choose to sign with Ed25519 alone. So `proof` may be one object or a list, and a receiver MUST take both forms. The receiver's policy says which signatures it asks for. A key that a grant names always needs its signature.
+**Signatures.** The owner's job card, a helper's call and the grant it works under all carry both signatures by default, Ed25519 and ML-DSA. The card and each grant name the agent's two keys, so a receiver that knows the owner's keys can check both signatures of every helper. A signer can still choose one signature, so `proof` may be one object or a list, and a receiver MUST take both forms. The receiver's policy says which signatures it asks for.
 
 ### 4.1 What the receiver checks
 

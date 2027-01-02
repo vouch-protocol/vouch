@@ -166,6 +166,19 @@ func playVitals(t *testing.T, c map[string]any) {
 				want[k] = v
 			}
 		}
+		// What the reference's own vitals service keeps for job passes; the
+		// core's gives live passes alone.
+		if kept, ok := want["session"].(map[string]any); ok {
+			trimmed := map[string]any{}
+			for k, v := range kept {
+				switch k {
+				case "session_key", "session_mldsa_key", "job_restart_commitment", "job_clean":
+				default:
+					trimmed[k] = v
+				}
+			}
+			want["session"] = trimmed
+		}
 		switch event["type"] {
 		case "heartbeat":
 			a := step(s["now"], event)
@@ -207,7 +220,7 @@ func playVitals(t *testing.T, c map[string]any) {
 }
 
 func TestHeartbeatVitalsVectors(t *testing.T) {
-	for _, file := range []string{"vector.json", "random.json"} {
+	for _, file := range []string{"vector.json", "both-signatures.json", "random.json"} {
 		v := heartbeatVector(t, "heartbeat-vitals", file)
 		cases := v["cases"].([]any)
 		if len(cases) == 0 {
@@ -227,7 +240,7 @@ func playAgent(t *testing.T, v, c map[string]any) {
 	seed, _ := hex.DecodeString(k["seed"].(string))
 	key := ed25519.NewKeyFromSeed(seed)
 	start := map[string]any{
-		"fn": "agentStart", "did": spec["did"], "publicKey": k["publicKey"],
+		"fn": "agentStart", "did": spec["did"], "publicKey": k["publicKey"], "postQuantum": false,
 		"sessionId": spec["sessionId"], "audience": spec["audience"],
 		"earlierReveals": spec["earlierReveals"], "predecessor": spec["predecessor"],
 		"authorityState": spec["authorityState"], "asText": true,
@@ -504,7 +517,7 @@ func TestHeartbeatNeverToItself(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	start, err := heartbeatRules(map[string]any{"fn": "agentStart", "asText": true, "did": a.DID(),
+	start, err := heartbeatRules(map[string]any{"fn": "agentStart", "asText": true, "postQuantum": false, "did": a.DID(),
 		"publicKey": ed25519Multikey(a.PublicKey()), "sessionId": "urn:uuid:00000000-0000-4000-8000-000000000001",
 		"audience": v.DID()})
 	if err != nil {

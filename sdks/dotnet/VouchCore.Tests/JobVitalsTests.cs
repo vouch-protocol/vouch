@@ -69,7 +69,10 @@ public sealed class JobVitalsTests : IDisposable
         private readonly string _home = Directory.CreateTempSubdirectory("vouch-vitals-net-").FullName;
         internal readonly string Url, Vitals, StoreId;
 
-        internal PythonVitals(string owner, bool bothSignatures)
+        internal readonly string? Mldsa;
+
+        // With both, owner is an agent line and the service signs and asks for both signatures.
+        internal PythonVitals(string owner, bool both = false)
         {
             var start = new ProcessStartInfo(Python)
             {
@@ -77,7 +80,7 @@ public sealed class JobVitalsTests : IDisposable
             };
             start.ArgumentList.Add(Path.Combine(Repo, "packages", "sdk-ts", "tests", "helpers", "vitals_counter.py"));
             start.ArgumentList.Add(owner);
-            if (bothSignatures) start.ArgumentList.Add("--both-signatures");
+            if (both) start.ArgumentList.Add("--both-signatures");
             start.Environment["PYTHONPATH"] = Repo;
             start.Environment["HOME"] = _home;
             start.Environment["VOUCH_DIR"] = Path.Combine(_home, ".vouch");
@@ -87,6 +90,7 @@ public sealed class JobVitalsTests : IDisposable
             Url = started["url"]!.GetValue<string>();
             Vitals = started["vitals"]!.GetValue<string>();
             StoreId = started["storeId"]!.GetValue<string>();
+            Mldsa = started["mldsa"]?.GetValue<string>();
         }
 
         private JsonObject Line()
@@ -114,8 +118,9 @@ public sealed class JobVitalsTests : IDisposable
         }
     }
 
-    // These tests are about counting at a vitals service, so the agents hold the
-    // Ed25519 key alone and the guards take that alone.
+    // Most of these tests are about counting at a vitals service, so their agents
+    // hold the Ed25519 key alone and their guards take that alone. The tests with
+    // both signatures are at the end.
     private static AgentIdentity Alone() => AgentIdentity.Create(postQuantumSuite: "");
 
     private sealed class Family
@@ -134,17 +139,12 @@ public sealed class JobVitalsTests : IDisposable
         }
 
         internal VitalsJobStore Store(string? vitals = null, string? storeId = null)
-            => new(Vitals.Url, vitals ?? Vitals.Vitals, storeId ?? Vitals.StoreId);
+            => new(Vitals.Url, vitals ?? Vitals.Vitals, storeId ?? Vitals.StoreId, requirePostQuantum: false);
 
-        // ``owner`` is a trusted owner's agent line. When it names the owner's ML-DSA key, the
-        // guard pins that key and asks for both signatures, as by default.
         internal Guard Server(IJobStore store, string? owner = null)
         {
-            string[] line = (owner ?? Owner.Did).Split('=', 2);
-            bool both = line.Length == 2;
-            string keys = both ? ",\"keys\":{\"" + line[0] + "\":{\"ed25519\":\"" + line[0]["did:key:".Length..] + "\",\"mldsa\":\"" + line[1] + "\"}}" : "";
-            Policy policy = Policy.FromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + line[0] + "\"]" + keys + "},"
-                + "\"checks\":{\"revocation\":false},\"credential\":{\"requirePostQuantum\":" + (both ? "true" : "false") + "},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
+            Policy policy = Policy.FromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + (owner ?? Owner.Did) + "\"]},"
+                + "\"checks\":{\"revocation\":false},\"credential\":{\"requirePostQuantum\":false},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
             return new Guard(policy, new GuardOptions { ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, Log = _ => { }, JobStore = store });
         }
 
@@ -182,7 +182,7 @@ public sealed class JobVitalsTests : IDisposable
         internal void Op(string what) => Vitals.Send(new JsonObject { ["op"] = what });
     }
 
-    private Family NewFamily(bool bothSignatures = false) => new(owner => _vitals = new PythonVitals(owner, bothSignatures));
+    private Family NewFamily() => new(owner => _vitals = new PythonVitals(owner));
 
     [Fact]
     public void KeepsOneLimitOneUseAndOneStopAcrossDotNetAndPythonGuards()
@@ -224,7 +224,7 @@ public sealed class JobVitalsTests : IDisposable
         var guard = new Guard(policy, new GuardOptions
         {
             ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, Log = _ => { },
-            JobStore = new VitalsJobStore(made["url"]!.GetValue<string>(), vitals, vitals),
+            JobStore = new VitalsJobStore(made["url"]!.GetValue<string>(), vitals, vitals, requirePostQuantum: false),
         });
         string cardId = made["card"]!["credentialSubject"]!["intent"]!["resource"]!.GetValue<string>()["job:".Length..];
         string RunTests()
@@ -253,6 +253,8 @@ public sealed class JobVitalsTests : IDisposable
         string vitals = made["vitals"]!.GetValue<string>();
         string agent = made["agent"]!.GetValue<string>();
         Policy policy = Policy.FromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + made["owner"]!.GetValue<string>() + "\"]},"
+            // The watcher holds no ML-DSA key, so it signs its reports with one.
+            + "\"signing\":{\"hybrid\":false},"
             + "\"checks\":{\"revocation\":false},\"credential\":{\"requirePostQuantum\":false},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
         Assert.Throws<PolicyException>(() => new Guard(policy, new GuardOptions
         {
@@ -264,7 +266,7 @@ public sealed class JobVitalsTests : IDisposable
         var guard = new Guard(policy, new GuardOptions
         {
             ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, Log = _ => { }, Identity = watcher,
-            JobStore = new VitalsJobStore(made["url"]!.GetValue<string>(), vitals, vitals),
+            JobStore = new VitalsJobStore(made["url"]!.GetValue<string>(), vitals, vitals, requirePostQuantum: false),
             Clock = () => fixedTime,
         });
         foreach (JsonNode? one in tries)
@@ -328,12 +330,12 @@ public sealed class JobVitalsTests : IDisposable
     public async Task ACallUnderAVitalsCardCarriesItsJobPassAndSessionProof()
     {
         if (!CanRun()) return;
-        Family f = NewFamily(bothSignatures: true); // both signatures on everything, as by default
-        AgentIdentity agent = AgentIdentity.Create();
-        JsonObject made = f.Vitals.Send(new JsonObject { ["op"] = "vitalsCard", ["agent"] = agent.AgentLine() });
+        Family f = NewFamily();
+        JsonObject made = f.Vitals.Send(new JsonObject { ["op"] = "vitalsCard", ["agent"] = f.Agent.Did });
         string url = made["url"]!.GetValue<string>(), vitals = made["vitals"]!.GetValue<string>();
-        Guard guard = f.Server(new VitalsJobStore(url, vitals, vitals), made["owner"]!.GetValue<string>());
-        AgentIdentity helper = agent.Helper(new[] { "run_tests" }, new HelperOptions { ParentCredential = made["card"]!.ToJsonString() });
+        Guard guard = f.Server(new VitalsJobStore(url, vitals, vitals, requirePostQuantum: false), made["owner"]!.GetValue<string>());
+        // The family's agent holds the Ed25519 key alone, so its helper and its calls sign with that key alone.
+        AgentIdentity helper = f.Agent.Helper(new[] { "run_tests" }, new HelperOptions { ParentCredential = made["card"]!.ToJsonString(), PostQuantum = false });
         string? code = null;
         var session = new McpSession(
             _ => Task.FromResult("{\"tools\":[{\"name\":\"run_tests\",\"inputSchema\":{\"type\":\"object\"},"
@@ -347,7 +349,7 @@ public sealed class JobVitalsTests : IDisposable
             });
         async Task<string?> Call()
         {
-            await helper.CallAsync(session, "run_tests");
+            await helper.CallAsync(session, "run_tests", options: new CallOptions { PostQuantum = false });
             return code;
         }
         Assert.Equal("job_pass_missing", await Call());
@@ -364,7 +366,7 @@ public sealed class JobVitalsTests : IDisposable
             var tools = VouchTools.SignTools(helper, new Dictionary<string, Func<string, string, Task<string>>>
             {
                 ["run_tests"] = (_, _) => Task.FromResult("done"),
-            }, new SignToolsOptions { Guard = guard });
+            }, new SignToolsOptions { Guard = guard, PostQuantum = false });
             Assert.Equal("done", await tools["run_tests"]("{}"));
             // The next session goes on at once: it shows it follows the last one.
             helper.StopHeartbeats();
@@ -444,5 +446,80 @@ public sealed class JobVitalsTests : IDisposable
         Assert.Equal("unavailable", JobTesting.Obj(store.Take("{}", "{}"))["answer"]!.GetValue<string>());
         Assert.Equal("unavailable", JobTesting.Obj(store.Count("{}", "{}", null, null, null))["answer"]!.GetValue<string>());
         Assert.Throws<VouchException>(() => store.Stop());
+    }
+
+    // The policy of a guard that asks for both signatures, the default.
+    private static string BothPolicy(AgentIdentity owner, string? vitalsDid = null, string? vitalsMldsa = null, bool oneSignatureReports = false)
+    {
+        static string Pin(string did, string mldsa)
+            => "\"" + did + "\":{\"ed25519\":\"" + did["did:key:".Length..] + "\",\"mldsa\":\"" + mldsa + "\"}";
+        string keys = Pin(owner.Did, HeartbeatCore.MldsaMultikey(owner));
+        if (vitalsDid is not null) keys += "," + Pin(vitalsDid, vitalsMldsa!);
+        return "{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + owner.Did + "\"],\"keys\":{" + keys + "}},"
+            + (oneSignatureReports ? "\"signing\":{\"hybrid\":false}," : "")
+            + "\"checks\":{\"revocation\":false},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}";
+    }
+
+    [Fact]
+    public void CountsWithBothSignatures()
+    {
+        if (!CanRun()) return;
+        AgentIdentity owner = AgentIdentity.Create(), agent = AgentIdentity.Create();
+        var vitals = _vitals = new PythonVitals(owner.AgentLine(), both: true);
+        Assert.NotNull(vitals.Mldsa);
+        // The card names the agent's two keys.
+        string card = JobGuardTests.IssueCard(owner, agent.AgentLine(), Body, vitals.StoreId);
+        string cardId = JobTesting.Text(JobTesting.Obj(card)["credentialSubject"]!["intent"]!["resource"])["job:".Length..];
+        VitalsJobStore Store(string? mldsa, bool require = true)
+            => new(vitals.Url, vitals.Vitals, vitals.StoreId, mldsaKey: mldsa, requirePostQuantum: require);
+        string Run(VitalsJobStore store, string policy)
+        {
+            var guard = new Guard(Policy.FromJson(policy), new GuardOptions { ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, Log = _ => { }, JobStore = store });
+            string resource = Job.CallResource(cardId, "{}");
+            string credential = agent.Sign("run_tests", "acme-dev", resource, new SignOptions { ParentCredential = card });
+            Decision d = guard.Check(credential, new Call("run_tests", resource) { Arguments = "{}" });
+            return d.Allowed ? "allowed" : d.Code ?? d.Reason!;
+        }
+        string plain = BothPolicy(owner);
+        Assert.Equal("allowed", Run(Store(vitals.Mldsa), plain));
+        Assert.Equal("job_store_unavailable", Run(Store(null), plain));
+        Assert.Equal("allowed", Run(Store(null), BothPolicy(owner, vitals.Vitals, vitals.Mldsa)));
+        Assert.Equal("job_store_unavailable", Run(Store(HeartbeatCore.MldsaMultikey(owner)), plain));
+        Assert.Equal("allowed", Run(Store(null, false), plain));
+    }
+
+    [Fact]
+    public void AReportingGuardNeedsBothKeys()
+    {
+        AgentIdentity owner = AgentIdentity.Create();
+        const string did = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
+        Guard Make(AgentIdentity identity, string policy) => new(Policy.FromJson(policy), new GuardOptions
+        {
+            ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, Log = _ => { }, Identity = identity,
+            JobStore = new VitalsJobStore("http://127.0.0.1:1", did, "st_1"),
+        });
+        var refused = Assert.Throws<PolicyException>(() => Make(Alone(), BothPolicy(owner)));
+        Assert.Contains("vouch init --add-post-quantum-key", refused.Message);
+        Make(Alone(), BothPolicy(owner, oneSignatureReports: true)).Dispose();
+        Make(AgentIdentity.Create(), BothPolicy(owner)).Dispose();
+    }
+
+    // The guard takes the vitals service's ML-DSA key from the job card only when
+    // its policy pins the card's owner.
+    [Fact]
+    public void AGuardReadsTheCountersKeyFromACardWhoseOwnerIsPinned()
+    {
+        AgentIdentity owner = AgentIdentity.Create(), agent = AgentIdentity.Create(), counter = AgentIdentity.Create();
+        string counterKey = HeartbeatCore.MldsaMultikey(counter);
+        const string body = """{"title":"Run the tests","endsIn":3600,"lines":[{"action":"run_tests"}]}""";
+        JsonObject named = JobTesting.Obj(body);
+        named["vitals"] = counter.Did + "=" + counterKey;
+        string card = JobGuardTests.IssueCard(owner, agent.AgentLine(), named.ToJsonString(),
+            JobTesting.Text(JobTesting.Obj(Job.Rule("job.newIds"))["storeId"])); // the vitals takes its place
+        var store = new VitalsJobStore("http://127.0.0.1:1", counter.Did, "st_1");
+        string? KeyRead(string pins)
+            => KeyedStore.For(store, JobTesting.Obj(pins), JobTesting.Obj(card), checkedCard: false).MldsaKey;
+        Assert.Equal(counterKey, KeyRead(JobTesting.Obj(BothPolicy(owner))["trust"]!["keys"]!.ToJsonString()));
+        Assert.Null(KeyRead("{}"));
     }
 }

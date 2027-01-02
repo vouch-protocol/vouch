@@ -293,7 +293,6 @@ describe('a caller the server names itself', () => {
     for (const more of [
       { rules: [block] },
       { keys: { [known.did]: await pin(known, false) } },
-      { policy: { heartbeat: { vitals: [known.did] }, freshness: { defaultTier: 'routine', tiers: { routine: { requireSession: false } } } } },
       { policy: { trust: { roots: [owner.did], issuers: [known.did], keys: { [owner.did]: await pin(owner) } } } },
     ]) {
       const guard = await guardOf(owner, more);
@@ -303,9 +302,18 @@ describe('a caller the server names itself', () => {
       expect((await allowed(guard, middle)).allowed).toBe(false);
       expect((await allowed(guard, await honest())).allowed).toBe(true);
     }
-    const guard = await guardOf(owner, { rules: [block], keys: { [known.did]: await pin(known) } });
-    expect((await allowed(guard, await pinned())).allowed).toBe(true);
-    expect((await allowed(guard, call)).allowed).toBe(false);
+    const vitals = {
+      heartbeat: { vitals: [known.did] },
+      freshness: { defaultTier: 'routine', tiers: { routine: { requireSession: false } } },
+    };
+    // A vitals service needs its own key before the guard starts at all.
+    await expect(guardOf(owner, { policy: vitals })).rejects.toThrow(/heartbeat\.vitals: .* has no ML-DSA key/);
+    for (const more of [{ rules: [block] }, { policy: vitals }]) {
+      const guard = await guardOf(owner, { ...more, keys: { [known.did]: await pin(known) } });
+      expect((await allowed(guard, await pinned())).allowed).toBe(true);
+      expect((await allowed(guard, call)).allowed).toBe(false);
+      expect((await allowed(guard, middle)).allowed).toBe(false);
+    }
   });
 
   it('is told by the adapter, a Hasura role or a SPIFFE object', async () => {
@@ -382,6 +390,7 @@ it('a stricter tier of an agent above the caller holds for the caller', async ()
   const part = await strict.delegate({ ...READ, to: below.agentLine, parentCredential: first });
   const guard = await guardOf(owner, {
     rules: [{ did: strict.did, allow: [{ action: '*', resource: '**', tier: 'critical' }] }],
+    keys: { [vitals.did]: await pin(vitals) },
     policy: {
       heartbeat: { vitals: [vitals.did] },
       freshness: { defaultTier: 'routine', tiers: { routine: { requireSession: false } } },

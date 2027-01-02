@@ -46,7 +46,7 @@ final class JobToolsTests: XCTestCase {
         let store = try MemoryJobStore()
         let owner = try AgentIdentity.create()
         let lead = try AgentIdentity.create()
-        let card = try JobGuardTests.issue(owner, lead.did, JobToolsTests.body, storeId: store.storeId)
+        let card = try JobGuardTests.issue(owner, try lead.agentLine(), JobToolsTests.body, storeId: store.storeId)
         let policy = #"{"version":1,"target":"acme-dev","trust":{"roots":[""# + owner.did + #""],"keys":"#
             + (try PinnedKeys.text(owner)) + #"},"checks":{"revocation":false},"#
             + #""rules":[{"did":"*","allow":[{"action":"*","resource":"**"}]}]}"#
@@ -119,14 +119,17 @@ final class JobToolsTests: XCTestCase {
     }
 
     /// At a guard that pins the card's owner and checks the caller's workload,
-    /// the binding is held to the rule the call was checked under: both proofs
-    /// once the lead's ML-DSA key is pinned, or published in its DID document.
+    /// the binding is held to the rule the call was checked under: both proofs,
+    /// with the lead's ML-DSA key named by the card, pinned, or published in its
+    /// DID document. A lead whose ML-DSA key nothing names is refused.
     func testACallUnderAPinnedCardIsCheckedAgainstItsWorkload() throws {
         let binding = "the SPIFFE binding did not verify"
         let call = "signature, issuer binding, or validity window failed"
         for (known, bothOnBinding, bothOnCall, workload, detail) in [
-            ("no", true, true, "lead", nil), ("no", false, true, "lead", nil), ("no", true, false, "lead", nil),
-            ("no", true, true, "other", "the mTLS peer SPIFFE ID does not match the binding"),
+            ("no", true, true, "lead", call),
+            ("named", true, true, "lead", nil), ("named", false, true, "lead", binding),
+            ("named", true, false, "lead", call),
+            ("named", true, true, "other", "the mTLS peer SPIFFE ID does not match the binding"),
             ("pinned", true, true, "lead", nil), ("pinned", false, true, "lead", binding),
             ("pinned", true, false, "lead", call), ("published", true, true, "lead", nil),
             ("published", false, true, "lead", binding), ("published", true, false, "lead", call),
@@ -146,7 +149,8 @@ final class JobToolsTests: XCTestCase {
         let owner = try AgentIdentity.create()
         let lead = try AgentIdentity.create(domain: known == "published" ? "lead.example.com" : nil)
         let did = lead.did
-        let card = try JobGuardTests.issue(owner, did, JobToolsTests.body, storeId: store.storeId)
+        let card = try JobGuardTests.issue(
+            owner, known == "named" ? try lead.agentLine() : did, JobToolsTests.body, storeId: store.storeId)
         let call = try run(lead, "crm_lookup", customer("C1"), SignToolsOptions(parentCredential: card))
         XCTAssertEqual(try proofs(call), 2)
 
@@ -459,7 +463,7 @@ final class JobToolsTests: XCTestCase {
         }
         for who in [helper, job.lead] {
             let worker = try AgentIdentity.create()
-            let chain = try who.delegate(to: worker.did, action: "crm_lookup", target: "acme-dev", resource: onCard)
+            let chain = try who.delegate(to: try worker.agentLine(), action: "crm_lookup", target: "acme-dev", resource: onCard)
             XCTAssertEqual(try proofs(try last(chain)), 2)
             let call = try worker.signCall(
                 "crm_lookup", arguments: customer("C1"), options: SignCallOptions(parentCredential: chain))

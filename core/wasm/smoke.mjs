@@ -223,12 +223,15 @@ ok('attached authority state reasons are the shared ones',
   && attached(binding.cases[2].credential_text, authLivePass(recorded)).reason === 'authority_state_missing'
   && attached(goodState, authLivePass({ authorityEpoch: 5 })).reason === 'authority_state_digest_mismatch');
 
-// Heartbeat equivocation proofs: every shared case, verdict and reason.
+// Heartbeat equivocation proofs: every shared case, verdict and reason. The
+// shared heartbeats carry the Ed25519 signature alone, so they are read with
+// requirePostQuantum false, as the Rust vector test reads them. By default
+// each one lacks its second signature.
 const equivocation = rd('../../test-vectors/heartbeat-equivocation/vector.json');
 let equivocationFailures = 0;
 for (const c of equivocation.cases) {
   for (const key of [equivocation.agent_did, equivocation.ed25519.public_key_b64]) {
-    const r = JSON.parse(core.verifyEquivocationProof(JSON.stringify(c.proof), key));
+    const r = JSON.parse(core.verifyEquivocationProof(JSON.stringify(c.proof), key, undefined, false));
     if (r.valid !== c.expected_valid || r.reason !== c.expected_reason) {
       equivocationFailures++; console.log('equivocation case mismatch:', c.name, r.reason);
     }
@@ -236,6 +239,10 @@ for (const c of equivocation.cases) {
 }
 ok(`equivocation proof matches all ${equivocation.cases.length} shared cases`,
   equivocation.cases.length === 9 && equivocationFailures === 0);
+const proven = equivocation.cases.find((c) => c.expected_valid);
+ok('an equivocation proof with one signature lacks the second by default',
+  JSON.parse(core.verifyEquivocationProof(JSON.stringify(proven.proof), equivocation.agent_did)).reason
+    === 'post_quantum_required');
 
 // Reasoned Action Proofs + event-triggered intent recheck: verify a Python-signed
 // seal in WASM, recompute the JCS digest byte-for-byte, and return the SAME

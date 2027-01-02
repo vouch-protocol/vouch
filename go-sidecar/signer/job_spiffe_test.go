@@ -9,21 +9,23 @@ import (
 )
 
 // At a guard that pins the card's owner and checks the caller's workload, the
-// binding is held to the rule the call was checked under: both proofs once the
-// lead's ML-DSA key is pinned, or published in its DID document.
+// binding is held to the rule the call was checked under: both proofs, with the
+// lead's ML-DSA key named by the card, pinned, or published in its DID
+// document. A lead whose ML-DSA key nothing names is refused.
 func TestACallUnderAPinnedCardIsCheckedAgainstItsWorkload(t *testing.T) {
 	const workload, other = "spiffe://example.org/lead", "spiffe://example.org/other"
-	const no, pinned, published = "key not known", "key pinned", "key published"
+	const no, named, pinned, published = "key not known", "key named by the card", "key pinned", "key published"
 	for _, tc := range []struct {
 		known                     string
 		bothOnBinding, bothOnCall bool
 		peer, detail              string
 	}{
-		{no, true, true, workload, ""},
-		{no, false, true, workload, ""},
-		{no, true, false, workload, ""},
-		{no, true, true, other, spiffe.DetailMismatch},
-		{no, true, true, "", spiffe.DetailNoPeer},
+		{no, true, true, workload, signer.GuardDetailFailed},
+		{named, true, true, workload, ""},
+		{named, false, true, workload, spiffe.DetailBindingInvalid},
+		{named, true, false, workload, signer.GuardDetailFailed},
+		{named, true, true, other, spiffe.DetailMismatch},
+		{named, true, true, "", spiffe.DetailNoPeer},
 		{pinned, true, true, workload, ""},
 		{pinned, false, true, workload, spiffe.DetailBindingInvalid},
 		{pinned, true, false, workload, signer.GuardDetailFailed},
@@ -47,8 +49,14 @@ func TestACallUnderAPinnedCardIsCheckedAgainstItsWorkload(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		to := lead.DID()
+		if tc.known == named {
+			if to, err = lead.AgentLine(); err != nil {
+				t.Fatal(err)
+			}
+		}
 		card, err := f.owner.JobCard(jobPrompt, signer.JobCardOptions{
-			To: lead.DID(), Tools: jobTools, Target: guardTarget, Store: f.store,
+			To: to, Tools: jobTools, Target: guardTarget, Store: f.store,
 			Approve: func(string, map[string]any) bool { return true },
 		})
 		if err != nil {

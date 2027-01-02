@@ -910,7 +910,8 @@ static void the_default_policy_asks_for_both_signatures() {
   refused(f.guard->check_call(old.sign_call("crm_lookup", args)), asks + "a grant in its chain",
           "a helper's grant with one signature");
 
-  // A card for a DID alone names no key: its Ed25519 proof is checked.
+  // A card for a DID alone names no key: the call is refused, and the note
+  // says which key is missing.
   const vouch::AgentIdentity lead = new_agent();
   vouch::JobCardOptions options;
   options.to = lead.did();
@@ -921,8 +922,7 @@ static void the_default_policy_asks_for_both_signatures() {
   vouch::SignCallOptions with;
   with.parent_credential = f.owner.job_card(kPrompt, options);
   const vouch::Decision alone = f.guard->check_call(lead.sign_call("crm_lookup", args, with));
-  check(alone.allowed() && alone.note() == "only the Ed25519 signature was checked for " + lead.did(),
-        "a card that names no key: " + alone.reason() + " " + alone.note());
+  refused(alone, "a grant does not name the ML-DSA key of " + lead.did(), "a card that names no key");
 }
 
 // helper, sign_call and check_call: a lead makes a helper under its card, the
@@ -1068,7 +1068,8 @@ static void check_call_takes_the_live_pass() {
   Json roots = Json::array();
   roots.push(Json::text(f.owner.did()));
   trust.set("roots", roots);
-  trust.set("keys", Json::parse(pinned_keys({&f.owner, &f.agent})));
+  // The policy pins the vitals service's two keys beside the others.
+  trust.set("keys", Json::parse(pinned_keys({&f.owner, &f.agent, &vitals})));
   policy.set("trust", trust);
   Json heartbeat = Json::object();
   Json services = Json::array();
@@ -1184,7 +1185,7 @@ static std::string at_workload(const std::string& known, bool both_on_binding, b
   const vouch::AgentIdentity lead = vouch::AgentIdentity::create(known == "published" ? "lead.example.com" : "");
   const auto store = std::make_shared<vouch::job::MemoryJobStore>();
   vouch::JobCardOptions made;
-  made.to = lead.did();
+  made.to = known == "named" ? lead.agent_line() : lead.did();
   made.tools_json = kTools;
   made.target = "files";
   made.store = store;
@@ -1256,15 +1257,15 @@ static std::string at_workload(const std::string& known, bool both_on_binding, b
       "{\"action\":\"crm_lookup\",\"arguments\":" + args + ",\"credential\":" + call.dump() + "}", from));
 }
 
-// The binding is held to the rule the call was checked under: both proofs once
-// the lead's ML-DSA key is pinned, or published in its DID document.
+// The binding is held to the rule the call was checked under: both proofs, with
+// the lead's ML-DSA key named by the card, pinned, or published in its DID
+// document. A lead whose ML-DSA key nothing names is refused.
 static void a_call_under_a_pinned_card_is_checked_against_its_workload() {
-  check(at_workload("no", true, true, "lead") == "allowed", "key not known");
-  check(at_workload("no", false, true, "lead") == "allowed", "key not known, one proof on the binding");
-  check(at_workload("no", true, false, "lead") == "allowed", "key not known, one proof on the call");
-  check(at_workload("no", true, true, "other") == "the mTLS peer SPIFFE ID does not match the binding",
+  check(at_workload("no", true, true, "lead") == "signature, issuer binding, or validity window failed",
+        "key not known");
+  check(at_workload("named", true, true, "other") == "the mTLS peer SPIFFE ID does not match the binding",
         "another workload");
-  for (const std::string known : {"pinned", "published"}) {
+  for (const std::string known : {"named", "pinned", "published"}) {
     check(at_workload(known, true, true, "lead") == "allowed", "key " + known);
     check(at_workload(known, false, true, "lead") == "the SPIFFE binding did not verify",
           "key " + known + ", one proof on the binding");
@@ -1402,11 +1403,11 @@ static void a_helpers_mcp_and_openai_calls_are_counted() {
     helper.call(one, "crm_lookup", customer(id));
   }
   check(codes == wanted && signatures == 2, "a helper's MCP calls are counted under its card");
-  vouch::CallOptions alone;
-  alone.post_quantum = false;
+  vouch::CallOptions one;
+  one.post_quantum = false;
   vouch::McpSession again = session("crm_lookup");
-  helper.call(again, "crm_lookup", customer("C1"), alone);
-  check(signatures == 1, "an MCP call with one proof when told to");
+  helper.call(again, "crm_lookup", customer("C1"), one);
+  check(signatures == 1, "an MCP call with one proof when asked for");
   codes.clear();
   vouch::McpSession mail = session("send_email");
   says(thrown([&] { helper.call(mail, "send_email", customer("C1")); }), "was not sent", "a tool outside the grant");
@@ -1580,7 +1581,7 @@ static void a_part_of_a_card_is_handed_on_as_a_chain() {
   const std::string on_card = "job:" + f.card_id;
   for (const vouch::AgentIdentity& who : {helper, f.agent}) {
     const vouch::AgentIdentity worker = vouch::AgentIdentity::create();
-    const std::string chain = who.delegate(worker.did(), "crm_lookup", "files", on_card);
+    const std::string chain = who.delegate(worker.agent_line(), "crm_lookup", "files", on_card);
     check(proof_count(Json::parse(chain).as_list().back()) == 2, "a part of a card is signed with both keys");
     vouch::SignCallOptions under;
     under.parent_credential = chain;

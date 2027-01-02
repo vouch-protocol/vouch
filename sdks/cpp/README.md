@@ -234,6 +234,8 @@ An agent sends a signed heartbeat every interval. A vitals service checks it and
 
 vouch::AgentIdentity agent = vouch::AgentIdentity::create();
 vouch::Vitals vitals(vouch::AgentIdentity::create());
+// The agent's line, from its owner: it names the second key.
+vitals.trust_agent(agent.agent_line());
 
 std::string live_pass = vitals.check(agent.heartbeat(vitals.did()));
 
@@ -242,6 +244,13 @@ agent.stop_heartbeats();
 agent.start_heartbeats(vitals, 60);
 agent.stop_heartbeats();
 ```
+
+Heartbeats and live passes carry two signatures, Ed25519 and ML-DSA (new in 5.1.0), and a check asks for both.
+
+- The vitals service needs each agent's ML-DSA key before its first heartbeat: `vitals.trust_agent(agent_line)`, or `Vitals::Options::agent_keys`. Take the line from the agent's owner, never from a heartbeat.
+- An agent or service with no ML-DSA key is refused. Add one with `vouch init --add-post-quantum-key`.
+- A guard or other checker needs the service's key too: `vouch::LivePass::verify(pass, vitals_did, "", 30, false, "", vitals_mldsa_key)`, or a pin in the policy's `trust.keys`.
+- For an older peer, opt out on both sides: `post_quantum = false` to sign with one signature, `require_post_quantum = false` to check one.
 
 A refusal is a `vouch::HeartbeatRefused` that says why in plain words, the same words as every other Vouch Protocol SDK. A vitals service never gives a pass to a heartbeat from its own DID or key. `vouch::HeartbeatSession` is the step-by-step form, and `vouch::CanaryChain` the chain of secrets that links one heartbeat to the next. To reach a vitals service on another machine, give `start_heartbeats` its DID and your own function that sends the heartbeat and returns the answer.
 
@@ -912,15 +921,18 @@ auto read = [](const std::string& path) {
 // A live pass: proof that a session was just checked.
 const Json sessions = read("../../test-vectors/trust-wrappers/vector.json");
 const Json& one = sessions.at("livePass").at("cases").as_list()[0];
+// This example pass has one signature. A pass has two by default.
 vouch::LivePassCheck live = vouch::LivePass::verify(
-    one.at("livePass").dump(), one.at("key").as_text(), one.at("now").as_text());
+    one.at("livePass").dump(), one.at("key").as_text(), one.at("now").as_text(), 30, false, "", "", false);
 std::cout << live.ok << "\n";
 
-// Proof that one key signed two different versions of a session.
+// Proof that one key signed two different versions of a session. A check asks
+// for both signatures: pass the agent's ML-DSA key after its Ed25519 key. This
+// example proof has one signature, so it says so.
 const Json twice = read("../../test-vectors/heartbeat-equivocation/vector.json");
 std::string proven = vouch::verify_equivocation_proof(
     twice.at("cases").as_list()[0].at("proof").dump(),
-    twice.at("ed25519").at("public_key_b64").as_text());
+    twice.at("ed25519").at("public_key_b64").as_text(), "", false);
 std::cout << proven << "\n";
 ```
 
@@ -1238,9 +1250,9 @@ A helper remembers its whole chain, so its own `sign`, `sign_call` and `helper` 
 
 You can also sign each call yourself under the card, for the resource `vouch::job::call_resource(card_id, arguments_json)`, and give the guard the arguments as `Call::arguments`. A call that needs your yes waits as a request: sign it with `owner.sign_job_approval(card, request)` and hand it to `store->approve`. `owner.sign_job_stop(card)` signs a stop of that card, for `store->stop`. With no `options.store`, `job_card` counts in a new folder under `~/.vouch/jobs` and keeps the card there, and a guard with no job store counts in the folder the card names. Without that folder, every call under the card is refused.
 
-A card counted at a vitals service needs two things with each call: that card's job pass (`Call::live_pass`) and a session proof (`Call::session_proof`), made with `vouch::job::session_proof(signed_call, session_seed)` by the session key the pass names. In MCP they go in `_meta`, the proof under `vouch::job::SESSION_PROOF_META_KEY`. `session_key_of`, `session_proof_problem` and `job_pass_context`, all in `vouch::job`, help the service and the caller check them.
+A card counted at a vitals service needs two things with each call: that card's job pass (`Call::live_pass`) and a session proof (`Call::session_proof`), made with `vouch::job::session_proof(signed_call, session_seed, "", mldsa_secret_b64, mldsa_public_b64)` by the session keys the pass names. It has two signatures (new in 5.1.0). Make the ML-DSA pair with `vouch::generate_mldsa()` for each session, keep it in memory, and name its public key to the vitals service as `sessionMldsaKey`. A guard checks the second signature against that name. In MCP they go in `_meta`, the proof under `vouch::job::SESSION_PROOF_META_KEY`. `session_key_of`, `session_proof_problem` and `job_pass_context`, all in `vouch::job`, help the service and the caller check them.
 
-Guards on several servers count one card at the vitals service it names (`vouch vitals --counter`). Include `vouch_job_vitals.hpp` and give each guard the counter there: `guard_options.job_store = std::make_shared<vouch::job::VitalsJobStore>("http://127.0.0.1:8088", vitals_did, store_id)`, where `store_id` is the card's `countedAt.store`, or the vitals DID when the card names `countedAt.vitals`. The guard sends each signed call to the vitals service, which checks it again, counts it and signs its answer. The guard believes only that service's answer to that very call, and asks once more, right before it allows the call, whether the job was stopped. Plain http goes only to this machine; use https for any other. When the counter cannot be reached, every call under the card is refused. A call can use a slot and still be refused, when its answer comes too late or the job was stopped in between, so a limit is never passed.
+Guards on several servers count one card at the vitals service it names (`vouch vitals --counter`). Include `vouch_job_vitals.hpp` and give each guard the counter there: `guard_options.job_store = std::make_shared<vouch::job::VitalsJobStore>("http://127.0.0.1:8088", vitals_did, store_id)`, where `store_id` is the card's `countedAt.store`, or the vitals DID when the card names `countedAt.vitals`. The guard sends each signed call to the vitals service, which checks it again, counts it and signs its answer. The guard believes only that service's answer to that very call, and asks once more, right before it allows the call, whether the job was stopped. Plain http goes only to this machine; use https for any other. The counter's answers carry two signatures (new in 5.1.0). The guard takes the service's ML-DSA key from the store (`mldsa_key`, what `vouch vitals` prints when it starts), from the policy's `trust.keys`, or from a card whose owner the policy pins. For an older service, set the store's `require_post_quantum` to false. A guard that reports tries signs its reports with both keys, so its identity needs an ML-DSA key, unless the policy sets `"signing": {"hybrid": false}`. When the counter cannot be reached, every call under the card is refused. A call can use a slot and still be refused, when its answer comes too late or the job was stopped in between, so a limit is never passed.
 
 When the owner's key has an ML-DSA part, as `AgentIdentity::create` makes it, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44. The guard checks both.
 

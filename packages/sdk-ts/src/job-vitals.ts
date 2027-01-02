@@ -9,7 +9,7 @@
  * ```ts
  * import { Guard, VitalsJobStore } from '@vouch-protocol-official/sdk';
  *
- * const jobStore = new VitalsJobStore('http://127.0.0.1:8088', { vitals: vitalsDid, storeId });
+ * const jobStore = new VitalsJobStore('http://127.0.0.1:8088', { vitals: vitalsDid, storeId, mldsaKey });
  * const guard = new Guard(policy, { jobStore });
  * ```
  *
@@ -41,6 +41,8 @@
  */
 
 import { jobRule, jobTime, type JobCheck, type JobStore, type JobStoreState, type JobTaken } from './job';
+import { requiresPostQuantum } from './pq-defaults';
+import { mldsaMultikey } from './robotics/post-quantum-rule';
 
 /** The longest answer read from a vitals service, in bytes. */
 export const MAX_VITALS_ANSWER_BYTES = 64 * 1024;
@@ -88,6 +90,18 @@ export interface VitalsJobStoreOptions {
   vitals: string;
   /** The id of the store the vitals service counts in, as the card's `countedAt.store`. */
   storeId: string;
+  /**
+   * The vitals service's ML-DSA key (`u...`), which checks the second
+   * signature of its answers. `vouch vitals` prints it when it starts. A guard
+   * whose policy pins the key, or trusts the owner of a card that names it,
+   * finds it there.
+   */
+  mldsaKey?: string;
+  /**
+   * `false` takes an answer on its Ed25519 signature alone, for a vitals
+   * service on an older version.
+   */
+  requirePostQuantum?: boolean;
   /**
    * The vitals service's count token (`VOUCH_VITALS_COUNT_TOKEN`), sent as
    * `Authorization: Bearer`. A vitals service that listens beyond this
@@ -140,6 +154,19 @@ function jsonObject(value: unknown): Record<string, unknown> | null {
   return null;
 }
 
+/** A session proof as it goes in a request: one proof, or the list of two. */
+function proofOf(value: unknown): unknown {
+  let given = value;
+  if (typeof given === 'string') {
+    try {
+      given = JSON.parse(given) as unknown;
+    } catch {
+      return null;
+    }
+  }
+  return Array.isArray(given) ? given : jsonObject(given);
+}
+
 /**
  * The job counter at a vitals service, over `POST /count`.
  *
@@ -148,6 +175,7 @@ function jsonObject(value: unknown): Record<string, unknown> | null {
  * import { VitalsJobStore } from '@vouch-protocol-official/sdk';
  *
  * const jobStore = new VitalsJobStore('https://vitals.example', { vitals: 'did:key:z6Mk...', storeId: 'st_...' });
+ * // Add mldsaKey: 'u...', or let the guard take it from the policy or the card.
  * console.log(jobStore.countsSignedCalls); // true
  * // Give it to every guard of the job: new Guard(policy, { jobStore })
  * ```
@@ -162,6 +190,10 @@ export class VitalsJobStore implements JobStore, SignedCallCounter {
   readonly vitals: string;
   readonly storeId: string;
   readonly timeoutMs: number;
+  /** The vitals service's ML-DSA key (`u...`), or undefined when nobody named it. */
+  readonly mldsaKey?: string;
+  /** Whether an answer needs both signatures. */
+  readonly requirePostQuantum: boolean;
   private readonly token?: string;
 
   constructor(url: string, options: VitalsJobStoreOptions) {
@@ -194,7 +226,28 @@ export class VitalsJobStore implements JobStore, SignedCallCounter {
     this.vitals = options.vitals;
     this.storeId = options.storeId;
     this.timeoutMs = timeoutMs;
+    this.requirePostQuantum = requiresPostQuantum(options.requirePostQuantum);
+    if (options.mldsaKey !== undefined) {
+      const text = mldsaMultikey(options.mldsaKey);
+      if (text === undefined) throw new Error("mldsaKey must be the vitals service's ML-DSA key (u...)");
+      this.mldsaKey = text;
+    }
     if (options.token) this.token = options.token;
+  }
+
+  /**
+   * This store with the vitals service's ML-DSA key, for one card that names it.
+   * @internal
+   */
+  _withKey(mldsaKey: string): VitalsJobStore {
+    return new VitalsJobStore(this.url, {
+      vitals: this.vitals,
+      storeId: this.storeId,
+      timeoutMs: this.timeoutMs,
+      token: this.token,
+      requirePostQuantum: this.requirePostQuantum,
+      mldsaKey,
+    });
   }
 
   // -- what the guard calls ----------------------------------------------------
@@ -213,7 +266,7 @@ export class VitalsJobStore implements JobStore, SignedCallCounter {
           credential: call.credential,
           arguments: args,
           livePass: jsonObject(call.livePass),
-          sessionProof: jsonObject(call.sessionProof),
+          sessionProof: proofOf(call.sessionProof),
         });
       } catch (error) {
         throw new NoAnswer(`the count request could not be made: ${(error as Error).message}`);
@@ -281,9 +334,18 @@ export class VitalsJobStore implements JobStore, SignedCallCounter {
     now?: string,
     asked?: number,
   ): JobTaken {
+    if (this.requirePostQuantum && this.mldsaKey === undefined) {
+      throw new Error(
+        `mldsa_key_missing: the ML-DSA key of the vitals service ${this.vitals} is not known, so the second ` +
+          "signature of its answer cannot be checked. Give the one `vouch vitals` prints when it starts: mldsaKey: 'u...'. " +
+          'For a service on an older version, give requirePostQuantum: false',
+      );
+    }
     const { said } = jobRule<{ said: JobTaken }>('job.countVerify', {
       answer: signed,
       vitals: this.vitals,
+      mldsaPublicKey: this.mldsaKey ?? null,
+      requirePostQuantum: this.requirePostQuantum,
       kind,
       request: sent,
       store: this.storeId,

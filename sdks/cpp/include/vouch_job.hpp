@@ -165,8 +165,11 @@ inline constexpr const char* SESSION_PROOF_META_KEY = "com.vouch-protocol/sessio
 
 namespace detail {
 
-// {sessionProof, sessionKey} for `call` by the session key with this seed.
-inline Json session_proof_build(Json call, const std::vector<uint8_t>& seed, const std::string& created) {
+// {sessionProof, sessionKey} for `call` by the session key with this seed, and
+// the ML-DSA pair (base64) for the second proof; both empty for one proof.
+inline Json session_proof_build(Json call, const std::vector<uint8_t>& seed, const std::string& created,
+                                const std::string& mldsa_secret_b64 = std::string(),
+                                const std::string& mldsa_public_b64 = std::string()) {
   if (seed.size() != 32) throw VouchError("the session seed must be 32 bytes");
   static const char* digits = "0123456789abcdef";
   std::string hex;
@@ -180,6 +183,12 @@ inline Json session_proof_build(Json call, const std::vector<uint8_t>& seed, con
   request.set("sessionSeed", Json::text(hex));
   request.set("created", Json::text(created));
   std::fill(hex.begin(), hex.end(), '\0');
+  if (mldsa_secret_b64.empty() && mldsa_public_b64.empty()) {
+    request.set("postQuantum", Json::boolean(false));
+  } else {
+    request.set("mldsaSecretKey", Json::text(mldsa_secret_b64));
+    request.set("mldsaPublicKey", Json::text(mldsa_public_b64));
+  }
   return ask("job.sessionProofBuild", std::move(request));
 }
 
@@ -217,11 +226,24 @@ inline std::string job_vitals_keys(const std::string& card_json,
 }
 
 // The session proof (JSON) of `call_json`, the signed call credential, by the
-// session key with this 32-byte Ed25519 seed, made at `created` (a protocol
-// time; empty: now). Throws VouchError when the seed is not 32 bytes.
+// session keys: the Ed25519 key with this 32-byte seed, and the session's own
+// ML-DSA key pair (base64, new in 5.1.0; make one with vouch::generate_mldsa()
+// for each session, and keep it in memory). It is made at `created` (a
+// protocol time; empty: now) and is a list of two proofs. post_quantum = false
+// gives the Ed25519 proof alone, for a guard on an older version. Throws
+// VouchError when the seed is not 32 bytes, or the ML-DSA pair is missing.
 inline std::string session_proof(const std::string& call_json, const std::vector<uint8_t>& seed,
-                                 const std::string& created = std::string()) {
-  return detail::session_proof_build(detail::parsed(call_json, "the call"), seed, detail::now_or(created))
+                                 const std::string& created = std::string(),
+                                 const std::string& mldsa_secret_b64 = std::string(),
+                                 const std::string& mldsa_public_b64 = std::string(), bool post_quantum = true) {
+  if (post_quantum && (mldsa_secret_b64.empty() || mldsa_public_b64.empty())) {
+    throw VouchError(
+        "a session proof has two signatures: give the session's ML-DSA key pair (vouch::generate_mldsa()), "
+        "or set post_quantum = false to sign with the Ed25519 key alone");
+  }
+  return detail::session_proof_build(detail::parsed(call_json, "the call"), seed, detail::now_or(created),
+                                     post_quantum ? mldsa_secret_b64 : std::string(),
+                                     post_quantum ? mldsa_public_b64 : std::string())
       .at("sessionProof")
       .dump();
 }
@@ -232,14 +254,21 @@ inline std::string session_key_of(const std::vector<uint8_t>& seed) {
   return detail::session_proof_build(detail::Json::object(), seed, "1970-01-01T00:00:00Z").at("sessionKey").as_text();
 }
 
-// Why `proof_json` is not `session_key`'s proof of `call_json` at `now` (a
-// protocol time; empty: now). Empty text when it holds.
+// Why `proof_json` is not the session keys' proof of `call_json` at `now` (a
+// protocol time; empty: now). Empty text when it holds. Both signatures are
+// needed: `session_mldsa_key` (new in 5.1.0) is the sessionMldsaKey the
+// verified job pass names. require_post_quantum = false checks the Ed25519
+// one alone.
 inline std::string session_proof_problem(const std::string& proof_json, const std::string& call_json,
-                                         const std::string& session_key, const std::string& now = std::string()) {
+                                         const std::string& session_key, const std::string& now = std::string(),
+                                         const std::string& session_mldsa_key = std::string(),
+                                         bool require_post_quantum = true) {
   detail::Json request = detail::Json::object();
   request.set("sessionProof", detail::parsed(proof_json, "the session proof"));
   request.set("call", detail::parsed(call_json, "the call"));
   request.set("sessionKey", detail::Json::text(session_key));
+  if (!session_mldsa_key.empty()) request.set("sessionMldsaKey", detail::Json::text(session_mldsa_key));
+  request.set("requirePostQuantum", detail::Json::boolean(require_post_quantum));
   request.set("now", detail::Json::text(detail::now_or(now)));
   return detail::text_member(detail::ask("job.sessionProofVerify", std::move(request)), "problem");
 }
@@ -328,6 +357,19 @@ class ReportTaker {
   // as JSON text. Throws VouchError when it is refused, cannot be sent, or
   // the answer does not check out.
   virtual std::string report(const std::string& report_json, const std::string& card_json) = 0;
+};
+
+// A counter elsewhere whose signed answers carry two signatures (new in
+// 5.1.0). A guard that was given no ML-DSA key for it takes the key from its
+// policy or from a job card, with a copy of the store that holds the key.
+class VitalsKeyed {
+ public:
+  virtual ~VitalsKeyed() = default;
+  // The counter's did:key.
+  virtual const std::string& vitals_did() const = 0;
+  // Its ML-DSA key as a Multikey, or "" when nobody named it.
+  virtual const std::string& mldsa_key() const = 0;
+  virtual std::shared_ptr<JobStore> with_mldsa_key(const std::string& key) const = 0;
 };
 
 // The job counter in this process: one lock around the core's decision

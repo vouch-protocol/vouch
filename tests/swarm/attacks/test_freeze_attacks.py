@@ -222,7 +222,9 @@ def test_only_the_owners_own_word_for_this_agent_and_this_vitals_lifts_it():
             status, reply = _unfreeze(w.url, w, word)
             assert status in (400, 403) and reply["ok"] is False, (name, status, reply)
             assert w.coordinator.job_frozen(w.lead.did), name
-        assert _unfreeze(w.url, w, good) == (200, {"ok": True, "unfrozen": True})
+        status, reply = _unfreeze(w.url, w, good)
+        said = reply["answer"]["credentialSubject"]
+        assert status == 200 and (said["answer"], said["lifted"]) == ("unfrozen", True)
         assert not w.coordinator.job_frozen(w.lead.did)
         assert _lead_pass(w) is not None
 

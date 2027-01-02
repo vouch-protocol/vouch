@@ -122,11 +122,12 @@ def _verified_issuer(
     subject_did: str,
     key_resolver: Optional[Callable[[str], Any]],
     at_time: Optional[datetime],
+    require_post_quantum: bool = True,
 ) -> Optional[str]:
     """The one vitals service that issued `live_pass`, only when the live pass names
     `subject_did` and its proof verifies under that vitals service's key (a
-    did:key issuer's key is read from its DID; any other issuer's key comes
-    from `key_resolver`). None otherwise."""
+    did:key issuer's Ed25519 key is read from its DID; its ML-DSA key, and any
+    other issuer's keys, come from `key_resolver`). None otherwise."""
     from vouch.heartbeat.live_pass import verify_live_pass
 
     issuer = _issuer_audience(live_pass)
@@ -146,7 +147,9 @@ def _verified_issuer(
     if key is None:
         return None
     try:
-        ok, _ = verify_live_pass(live_pass, key, at_time=at_time)
+        ok, _ = verify_live_pass(
+            live_pass, key, at_time=at_time, require_post_quantum=require_post_quantum
+        )
     except (ValueError, TypeError):
         return None
     return issuer if ok else None
@@ -482,6 +485,7 @@ class HeartbeatScheduler:
     live_pass_key_resolver: Optional[Callable[[str], Any]] = field(default=None, repr=False)
     quorum_threshold: Optional[int] = None
     max_missed_intervals: int = 2
+    require_post_quantum: bool = True
     restart_on_broken_chain: bool = False
     _task: Optional[asyncio.Task] = field(default=None, init=False, repr=False)
     _stop_event: Optional[asyncio.Event] = field(default=None, init=False, repr=False)
@@ -639,7 +643,11 @@ class HeartbeatScheduler:
             self._latest_live_passes = [live_pass]
             if self.learn_audience and self.session.audience is None:
                 learned = _verified_issuer(
-                    live_pass, self.session.subject_did, self.live_pass_key_resolver, now
+                    live_pass,
+                    self.session.subject_did,
+                    self.live_pass_key_resolver,
+                    now,
+                    self.require_post_quantum,
                 )
                 if learned is not None and self.session.adopt_audience(learned):
                     self._learned_audience = learned
@@ -690,7 +698,13 @@ class HeartbeatScheduler:
             key = _signer_public_key(signer) if signer is not None else None
             verdict = (
                 freeze_verdict(
-                    equivocation, self.session.subject_did, key, self.session.opening_digests
+                    equivocation,
+                    self.session.subject_did,
+                    key,
+                    self.session.opening_digests,
+                    # What the Ed25519 key signed is enough to say that it
+                    # was copied.
+                    require_post_quantum=False,
                 )
                 if key is not None
                 else "unproven"
@@ -725,7 +739,11 @@ class HeartbeatScheduler:
             signer = self.session.signer
             key = _signer_public_key(signer) if signer is not None else None
             if key is not None and foreign_head_opening(
-                head, self.session.subject_did, key, self.session.opening_digests
+                head,
+                self.session.subject_did,
+                key,
+                self.session.opening_digests,
+                require_post_quantum=False,
             ):
                 return HeartbeatKeyCopySuspected(
                     "the vitals service's chain head for this agent is an opening signed with "
@@ -790,6 +808,7 @@ class HeartbeatScheduler:
                 req.session_id,
                 self.live_pass_key_resolver,
                 now,
+                require_post_quantum=self.require_post_quantum,
             )
         )
         self._paused = self._paused + 1 if noted else 0
@@ -819,6 +838,8 @@ class HeartbeatScheduler:
         verifies under the agent's own key and that this session never
         signed: only another holder of the key can have made it. Reads at
         most MAX_EVIDENCE_ITEMS small items."""
+        from vouch.crypto.record_proofs import record_problem
+
         signer = self.session.signer
         key = _signer_public_key(signer) if signer is not None else None
         if key is None:
@@ -833,13 +854,8 @@ class HeartbeatScheduler:
                 continue
             if heartbeat.subject_did != req.subject_did or heartbeat.session_id != req.session_id:
                 continue
-            proof = item.get("proof")
-            if not data_integrity._proof_bound_to_issuer(proof, req.subject_did):
-                continue
-            try:
-                if not data_integrity.verify_proof(item, key):
-                    continue
-            except Exception:  # noqa: BLE001 - a malformed proof proves nothing
+            # What the Ed25519 key signed is enough to say that it was copied.
+            if record_problem(item, req.subject_did, key, require_post_quantum=False):
                 continue
             if not self.session._may_have_signed(heartbeat):  # noqa: SLF001
                 return True

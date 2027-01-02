@@ -25,7 +25,9 @@ final class TryReporter: @unchecked Sendable {
     }
 
     private let identity: AgentIdentity
-    private let store: VitalsJobStore
+    private let postQuantum: Bool
+    /// The store for one card: with the vitals service's key the card names.
+    private let storeFor: (Json) -> VitalsJobStore
     private let say: (String) -> Void
     /// Dates each report: the guard passes its own clock.
     private let clock: () throws -> Date
@@ -38,9 +40,13 @@ final class TryReporter: @unchecked Sendable {
     private var done = 0
     private let worker = DispatchQueue(label: "vouch-try-reports")
 
+    /// Reports are signed with both of the identity's keys, or with the Ed25519
+    /// key alone when `postQuantum` is false. Refused now when they cannot be
+    /// signed: such a report would never be sent.
     init(
-        identity: AgentIdentity, store: JobStore?, clock: @escaping () throws -> Date = { Date() },
-        say: @escaping (String) -> Void
+        identity: AgentIdentity, store: JobStore?, postQuantum: Bool = true,
+        storeFor: ((VitalsJobStore, Json) -> VitalsJobStore)? = nil,
+        clock: @escaping () throws -> Date = { Date() }, say: @escaping (String) -> Void
     ) throws {
         guard identity.did.hasPrefix("did:key:"), (try? identity.ownerSeedHex()) != nil else {
             throw PolicyError("a guard's identity is a did:key with an Ed25519 key it holds")
@@ -48,8 +54,16 @@ final class TryReporter: @unchecked Sendable {
         guard let vitals = store as? VitalsJobStore else {
             throw PolicyError("a guard with an identity reports to a vitals service: give it a VitalsJobStore (jobStore:)")
         }
+        if postQuantum {
+            do {
+                _ = try identity.liveMldsaKey("a guard's report", "set signing.hybrid to false in the policy")
+            } catch VouchError.Core(let message) {
+                throw PolicyError(message + " (a guard signs its reports as its policy's signing.hybrid says)")
+            }
+        }
         self.identity = identity
-        self.store = vitals
+        self.postQuantum = postQuantum
+        self.storeFor = { card in storeFor?(vitals, card) ?? vitals }
         self.say = say
         self.clock = clock
     }
@@ -70,7 +84,7 @@ final class TryReporter: @unchecked Sendable {
                 Json.Member("credential", try JsonReader.read(credential)), Json.Member("arguments", arguments),
             ]
             if let pass = livePass, pass.members != nil { ask.append(Json.Member("livePass", pass)) }
-            if let proof = sessionProof, proof.members != nil { ask.append(Json.Member("sessionProof", proof)) }
+            if let proof = sessionProof, proof.members != nil || proof.isList { ask.append(Json.Member("sessionProof", proof)) }
             guard let found = try Job.ask("job.reportNote", ask)["try"], found.members != nil,
                 let job = found["job"]?.string, let member = found["member"]?.string, let mark = found["mark"]?.string,
                 let card = found["card"], card.members != nil, let attempt = found["attempt"], attempt.members != nil
@@ -108,6 +122,13 @@ final class TryReporter: @unchecked Sendable {
         lock.unlock()
         if batch.isEmpty { return }
         do {
+            var second = [Json.Member("postQuantum", .bool(false))]
+            if postQuantum, let pair = identity.ownMldsa() {
+                second = [
+                    Json.Member("mldsaSecretKey", .string(pair.secret)),
+                    Json.Member("mldsaPublicKey", .string(pair.publicKey)),
+                ]
+            }
             let report = try Job.ask(
                 "job.reportBuild",
                 [
@@ -115,11 +136,11 @@ final class TryReporter: @unchecked Sendable {
                     Json.Member("seed", .string(try identity.ownerSeedHex())), Json.Member("job", .string(key.job)),
                     Json.Member("member", .string(key.member)), Json.Member("tries", .array(batch.map(\.attempt))),
                     Json.Member("now", .string(Guard.protocolTime(try clock()))),
-                ])["report"]
+                ] + second)["report"]
             guard let report = report, report.members != nil else {
                 throw VouchError.Core(message: "the core built no report")
             }
-            _ = try store.report(report.text, card: card.text)
+            _ = try storeFor(card).report(report.text, card: card.text)
         } catch {
             say(
                 "Vouch Protocol: a report of \(batch.count) tries by \(key.member) could not be sent (\(error)); "

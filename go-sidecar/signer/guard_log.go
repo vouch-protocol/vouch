@@ -77,7 +77,6 @@ var guardFixedNotes = map[string]bool{
 	"a proof whose key is not known":  true,
 	"a post-quantum proof is missing": true,
 	"did_deactivated":                 true,
-	"the signer's DID document could not be fetched, so its ML-DSA key is not known": true,
 	// Whether the signature of a credential refused for its time window holds.
 	"the signature holds":         true,
 	"the signature does not hold": true,

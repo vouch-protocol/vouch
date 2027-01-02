@@ -1200,13 +1200,21 @@ pub fn check_attached_authority_state(
 }
 
 /// Check a heartbeat equivocation proof against the agent's key (a did:key
-/// DID or the raw key in base64). Returns {valid, reason}; reason is
-/// equivocation_proven or the shared refusal reason.
+/// DID or the raw key in base64) and its ML-DSA key (a "u" Multikey). Returns
+/// {valid, reason}; reason is equivocation_proven or the shared refusal
+/// reason. `requirePostQuantum` false checks the Ed25519 signatures alone.
 #[wasm_bindgen(js_name = verifyEquivocationProof)]
-pub fn verify_equivocation_proof(proof_json: &str, public_key: &str) -> Result<String, JsError> {
+pub fn verify_equivocation_proof(
+    proof_json: &str,
+    public_key: &str,
+    mldsa_public_key: Option<String>,
+    require_post_quantum: Option<JsValue>,
+) -> Result<String, JsError> {
     let proof = parse(proof_json)?;
+    let mldsa = mldsa_arg(mldsa_public_key)?;
+    let rule = second_proof(require_post_quantum)?.with_key(mldsa.as_deref());
     Ok(
-        lineage::verify_equivocation_proof_text_key(&proof, public_key)
+        lineage::verify_equivocation_proof_text_key_with(&proof, public_key, rule)
             .to_json()
             .to_string(),
     )

@@ -125,7 +125,11 @@ def fresh(**session_kw):
     clock = Clock()
     agent = did_key_signer()
     vitals = HeartbeatVitals(
-        vitals_did=vitals_key.did, clock=clock, interval_seconds=60, max_missed_intervals=2
+        vitals_did=vitals_key.did,
+        agent_keys=[agent],
+        clock=clock,
+        interval_seconds=60,
+        max_missed_intervals=2,
     )
     session = HeartbeatSession(subject_did=agent.did, signer=agent, **session_kw)
     return clock, agent, vitals, session
@@ -198,6 +202,7 @@ clock = Clock()
 agent = did_key_signer()
 vitals = HeartbeatVitals(
     vitals_did=vitals_key.did,
+    agent_keys=[agent],
     clock=clock,
     interval_seconds=60,
     max_missed_intervals=2,

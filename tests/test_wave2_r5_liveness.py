@@ -625,7 +625,7 @@ def test_evidence_is_kept_only_when_small():
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
     assert vitals.validate(session.build_request(now=clock()).to_dict()).ok
     twin = same_session_twin(session)
-    for i in range(200):
+    for i in range(300):
         session.record_action(b"action-%d" % i)
     clock.advance(60)
     big = session.build_request(now=clock()).to_dict()
@@ -759,7 +759,7 @@ def test_the_scheduler_reads_only_a_few_small_evidence_items():
     # The heartbeat that would prove it sits past the items read.
     assert_plain(unchecked(session, clock, [filler] * hb_session.MAX_EVIDENCE_ITEMS + [proof]))
     # A large one is never parsed.
-    for i in range(300):
+    for i in range(700):
         twin.record_action(b"action-%d" % i)
     big = twin.build_request(now=clock()).to_dict()
     assert len(canonical(big)) > 2 * hb_session.MAX_EVIDENCE_BYTES

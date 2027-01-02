@@ -67,6 +67,7 @@ PAUSED_GRACE = 5
 #: The command an owner runs to let a paused agent go on.
 RESUME_COMMAND = (
     "vouch job resume {did} {pause} --vitals <this vitals URL> --card <the job's card file>"
+    " [--vitals-did DID=KEY]"
 )
 
 

@@ -99,12 +99,12 @@ public sealed class JobCallsTests : IDisposable
         Refused(helper.SignCall("crm_lookup", args, one), asks + "the call");
         AgentIdentity old = f.Lead.Helper(new[] { "crm_lookup" }, new HelperOptions { ParentCredential = f.Card, PostQuantum = false });
         Refused(old.SignCall("crm_lookup", args), asks + "a grant in its chain");
-        // A card for a DID alone names no key: its Ed25519 proof is checked.
+        // A card for a DID alone names no key: the call is refused, and the note says which key is missing.
         AgentIdentity lead = AgentIdentity.Create();
         string card = JobGuardTests.IssueCard(f.Owner, lead.Did, Body, f.Store.StoreId);
         Decision alone = f.Guard.CheckCall(lead.SignCall("crm_lookup", args, new SignCallOptions { ParentCredential = card }));
-        Assert.True(alone.Allowed, alone.Reason + " " + alone.Note);
-        Assert.Equal("only the Ed25519 signature was checked for " + lead.Did, alone.Note);
+        Assert.False(alone.Allowed, alone.Reason + " " + alone.Note);
+        Assert.StartsWith("a grant does not name the ML-DSA key of " + lead.Did, alone.Note);
     }
 
     [Fact]
@@ -338,7 +338,9 @@ public sealed class JobCallsTests : IDisposable
     {
         var f = new Family();
         AgentIdentity vitals = AgentIdentity.Create();
-        Policy policy = Policy.FromJson(Pinned(f.Owner)
+        // The policy pins the vitals service's two keys beside the owner's.
+        Policy policy = Policy.FromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + f.Owner.Did + "\"],\"keys\":"
+            + PinnedKeys.Text(f.Owner, vitals) + "},"
             + "\"checks\":{\"revocation\":false},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}],"
             + "\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"" + vitals.Did + "\"],\"quorum\":1}}");
         var guard = new Guard(policy, new GuardOptions { ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, Log = _ => { }, JobStore = f.Store });

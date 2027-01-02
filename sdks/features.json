@@ -1097,7 +1097,7 @@
         "cpp": "vouch::verify_live_pass",
         "dotnet": "LivePass.Verify",
         "java": "LivePass.verify",
-        "swift": "LivePass.verify(_:vitalsKey:at:clockSkewSeconds:allowSelfIssued:subjectPublicKey:)"
+        "swift": "LivePass.verify(_:vitalsKey:at:clockSkewSeconds:allowSelfIssued:subjectPublicKey:mldsaPublicKey:requirePostQuantum:)"
       },
       "also": [
         "evaluate_trust", "live_pass::*", "verify_live_pass", "vouch.heartbeat.trust.*",
@@ -1119,8 +1119,8 @@
         "swift": "HeartbeatSession"
       },
       "also": [
-        "HeartbeatScheduler", "HeartbeatScheduler.beat_once", "HeartbeatScheduler.start",
-        "HeartbeatScheduler.stop", "HeartbeatSession.adopt_audience",
+        "HeartbeatSession::post_quantum", "HeartbeatScheduler", "HeartbeatScheduler.beat_once",
+        "HeartbeatScheduler.start", "HeartbeatScheduler.stop", "HeartbeatSession.adopt_audience",
         "HeartbeatSession.build_request", "HeartbeatSession.confirm_opening",
         "HeartbeatSession.drop_audience", "HeartbeatSession.follow",
         "HeartbeatSession.record_action", "HeartbeatSession.retry_request",
@@ -1134,7 +1134,9 @@
         "heartbeat_agent::*", "AgentIdentity.heartbeat_to", "AgentIdentity.live_pass",
         "AgentIdentity.retry_heartbeat", "AgentIdentity.start_heartbeats_with",
         "HeartbeatSession.RecordCalls", "HeartbeatSession.Send", "NewSignerHeartbeatSession",
-        "NewSignerHeartbeatSessionWith", "HeartbeatSession.SessionKey"
+        "NewSignerHeartbeatSessionWith", "HeartbeatSession.SessionKey",
+        "HeartbeatSession.SessionMLDSAKey", "AgentIdentity::open_heartbeats_with",
+        "HeartbeatSession::new_with"
       ]
     },
     {
@@ -1151,20 +1153,23 @@
         "swift": "Vitals"
       },
       "also": [
-        "HeartbeatRefused.answer", "HeartbeatRefused.reasons", "Vitals.Options",
-        "Vitals.Options.every", "Vitals.Options.settings",
-        "HeartbeatVitals.highest_authority_epoch", "HeartbeatVitals.known_sessions",
-        "HeartbeatVitals.push_authority_state", "HeartbeatVitals.reset_authority",
-        "HeartbeatVitals.reset_session", "HeartbeatVitals.reset_unlisted_lapsed",
-        "HeartbeatVitals.rotate_agent_key", "HeartbeatVitals.session_evict_seconds",
-        "HeartbeatVitals.session_idle_seconds", "HeartbeatVitals.session_state",
-        "HeartbeatVitals.validate", "vouch.heartbeat.conformance.*", "vouch.heartbeat.quorum.*",
+        "Vitals.Options.agentKeys", "WithAgentKeys", "Vitals.Options.postQuantum",
+        "Vitals.Options.requirePostQuantum", "HeartbeatRefused.answer",
+        "HeartbeatRefused.reasons", "Vitals.Options", "Vitals.Options.every",
+        "Vitals.Options.settings", "HeartbeatVitals.highest_authority_epoch",
+        "HeartbeatVitals.known_sessions", "HeartbeatVitals.push_authority_state",
+        "HeartbeatVitals.reset_authority", "HeartbeatVitals.reset_session",
+        "HeartbeatVitals.reset_unlisted_lapsed", "HeartbeatVitals.rotate_agent_key",
+        "HeartbeatVitals.session_evict_seconds", "HeartbeatVitals.session_idle_seconds",
+        "HeartbeatVitals.session_state", "HeartbeatVitals.validate",
+        "vouch.heartbeat.conformance.*", "vouch.heartbeat.quorum.*",
         "vouch.heartbeat.quorum.QuorumPolicy", "vouch.heartbeat.vitals.*", "behavioral::*",
         "heartbeat_rules", "heartbeat::rules_json", "Vitals.check", "Vitals", "HeartbeatRefused",
         "Vitals.answer", "Vitals.did", "Vitals.known_sessions", "Vitals.lineage", "Vitals.new",
         "Vitals.push_authority_state", "Vitals.reset_authority", "Vitals.reset_session",
         "Vitals.rotate_agent_key", "Vitals.session_state", "Vitals.with_options", "NewVitals",
-        "WithEvery", "WithVitalsSetting", "heartbeat_vitals::*"
+        "WithEvery", "WithVitalsSetting", "heartbeat_vitals::*", "HeartbeatVitals.keys_of",
+        "HeartbeatVitals.trust_agent", "Vitals.trust_agent", "Vitals::trust_agent"
       ]
     },
     {
@@ -1784,7 +1789,7 @@
         "sessionProofProblem", "Job.PassContext", "Job.SessionKeyOf", "Job.SessionProof",
         "Job.SessionProofProblem", "Call.sessionProof", "Job.passContext", "Job.sessionKeyOf",
         "Job.sessionProof", "Job.sessionProofProblem", "GuardOptions::job_store",
-        "MemoryJobStore::new", "MemoryJobStore::with_id"
+        "MemoryJobStore::new", "MemoryJobStore::with_id", "HeartbeatSession.job_mldsa_keypair"
       ]
     },
     {
@@ -1801,8 +1806,9 @@
         "swift": "AgentIdentity.helper(_:options:)"
       },
       "also": [
-        "AgentIdentity.signCall", "Guard.checkCall", "AgentIdentity.helper",
-        "AgentIdentity.signCall", "HelperOptions*", "SignCallOptions*",
+        "Job.SessionProofOptions", "Job.SessionProofOptions.mldsaKey",
+        "Job.SessionProofOptions.postQuantum", "AgentIdentity.signCall", "Guard.checkCall",
+        "AgentIdentity.helper", "AgentIdentity.signCall", "HelperOptions*", "SignCallOptions*",
         "AgentIdentity.HelperOptions*", "AgentIdentity.SignCallOptions*",
         "AgentIdentity.signCall(_:arguments:options:)", "Guard.checkCall(_:)",
         "Guard.CheckCallOptions", "Guard.CheckCallOptions.amount",

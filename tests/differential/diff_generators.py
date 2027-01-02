@@ -177,7 +177,7 @@ def live_pass_cases(rnd: random.Random, n: int) -> List[Dict[str, Any]]:
             live_pass_id=f"urn:uuid:00000000-0000-4000-8000-{i:012d}",
         )
         for j, p in enumerate(rnd.sample(named, rnd.randint(0, len(named)))):
-            v = sign_live_pass(v, _signer(p), co_sign=j > 0)
+            v = sign_live_pass(v, _signer(p), co_sign=j > 0, post_quantum=False)
         if rnd.random() < 0.4:
             v = mutate(rnd, v, rnd.randint(1, 2))
         now = b.protocol_time(BASE + timedelta(seconds=rnd.choice([0, 10, 59, 90, 299, 400, -100])))
@@ -186,6 +186,8 @@ def live_pass_cases(rnd: random.Random, n: int) -> List[Dict[str, Any]]:
             "livePass": v,
             "now": now,
             "clockSkewSeconds": rnd.choice([0, 30, 120]),
+            # These live passes have the Ed25519 signature alone.
+            "requirePostQuantum": False,
         }
         if rnd.random() < 0.3:
             req["vitals"] = trusted[0].did

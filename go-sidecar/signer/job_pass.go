@@ -77,7 +77,15 @@ func (a *AgentIdentity) StartHeartbeatsAt(address string, opts HeartbeatsAtOptio
 	if vitals == "" {
 		return errors.New("the job card is not counted at a vitals service (countedAt.vitals)")
 	}
-	store, err := NewVitalsJobStore(address, VitalsJobStoreOptions{Vitals: vitals, StoreID: vitals, Timeout: vitalsSendTimeout})
+	// The key the card names beside its vitals service checks the second
+	// signature of that service's answers, as the card's DID names it.
+	held, err := jobRule("job.heldVitalsKeys", map[string]any{"card": card})
+	if err != nil {
+		return err
+	}
+	keys, _ := held["keys"].(map[string]any)
+	key, _ := keys["mldsa"].(string)
+	store, err := NewVitalsJobStore(address, VitalsJobStoreOptions{Vitals: vitals, StoreID: vitals, Timeout: vitalsSendTimeout, MLDSAKey: key})
 	if err != nil {
 		return err
 	}
@@ -130,6 +138,13 @@ func (a *AgentIdentity) JobPass() map[string]any {
 
 func (a *AgentIdentity) askJobPass(job *jobBeats, sessionID string, key *jobKey) (map[string]any, error) {
 	named := map[string]any{"sessionId": key.sessionID, "sessionKey": key.publicKey()}
+	if key.mldsa != nil {
+		second, err := sessionMLDSAKeyOf(key.mldsa)
+		if err != nil {
+			return nil, err
+		}
+		named["sessionMldsaKey"] = second
+	}
 	asked, err := jobRule("job.passAsk", map[string]any{
 		"agent": a.DID(), "sessionId": sessionID, "key": named, "card": job.card, "held": job.held,
 		"vitals": job.vitals.DID(), "now": heartbeatNow(),
@@ -150,9 +165,18 @@ func (a *AgentIdentity) askJobPass(job *jobBeats, sessionID string, key *jobKey)
 	if err != nil {
 		return nil, err
 	}
-	sent, err := jobRule("job.passSend", map[string]any{
+	send := map[string]any{
 		"request": asked["request"], "signature": base64.StdEncoding.EncodeToString(signature), "card": job.card,
-	})
+	}
+	// A session with an ML-DSA session key asks with both signatures.
+	if key.mldsa != nil {
+		done, err := a.signer.mldsaMembers(send)
+		if err != nil {
+			return nil, err
+		}
+		defer done()
+	}
+	sent, err := jobRule("job.passSend", send)
 	if err != nil {
 		return nil, err
 	}
@@ -188,9 +212,21 @@ func (a *AgentIdentity) SessionProof(credential map[string]any) (map[string]any,
 	if key == nil {
 		return nil, nil
 	}
-	made, err := jobRule("job.sessionProofBuild", map[string]any{
+	ask := map[string]any{
 		"call": credential, "sessionSeed": hex.EncodeToString(key.seed), "created": heartbeatNow(),
-	})
+		"postQuantum": key.mldsa != nil,
+	}
+	// A session with an ML-DSA session key signs its proofs with both keys.
+	if key.mldsa != nil {
+		secret, err := key.mldsa.MarshalBinary()
+		if err != nil {
+			return nil, fmt.Errorf("marshal ML-DSA private: %w", err)
+		}
+		defer clear(secret)
+		ask["mldsaSecretKey"] = base64.StdEncoding.EncodeToString(secret)
+		ask["mldsaPublicKey"] = base64.StdEncoding.EncodeToString(mldsaPublicBytes(mldsaPublicOf(key.mldsa)))
+	}
+	made, err := jobRule("job.sessionProofBuild", ask)
 	if err != nil {
 		return nil, err
 	}

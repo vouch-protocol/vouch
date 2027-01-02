@@ -47,6 +47,11 @@ public sealed class Policy
         if (policy.TryGetProperty("trust", out JsonElement trust) && trust.TryGetProperty("roots", out JsonElement roots))
             foreach (JsonElement root in roots.EnumerateArray())
                 if (root.GetString() is string did) Roots.Add(did);
+        SignsBoth = !(policy.TryGetProperty("signing", out JsonElement signing) && signing.TryGetProperty("hybrid", out JsonElement hybrid)
+            && hybrid.ValueKind == JsonValueKind.False);
+        if (policy.TryGetProperty("trust", out JsonElement pinned) && pinned.TryGetProperty("keys", out JsonElement keys)
+            && keys.ValueKind == JsonValueKind.Object)
+            TrustKeys = System.Text.Json.Nodes.JsonNode.Parse(keys.GetRawText()) as System.Text.Json.Nodes.JsonObject ?? new();
         Source = source;
         File = file;
         _core = core;
@@ -64,6 +69,12 @@ public sealed class Policy
     internal string? File { get; }
 
     internal string? RevokedListName { get; }
+
+    /// <summary>False when signing.hybrid is false: the guard signs its reports with the Ed25519 key alone.</summary>
+    internal bool SignsBoth { get; }
+
+    /// <summary>The policy's trust.keys, the keys it pins by DID.</summary>
+    internal System.Text.Json.Nodes.JsonObject TrustKeys { get; } = new();
 
     /// <summary>The DIDs a chain of grants may start from.</summary>
     internal List<string> Roots { get; } = new();

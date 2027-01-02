@@ -53,7 +53,7 @@ import tempfile
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from vouch.job import FileJobStore, approve_request, sign_approval
-from vouch.job._rules import card_id_of, issue_card, jobs_folder, job_of, rule
+from vouch.job._rules import card_id_of, issue_card, jobs_folder, job_of, rule, vitals_keys
 from vouch.job._report import report_lines
 from vouch.job.store import CARD_FILE
 from vouch.job.vitals import NotConfirmed
@@ -553,30 +553,71 @@ def _ask_about(n: Any, request: Dict[str, Any]) -> bool:
     return True
 
 
-def _vitals_store(url: str, card: Dict[str, Any], vitals_did: Optional[str], command: str) -> Any:
+def _both(args: Any) -> bool:
+    """False with --no-require-post-quantum."""
+    return bool(getattr(args, "require_post_quantum", True))
+
+
+def _vitals_store(
+    url: str, card: Dict[str, Any], vitals_did: Optional[str], command: str, both: bool = True
+) -> Any:
     """The card's counter at the vitals service ``url``, with the count token
     from ``VOUCH_VITALS_COUNT_TOKEN`` when it is set. The vitals service's
     DID comes from the card or ``--vitals-did``, never from the service:
-    ``command`` is the command to run again with it."""
+    ``command`` is the command to run again with it. ``--vitals-did`` holds the
+    DID, or DID=KEY with the service's ML-DSA key, which every answer is
+    checked with (``both``, unless --no-require-post-quantum)."""
     from vouch.job.vitals import MOST_TIMEOUT, MissingVitalsDid, VitalsJobStore
     from vouch.servers.vitals.flags import VITALS_COUNT_TOKEN_ENV
 
+    did, _, key = (vitals_did or "").partition("=")
     try:
+        key = key or _vitals_key_on(card) or ""
         # A person waits for the answer, and the vitals service writes each
         # change to disk before it answers: wait as long as a store may.
-        return VitalsJobStore.of(
+        store = VitalsJobStore.of(
             url,
             card,
-            vitals_did=vitals_did,
+            vitals_did=did or None,
             token=os.environ.get(VITALS_COUNT_TOKEN_ENV),
             timeout=MOST_TIMEOUT,
+            mldsa_key=key or None,
+            require_post_quantum=both,
         )
     except MissingVitalsDid as e:
         raise SystemExit(
-            f"vouch: {e}.\nRun: {command} --vitals-did <the vitals service's did:key>"
+            f"vouch: {e}.\nRun: {_again(command, 'DID=KEY' if both else 'DID', both)}\n"
+            'with the line that `vouch vitals` prints as "keys" when it starts'
         ) from None
     except ValueError as e:
         raise SystemExit(f"vouch job: {e}") from None
+    if both and store.mldsa_key is None:
+        raise SystemExit(
+            "vouch: every answer of the vitals service carries two signatures, and its ML-DSA key "
+            f"is not known.\nRun: {command} --vitals-did {store.vitals}=KEY\nwith the key that "
+            '`vouch vitals` prints as "mldsaKey" when it starts. For a service on an older '
+            f"version, run: {command}"
+            + (f" --vitals-did {did}" if did else "")
+            + " --no-require-post-quantum"
+        )
+    return store
+
+
+def _vitals_key_on(card: Dict[str, Any]) -> Optional[str]:
+    """The ML-DSA key that ``card`` names for its vitals service. The card is
+    one an identity saved on this computer signed: it counts when that
+    identity's own ML-DSA key signed it."""
+    from vouch.cli import _saved_mldsa_key
+
+    owner = rule("job.cardVerify", card=card)["owner"]
+    said = vitals_keys(card, owner_mldsa=_saved_mldsa_key(owner))
+    return (said.get("keys") or {}).get("mldsa")
+
+
+def _again(command: str, vitals_did: Optional[str], both: bool) -> str:
+    """``command`` with the vitals options it was run with."""
+    named = f" --vitals-did {vitals_did}" if vitals_did else ""
+    return command + named + ("" if both else " --no-require-post-quantum")
 
 
 def _card_file(path: Optional[str]) -> Dict[str, Any]:
@@ -601,7 +642,9 @@ def cmd_job_approve_at_vitals(args: Any) -> int:
     owner, _ = _owner(args.unlocked_owner_key, _can_fence())
     try:
         command = f"vouch job approve {args.n} --vitals {args.vitals} --card {args.card}"
-        store = _vitals_store(args.vitals, card, getattr(args, "vitals_did", None), command)
+        store = _vitals_store(
+            args.vitals, card, getattr(args, "vitals_did", None), command, _both(args)
+        )
         try:
             filed = store.requests_as(owner, card, args.n)
         except ValueError as e:
@@ -649,6 +692,7 @@ def stop_at_vitals(
     card_path: str,
     url: str,
     vitals_did: Optional[str] = None,
+    both: bool = True,
     card: Optional[Dict[str, Any]] = None,
 ) -> str:
     """``vouch revoke <card file> --vitals URL``: sign the owner's stop of the
@@ -665,10 +709,10 @@ def stop_at_vitals(
             f"vouch revoke: {card_path} is not a job card signed by an identity on this computer"
         )
     command = f"vouch revoke {card_path} --vitals {url}"
-    store = _vitals_store(url, card, vitals_did, command)
+    store = _vitals_store(url, card, vitals_did, command, both)
     # Sending the same card's stop again changes nothing more, so the check
     # is the same command.
-    again = command + (f" --vitals-did {vitals_did}" if vitals_did else "")
+    again = _again(command, vitals_did, both)
     # A stop only stops: an unlocked owner key may sign one.
     owner, _ = _owner(True, False)
     try:
@@ -705,7 +749,7 @@ def cmd_job_watch(args: Any, card_path: str) -> int:
         )
     url = getattr(args, "vitals", None) or f"http://127.0.0.1:{DEFAULT_VITALS_PORT}"
     command = f"vouch job watch {card_path} --vitals {url}"
-    store = _vitals_store(url, card, getattr(args, "vitals_did", None), command)
+    store = _vitals_store(url, card, getattr(args, "vitals_did", None), command, _both(args))
     # A read only reads: an unlocked owner key may sign it.
     owner, _ = _owner(True, False)
     try:
@@ -725,13 +769,13 @@ def cmd_job_unfreeze(args: Any) -> int:
     card = _card_file(getattr(args, "card", None))
     did = args.did
     command = f"vouch job unfreeze {did} --vitals {args.vitals} --card {args.card}"
-    store = _vitals_store(args.vitals, card, getattr(args, "vitals_did", None), command)
+    store = _vitals_store(
+        args.vitals, card, getattr(args, "vitals_did", None), command, _both(args)
+    )
     owner, _ = _owner(args.unlocked_owner_key, _can_fence())
     # Sending it again lifts the freeze if it is still there, and says so
     # if it is not: the check is the same command.
-    again = command + (
-        f" --vitals-did {args.vitals_did}" if getattr(args, "vitals_did", None) else ""
-    )
+    again = _again(command, getattr(args, "vitals_did", None), _both(args))
     try:
         lifted = store.unfreeze(owner, card, did)
     except NotConfirmed as e:
@@ -1121,9 +1165,10 @@ def _inbox_check(args: Any) -> str:
     inbox lists each pause in effect, with its id, and each request that
     still waits for a yes. (The watch shows neither pause ids nor
     requests.)"""
-    did = getattr(args, "vitals_did", None)
-    return f"vouch job inbox --vitals {args.vitals} --card {args.card}" + (
-        f" --vitals-did {did}" if did else ""
+    return _again(
+        f"vouch job inbox --vitals {args.vitals} --card {args.card}",
+        getattr(args, "vitals_did", None),
+        _both(args),
     )
 
 
@@ -1138,13 +1183,16 @@ def cmd_job_pause(args: Any) -> int:
     card = _card_file(getattr(args, "card", None))
     did = args.did
     command = f"vouch job pause {did} --vitals {args.vitals} --card {args.card}"
-    store = _vitals_store(args.vitals, card, getattr(args, "vitals_did", None), command)
+    store = _vitals_store(
+        args.vitals, card, getattr(args, "vitals_did", None), command, _both(args)
+    )
     # The pause id is said before it is sent: when no answer comes, the
     # pause may be kept, and only this id lets the agent go on again.
     pause = rule("job.pauseNew")["pause"]
-    pinned = getattr(args, "vitals_did", None)
-    resume = f"vouch job resume {did} {pause} --vitals {args.vitals} --card {args.card}" + (
-        f" --vitals-did {pinned}" if pinned else ""
+    resume = _again(
+        f"vouch job resume {did} {pause} --vitals {args.vitals} --card {args.card}",
+        getattr(args, "vitals_did", None),
+        _both(args),
     )
     print(f"Pausing {did} as pause {pause}.")
     owner, _ = _owner(True, False)
@@ -1174,7 +1222,9 @@ def cmd_job_resume(args: Any) -> int:
     card = _card_file(getattr(args, "card", None))
     did, pause = args.did, args.pause
     command = f"vouch job resume {did} {pause} --vitals {args.vitals} --card {args.card}"
-    store = _vitals_store(args.vitals, card, getattr(args, "vitals_did", None), command)
+    store = _vitals_store(
+        args.vitals, card, getattr(args, "vitals_did", None), command, _both(args)
+    )
     owner, _ = _owner(args.unlocked_owner_key, _can_fence())
     try:
         store.resume(sign_pause(owner, card, did, pause=pause, resume=True), card)
@@ -1199,7 +1249,9 @@ def cmd_job_inbox(args: Any) -> int:
     may sign it."""
     card = _card_file(getattr(args, "card", None))
     command = f"vouch job inbox --vitals {args.vitals} --card {args.card}"
-    store = _vitals_store(args.vitals, card, getattr(args, "vitals_did", None), command)
+    store = _vitals_store(
+        args.vitals, card, getattr(args, "vitals_did", None), command, _both(args)
+    )
     owner, _ = _owner(True, False)
     try:
         said = store.inbox_as(owner, card)
@@ -1209,7 +1261,11 @@ def cmd_job_inbox(args: Any) -> int:
         _forget(owner)
     for note in said["notes"]:
         print(f"- {note.get('words')}")
-    say_yes = f"vouch job approve {{n}} --vitals {args.vitals} --card {args.card}"
+    say_yes = _again(
+        f"vouch job approve {{n}} --vitals {args.vitals} --card {args.card}",
+        args.vitals_did,
+        _both(args),
+    )
     for line in rule("job.requests", requests=said["requests"], command=say_yes)["lines"]:
         print(line if line.startswith("  - ") else f"- {line}")
     if not said["notes"] and not said["requests"]:
@@ -1305,9 +1361,16 @@ def add_parser(subparsers: Any) -> None:
     p.add_argument("--card", metavar="FILE", help="With --vitals: the job's card file")
     p.add_argument(
         "--vitals-did",
-        metavar="DID",
-        help="With --vitals, when the card does not name its vitals service: the did:key "
-        "`vouch vitals` prints when it starts. Its answers must be signed by this DID",
+        metavar="DID=KEY",
+        help="With --vitals: the vitals service's did:key and its ML-DSA key, as `vouch vitals` "
+        'prints them ("keys") when it starts. Its answers must be signed with both',
+    )
+    p.add_argument(
+        "--no-require-post-quantum",
+        dest="require_post_quantum",
+        action="store_false",
+        help="With --vitals: take the vitals service's answers on one signature, for a service on "
+        "an older version. Every answer needs two by default",
     )
     p.add_argument(
         "--unlocked-owner-key",

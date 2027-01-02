@@ -4,6 +4,8 @@ The JVM SDK for the Vouch Protocol (#33). It calls the canonical Rust core
 (`vouch-core`) through JNA, so Android, Kotlin, and Java apps verify credentials
 with the exact same bytes as every other Vouch SDK. Apache-2.0.
 
+Android needs its own build: the jar on Maven Central has no Android libraries.
+
 **Reference:** the public classes and methods of this package, with their doc comments, are in the [.NET, JVM and Swift reference](https://vouch-protocol.org/reference/sdks/). The policy file, refusal reasons and the other languages are in the [developer reference](https://vouch-protocol.org/reference/).
 
 Two entry points over the same native core:
@@ -30,9 +32,29 @@ Two entry points over the same native core:
 
 ## Install
 
-Build from source, with the steps below. Version 4.4.0 has `Vouch`, `VouchAgent`, `VouchCredentials`, `VouchFleet` and `VouchRobotics`. The other names in this file are new in 5.0.0.
+The Java SDK is on Maven Central. It needs Java 21 or later. With Gradle:
+
+```kotlin
+// build.gradle.kts
+repositories { mavenCentral() }
+dependencies { implementation("io.github.vouch-protocol:vouch-core:5.1.1") }
+```
+
+With Maven:
+
+```xml
+<dependency>
+  <groupId>io.github.vouch-protocol</groupId>
+  <artifactId>vouch-core</artifactId>
+  <version>5.1.1</version>
+</dependency>
+```
+
+The native library is inside the jar for Linux (x86-64 and arm64), macOS (Intel and Apple silicon) and Windows (x86-64), so you build nothing. On Linux it needs glibc 2.34 or newer on x86-64, and 2.39 or newer on arm64. Alpine Linux is not covered.
 
 ## Build
+
+You only need this if you are changing the SDK itself.
 
 ```
 ./build-native.sh     # builds the host native lib + refreshes the Kotlin binding
@@ -169,7 +191,7 @@ Guard gate = new Guard(Policy.load(), new Guard.Options().jobStore(store));     
 - The agent signs each call under the card for `Job.callResource(cardId, argumentsJson)`. `Job.rule(fn, requestJson)` runs any of the core's job rules.
 - A guard with no `jobStore` counts in the folder the card names. Without a store or that folder, every call under a card is refused.
 - Sign your yes to a waiting call with `owner.signJobApproval(card, request)` and keep it with `store.approve(n, approval, card, null)`. `owner.signJobStop(card)` signs a stop of that card, for `store.stop(stop, card, null)`.
-- Guards on several servers count one card at the vitals service it names (`vouch vitals --counter`): `new Guard.Options().jobStore(new VitalsJobStore("http://127.0.0.1:8088", vitalsDid, storeId))`, where `storeId` is the card's `countedAt.store`, or the vitals DID when the card names `countedAt.vitals`. The guard sends each signed call to the vitals service, which checks it again, counts it and signs its answer. The guard believes only that service's answer to that very call, and asks once more, right before it allows the call, whether the job was stopped. Plain http goes only to this machine; use https for any other. When the counter cannot be reached, every call under the card is refused. A call can use a slot and still be refused, when its answer comes too late or the job was stopped in between, so a limit is never passed.
+- Guards on several servers count one card at the vitals service it names (`vouch vitals --counter`): `new Guard.Options().jobStore(new VitalsJobStore("http://127.0.0.1:8088", vitalsDid, storeId, new RecordChecking().mldsaPublicKey(vitalsMldsaKey)))`. The service's answers have two signatures (new in 5.1.0), and `vouch vitals` prints the second key when it starts. A guard whose policy pins that key in `trust.keys` needs none here. In that call, `storeId` is the card's `countedAt.store`, or the vitals DID when the card names `countedAt.vitals`. The guard sends each signed call to the vitals service, which checks it again, counts it and signs its answer. The guard believes only that service's answer to that very call, and asks once more, right before it allows the call, whether the job was stopped. Plain http goes only to this machine; use https for any other. When the counter cannot be reached, every call under the card is refused. A call can use a slot and still be refused, when its answer comes too late or the job was stopped in between, so a limit is never passed.
 - When the owner's key has an ML-DSA part, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44, and the guard checks both.
 
 Helpers and calls take one line each. The agent makes a helper for some of the card's tools, the helper signs a call, and the tool's server checks it:
@@ -293,7 +315,8 @@ An agent proves every interval that it is still running and still itself. A vita
 
 ```java
 AgentIdentity agent = AgentIdentity.create((String) null);
-Vitals vitals = new Vitals(AgentIdentity.create((String) null));    // runs apart from the agent
+// The service runs apart from the agent. It is told the agent's second key beforehand.
+Vitals vitals = new Vitals(AgentIdentity.create((String) null), new Vitals.Options().agentKeys(agent));
 
 // One heartbeat at a time
 String livePass = vitals.check(agent.heartbeat(vitals.did()));
@@ -303,6 +326,8 @@ agent.startHeartbeats(vitals, 60, problem -> System.err.println(problem));
 String latest = agent.livePass();    // null when there is no valid pass
 agent.stopHeartbeats();
 ```
+
+A heartbeat and a live pass each have two signatures, Ed25519 and ML-DSA (new in 5.1.0), and a check asks for both. The service takes the agent's ML-DSA key from you: `agentKeys` or `trustAgent`, with the identity, the line `agent.agentLine()` prints, or the DID and the key. It never takes it from a heartbeat. A guard checks a live pass with both of the service's keys, pinned in its policy's `trust.keys`. To work with an older version, sign with one signature (`agent.heartbeat(to, false, false)`, `new Vitals.Options().postQuantum(false)`) and accept one (`requirePostQuantum(false)`).
 
 `check` throws `HeartbeatRefused` when the service says no; its message says why. A vitals service never gives a live pass to a heartbeat from its own DID or key. For a service somewhere else, call `agent.startHeartbeats(did, send)` with your own function that sends the heartbeat and gives back the answer, both as JSON. `HeartbeatSession` and `CanaryChain` are there when you want to run the steps yourself.
 
@@ -429,8 +454,13 @@ System.out.println(trail.verify()); // {"ok":true, ...}
 
 ## Use (Kotlin / UniFFI)
 
+With 5.1.1, Kotlin code that uses the generated binding sets `uniffi.component.vouch_core.libraryOverride` to `vouch_core_uniffi` before its first call. The next release finds it by itself. The Java API needs nothing.
+
 ```kotlin
 import uniffi.vouch_core.*
+
+// needed with 5.1.1, before the first call
+System.setProperty("uniffi.component.vouch_core.libraryOverride", "vouch_core_uniffi")
 
 val kp = generateEd25519()
 val signed = sign(credentialJson, kp.seed, "${kp.didKey}#key-1", "2026-04-26T10:00:00Z")
@@ -651,10 +681,12 @@ String answer = Vouch.checkCredentialStatus(credentialJson, statusListsJson, nul
 // a live pass, checked with the key of the service that issued it
 LivePass.Options at = new LivePass.Options();
 at.at = ProtocolTime.parseProtocolTime(now);       // leave it out to use the clock
+at.mldsaPublicKey = vitalsMldsaKey;                // the service's second key, "u..."
 LivePass.Check live = LivePass.verify(livePassJson, vitalsKey, at);
 
 // proof that one key signed two different things for the same step
-String equivocation = Vouch.verifyEquivocationProof(proofJson, agentKey);
+String equivocation = Vouch.verifyEquivocationProof(proofJson, agentKey,
+    new RecordChecking().mldsaPublicKey(agentMldsaKey));
 
 // an authority state: the signed record of what a DID may do now, from an authority you trust
 String request = "{\"trustedAuthorities\":" + trustedAuthoritiesJson

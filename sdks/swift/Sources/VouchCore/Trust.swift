@@ -498,13 +498,24 @@ public enum LivePass {
 
     /// Check that a live pass is authentic and inside its window. The vitals service
     /// key is a did:key, a Multikey or a JWK; nil means none was given.
+    ///
+    /// A live pass has two signatures (new in 5.1.0): give the service's ML-DSA
+    /// key, a "u" Multikey, as `mldsaPublicKey`. One signature is refused as
+    /// `post_quantum_required`, and no second key as `mldsa_key_missing`.
+    /// `requirePostQuantum` false checks the Ed25519 signature alone, for a
+    /// service on an older version.
     public static func verify(
         _ livePassJson: String, vitalsKey: String?, at: Date? = nil, clockSkewSeconds: Int64 = 30,
-        allowSelfIssued: Bool = false, subjectPublicKey: String? = nil
+        allowSelfIssued: Bool = false, subjectPublicKey: String? = nil, mldsaPublicKey: String? = nil,
+        requirePostQuantum: Bool = true
     ) throws -> Check {
+        var key = Json.string(vitalsKey ?? "")
+        if let ed25519 = vitalsKey, let mldsa = mldsaPublicKey { key = pin(ed25519, mldsa) }
         let check = try ask(
-            [("vitals", .string(vitalsKey ?? "")), ("allowSelfIssued", .bool(allowSelfIssued))],
-            livePassJson, at, clockSkewSeconds, subjectPublicKey)
+            [
+                ("vitals", key), ("allowSelfIssued", .bool(allowSelfIssued)),
+                ("requirePostQuantum", .bool(requirePostQuantum)),
+            ], livePassJson, at, clockSkewSeconds, subjectPublicKey)
         if vitalsKey == nil, check.reason.hasPrefix("live_pass_unverified:") {
             return Check(ok: false, reason: "live_pass_unverified:no vitals service key supplied")
         }
@@ -514,19 +525,37 @@ public enum LivePass {
     /// At least `threshold` of the vitals services (did:key DIDs) signed the live pass.
     public static func verifyQuorum(
         _ livePassJson: String, vitalsServices: [String], threshold: Int, at: Date? = nil, clockSkewSeconds: Int64 = 30,
-        subjectPublicKey: String? = nil
+        subjectPublicKey: String? = nil, mldsaPublicKeys: [String: String] = [:], requirePostQuantum: Bool = true
     ) throws -> Check {
-        try quorum(
-            livePassJson, texts(vitalsServices), vitalsServices.count, threshold, at, clockSkewSeconds, subjectPublicKey)
+        var keys = texts(vitalsServices)
+        if !mldsaPublicKeys.isEmpty {
+            keys = object(vitalsServices.map { ($0, pin(nil, mldsaPublicKeys[$0])) })
+        }
+        return try quorum(
+            livePassJson, keys, vitalsServices.count, threshold, at, clockSkewSeconds, subjectPublicKey,
+            requirePostQuantum)
     }
 
     /// The same with a key for each vitals service DID.
     public static func verifyQuorum(
         _ livePassJson: String, vitalsKeys: [String: String], threshold: Int, at: Date? = nil,
-        clockSkewSeconds: Int64 = 30, subjectPublicKey: String? = nil
+        clockSkewSeconds: Int64 = 30, subjectPublicKey: String? = nil, mldsaPublicKeys: [String: String] = [:],
+        requirePostQuantum: Bool = true
     ) throws -> Check {
-        let keys = object(vitalsKeys.sorted { $0.key < $1.key }.map { ($0.key, .string($0.value)) })
-        return try quorum(livePassJson, keys, vitalsKeys.count, threshold, at, clockSkewSeconds, subjectPublicKey)
+        let keys = object(vitalsKeys.sorted { $0.key < $1.key }.map { did, key in
+            (did, mldsaPublicKeys.isEmpty ? .string(key) : pin(key, mldsaPublicKeys[did]))
+        })
+        return try quorum(
+            livePassJson, keys, vitalsKeys.count, threshold, at, clockSkewSeconds, subjectPublicKey,
+            requirePostQuantum)
+    }
+
+    /// One service's two keys as the core reads them.
+    private static func pin(_ ed25519: String?, _ mldsa: String?) -> Json {
+        var members: [(String, Json)] = []
+        if let ed25519 = ed25519 { members.append(("ed25519", .string(ed25519))) }
+        if let mldsa = mldsa { members.append(("mldsa", .string(mldsa))) }
+        return object(members)
     }
 
     /// How much trust is left in a live pass, against a threshold.
@@ -555,13 +584,16 @@ public enum LivePass {
 
     private static func quorum(
         _ livePassJson: String, _ vitalsServices: Json, _ count: Int, _ threshold: Int, _ at: Date?, _ skew: Int64,
-        _ subject: String?
+        _ subject: String?, _ requirePostQuantum: Bool
     ) throws -> Check {
         guard threshold >= 1, threshold <= count else {
             throw TrustError(message: "threshold must be a whole number from 1 to \(count)")
         }
         return try ask(
-            [("vitals", vitalsServices), ("threshold", .number(String(threshold)))], livePassJson, at, skew, subject)
+            [
+                ("vitals", vitalsServices), ("threshold", .number(String(threshold))),
+                ("requirePostQuantum", .bool(requirePostQuantum)),
+            ], livePassJson, at, skew, subject)
     }
 
     private static func ask(

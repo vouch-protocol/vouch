@@ -874,11 +874,6 @@
       "code": null
     },
     {
-      "reason": "the signer's DID document could not be fetched, so its ML-DSA key is not known",
-      "help": "The signer publishes its keys in a DID document, and the server could not read it, so it cannot tell which second key the signer has. Try again when the document can be reached, or pin both of the signer's keys on the server.",
-      "code": null
-    },
-    {
       "reason": "the chain's starting point is not trusted: run `vouch trust x`",
       "help": "The grant chain starts with an identity this verifier has not been told to trust. Get a credential whose chain starts with someone it already trusts, or ask its owner to decide whether to trust this starting point.",
       "code": "untrusted_principal",
@@ -5473,10 +5468,6 @@
     },
     {
       "reason": "did_deactivated",
-      "code": "link_signature_invalid"
-    },
-    {
-      "reason": "the signer's DID document could not be fetched, so its ML-DSA key is not known",
       "code": "link_signature_invalid"
     },
     {

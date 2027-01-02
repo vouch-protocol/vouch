@@ -87,7 +87,7 @@ async function family(bothSignatures = false) {
     { env: {} },
   );
   const ran: string[] = [];
-  const server = (store: VitalsJobStore = new VitalsJobStore(vitals.url, { vitals: vitals.vitals, storeId: vitals.storeId })) => {
+  const server = (store: VitalsJobStore = new VitalsJobStore(vitals.url, { vitals: vitals.vitals, storeId: vitals.storeId, mldsaKey: vitals.mldsa ?? undefined })) => {
     // Each guard is a server of its own, with a replay store of its own.
     const guard = new Guard(policy, { replayStore: new MemoryReplayStore(), jobStore: store });
     const tool = (action: string) =>

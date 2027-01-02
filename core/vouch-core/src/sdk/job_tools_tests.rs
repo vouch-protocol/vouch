@@ -43,7 +43,9 @@ fn job_with(more: Value) -> Job {
     let store: Arc<dyn JobStore> = Arc::new(MemoryJobStore::new().unwrap());
     let ed25519 = encode_ed25519_public(&owner.public_key()).unwrap();
     let mldsa = encode_mldsa_public(&owner.mldsa_public_key().unwrap()).unwrap();
-    let card = issue_card(&owner, lead.did(), &store, more);
+    // The card names the lead's keys, so a guard that pins the owner alone
+    // checks both of the lead's signatures.
+    let card = issue_card(&owner, &lead.agent_line().unwrap(), &store, more);
     let policy = json!({
         "version": 1, "target": TARGET,
         "trust": {"roots": [owner.did()], "keys": {owner.did(): {"ed25519": ed25519, "mldsa": mldsa}}},
@@ -385,17 +387,24 @@ fn a_helpers_mcp_call_is_signed_under_its_card() {
 }
 
 /// The HTTP server of a vitals service: it answers heartbeats and job pass
-/// requests until the test ends. Its address, and the passes it gave.
-fn vitals_server(vitals: AgentIdentity) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+/// requests until the test ends, from `agent`, whose ML-DSA key it is given.
+/// Its address, and the passes it gave.
+fn vitals_server(
+    vitals: AgentIdentity,
+    agent: &AgentIdentity,
+) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
     use std::io::{BufRead, BufReader, Read, Write};
     use std::sync::atomic::{AtomicUsize, Ordering};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let given = Arc::new(AtomicUsize::new(0));
     let count = given.clone();
+    let agent_did = agent.did().to_string();
+    let agent_key = encode_mldsa_public(&agent.mldsa_public_key().unwrap()).unwrap();
     std::thread::spawn(move || {
         let did = vitals.did().to_string();
         let service = crate::sdk::Vitals::new(vitals).unwrap();
+        service.trust_agent(&agent_did, &agent_key).unwrap();
         let rule = |request: Value| crate::job::rules_json(&request).unwrap();
         for stream in listener.incoming() {
             let mut reader = BufReader::new(stream.unwrap());
@@ -418,13 +427,15 @@ fn vitals_server(vitals: AgentIdentity) -> (String, Arc<std::sync::atomic::Atomi
                 assert_eq!(path, "/job-pass");
                 let now = protocol_time(std::time::SystemTime::now());
                 let read = rule(
-                    json!({"fn": "job.passRequestVerify", "request": body["request"], "now": now}),
+                    json!({"fn": "job.passRequestVerify", "request": body["request"], "now": now,
+                        "agentMldsaKey": agent_key}),
                 );
                 assert_eq!(read["ok"], true, "{read}");
                 count.fetch_add(1, Ordering::SeqCst);
                 rule(json!({
                     "fn": "job.passBuild", "vitals": did, "subject": read["agent"],
                     "sessionId": read["sessionId"], "sessionKey": read["sessionKey"],
+                    "sessionMldsaKey": read["sessionMldsaKey"],
                     "card": read["card"], "now": now, "validSeconds": 60, "scope": ["read"],
                     "decayLambda": 0.01, "initialTrust": 1.0, "maxTtl": 300,
                 }))
@@ -448,8 +459,8 @@ fn vitals_server(vitals: AgentIdentity) -> (String, Arc<std::sync::atomic::Atomi
 fn a_call_under_a_vitals_card_carries_its_job_pass_and_session_proof() {
     let vitals = AgentIdentity::create().unwrap();
     let job = job_with(json!({"vitals": vitals.did()}));
-    let (url, given) = vitals_server(vitals);
     let helper = job.helper(&["look_up"]);
+    let (url, given) = vitals_server(vitals, &helper);
     let metas = std::cell::RefCell::new(Vec::<Value>::new());
     let call = || {
         let mut session = McpSession::new(
@@ -492,6 +503,7 @@ fn a_call_under_a_vitals_card_carries_its_job_pass_and_session_proof() {
             "fn": "job.sessionProofVerify", "call": meta["com.vouch-protocol/credential"],
             "sessionProof": meta["com.vouch-protocol/session-proof"],
             "sessionKey": pass["credentialSubject"]["sessionKey"],
+            "sessionMldsaKey": pass["credentialSubject"]["sessionMldsaKey"],
             "now": protocol_time(std::time::SystemTime::now()),
         }));
         assert_eq!(problem.unwrap()["problem"], Value::Null, "{meta}");
@@ -809,9 +821,10 @@ fn a_part_of_a_card_is_handed_on_as_a_chain() {
     let one = json!({"customer": "C1"});
     for who in [&helper, &job.lead] {
         let worker = AgentIdentity::create().unwrap();
+        let line = worker.agent_line().unwrap();
         let give = |options| {
             let text = who
-                .delegate_with(worker.did(), "look_up", TARGET, &on_card, options)
+                .delegate_with(&line, "look_up", TARGET, &on_card, options)
                 .unwrap();
             let chain: Value = serde_json::from_str(&text).unwrap();
             assert_eq!(chain[0], serde_json::from_str::<Value>(&job.card).unwrap());
@@ -1103,6 +1116,8 @@ fn a_new_call_made_inside_a_tool_is_signed_and_counted() {
 #[derive(Clone, Copy, PartialEq)]
 enum Known {
     No,
+    /// The card names it, beside the lead's DID.
+    Named,
     Pinned,
     Published,
 }
@@ -1168,7 +1183,11 @@ fn at_workload(known: Known, both_on_binding: bool, both_on_call: bool, peer: &s
     let policy = Policy::from_json(&family.policy.to_string()).unwrap();
     let guard = Guard::with_options(policy, options).unwrap();
 
-    let card = issue_card(&family.owner, &did, &family.store, json!({}));
+    let to = match known {
+        Known::Named => lead.agent_line().unwrap(),
+        _ => did.clone(),
+    };
+    let card = issue_card(&family.owner, &to, &family.store, json!({}));
     let under = SignToolsOptions {
         parent_credential: Some(&card),
         ..Default::default()
@@ -1187,20 +1206,22 @@ fn at_workload(known: Known, both_on_binding: bool, both_on_call: bool, peer: &s
     guard.check_call(&request.to_string(), from)
 }
 
-/// The binding is held to the rule the call was checked under: both proofs
-/// once the lead's ML-DSA key is pinned, or published in its DID document.
+/// The binding is held to the rule the call was checked under: both proofs,
+/// with the lead's ML-DSA key named by the card, pinned, or published in its
+/// DID document. A lead whose ML-DSA key nothing names is refused.
 #[test]
 fn a_call_under_a_pinned_card_is_checked_against_its_workload() {
-    use Known::{No, Pinned, Published};
+    use Known::{Named, No, Pinned, Published};
     let (lead, other) = ("spiffe://example.org/lead", "spiffe://example.org/other");
     let binding = "the SPIFFE binding did not verify";
     let elsewhere = "the mTLS peer SPIFFE ID does not match the binding";
     let call = "signature, issuer binding, or validity window failed";
     for (known, both_on_binding, both_on_call, peer, detail) in [
-        (No, true, true, lead, None),
-        (No, false, true, lead, None),
-        (No, true, false, lead, None),
-        (No, true, true, other, Some(elsewhere)),
+        (No, true, true, lead, Some(call)),
+        (Named, true, true, lead, None),
+        (Named, false, true, lead, Some(binding)),
+        (Named, true, false, lead, Some(call)),
+        (Named, true, true, other, Some(elsewhere)),
         (Pinned, true, true, lead, None),
         (Pinned, false, true, lead, Some(binding)),
         (Pinned, true, false, lead, Some(call)),
