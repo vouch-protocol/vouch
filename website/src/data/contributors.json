@@ -78,5 +78,10 @@
     "login": "Aadithya-kl",
     "pr": 518,
     "title": "docs(vouch-core): add verify_credential Rust example and README"
+  },
+  {
+    "login": "Rishabh4453",
+    "pr": 715,
+    "title": "docs(go): add an example that delegates a smaller permission"
   }
 ]
