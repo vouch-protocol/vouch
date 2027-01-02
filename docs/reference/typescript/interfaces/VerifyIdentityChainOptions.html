@@ -66,11 +66,13 @@ the agent's for its action credential, comes from here.</p>
 <div class="tsd-comment tsd-typography"><p>Keys you already hold: a map of DID -&gt; public key, so nothing is fetched
 for those DIDs. Default: none. JWK JSON is read by every check here; the
 identity credentials also take a Multikey. It goes together with
-<code>trustedRoot</code>, which names the one root you trust. For an action
-credential whose issuer is not a did:key, the DIDs in this map are also
-that credential's trusted starting points: the agent's own DID, or the
-root its delegation chain starts at. This option has the same name in
-every Vouch Protocol SDK.</p>
+<code>trustedRoot</code>, which names the one root you trust. A pinned key only
+says which key checks a DID's signature: it never makes that DID
+trusted. When the action credential carries a chain of grants, the chain
+must start at <code>trustedRoot</code>; a chain that starts at a DID that is only
+pinned is refused (<code>action_chain_untrusted_root</code>). This is separate from
+a guard policy's <code>trust.keys</code>, where a kept key does make a trusted
+caller. This option has the same name in every Vouch Protocol SDK.</p>
 </div></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="replaystore"><code class="tsd-tag">Optional</code><span>replay<wbr/>Store</span><a href="#replaystore" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>

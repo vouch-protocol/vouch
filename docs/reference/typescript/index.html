@@ -390,6 +390,16 @@ the same trail should share one writer process.</p>
 </ul>
 <h2 id="repository" class="tsd-anchor-link">Repository<a href="#repository" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h2>
 <p><a href="https://github.com/vouch-protocol/vouch">github.com/vouch-protocol/vouch</a> (monorepo, this package lives under <code>packages/sdk-ts/</code>).</p>
+<h3 id="build-from-a-copy-of-the-repo" class="tsd-anchor-link">Build from a copy of the repo<a href="#build-from-a-copy-of-the-repo" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<p>Most of the time this is enough:</p>
+<pre><code class="bash"><span class="hl-0">cd</span><span class="hl-1"> </span><span class="hl-2">packages/sdk-ts</span><span class="hl-1"> &amp;&amp; </span><span class="hl-0">npm</span><span class="hl-1"> </span><span class="hl-2">install</span><span class="hl-1"> &amp;&amp; </span><span class="hl-0">npm</span><span class="hl-1"> </span><span class="hl-2">run</span><span class="hl-1"> </span><span class="hl-2">build</span>
+</code><button type="button">Copy</button></pre>
+
+<p>Between releases, the code here can need a WASM core newer than the one on npm. Then the build stops with a type error. This one command builds the core from the same copy and uses it:</p>
+<pre><code class="bash"><span class="hl-0">cd</span><span class="hl-1"> </span><span class="hl-2">packages/sdk-ts</span><span class="hl-1"> &amp;&amp; </span><span class="hl-0">npm</span><span class="hl-1"> </span><span class="hl-2">run</span><span class="hl-1"> </span><span class="hl-2">build:local</span>
+</code><button type="button">Copy</button></pre>
+
+<p>It needs Rust (<a href="https://rustup.rs">https://rustup.rs</a>). It adds the <code>wasm32-unknown-unknown</code> target and wasm-pack 0.13.1 when they are missing, builds <code>core/wasm</code>, puts that core in <code>node_modules</code>, and builds the SDK. It does not change <code>package.json</code>. A later <code>npm install</code> brings npm's core back, so run <code>npm run build:local</code> again after one. Add <code>-- --dry-run</code> to see the steps first.</p>
 <h2 id="budgets-pacing-reputation-and-task-limits" class="tsd-anchor-link">Budgets, pacing, reputation and task limits<a href="#budgets-pacing-reputation-and-task-limits" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h2>
 <p>New in 6.0.0. Give an agent a spending budget, keep its total across a restart, hold a training run to an agreed pace, score an agent from signed receipts, and limit each tool call of a task. The names match Python's, and so do the refusal words.</p>
 <p>Start with <code>BudgetVerifier</code>, <code>FileLimitStore</code>, <code>PaceKeeper</code>, <code>ReputationEngine</code>, <code>compileTask</code>, <code>TaskGrantGuard</code>, <code>IssuingEpochs</code>. The guide is at <a href="https://vouch-protocol.org/help/#limits-every-language">https://vouch-protocol.org/help/#limits-every-language</a></p>
@@ -461,6 +471,9 @@ the same trail should share one writer process.</p>
 <li><a href="#license"><span>License</span></a></li>
 <li><a href="#documentation"><span>Documentation</span></a></li>
 <li><a href="#repository"><span>Repository</span></a></li>
+<li>
+<ul>
+<li><a href="#build-from-a-copy-of-the-repo"><span>Build from a copy of the repo</span></a></li></ul></li>
 <li><a href="#budgets-pacing-reputation-and-task-limits"><span>Budgets, pacing, reputation and task limits</span></a></li></ul></div></details></div>
 <div class="site-menu">
 <nav id="tsd-sidebar-links" class="tsd-navigation"><a href="/reference/" class="tsd-nav-link">Developer reference</a></nav>

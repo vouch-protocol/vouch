@@ -532,10 +532,14 @@ self-consistency against <code>trusted_root</code>.</li>
 <code>issueAgentIdentity</code>.</li>
 <li><strong>allow_did_resolution:</strong>  Allow network <code>did:web</code> resolution. Defaults False.</li>
 <li><strong>pinned_keys:</strong>  Optional map of DID -> public JWK JSON: the keys you
-already hold, so nothing is fetched for those DIDs. With this map
-given, an action credential is accepted when its issuer's key is in
-the map, or when it carries a delegation chain that starts at a DID
-in the map. This is the name every Vouch Protocol SDK uses.</li>
+already hold, so nothing is fetched for those DIDs. A pinned key only
+says which key checks a DID's signature: it never makes that DID
+trusted. When the action credential carries a chain of grants, the
+chain must start at <code>trusted_root</code>; a chain that starts at a DID
+that is only pinned is refused (<code>action_chain_untrusted_root</code>). This
+is separate from a guard policy's <code>trust.keys</code>, where a kept key
+does make a trusted caller. This is the name every Vouch Protocol SDK
+uses.</li>
 <li><strong>clock_skew_seconds:</strong>  Allowed clock drift for temporal checks.</li>
 <li><strong>is_revoked:</strong>  Optional callable that returns True if a credential is
 revoked. Called on the recognized-issuer and identity credentials.</li>

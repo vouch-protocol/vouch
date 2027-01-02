@@ -14,10 +14,11 @@ import java.util.Map;
  * <p>You give your agent one prompt. A job card says what the agent, and
  * every helper it makes, is free to do, may do only so many times, and must
  * ask you about first. You sign it once, with
- * {@link AgentIdentity#jobCard(String, AgentIdentity.JobCardOptions)}. Every call
- * goes through a guard ({@link Guard.Options#jobStore}), which checks it
+ * {@link AgentIdentity#jobCard(String, AgentIdentity.JobCardOptions)}. Each tool
+ * sits behind a guard ({@link Guard.Options#jobStore}), which checks each call
  * against the card and counts it in one place ({@link JobStore}), so the
- * whole family shares one set of limits.
+ * whole family shares one set of limits. A tool called as a plain function,
+ * with no guard, is not checked: put a guard in front of it.
  *
  * <p>Every rule is the core's, so Java decides exactly as Python, TypeScript
  * and the other SDKs do. This class only hands JSON text to the core.

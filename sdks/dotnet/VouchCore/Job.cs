@@ -14,10 +14,11 @@ namespace VouchProtocol.Core;
 /// <remarks>
 /// You give your agent one prompt. A job card says what the agent, and every
 /// helper it makes, is free to do, may do only so many times, and must ask you
-/// about first. You sign it once, with <see cref="AgentIdentity.JobCard"/>. Every
-/// call goes through a guard (<see cref="GuardOptions.JobStore"/>), which checks
-/// it against the card and counts it in one place (<see cref="IJobStore"/>), so
-/// the whole family shares one set of limits. Every rule is the core's, so .NET
+/// about first. You sign it once, with <see cref="AgentIdentity.JobCard"/>. Each
+/// tool sits behind a guard (<see cref="GuardOptions.JobStore"/>), which checks
+/// each call against the card and counts it in one place (<see cref="IJobStore"/>),
+/// so the whole family shares one set of limits. A tool called as a plain
+/// function, with no guard, is not checked: put a guard in front of it. Every rule is the core's, so .NET
 /// decides exactly as Python, TypeScript and the other SDKs do. This class only
 /// hands JSON text to the core.
 /// </remarks>

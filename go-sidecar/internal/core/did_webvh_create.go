@@ -2,7 +2,16 @@ package core
 
 /*
 #include <stdlib.h>
+// A clear error when the Rust core has not been built yet (lib/ is empty).
+#if defined(__has_include)
+#if !__has_include("vouch_core.h")
+#error "go-sidecar/lib/vouch_core.h is missing. Build the Rust core first: run bash build-native.sh in go-sidecar (it needs Rust from https://rustup.rs), then go build again."
+#else
 #include "vouch_core.h"
+#endif
+#else
+#include "vouch_core.h"
+#endif
 
 typedef char *(*vouch_fn1)(const char *, char **);
 */

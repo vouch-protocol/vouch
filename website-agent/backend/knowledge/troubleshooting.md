@@ -148,6 +148,15 @@ Good to know:
 
 The SDK needs Node 20 or newer. Upgrade Node.
 
+### Building the TypeScript SDK from a copy of the repo stops with a type error
+
+Between releases, the code in the repo can need a WASM core newer than the one
+on npm. In `packages/sdk-ts`, run `npm run build:local` instead of
+`npm run build`. It builds the core from the same copy (it needs Rust from
+https://rustup.rs, and adds the wasm32 target and wasm-pack when missing),
+uses it, and builds the SDK. It leaves `package.json` as it is. Run it again
+after any `npm install`.
+
 ### Go build error: `package github.com/cloudflare/circl/sign/mldsa/mldsa44`
 
 Make sure `go mod tidy` has run. The post-quantum signer uses Cloudflare's CIRCL
@@ -744,8 +753,11 @@ so the checker is missing the second one.
 - For robots: `mldsa_keys={did: signer.public_key_mldsa_multikey()}`.
 - A did:web agent needs nothing more.
 
-On the command line, `vouch verify` accepts your own saved identities and takes
-`--trust <DID>` or `--key` for anyone else.
+On the command line, `vouch verify` accepts your own saved identities. For
+another agent's did:key, ask it for a keys file, made where that agent is with
+`vouch whoami --keys > agent.txt`, then run
+`vouch verify credential.json --trust agent.txt`. The file names the DID and
+both keys.
 
 ## Checking for leaked keys: vouch scan
 
