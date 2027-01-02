@@ -24,7 +24,9 @@ There are two families of vectors in this directory:
   and oversight records: `lines.json`, `trail.jsonl`, `checks.json`,
   `signed.json`), `transparency/` (log roots, inclusion and consistency
   proofs, signed tree heads, and the two checks a reader makes),
-  `flight-recorder/` (the recorder's plain line), `robotics/`, `did-webvh/`,
+  `flight-recorder/` (the recorder's plain line), `robotics/` (with
+  `peer-times.json`, the signed times a robot reads a peer message at),
+  `did-webvh/`,
   `heartbeat-equivocation/` (session lineage: when two signed openings prove a
   key is held twice), `authority-state/`, `http-resource/` (the resource
   string an HTTP request binds to: method, URL and body digest),

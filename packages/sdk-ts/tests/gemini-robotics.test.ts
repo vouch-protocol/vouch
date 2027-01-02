@@ -15,6 +15,7 @@ import {
   MemoryReplayStore,
   Signer,
   buildActionApproval,
+  buildRelease,
   buildKillswitchCredential,
   checkMotorCommand,
   currentRobotOrder,
@@ -26,7 +27,9 @@ import {
   type RobotApprovalRequest,
   type RobotToolDefinition,
 } from '../src';
-import { ruleCall } from '../src/core';
+import { roboticsCall, ruleCall } from '../src/core';
+import { canonicalizeToString } from '../src/jcs';
+import { peerTime } from '../src/integrations/gemini-robotics';
 import { withRealDefaults } from './pq-defaults-helper';
 
 const VECTOR = JSON.parse(
@@ -766,6 +769,85 @@ describe('Gemini Robotics guard: Live sessions, image points, hand-offs, peers',
       expect(await rt.readPeerMessage(m)).toBeUndefined();
     }
     await expect((await guard(w, [])).readPeerMessage({})).rejects.toThrow(/peers/);
+  });
+
+  /** A peer message as robotPeerMessage makes it, signed at `at` on the sender's clock. */
+  async function messageAt(sender: Signer, to: string, text: string, at: Date) {
+    const nonce = crypto.randomBytes(16).toString('hex');
+    const digest = crypto.createHash('sha256').update(canonicalizeToString({ text, nonce }), 'utf8').digest('hex');
+    const release = await buildRelease(sender, { taskId: `urn:vouch:robot-message:${digest}`, toActor: to, releasedAt: at });
+    return { type: 'RobotPeerMessage', text, nonce, release };
+  }
+
+  it('a peer message from a sender whose clock is a little ahead is read once', async () => {
+    const w = await setup();
+    const peer = await someone();
+    // A fixed clock 0.3 s before a whole second; the sender is 0.8 s ahead,
+    // so it signs in the next second.
+    const second = Math.floor(Date.now() / 1000) * 1000;
+    const reader = new Date(second - 300);
+    const rt = await guard(w, [], { peers: { [peer.did]: peer.publicJwk }, clock: () => reader });
+    const message = await messageAt(peer.signer, w.robot.did, 'the shelf is clear', new Date(reader.getTime() + 800));
+    expect(message.release.validFrom).toBe(new Date(second).toISOString().replace('.000Z', 'Z'));
+    expect(await rt.readPeerMessage(message)).toBe('the shelf is clear');
+    expect(await rt.readPeerMessage(structuredClone(message))).toBeUndefined();
+    // Six seconds ahead, or signed more than two minutes ago: dropped.
+    const early = await messageAt(peer.signer, w.robot.did, 'go', new Date(reader.getTime() + 6_000));
+    const old = await messageAt(peer.signer, w.robot.did, 'go', new Date(reader.getTime() - 121_000));
+    expect(await rt.readPeerMessage(early)).toBeUndefined();
+    expect(await rt.readPeerMessage(old)).toBeUndefined();
+  });
+
+  /**
+   * A peer message whose release is signed with `validFrom` as its text, as a
+   * sender could build it by hand (a Signer writes whole milliseconds only, so
+   * the core signs with the sender's seed).
+   */
+  function messageWithTime(seed: string, did: string, to: string, text: string, validFrom: string) {
+    const nonce = crypto.randomBytes(16).toString('hex');
+    const digest = crypto.createHash('sha256').update(canonicalizeToString({ text, nonce }), 'utf8').digest('hex');
+    const release = roboticsCall<Record<string, unknown>>('build_release', {
+      releaserSeed: seed,
+      params: { releaserDid: did, taskId: `urn:vouch:robot-message:${digest}`, toActor: to, releasedAt: validFrom, postQuantum: false },
+    });
+    expect(release.validFrom).toBe(validFrom);
+    return { type: 'RobotPeerMessage', text, nonce, release };
+  }
+
+  it('a peer message time with a fraction reads the same in every SDK', async () => {
+    const w = await setup();
+    const seed = crypto.randomBytes(32).toString('base64');
+    const peer = party(seed, `did:key:${await party(seed, 'did:web:placeholder.example').signer.getPublicKeyMultikey()}`);
+    const second = Math.floor(Date.now() / 1000) * 1000;
+    const reader = new Date(second - 300);
+    const rt = await guard(w, [], { peers: { [peer.did]: peer.publicJwk }, clock: () => reader });
+    const base = new Date(second).toISOString().slice(0, 19);
+    // Up to three fraction digits, ahead of the reader: read.
+    for (const fraction of ['.500', '.5']) {
+      expect(await rt.readPeerMessage(messageWithTime(seed, peer.did, w.robot.did, 'go', `${base}${fraction}Z`))).toBe('go');
+    }
+    // More fraction digits than every SDK reads exactly: refused.
+    expect(await rt.readPeerMessage(messageWithTime(seed, peer.did, w.robot.did, 'go', `${base}.000000001Z`))).toBeUndefined();
+  });
+
+  it('peer message times match the shared vector', () => {
+    const vector = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../test-vectors/robotics/peer-times.json'), 'utf-8')) as {
+      accept: Array<{ time: string; ms: number }>;
+      refuse: string[];
+    };
+    for (const { time, ms } of vector.accept) expect(peerTime(time), time).toBe(ms);
+    for (const time of vector.refuse) expect(peerTime(time), JSON.stringify(time)).toBeNaN();
+  });
+
+  it('a peer message a little ahead is refused once it is too old', async () => {
+    const w = await setup();
+    const peer = await someone();
+    const second = Math.floor(Date.now() / 1000) * 1000;
+    let at = new Date(second - 300);
+    const rt = await guard(w, [], { peers: { [peer.did]: peer.publicJwk }, clock: () => at });
+    const message = await messageAt(peer.signer, w.robot.did, 'go', new Date(second));
+    at = new Date(second + 120_001);
+    expect(await rt.readPeerMessage(message)).toBeUndefined();
   });
 
   it('a peer message whose record is not written is refused', async () => {

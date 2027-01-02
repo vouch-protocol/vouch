@@ -64,6 +64,9 @@ const HAND_OFF_LIMITS: &str = "handOffLimits";
 const HAND_OFF_DIMENSIONS: [(&str, &str); 2] = [("force", "maxForceN"), ("speed", "maxSpeedMps")];
 /// How old a robot-to-robot message may be when it arrives, in seconds.
 pub const PEER_MESSAGE_SECONDS: i64 = 120;
+/// How far ahead of the reader's clock a robot-to-robot message may be
+/// signed, in seconds: the sender's clock may run a little fast.
+const PEER_CLOCK_AHEAD_SECONDS: i64 = 5;
 /// The words every refusal ends with, the same in every SDK.
 pub const NOT_MOVED: &str = "The robot did not move, so plan another step.";
 
@@ -2654,6 +2657,22 @@ fn peer_task_id(text_: &str, nonce: &str) -> String {
     )
 }
 
+/// A peer message's signed time: UTC (`Z`), whole seconds or one to three
+/// fraction digits. Every SDK reads that exactly, so each gives the same
+/// answer; any other form is refused.
+fn peer_time_ok(t: &str) -> bool {
+    let b = t.as_bytes();
+    match b.len() {
+        20 => b[19] == b'Z',
+        22..=24 => {
+            b[19] == b'.'
+                && b[b.len() - 1] == b'Z'
+                && b[20..b.len() - 1].iter().all(u8::is_ascii_digit)
+        }
+        _ => false,
+    }
+}
+
 /// Where a message already read is kept: 64 hex characters, the same in
 /// every SDK.
 fn peer_replay_key(robot: &str, sender: &str, task_id: &str) -> String {
@@ -2741,15 +2760,25 @@ fn read_peer(request: &Value) -> Result<Value> {
     let ms = now_ms(o)?;
     let now = iso_ms(ms);
     let task_id = peer_task_id(msg_text, nonce);
-    let Some(signed_at) =
-        text(release.get("validFrom")).and_then(|t| crate::time::parse_protocol_time_ns(t).ok())
+    let Some((valid_from, signed_at)) = text(release.get("validFrom"))
+        .filter(|t| peer_time_ok(t))
+        .and_then(|t| Some((t, crate::time::parse_protocol_time_ns(t).ok()?)))
     else {
         return Ok(no());
     };
     let age = (i128::from(ms) * 1_000_000 - signed_at) as f64 / 1e9;
-    if age > PEER_MESSAGE_SECONDS as f64 || age < -5.0 {
+    if age > PEER_MESSAGE_SECONDS as f64 || age < -(PEER_CLOCK_AHEAD_SECONDS as f64) {
         return Ok(no());
     }
+    // The hand-over is checked at the later of now and the release's
+    // validFrom, so a release signed up to PEER_CLOCK_AHEAD_SECONDS ahead
+    // (just checked) is not refused as not yet valid. Moving the time later
+    // never loosens an expiry: every validUntil is checked at or after now.
+    let check_at = if signed_at > i128::from(ms) * 1_000_000 {
+        valid_from.to_string()
+    } else {
+        now.clone()
+    };
     let seed = robot_seed(o)?;
     let robot_key = robot_public(&seed)?;
     let both = post_quantum(o)?;
@@ -2796,7 +2825,7 @@ fn read_peer(request: &Value) -> Result<Value> {
             joined(&sender_mldsa, &own),
             both,
         ),
-        &now,
+        &check_at,
     );
     if !verified.as_ref().is_some_and(Value::is_object) {
         return Ok(no());
@@ -3015,4 +3044,32 @@ fn issue_grant(request: &Value) -> Result<Value> {
         "toolGrant": tool_grant,
         "areaGrant": area_grant,
     }))
+}
+
+#[cfg(test)]
+mod peer_time_tests {
+    /// The shared vector test-vectors/robotics/peer-times.json: every SDK
+    /// reads the same peer message times, to the same millisecond.
+    #[test]
+    fn peer_times_match_the_shared_vector() {
+        let v: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../test-vectors/robotics/peer-times.json"
+        ))
+        .unwrap();
+        let read = |t: &str| -> Option<i128> {
+            if !super::peer_time_ok(t) {
+                return None;
+            }
+            crate::time::parse_protocol_time_ns(t).ok()
+        };
+        for case in v["accept"].as_array().unwrap() {
+            let t = case["time"].as_str().unwrap();
+            let ms = case["ms"].as_i64().unwrap();
+            assert_eq!(read(t), Some(i128::from(ms) * 1_000_000), "{t:?}");
+        }
+        for t in v["refuse"].as_array().unwrap() {
+            let t = t.as_str().unwrap();
+            assert_eq!(read(t), None, "{t:?}");
+        }
+    }
 }

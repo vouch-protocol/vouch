@@ -122,6 +122,9 @@ _HAND_OFF_LIMITS = "handOffLimits"
 _HAND_OFF_DIMENSIONS = (("force", "maxForceN"), ("speed", "maxSpeedMps"))
 #: How old a robot-to-robot message may be when it arrives, in seconds.
 PEER_MESSAGE_SECONDS = 120
+# How far ahead of the reader's clock a robot-to-robot message may be signed,
+# in seconds: the sender's clock may run a little fast.
+_PEER_CLOCK_AHEAD_SECONDS = 5
 
 _INSTALL = 'pip install "vouch-protocol[gemini-robotics]"'
 
@@ -1039,6 +1042,20 @@ def _peer_task_id(text: str, nonce: str) -> str:
     return "urn:vouch:robot-message:" + _sha256_jcs({"text": text, "nonce": nonce})
 
 
+_PEER_TIME = re.compile(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,3}))?Z", re.ASCII)
+
+
+def _peer_time(value: Any) -> datetime:
+    """A peer message's signed time: UTC (``Z``), whole seconds or one to
+    three fraction digits. Every SDK reads that exactly, so each gives the
+    same answer; any other form raises ValueError."""
+    m = _PEER_TIME.fullmatch(value) if isinstance(value, str) else None
+    if m is None:
+        raise ValueError("not a peer message time")
+    whole = datetime.strptime(m.group(1), "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
+    return whole + timedelta(milliseconds=int((m.group(2) or "").ljust(3, "0")))
+
+
 def _peer_replay_key(robot: str, sender: str, task_id: str) -> str:
     """Where a message already read is kept: 64 hex characters, the same in every SDK."""
     return hashlib.sha256(f"robot-message:{robot}:{sender}:{task_id}".encode("utf-8")).hexdigest()
@@ -1941,18 +1958,23 @@ class RobotTools:
                 raise ValueError("not a known robot")
             task_id = _peer_task_id(text, nonce)
             now = self._now()
-            signed_at = datetime.fromisoformat(
-                str(release.get("validFrom", "")).replace("Z", "+00:00")
-            )
+            valid_from = release.get("validFrom")
+            signed_at = _peer_time(valid_from)
             age = (now - signed_at).total_seconds()
-            if age > PEER_MESSAGE_SECONDS or age < -5:
+            if age > PEER_MESSAGE_SECONDS or age < -_PEER_CLOCK_AHEAD_SECONDS:
                 raise ValueError("too old")
+            # The hand-over is checked at the later of now and the release's
+            # signed time, so a release signed a little ahead (just checked)
+            # is not refused as not yet valid. A later time never loosens an
+            # expiry: every end is checked at or after now.
+            check_at = valid_from if signed_at > now else now
             handoff = build_handoff(
                 self._signer,
                 task_id=task_id,
                 from_actor=sender,
                 to_actor=self.robot_did,
                 release=release,
+                handoff_at=now,
                 valid_seconds=PEER_MESSAGE_SECONDS,
                 post_quantum=self._both,
             )
@@ -1969,7 +1991,7 @@ class RobotTools:
                 require_post_quantum=self._both,
                 from_actor=sender,
                 to_actor=self.robot_did,
-                now=now,
+                now=check_at,
             )
             if not ok:
                 raise ValueError("not verified")

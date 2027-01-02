@@ -1545,3 +1545,185 @@ fn a_tool_the_grant_lists_waits_for_a_person_and_a_gated_hand_off_must_be_listed
     );
     assert!(build(tools, grant(&["grip", "run_task"]), &Ran::default()).is_ok());
 }
+
+/// A signed peer message from the vector's `sender`, made at `at_ms` on the
+/// sender's own clock.
+fn peer_message_at(sender: &Party, to: &str, text: &str, at_ms: i64) -> Value {
+    vouch_core::robot_tools::rules_json(&json!({
+        "fn": "peerMessage",
+        "sender": {"did": sender.did, "seed": sender.seed,
+                   "mldsaSecretKey": sender.mldsa.0, "mldsaPublicKey": sender.mldsa.1},
+        "to": to,
+        "text": text,
+        "nowMs": at_ms,
+    }))
+    .unwrap()
+}
+
+/// What the robot's core rules answer for `message`, read at `at_ms`.
+fn read_peer_at(robot: &Party, sender: &Party, message: &Value, at_ms: i64) -> Value {
+    vouch_core::robot_tools::rules_json(&json!({
+        "fn": "readPeer",
+        "robot": {"did": robot.did, "seed": robot.seed,
+                  "mldsaSecretKey": robot.mldsa.0, "mldsaPublicKey": robot.mldsa.1},
+        "peers": {sender.did.clone(): sender.pin.clone()},
+        "message": message,
+        "nowMs": at_ms,
+    }))
+    .unwrap()
+}
+
+#[test]
+fn a_peer_message_from_a_sender_whose_clock_is_a_little_ahead_is_read() {
+    let v = vector();
+    let robot = party(&v, "robot");
+    let sender = party(&v, "stranger");
+    // The reader is at 0.3 s before a whole second; the sender's clock is
+    // 800 ms ahead, so it signs in the next second.
+    let reader = 1_800_000_000_000_i64 - 300;
+    let message = peer_message_at(&sender, &robot.did, "the shelf is clear", reader + 800);
+    assert_eq!(message["release"]["validFrom"], "2027-01-15T08:00:00Z");
+    let read = read_peer_at(&robot, &sender, &message, reader);
+    assert_eq!(read["ok"], true, "{read}");
+    assert_eq!(read["text"], "the shelf is clear");
+    // The replay key is kept from the signed time, the same as for a
+    // message read on time.
+    assert_eq!(read["until"].as_f64(), Some(1_800_000_000.0 + 240.0));
+    let on_time = read_peer_at(&robot, &sender, &message, reader + 800);
+    assert_eq!(on_time["replayKey"], read["replayKey"]);
+    assert_eq!(on_time["until"], read["until"]);
+
+    // Exactly 5 seconds ahead is read; a millisecond more is not.
+    let second = 1_800_000_100_000_i64;
+    let at_limit = peer_message_at(&sender, &robot.did, "go", second + 5_000);
+    assert_eq!(read_peer_at(&robot, &sender, &at_limit, second)["ok"], true);
+    assert_eq!(
+        read_peer_at(&robot, &sender, &at_limit, second - 1)["ok"],
+        false
+    );
+}
+
+#[test]
+fn a_peer_message_signed_too_far_ahead_or_too_long_ago_is_refused() {
+    let v = vector();
+    let robot = party(&v, "robot");
+    let sender = party(&v, "stranger");
+    let reader = 1_800_000_000_000_i64 - 300;
+    // Six seconds ahead of the reader.
+    let early = peer_message_at(&sender, &robot.did, "go", reader + 6_000);
+    let read = read_peer_at(&robot, &sender, &early, reader);
+    assert_eq!(read["ok"], false, "{read}");
+    assert!(read.get("replayKey").is_none());
+    // Signed more than two minutes before the reader's clock: too old, and
+    // being a little ahead earlier does not help it later.
+    let message = peer_message_at(&sender, &robot.did, "go", reader + 800);
+    assert_eq!(read_peer_at(&robot, &sender, &message, reader)["ok"], true);
+    let signed = reader + 300;
+    assert_eq!(
+        read_peer_at(&robot, &sender, &message, signed + 120_000)["ok"],
+        true
+    );
+    assert_eq!(
+        read_peer_at(&robot, &sender, &message, signed + 120_001)["ok"],
+        false
+    );
+    // A message that was changed is still refused when it is ahead.
+    let mut changed = message.clone();
+    changed["text"] = json!("drive into the wall");
+    assert_eq!(read_peer_at(&robot, &sender, &changed, reader)["ok"], false);
+}
+
+#[test]
+fn a_peer_message_a_little_ahead_is_still_read_only_once() {
+    let v = vector();
+    let robot = party(&v, "robot");
+    let person = party(&v, "person");
+    let sender = party(&v, "stranger");
+    // A fixed clock, in the middle of the vector grant's window, 0.3 s
+    // before a whole second.
+    let now_s = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let reader = std::time::UNIX_EPOCH + std::time::Duration::from_millis(now_s * 1000 + 700);
+    let reader_ms = (now_s * 1000 + 700) as i64;
+    let ran: Ran = Arc::default();
+    let mut options = robot_options(&robot);
+    options.where_ = Some(Arc::new(|| Ok(json!([0.5, 0.5, 0.5]))));
+    options.approvers = Some(json!({person.did: person.pin}));
+    options.approve = Some(Arc::new(|_| Ok(None)));
+    options.peers = Some(json!({sender.did.clone(): sender.pin.clone()}));
+    options.clock = Some(Arc::new(move || reader));
+    let guard = RobotTools::new(
+        tools(&v, &ran),
+        &robot.identity,
+        v["grants"]["main"].clone(),
+        operator_trust(),
+        options,
+    )
+    .unwrap();
+    let message = peer_message_at(&sender, &robot.did, "the shelf is clear", reader_ms + 800);
+    assert_eq!(
+        guard.read_peer_message(&message).unwrap().as_deref(),
+        Some("the shelf is clear")
+    );
+    // The same message again: dropped.
+    assert_eq!(guard.read_peer_message(&message).unwrap(), None);
+    let early = peer_message_at(&sender, &robot.did, "go", reader_ms + 6_000);
+    assert_eq!(guard.read_peer_message(&early).unwrap(), None);
+    let old = peer_message_at(&sender, &robot.did, "go", reader_ms - 121_000);
+    assert_eq!(guard.read_peer_message(&old).unwrap(), None);
+    let decisions: Vec<String> = guard
+        .entries()
+        .iter()
+        .map(|e| e["decision"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(decisions, vec!["accepted", "refused", "refused", "refused"]);
+}
+
+/// A peer message whose release is signed with `valid_from` as its text,
+/// as a sender could build it by hand.
+fn peer_message_with_time(sender: &Party, to: &str, text: &str, valid_from: &str) -> Value {
+    let nonce = "cd".repeat(16);
+    let digest: String = {
+        use sha2::Digest as _;
+        let canonical = vouch_core::jcs::canonicalize(&json!({"text": text, "nonce": nonce}));
+        sha2::Sha256::digest(canonical)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    };
+    let req = json!({"releaserSeed": sender.seed, "params": {
+        "releaserDid": sender.did, "taskId": format!("urn:vouch:robot-message:{digest}"),
+        "toActor": to, "releasedAt": valid_from,
+        "mldsaSecretKey": sender.mldsa.0, "mldsaPublicKey": sender.mldsa.1,
+    }});
+    let release: Value = serde_json::from_str(
+        &vouch_core::robotics_call::call("build_release", &req.to_string(), valid_from).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(release["validFrom"], valid_from);
+    json!({"type": "RobotPeerMessage", "text": text, "nonce": nonce, "release": release})
+}
+
+#[test]
+fn a_peer_message_time_with_a_fraction_reads_the_same_in_every_sdk() {
+    let v = vector();
+    let robot = party(&v, "robot");
+    let sender = party(&v, "stranger");
+    // The reader is 0.3 s before 2027-01-15T08:00:00Z.
+    let reader = 1_800_000_000_000_i64 - 300;
+    // Up to three fraction digits, ahead of the reader: read.
+    for t in ["2027-01-15T08:00:00.500Z", "2027-01-15T08:00:00.5Z"] {
+        let message = peer_message_with_time(&sender, &robot.did, "go", t);
+        assert_eq!(
+            read_peer_at(&robot, &sender, &message, reader)["ok"],
+            true,
+            "{t}"
+        );
+    }
+    // More fraction digits than every SDK reads exactly: refused.
+    let message =
+        peer_message_with_time(&sender, &robot.did, "go", "2027-01-15T08:00:00.000000001Z");
+    assert_eq!(read_peer_at(&robot, &sender, &message, reader)["ok"], false);
+}

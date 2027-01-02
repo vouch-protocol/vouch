@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Make the card for the agent itself: `owner.job_card(..., to=agent)`. From another computer, give it the line that `vouch whoami --keys` prints. A card for a DID alone names no second key.
 - **The C function `vouch_verify_equivocation_proof` takes the agent's ML-DSA key.** It now has a third argument, the key as a Multikey (`u...`), before `err_out`. Pass `NULL` when you do not have it: the proof then does not hold, and the reason says what is missing. Before, there was no way to give the key, so a proof with both signatures never held through this function. The C++, .NET and Java wrappers pass it for you.
 - **The freeze check and the unfreeze now come back signed with both keys, like every other answer to the owner.** Update the vitals service and the `vouch` that runs `vouch job unfreeze` together: a 5.1.1 service can't answer a newer `vouch job unfreeze`. An answer with one signature, or one that was changed, is refused.
+- A robot now reads a peer message only when its signed time is in UTC with a `Z` and at most three digits after the seconds, for example `2027-01-15T08:00:00Z`. A time like `2027-01-15T08:00:00+00:00` is refused. Every Vouch Protocol SDK already sends times in the accepted form.
 
 ### Fixed
 
@@ -50,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A live pass's second signature is checked when you know the key, even if you take one signature.** With `require_post_quantum=False` and the vitals service's ML-DSA key given, a pass with a broken ML-DSA signature was taken on its Ed25519 signature. Now it is refused, the same rule as every other signed record. A pass with the Ed25519 signature alone is still taken. A pass whose signatures are not one of each per service, or whose ML-DSA signature names someone who did not issue it, is refused as malformed.
 - **A vitals service starts even if a freeze was never saved before it was lifted.** With a full disk an older version could save the lift of a freeze but not the freeze. That log stopped the service from starting. Now the service starts, the lift counts for nothing, anything still frozen stays frozen, and the log says how to lift it. A lift now saves its freeze first, so this no longer happens.
 - **A guard no longer changes the job store you give it.** It wrote the vitals service's ML-DSA key from its policy into your `VitalsJobStore`, so a second guard with another policy could use that key. Now it uses a copy, and your store stays as it was.
+- A robot now accepts a peer message from a sender whose clock is a little ahead (up to 5 seconds), as intended. Before, it could refuse an honest message when the two clocks landed in different seconds.
 
 ## [5.1.1] - 2027-01-02
 

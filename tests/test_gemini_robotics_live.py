@@ -866,6 +866,126 @@ def test_an_old_message_is_dropped(world):
     assert rt.read_peer_message(message) is None
 
 
+def _message_at(sender, to, text, at):
+    """A peer message as :func:`robot_peer_message` makes it, signed at ``at``."""
+    import secrets
+
+    from vouch.integrations.gemini_robotics import ROBOT_PEER_MESSAGE_TYPE, _peer_task_id
+    from vouch.profiles.robotics.custody import build_release
+
+    nonce = secrets.token_hex(16)
+    release = build_release(
+        sender.signer, task_id=_peer_task_id(text, nonce), to_actor=to, released_at=at
+    )
+    return {"type": ROBOT_PEER_MESSAGE_TYPE, "text": text, "nonce": nonce, "release": release}
+
+
+def test_a_message_from_a_sender_whose_clock_is_a_little_ahead_is_read_once(world):
+    peer = AgentIdentity(persist=False)
+    # A fixed clock 0.3 s before a whole second; the sender is 0.8 s ahead,
+    # so it signs in the next second.
+    second = datetime.now(timezone.utc).replace(microsecond=0)
+    reader = second - timedelta(milliseconds=300)
+    rt = guard(
+        world,
+        Hardware(),
+        peers={peer.did: peer.signer.get_public_key_jwk()},
+        clock=lambda: reader,
+    )
+    to = world["robot"].did
+    message = _message_at(peer, to, "the shelf is clear", reader + timedelta(milliseconds=800))
+    assert message["release"]["validFrom"] == second.strftime("%Y-%m-%dT%H:%M:%SZ")
+    assert rt.read_peer_message(message) == "the shelf is clear"
+    assert rt.read_peer_message(copy.deepcopy(message)) is None  # sent again
+    # Six seconds ahead, or signed more than two minutes ago: dropped.
+    early = _message_at(peer, to, "go", reader + timedelta(seconds=6))
+    old = _message_at(peer, to, "go", reader - timedelta(seconds=121))
+    assert rt.read_peer_message(early) is None
+    assert rt.read_peer_message(old) is None
+    decisions = [e.decision for e in rt.trail.entries[-4:]]
+    assert decisions == ["accepted", "refused", "refused", "refused"]
+
+
+def test_a_message_a_little_ahead_is_refused_once_it_is_too_old(world):
+    peer = AgentIdentity(persist=False)
+    second = datetime.now(timezone.utc).replace(microsecond=0)
+    at = [second - timedelta(milliseconds=300)]
+    rt = guard(
+        world,
+        Hardware(),
+        peers={peer.did: peer.signer.get_public_key_jwk()},
+        clock=lambda: at[0],
+    )
+    message = _message_at(peer, world["robot"].did, "go", second)
+    at[0] = second + timedelta(seconds=120, milliseconds=1)
+    assert rt.read_peer_message(message) is None
+
+
+def _message_with_time(sender, to, text, valid_from):
+    """A peer message whose release is signed with ``valid_from`` as its
+    text, as a sender could build it by hand."""
+    import secrets
+
+    from vouch.integrations.gemini_robotics import ROBOT_PEER_MESSAGE_TYPE, _peer_task_id
+    from vouch.profiles.robotics import _core
+
+    nonce = secrets.token_hex(16)
+    params = {
+        "releaserDid": sender.did,
+        "taskId": _peer_task_id(text, nonce),
+        "toActor": to,
+        "releasedAt": valid_from,
+        **_core.signing_params(sender.signer, False),
+    }
+    release = _core.call(
+        "build_release", {"releaserSeed": _core.seed_of(sender.signer), "params": params}
+    )
+    assert release["validFrom"] == valid_from
+    return {"type": ROBOT_PEER_MESSAGE_TYPE, "text": text, "nonce": nonce, "release": release}
+
+
+def test_a_peer_message_time_with_a_fraction_reads_the_same_in_every_sdk(world):
+    peer = AgentIdentity(persist=False)
+    second = datetime.now(timezone.utc).replace(microsecond=0)
+    reader = second - timedelta(milliseconds=300)
+    rt = guard(
+        world,
+        Hardware(),
+        peers={peer.did: peer.signer.get_public_key_jwk()},
+        clock=lambda: reader,
+    )
+    base = second.strftime("%Y-%m-%dT%H:%M:%S")
+    to = world["robot"].did
+    # Up to three fraction digits, ahead of the reader: read.
+    for fraction in (".500", ".5"):
+        message = _message_with_time(peer, to, "go", f"{base}{fraction}Z")
+        assert rt.read_peer_message(message) == "go", fraction
+    # More fraction digits than every SDK reads exactly: refused.
+    message = _message_with_time(peer, to, "go", f"{base}.000000001Z")
+    assert rt.read_peer_message(message) is None
+
+
+def test_peer_times_match_the_shared_vector():
+    """test-vectors/robotics/peer-times.json: every SDK reads the same peer
+    message times, to the same millisecond."""
+    import os
+
+    from vouch.integrations.gemini_robotics import _peer_time
+
+    path = os.path.join(
+        os.path.dirname(__file__), "..", "test-vectors", "robotics", "peer-times.json"
+    )
+    with open(path, encoding="utf-8") as f:
+        vector = json.load(f)
+    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    for case in vector["accept"]:
+        got = _peer_time(case["time"]) - epoch
+        assert got == timedelta(milliseconds=case["ms"]), case["time"]
+    for text in vector["refuse"]:
+        with pytest.raises(ValueError):
+            _peer_time(text)
+
+
 def test_a_peer_message_whose_record_is_not_written_is_refused(world, monkeypatch):
     peer = AgentIdentity(persist=False)
     rt = guard(world, Hardware(), peers={peer.did: peer.signer.get_public_key_jwk()})
