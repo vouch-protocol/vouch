@@ -212,4 +212,30 @@ class AgentIdentityVerifyTest {
             assertTrue(outcome.valid(), outcome.reason());
         }
     }
+
+    // An ML-DSA key pinned for the identity's own DID counts: a credential of
+    // that DID with the Ed25519 proof alone is refused, under requirePostQuantum
+    // false too.
+    @Test
+    @SuppressWarnings("unchecked")
+    void aKeyPinnedForTheOwnDidRequiresItsProof() {
+        AgentIdentity agent = AgentIdentity.create(null, 300, "");
+        assertEquals(null, agent.mldsaPublicKeyB64());
+        AgentIdentity.SignOptions classical = new AgentIdentity.SignOptions().postQuantum(false);
+        AgentIdentity.AgentVerifyOptions loose = new AgentIdentity.AgentVerifyOptions().requirePostQuantum(false);
+        assertTrue(agent.verify(agent.sign("read", "t", "r", classical), StatusCheck.NO_LISTS, false).valid());
+        assertTrue(agent.verifyWithOptions(agent.sign("read", "t", "r", classical), loose).valid());
+
+        Map<String, Object> ml = (Map<String, Object>) JsonReader.parse(Vouch.generateMldsa());
+        String pinned = (String) ml.get("public_b64");
+        agent.trust(agent.did(), agent.publicKeyB64(), pinned);
+        assertFalse(agent.verify(agent.sign("read", "t", "r", classical), StatusCheck.NO_LISTS, false).valid());
+        assertFalse(agent.verifyWithOptions(agent.sign("read", "t", "r", classical), loose).valid());
+
+        // An identity with an ML-DSA key of its own checks with that key.
+        AgentIdentity both = AgentIdentity.create(null);
+        both.trust(both.did(), both.publicKeyB64(), pinned);
+        assertTrue(both.verify(both.sign("read", "t", "r"), StatusCheck.NO_LISTS, true).valid());
+        assertTrue(both.verifyWithOptions(both.sign("read", "t", "r"), new AgentIdentity.AgentVerifyOptions()).valid());
+    }
 }

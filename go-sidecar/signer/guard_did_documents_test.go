@@ -117,6 +117,29 @@ func TestAGuardAsksForThePostQuantumKeyInTheDocument(t *testing.T) {
 			t.Errorf("%s: asked for %v", name, host.asked)
 		}
 	}
+	// The guard gives one reason for every failed check, so check both halves:
+	// every key in the document can be read (the case is not about a key
+	// written in a form the core refuses), and the verifier says the
+	// post-quantum proof is missing.
+	for _, method := range given.Document["verificationMethod"].([]any) {
+		multibase := method.(map[string]any)["publicKeyMultibase"].(string)
+		algorithm, _, err := signer.MultikeyDecode(multibase)
+		if err != nil || (algorithm != "Ed25519" && algorithm != signer.AlgorithmMLDSA44) {
+			t.Errorf("%s: %q %v", method.(map[string]any)["id"], algorithm, err)
+		}
+	}
+	var credential map[string]any
+	if err := json.Unmarshal([]byte(given.Credential), &credential); err != nil {
+		t.Fatal(err)
+	}
+	host := &documentHost{documents: map[string]map[string]any{documentURL: given.Document}}
+	ok, _, reason, err := signer.VerifyWithReason(credential,
+		signer.WithDIDDocumentFetcher(host.fetch),
+		signer.WithNow(given.Now.UTC().Format(time.RFC3339)),
+		signer.WithoutReplayStore())
+	if ok || err != nil || reason != "a post-quantum proof is required" {
+		t.Errorf("why: %v %q %v", ok, reason, err)
+	}
 }
 
 // The document is what asks for the second proof: with the post-quantum key

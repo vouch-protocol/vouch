@@ -16,7 +16,7 @@ import (
 // private seed (RFC 8032); PublicKey is the 32-byte public key.
 type Identity struct {
 	DID       string
-	Seed      []byte
+	Seed      []byte `json:"-"` // never written as JSON: save it in a key file
 	PublicKey ed25519.PublicKey
 }
 

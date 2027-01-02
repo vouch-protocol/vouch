@@ -923,6 +923,13 @@ impl AgentIdentity {
                 own.insert(name.into(), value.clone());
             }
         }
+        // The core takes this identity's own DID in `own` only, so an ML-DSA
+        // key pinned for it goes there, when it holds none of its own.
+        if !own.contains_key("mldsaPublicKey") {
+            if let Some(pinned) = self.trusted_mldsa.get(&self.did) {
+                own.insert("mldsaPublicKey".into(), identity::b64(pinned).into());
+            }
+        }
         let trusted: Map<String, Value> = self
             .trusted
             .iter()
@@ -1015,10 +1022,11 @@ impl AgentIdentity {
                 Some((did, multikey::encode_ed25519_public(&key).ok()?.into()))
             })
             .collect();
+        // A key pinned for this identity's own DID counts too: its own key,
+        // when it holds one, comes first.
         let mut mldsa_keys: serde_json::Map<String, Value> = self
             .trusted_mldsa
             .iter()
-            .filter(|(did, _)| **did != self.did)
             .filter_map(|(did, key)| {
                 Some((did.clone(), multikey::encode_mldsa_public(key).ok()?.into()))
             })
@@ -1224,6 +1232,32 @@ mod tests {
         me.trust(other.did(), &other.public_key(), ml.as_deref())
             .unwrap();
         assert!(me.verify(&signed(&other)).valid);
+    }
+
+    #[test]
+    fn a_key_pinned_for_the_own_did_requires_its_proof() {
+        // An identity with the Ed25519 key alone.
+        let made = alone();
+        let mut me = AgentIdentity::load(made.did(), &made.seed().unwrap())
+            .unwrap()
+            .replay_store(MemoryReplayStore::new());
+        assert!(me.mldsa_public_key().is_none());
+        assert!(me.verify_with(&classical(&me), &classical_ok()).valid);
+        // An ML-DSA key pinned for its own DID counts: the Ed25519 proof alone
+        // is refused, under require_post_quantum false too.
+        let pinned = alone().mldsa_public_key().unwrap();
+        me.trust(&me.did().to_string(), &me.public_key(), Some(&pinned))
+            .unwrap();
+        assert!(!me.verify_with(&classical(&me), &classical_ok()).valid);
+        // An identity with an ML-DSA key of its own checks with that key.
+        let mut both = alone();
+        both.trust(&both.did().to_string(), &both.public_key(), Some(&pinned))
+            .unwrap();
+        assert!(both.verify(&signed(&both)).valid);
+        assert!(
+            both.verify_with(&signed(&both), &VerifyOptions::default())
+                .valid
+        );
     }
 
     #[test]

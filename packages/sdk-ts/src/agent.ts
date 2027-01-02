@@ -28,6 +28,7 @@
  * the Ed25519 proof alone unless asked not to (`requirePostQuantum: false`).
  */
 
+import { hideFields, inspectCustom, printed } from './printed';
 import * as crypto from 'crypto';
 
 import {
@@ -249,6 +250,7 @@ export class AgentIdentity {
       throw new IdentityError(noPostQuantumKey(this.did, this.store));
     });
     this.allowKeyExport = allowKeyExport;
+    hideFields(this, ['identity', 'signerInstance', 'store']);
   }
 
   /**
@@ -510,6 +512,16 @@ export class AgentIdentity {
 
   get publicKeyJwk(): string {
     return this.identity.publicKeyJwk;
+  }
+
+  /** The DID and the public key, for JSON.stringify. No secret key. */
+  toJSON(): { did: string; publicKeyJwk: string } {
+    return { did: this.did, publicKeyJwk: this.publicKeyJwk };
+  }
+
+  /** What console.log and util.inspect show: the DID and no secret key. */
+  [inspectCustom](): string {
+    return printed('AgentIdentity', { did: this.did });
   }
 
   get signer(): Signer {

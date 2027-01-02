@@ -737,6 +737,17 @@
       ]
     },
     {
+      "id": "cl-go-identity-json-leaves-out-seed",
+      "source": "CHANGELOG.md",
+      "text": "**In Go, `json.Marshal` of an `Identity` or a `RecoveredIdentity` leaves out its `Seed`.** The seed is never written as JSON: save it in a key file.",
+      "tests": [
+        "go-sidecar/signer::TestPrintingAnIdentityShowsNoSecretKey"
+      ],
+      "languages": [
+        "go"
+      ]
+    },
+    {
       "id": "cl-robot-7-in-typescript-a-limit-set-to-undefined-i",
       "source": "CHANGELOG.md",
       "text": "**In TypeScript, a limit set to `undefined` is refused the same way as Python's `None`.** A member set to `undefined` inside a scope, a domain, an envelope or any other limit goes to the shared core as `null`, for a plain object or a class instance alike.",
@@ -760,6 +771,22 @@
       ],
       "languages": [
         "java"
+      ]
+    },
+    {
+      "id": "cl-kernel-host-ip-written-another-way-refused",
+      "source": "CHANGELOG.md",
+      "text": "**Kernel grants refuse a host name that is really an IP address written another way.** The network stack reads a name such as `0x7f000001`, `0177.0x1` or `127.0x1` as an address (here 127.0.0.1), so a grant that names it is refused with a message that asks for the plain address instead.",
+      "tests": [
+        "tests/test_kernel_rules.py::test_host_written_as_another_ip_form_is_refused",
+        "tests/test_kernel_rules.py::test_address_rule_matches_glibc_inet_aton",
+        "tests/test_kernel_rules.py::test_vectors_refuse",
+        "ebpf/rules::TestHostWrittenAsAnotherIPFormIsRefused",
+        "ebpf/rules::TestVectorsRefuse"
+      ],
+      "languages": [
+        "python",
+        "go"
       ]
     },
     {
@@ -5400,6 +5427,30 @@
       ]
     },
     {
+      "id": "cl-identity-chain-pinned-only-grant-refused-root-grant-passes",
+      "source": "CHANGELOG.md",
+      "text": "For example, a grant from `did:web:partner.example` is refused when you only pinned its key, and the same grant from your root passes.",
+      "tests": [
+        "tests/test_identity_chain_pins_vector.py::test_a_grant_from_a_pinned_only_did_is_refused_and_from_the_root_passes",
+        "tests/test_identity_chain_pins_vector.py::test_vector_case",
+        "packages/sdk-ts/tests/identity-chain-pins.test.ts::a grant from a DID that is only pinned is refused, and the same grant from the root passes",
+        "go-sidecar/signer::TestIdentityChainPinsVector",
+        "core/vouch-core/src/root_of_trust.rs::identity_chain_pins_vector",
+        "sdks/dotnet/VouchCore.Tests/TrustTests.cs::APinnedKeyFindsAKeyAndNeverStartsAChain",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/TrustTest.java::aPinnedKeyFindsAKeyAndNeverStartsAChain",
+        "sdks/swift/Tests/VouchCoreTests/TrustTests.swift::testAPinnedKeyFindsAKeyAndNeverStartsAChain"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "go",
+        "rust",
+        "dotnet",
+        "java",
+        "swift"
+      ]
+    },
+    {
       "id": "cl-a-robot-speed-gets-one-answer-on-every-python",
       "source": "CHANGELOG.md",
       "text": "For example, a robot moving at 1.36, 1.83 and 0.48 m/s in three directions, with a limit of 2.33 m/s, was allowed on Python 3.12 and refused on 3.11.",
@@ -7971,6 +8022,30 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-identity-chain-untrusted-root-own-reason",
+      "source": "CHANGELOG.md",
+      "text": "Such a chain is refused with its own reason, `action_chain_untrusted_root`.",
+      "tests": [
+        "tests/test_identity_chain_pins_vector.py::test_each_refusal_has_its_own_reason",
+        "tests/test_identity_chain_pins_vector.py::test_vector_case",
+        "packages/sdk-ts/tests/identity-chain-pins.test.ts::each refusal has its own reason",
+        "go-sidecar/signer::TestIdentityChainPinsVector",
+        "core/vouch-core/src/root_of_trust.rs::identity_chain_pins_vector",
+        "sdks/dotnet/VouchCore.Tests/TrustTests.cs::APinnedKeyFindsAKeyAndNeverStartsAChain",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/TrustTest.java::aPinnedKeyFindsAKeyAndNeverStartsAChain",
+        "sdks/swift/Tests/VouchCoreTests/TrustTests.swift::testAPinnedKeyFindsAKeyAndNeverStartsAChain"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "go",
+        "rust",
+        "dotnet",
+        "java",
+        "swift"
       ]
     },
     {
@@ -11325,6 +11400,30 @@
       ]
     },
     {
+      "id": "spec-identity-chain-untrusted-root-own-reason",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A chain that does not start at the trusted root is refused with `action_chain_untrusted_root`.",
+      "tests": [
+        "tests/test_identity_chain_pins_vector.py::test_each_refusal_has_its_own_reason",
+        "tests/test_identity_chain_pins_vector.py::test_vector_case",
+        "packages/sdk-ts/tests/identity-chain-pins.test.ts::each refusal has its own reason",
+        "go-sidecar/signer::TestIdentityChainPinsVector",
+        "core/vouch-core/src/root_of_trust.rs::identity_chain_pins_vector",
+        "sdks/dotnet/VouchCore.Tests/TrustTests.cs::APinnedKeyFindsAKeyAndNeverStartsAChain",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/TrustTest.java::aPinnedKeyFindsAKeyAndNeverStartsAChain",
+        "sdks/swift/Tests/VouchCoreTests/TrustTests.swift::testAPinnedKeyFindsAKeyAndNeverStartsAChain"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "go",
+        "rust",
+        "dotnet",
+        "java",
+        "swift"
+      ]
+    },
+    {
       "id": "spec-778-second-replica-refused",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A chain that holds a second replica grant after the first is refused in both cases, so a copy never makes another copy, and a copy never hands on the right to make copies.",
@@ -12075,6 +12174,30 @@
         "rust",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "spec-identity-chain-pinned-key-is-never-a-starting-point",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A public key the verifier holds in advance for some DID (a pinned key) only tells it which key checks that DID's signatures: it MUST NOT make that DID a starting point for the chain.",
+      "tests": [
+        "tests/test_identity_chain_pins_vector.py::test_a_grant_from_a_pinned_only_did_is_refused_and_from_the_root_passes",
+        "tests/test_identity_chain_pins_vector.py::test_vector_case",
+        "packages/sdk-ts/tests/identity-chain-pins.test.ts::a grant from a DID that is only pinned is refused, and the same grant from the root passes",
+        "go-sidecar/signer::TestIdentityChainPinsVector",
+        "core/vouch-core/src/root_of_trust.rs::identity_chain_pins_vector",
+        "sdks/dotnet/VouchCore.Tests/TrustTests.cs::APinnedKeyFindsAKeyAndNeverStartsAChain",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/TrustTest.java::aPinnedKeyFindsAKeyAndNeverStartsAChain",
+        "sdks/swift/Tests/VouchCoreTests/TrustTests.swift::testAPinnedKeyFindsAKeyAndNeverStartsAChain"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "go",
+        "rust",
+        "dotnet",
+        "java",
+        "swift"
       ]
     },
     {
@@ -13690,6 +13813,30 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "spec-identity-chain-action-chain-starts-at-pinned-root",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "If that action credential carries a delegation chain, the chain MUST start at the pinned trusted root DID.",
+      "tests": [
+        "tests/test_identity_chain_pins_vector.py::test_a_grant_from_a_pinned_only_did_is_refused_and_from_the_root_passes",
+        "tests/test_identity_chain_pins_vector.py::test_vector_case",
+        "packages/sdk-ts/tests/identity-chain-pins.test.ts::a grant from a DID that is only pinned is refused, and the same grant from the root passes",
+        "go-sidecar/signer::TestIdentityChainPinsVector",
+        "core/vouch-core/src/root_of_trust.rs::identity_chain_pins_vector",
+        "sdks/dotnet/VouchCore.Tests/TrustTests.cs::APinnedKeyFindsAKeyAndNeverStartsAChain",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/TrustTest.java::aPinnedKeyFindsAKeyAndNeverStartsAChain",
+        "sdks/swift/Tests/VouchCoreTests/TrustTests.swift::testAPinnedKeyFindsAKeyAndNeverStartsAChain"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "go",
+        "rust",
+        "dotnet",
+        "java",
+        "swift"
       ]
     },
     {

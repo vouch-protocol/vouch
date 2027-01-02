@@ -1073,10 +1073,16 @@ class AgentIdentity {
       request.set("fn", Json::text("verifyStep"));
       request.set("credential", Json::text(credential_json));
       request.set("now", Json::text(detail::iso_now()));
-      request.set("own", public_keys());
+      Json own = public_keys();
       Json trusted = Json::object();
       {
         std::lock_guard<std::mutex> lock(*mutex_);
+        // The core takes this identity's own DID in "own" only, so an ML-DSA
+        // key pinned for it goes there, when it holds none of its own.
+        const auto pinned = trusted_mldsa_->find(did_);
+        if (own.find("mldsaPublicKey") == nullptr && pinned != trusted_mldsa_->end()) {
+          own.set("mldsaPublicKey", Json::text(pinned->second.first));
+        }
         for (const auto& entry : *trusted_) {
           if (entry.first == did_) continue;
           Json key = Json::object();
@@ -1086,6 +1092,7 @@ class AgentIdentity {
           trusted.set(entry.first, key);
         }
       }
+      request.set("own", own);
       request.set("trusted", trusted);
       request.set("checkStatus", Json::boolean(true));
       request.set("requirePostQuantum", Json::boolean(options.require_post_quantum));
@@ -1301,10 +1308,12 @@ class AgentIdentity {
         mldsa_keys += (mldsa_keys.empty() ? "\"" : ",\"") + detail::json_escape(did) + "\":\"" +
                       detail::json_escape(multikey) + "\"";
       };
+      // A key pinned for this identity's own DID counts too: its own key, when
+      // it holds one, comes first.
       const std::string own = mldsa_public_key_b64();
       if (!own.empty()) add_mldsa(did_, mldsa_multikey(own));
       for (const auto& entry : *trusted_mldsa_) {
-        if (entry.first != did_) add_mldsa(entry.first, entry.second.second);
+        if (own.empty() || entry.first != did_) add_mldsa(entry.first, entry.second.second);
       }
     }
     std::string lists;
