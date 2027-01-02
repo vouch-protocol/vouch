@@ -1519,11 +1519,21 @@ All 100 share one set of limits from your job card, so 100 helpers can't do more
       },
       {
         q: 'Do they share one limit?',
-        a: `Yes. Every call by the agent and any helper counts against the limits on the job card you approved.
+        a: `Yes. Every call by the agent and any helper that goes through a guard counts against the limits on the job card you approved.
 
 "20 different customers" means 20 for the whole family, never 20 each. Looking up the same customer twice uses one slot.`,
         helpLinks: [{ label: 'Try it: one limit for the whole family', href: '/demos/job-card/' }],
         meta: 'Specification 9.2.1. New in 5.0.0.',
+      },
+      {
+        q: 'My agent called its own tools past the card and nothing was refused. Why?',
+        a: `The card is checked by a guard, a small check in front of each tool. A tool your agent calls as a plain Python function, with no guard in front, is never checked or counted.
+
+Give each tool a guard. Wrap the tools with \`sign_tools(tools, guard=guard)\`, or call tools on a server that has a guard. Then a call past the card is refused before the tool runs.
+
+When the agent stops, \`vouch job\` tells you what the guards checked. If no call reached a guard, it says so: the card checked nothing.`,
+        helpLinks: [{ label: 'Job cards', href: '/help/#job-cards' }],
+        meta: 'Specification 9.2.1. The message when no call reached a guard is new in 5.1.1.',
       },
       {
         q: 'My agent works all night. How does it stay trusted, and how do I stop it?',
@@ -1531,7 +1541,7 @@ All 100 share one set of limits from your job card, so 100 helpers can't do more
 
 Its heartbeat shows it is alive and still allowed. It does not show the agent is behaving. Guards decide that, one call at a time, against the job card.
 
-To stop it in the middle, run \`vouch revoke\` with the card's file, and every call under the card is refused from then on. Work done before the stop stays done.`,
+To stop it in the middle, run \`vouch revoke\` with the card's file, or \`vouch revoke st_...\` with the id \`vouch job\` printed, and every call under the card is refused from then on. Work done before the stop stays done.`,
         helpLinks: [
           { label: 'Long sessions, explained', href: '/concepts/long-sessions/' },
           { label: 'Stopping an agent', href: '/help/#stop-an-agent' },
@@ -1541,10 +1551,10 @@ To stop it in the middle, run \`vouch revoke\` with the card's file, and every c
         q: 'Can I stop them all?',
         a: `Yes, at a server. Revoke the lead, and every helper under it is refused there at once. Other servers see it within about 5 minutes.
 
-To stop a whole job, revoke its card:
+To stop a whole job, revoke it by the id \`vouch job\` prints (or by its card file):
 
 \`\`\`bash
-vouch revoke ~/.vouch/jobs/<job>/card.json
+vouch revoke st_...
 \`\`\`
 
 Every call under that card is then refused on this computer. Work done before the stop stays done.`,
@@ -2576,7 +2586,7 @@ A did:key carries its own key, so anyone can make one in a second. A verifier gi
 
 So say which issuer you trust, and give both of its public keys, because the credential carries two signatures. Pass \`public_key=\` and \`mldsa_public_key=\` to \`vouch.verify\`, or pin both in a policy that names the issuer.
 
-On the command line, \`vouch verify\` accepts your own saved identities. For any other did:key, pass \`--key\` and \`--mldsa-key DID=KEY\`.`,
+On the command line, \`vouch verify\` accepts your own saved identities. For any other did:key, ask its owner for a keys file, made with \`vouch whoami --keys > agent.txt\`, and run \`vouch verify credential.json --trust agent.txt\`.`,
         helpLinks: [{ label: 'Verifying a credential', href: '/help/#quickstart-python' }],
       },
       {

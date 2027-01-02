@@ -153,8 +153,15 @@ def test_new_user_signs_and_anyone_verifies(journey):
     stranger = party("stranger")
     refused = stranger.run("verify", "credential.json")
     assert refused.returncode == 1
-    assert f"--trust {did} --mldsa-key {did}=KEY" in refused.stdout
-    assert "vouch whoami --mldsa-key" in refused.stdout
+    # The command to run next takes a file, not a 1.7 KB key to paste.
+    assert "vouch whoami --keys > agent.txt" in refused.stdout
+    assert "vouch verify credential.json --trust agent.txt" in refused.stdout
+    assert "=KEY" not in refused.stdout
+    _ok(me.run("whoami", "--keys", stdout_to="agent.txt"))
+    out = _ok(stranger.run("verify", "credential.json", "--trust", "agent.txt")).stdout
+    assert out.startswith("✅ VALID")
+    assert f"Issuer:  {did}" in out
+    # The key itself still works too.
     key = _ok(me.run("whoami", "--mldsa-key")).stdout.strip()
     assert key.startswith("u")
     pin = f"{did}={key}"
@@ -162,6 +169,86 @@ def test_new_user_signs_and_anyone_verifies(journey):
     assert out.startswith("✅ VALID")
     assert f"Issuer:  {did}" in out
     assert "checked against the issuer's DID" in out
+
+
+def test_a_keys_file_for_someone_else_or_a_changed_key_never_verifies(journey):
+    """--trust agent.txt trusts the DID in the file with the keys in the file.
+    Another identity's file, a file whose ML-DSA key was swapped, a key given
+    twice with two values, and a file with no DID are all refused."""
+    party, work = journey
+    me, other, stranger = party("me"), party("other"), party("stranger")
+    did, other_did = _init(me), _init(other)
+    _ok(
+        me.run(
+            "sign",
+            "--json",
+            '{"action":"read","target":"calendar","resource":"calendar/alice"}',
+            stdout_to="credential.json",
+        )
+    )
+    _ok(me.run("whoami", "--keys", stdout_to="agent.txt"))
+    _ok(other.run("whoami", "--keys", stdout_to="other.txt"))
+
+    # Someone else's file: its DID is not the issuer, so nothing is trusted.
+    wrong = stranger.run("verify", "credential.json", "--trust", "other.txt")
+    assert wrong.returncode == 1 and "VALID" not in wrong.stdout.replace("INVALID", "")
+
+    # The right DID with another identity's ML-DSA key: the second proof fails.
+    other_key = (work / "other.txt").read_text().strip().split("=", 1)[1]
+    (work / "swapped.txt").write_text(f"{did}={other_key}\n")
+    swapped = stranger.run("verify", "credential.json", "--trust", "swapped.txt")
+    assert swapped.returncode == 1, swapped.stdout
+    assert "INVALID" in swapped.stdout
+
+    # One DID, two different keys: refused before anything is checked.
+    clash = stranger.run(
+        "verify", "credential.json", "--trust", "agent.txt", "--mldsa-key", f"{did}={other_key}"
+    )
+    assert clash.returncode == 1
+    assert "two different ML-DSA keys" in clash.stderr
+    assert "vouch whoami --keys > agent.txt" in clash.stderr
+    assert "Something unexpected went wrong" not in clash.stderr
+
+    # The same ML-DSA key, with two different SLH-DSA keys: refused too, never
+    # one of them dropped.
+    from vouch.crypto import multikey
+    from vouch.crypto.data_integrity_hybrid import generate_slhdsa128_keypair
+
+    mine = (work / "agent.txt").read_text().strip().split("=", 1)[1].split(",")[0]
+    slh = [multikey.encode_slhdsa128_public(generate_slhdsa128_keypair()[0]) for _ in "ab"]
+    slh_clash = stranger.run(
+        "verify",
+        "credential.json",
+        "--trust",
+        f"{did}={mine},{slh[0]}",
+        "--mldsa-key",
+        f"{did}={mine},{slh[1]}",
+    )
+    assert slh_clash.returncode == 1
+    assert "two different SLH-DSA keys" in slh_clash.stderr, slh_clash.stderr
+
+    # A line with two keys of one kind says how to make a good one.
+    (work / "two-keys.txt").write_text(f"{did}={mine},{other_key}\n")
+    two = stranger.run("verify", "credential.json", "--trust", "two-keys.txt")
+    assert two.returncode == 1
+    assert "vouch whoami --keys > agent.txt" in two.stderr, two.stderr
+    assert "Something unexpected went wrong" not in two.stderr
+
+    # A file that holds no DID, and a file that is not there.
+    (work / "empty.txt").write_text("hello\n")
+    empty = stranger.run("verify", "credential.json", "--trust", "empty.txt")
+    assert empty.returncode == 1 and "does not hold one identity's line" in empty.stderr
+    missing = stranger.run("verify", "credential.json", "--trust", "nobody.txt")
+    assert missing.returncode == 1 and "there is no file nobody.txt" in missing.stderr
+    assert other_did != did
+
+    # A domain stays a domain, even beside a file of that name.
+    # The file holds the signer's real keys line: read as a file it would
+    # trust the signer, read as the domain it names it trusts acme.com alone.
+    (work / "acme.com").write_text((work / "agent.txt").read_text())
+    domain = stranger.run("verify", "credential.json", "--trust", "acme.com")
+    assert domain.returncode == 1, domain.stdout
+    assert "VALID" not in domain.stdout.replace("INVALID", "")
 
 
 def test_company_agent_and_sub_agent_delegation(journey):

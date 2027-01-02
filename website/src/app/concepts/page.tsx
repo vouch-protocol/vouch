@@ -91,7 +91,7 @@ export default function ConceptsPage() {
               what it must ask you about first. The agent and every helper it creates work under that one card.
             </p>
             <p>
-              Every call goes through a guard, a small check in front of each tool. The guard checks the call against
+              Each tool sits behind a guard, a small check in front of it. The guard checks each call against
               the card and counts it against limits the whole family shares. A helper gets the same card or less,
               never more.
             </p>

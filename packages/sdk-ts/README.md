@@ -918,6 +918,22 @@ Apache-2.0. See [LICENSE](https://github.com/vouch-protocol/vouch/blob/main/LICE
 
 [github.com/vouch-protocol/vouch](https://github.com/vouch-protocol/vouch) (monorepo, this package lives under `packages/sdk-ts/`).
 
+### Build from a copy of the repo
+
+Most of the time this is enough:
+
+```bash
+cd packages/sdk-ts && npm install && npm run build
+```
+
+Between releases, the code here can need a WASM core newer than the one on npm. Then the build stops with a type error. This one command builds the core from the same copy and uses it:
+
+```bash
+cd packages/sdk-ts && npm run build:local
+```
+
+It needs Rust (https://rustup.rs). It adds the `wasm32-unknown-unknown` target and wasm-pack 0.13.1 when they are missing, builds `core/wasm`, puts that core in `node_modules`, and builds the SDK. It does not change `package.json`. A later `npm install` brings npm's core back, so run `npm run build:local` again after one. Add `-- --dry-run` to see the steps first.
+
 ## Budgets, pacing, reputation and task limits
 
 New in 6.0.0. Give an agent a spending budget, keep its total across a restart, hold a training run to an agreed pace, score an agent from signed receipts, and limit each tool call of a task. The names match Python's, and so do the refusal words.

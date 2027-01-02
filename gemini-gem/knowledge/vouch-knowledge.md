@@ -237,7 +237,7 @@ DID: did:key:z6MknVDoE9wyyV6CmQg9RKSHP8fCzRgEVNyGeLp8EkJ1iShQ
 
 Your identity holds two keys. One is Ed25519, the signature in wide use today. The other is ML-DSA, which is built to hold up against quantum computers. Your computer's own vault keeps the lock (the macOS Keychain, Windows, or the keyring or TPM on Linux), so there is nothing to type.
 
-No vault on this computer, such as a server or a container? Then `vouch init` stops and says so. To try things out there, run `vouch init --no-passphrase`. It saves the identity in a file only you can read.
+No vault on this computer, such as a server or a container? Then `vouch init` asks you for a passphrase to lock the key with, even with `--yes`. In a script, with no terminal, it stops and prints the command to run. To try things out with no lock, run `vouch init --no-passphrase`. It saves the identity in a file only you can read.
 
 #### Step 3: sign a credential
 
@@ -1634,9 +1634,9 @@ Job cards are new in release 5.0.0. Specification: Section 9.2.1 of the W3C CG r
 1. The owner runs `vouch job "<prompt>" --tools tools.json -- <command>`.
 2. Vouch Protocol turns the prompt and the tool list into a suggested card. No AI model is used, so the same prompt and tools give the same card every time.
 3. The owner reads the card and says Yes, Change or No. Change opens the card's text (YAML) in the owner's editor. Only a yes signs the card, with the owner's key.
-4. `vouch job` makes a fresh identity for the agent, in memory, and starts the command with it and the card, in `VOUCH_KEY`, `VOUCH_DID` and `VOUCH_GRANT`. The agent's code stays the same: `sign_tools` signs each call under the card by itself.
+4. `vouch job` makes a fresh identity for the agent, in memory, and starts the command with it and the card, in `VOUCH_KEY`, `VOUCH_DID` and `VOUCH_GRANT`. `sign_tools` signs each call under the card by itself, so the agent passes no grant.
 5. Each helper the agent makes gets its own identity and a grant under the card. A helper gets the same card or less, never more.
-6. Every call goes through a guard, a small check in front of each tool. The guard checks the call against the card, then counts it in one place for the whole family.
+6. Each tool sits behind a guard, a small check in front of it. The guard checks each call against the card, then counts it in one place for the whole family. The card holds only for calls that reach a guard: a tool wrapped with `sign_tools(tools, guard=guard)`, or a tool on a server with a guard. A tool the agent calls as a plain function, with no guard, is not checked or counted. When the agent stops, `vouch job` says what the guards checked, or that no call reached one.
 7. When something goes past the card, that one kind of action stops, and the rest of the work carries on.
 
 ### The three groups
@@ -1645,7 +1645,7 @@ Job cards are new in release 5.0.0. Specification: Section 9.2.1 of the W3C CG r
 - **Limited:** allowed up to a number, for the whole family. Example: 20 different customers, or 1 email, only to asha@acme.com.
 - **Ask me first:** each call waits for the owner's yes. Example: deploy, delete, pay.
 
-Anything that is not on the card is refused.
+A guard refuses anything that is not on the card.
 
 A limited line counts one of three things: calls (`max`), different values of one argument (`max` with `different`), or a total of one argument (`total`). A line can also pin an argument: `within` (a folder), `value` (one exact value) or `oneOf` (a short list).
 
@@ -1725,13 +1725,13 @@ While the job runs:
 
 - `vouch job` shows each job, its counts and the requests waiting for the owner.
 - `vouch job approve 3` says yes to request 3. It shows the exact call first, and always asks.
-- `vouch revoke ~/.vouch/jobs/<job>/card.json` stops the job. Every call under the card is refused from then on, free ones too. Where a server policy is present, the card's grant also goes on that server's revoked list.
+- `vouch revoke st_...` (the job's id, which `vouch job` prints) or `vouch revoke ~/.vouch/jobs/<job>/card.json` stops the job. Every call under the card is refused from then on, free ones too. Where a server policy is present, the card's grant also goes on that server's revoked list.
 
 ### The owner's key is never the agent's key
 
 The owner and the agent are two programs, so the agent can never sign as the owner.
 
-- On Linux with Landlock, the agent runs inside a fence that can't reach the owner's key or the counts.
+- On Linux with Landlock, the agent runs inside a fence that can't reach the owner's key or the counts. A Python agent's own Python and virtual environment are opened for it to read and run, with no flag: their bin, lib and include folders, and only for a real Python install. They are never opened for writing. A virtual environment in the workspace is the agent's to change, so nothing more is opened for it: add a folder it needs outside with --rx.
 - On other systems, the owner's key needs a passphrase, typed each time `vouch job` signs. `VOUCH_KEY_PASSPHRASE` is not read there, because an agent running as you could read it too.
 - A key saved without a passphrase is refused. So is a key whose lock is kept in the computer's own vault, which is what `vouch init` does by default: the agent runs as you, so it could open the vault too.
 - To make a key locked with a passphrase, run `VOUCH_VAULT=none VOUCH_DIR=<a new folder> vouch init` and choose a passphrase when asked. Then put the same `VOUCH_DIR=<that folder>` in front of `vouch job`.
@@ -9982,7 +9982,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--post-quantum-suite SUITE`: Use it when a rule you follow asks for the stronger ML-DSA-65 key. Most people keep the default, ML-DSA-44, which is smaller and faster to check.
 - `--did DID`: Use it when you have saved more than one identity and need to say which one: to add the post-quantum key to it, or to print it with --env.
 - `--replace-old-identity`: Use it when vouch init says your identity was made before Vouch Protocol 5.0. It keeps the old file with .before-5.0 added to its name and makes the identity again with both keys.
-- `--yes, -y`: Use it when nobody is at the keyboard: a CI job, a Dockerfile, a setup script. It asks no questions. The key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved.
+- `--yes, -y`: Use it when nobody is at the keyboard: a CI job, a Dockerfile, a setup script. It asks no questions. The key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved. A person at a terminal is asked for a passphrase instead.
 - `--no-passphrase`: Use it on a throwaway machine, such as a test container, with no OS vault, where a passphrase only gets in the way. The key is saved in plain text, readable only by you, even when VOUCH_KEY_PASSPHRASE is set.
 
 ### vouch whoami
@@ -10040,10 +10040,10 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 ### vouch verify
 
 - `--key KEY`: Use it when you already have the signer's public key and want to check against that key, not the one the credential points to. For example a key you got from the signer in person.
-- `--trust DID_OR_DOMAIN`: Use it when you check a delegated credential and need to say whose grants you accept as the starting point, for example your company's own DID. Repeat it for several. Without it, the roots in your policy are used.
+- `--trust DID_OR_DOMAIN`: Use it when you check a delegated credential and need to say whose grants you accept as the starting point, for example your company's own DID. Repeat it for several. Without it, the roots in your policy are used. For another agent's did:key, give its keys file (agent.txt, which vouch whoami --keys > agent.txt makes where that agent is): it names the DID and both keys, so no --mldsa-key is needed.
 - `--policy FILE`: Use it when the roots you trust live in a policy file other than the default one, for example a policy shared by your team.
 - `--did-log FILE`: Use it when you check a did:webvh identity that is not hosted yet, or while offline: read the log from a file instead of fetching it. The log is still checked.
-- `--mldsa-key DID=KEY`: Use it when a did:key signer's credential carries the post-quantum proof: its DID names the Ed25519 key alone. Repeat it for each signer in a chain. The signer prints KEY with vouch whoami --mldsa-key.
+- `--mldsa-key DID=KEY`: Use it when a did:key signer's credential carries the post-quantum proof: its DID names the Ed25519 key alone. Repeat it for each signer in a chain. Give the keys file the signer makes with vouch whoami --keys > agent.txt, or DID=KEY.
 - `--json`: Use it when a script reads the answer: a CI step or a gateway. You get JSON to parse, not text to read.
 
 ### vouch audit export
@@ -10149,7 +10149,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--domain DOMAIN`: Use it when the root should be tied to your own domain, as a did:web, so people can fetch its DID document from your site. Without it the root is a did:key.
 - `--out OUT`: Use it to choose where the Root of Trust credential is written. The default is root-of-trust.json in the current folder.
 - `--reference`: Use it when you set up a root for testing and want that said on screen. It prints a notice that this is a self-hosted reference root, and that verifiers must pin its DID out of band.
-- `--yes, -y`: Use it when nobody is at the keyboard: a CI job or a setup script. It asks no questions. The key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved.
+- `--yes, -y`: Use it when nobody is at the keyboard: a CI job or a setup script. It asks no questions. The key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved. A person at a terminal is asked for a passphrase instead.
 - `--no-passphrase`: Use it on a throwaway machine, such as a test container. The key is saved in plain text, readable only by you, even when VOUCH_KEY_PASSPHRASE is set.
 
 ### vouch root recognize
@@ -10184,7 +10184,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--recognition RECOGNITION`: Use it to include the credential that shows a root recognizes your issuer. It travels in the bundle, so a verifier needs nothing more.
 - `--action ACTION`: Use it when the bundle should also carry an action credential, for example the agent's first signed task. Give its file.
 - `--out OUT`: Use it to choose where the identity bundle is written. The default is identity-bundle.json.
-- `--yes, -y`: Use it when nobody is at the keyboard, for example a provisioning script. It asks no questions. A newly generated agent key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved.
+- `--yes, -y`: Use it when nobody is at the keyboard, for example a provisioning script. It asks no questions. A newly generated agent key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved. A person at a terminal is asked for a passphrase instead.
 - `--no-passphrase`: Use it when a newly generated agent key should be saved without a passphrase on purpose, for example in a throwaway test, at a terminal too. The key is saved in plain text, readable only by you.
 
 ### vouch agent verify
@@ -10251,7 +10251,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--contacts FILE`: Use it when the job mentions people by name, so a send tool is pinned to their exact address. The file is a JSON list of objects with a name and values, for example [{"name": "Asha", "values": {"email": "asha@acme.com"}}].
 - `--workspace DIR`: Use it for a coding job, so file tools stay inside this folder. On Linux the agent runs inside the fence there.
 - `--ro PATH`: Use it on Linux when the agent must read a folder outside its workspace, such as data it works on.
-- `--rx PATH`: Use it on Linux when the agent's interpreter or tools live outside the system folders, such as a virtual environment.
+- `--rx PATH`: Use it on Linux when the agent needs a toolchain outside the system folders, such as ~/.nvm. A Python agent needs no flag: its Python and its virtual environment are opened for reading and running on their own.
 - `--rw PATH`: Use it on Linux when the agent must change files outside its workspace. Keep it rare: the fence only protects what you leave out.
 - `--target TARGET`: Give the name your guard uses as its target. A call signed for one target is not taken at another.
 - `--job ID`: Use it with approve, --export or the view when more than one job runs on this computer. Leave it out and every job is looked at; a request number open in two jobs asks you to name one.
@@ -10510,6 +10510,15 @@ Good to know:
 #### `npm install @vouch-protocol-official/sdk` fails on an old Node
 
 The SDK needs Node 20 or newer. Upgrade Node.
+
+### Building the TypeScript SDK from a copy of the repo stops with a type error
+
+Between releases, the code in the repo can need a WASM core newer than the one
+on npm. In `packages/sdk-ts`, run `npm run build:local` instead of
+`npm run build`. It builds the core from the same copy (it needs Rust from
+https://rustup.rs, and adds the wasm32 target and wasm-pack when missing),
+uses it, and builds the SDK. It leaves `package.json` as it is. Run it again
+after any `npm install`.
 
 #### Go build error: `package github.com/cloudflare/circl/sign/mldsa/mldsa44`
 
@@ -11102,8 +11111,11 @@ so the checker is missing the second one.
 - For robots: `mldsa_keys={did: signer.public_key_mldsa_multikey()}`.
 - A did:web agent needs nothing more.
 
-On the command line, `vouch verify` accepts your own saved identities and takes
-`--trust <DID>` or `--key` for anyone else.
+On the command line, `vouch verify` accepts your own saved identities. For
+another agent's did:key, ask it for a keys file, made where that agent is with
+`vouch whoami --keys > agent.txt`, then run
+`vouch verify credential.json --trust agent.txt`. The file names the DID and
+both keys.
 
 ### Checking for leaked keys: vouch scan
 
@@ -14629,7 +14641,7 @@ bash build-native.sh
 go build ./cmd/vouch-sidecar
 ```
 
-`go install ...@latest` can't build it, because the module download has no Rust core to link.
+`go install ...@latest` can't build it, because the module download has no Rust core to link. A `go build` before `bash build-native.sh` stops with an error that says to run it.
 
 ### Run
 
@@ -14846,18 +14858,13 @@ Three reasons:
 
 #### Docker
 
-```dockerfile
-FROM golang:1.22 AS build
-WORKDIR /src
-COPY . .
-RUN go build -o /vouch-sidecar ./cmd/vouch-sidecar
+The sidecar links the Rust core, so an image is built from the repository root with the Dockerfile in `go-sidecar/`, which builds the core first:
 
-FROM gcr.io/distroless/static
-COPY --from=build /vouch-sidecar /vouch-sidecar
-ENTRYPOINT ["/vouch-sidecar"]
+```bash
+docker build -f go-sidecar/Dockerfile -t vouch-sidecar .
 ```
 
-The published image does this for you. Run it in the folder that holds the policy, so that `vouch revoke` in that folder reaches the sidecar too:
+The published image is built the same way. Run it in the folder that holds the policy, so that `vouch revoke` in that folder reaches the sidecar too:
 
 ```bash
 docker run --rm -p 127.0.0.1:8877:8877 \
@@ -15513,7 +15520,7 @@ Otherwise the answer is not valid, with the reason "the issuer is a did:key that
 
 - The same holds for `Verifier.verify` and `Verifier.check_vouch_credential`.
 - Code that decides which issuers to trust after the call (a guard does) passes `require_pinned_did_key=False`.
-- `vouch verify` on the command line accepts your own saved identities, and takes `--trust <DID>` or `--key` for others.
+- `vouch verify` on the command line accepts your own saved identities. For another agent's did:key, it takes that agent's keys file: `vouch verify credential.json --trust agent.txt`, where the agent made `agent.txt` with `vouch whoami --keys > agent.txt`.
 
 ### The agent's grant, with no change to its code
 

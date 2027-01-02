@@ -62,16 +62,40 @@ _DEFAULT_TIMEOUT = 10.0
 #: How many characters of the sidecar's own words an error repeats.
 SAID_CHARS = 300
 
+#: How long the command to run at the end of the sidecar's words may be, to
+#: be repeated whole (``...: vouch policy init ...``).
+COMMAND_CHARS = 2000
+
+#: The characters a command kept whole may hold: no ``;``, ``|``, ``&``,
+#: ``$``, backquote, ``<``, ``>``, brackets, quotes or ``#``, so it cannot be
+#: a second command to the shell, or change how the shell reads the rest.
+_COMMAND = re.compile(r"vouch [A-Za-z0-9 _./:=@,%+-]*")
+
 logger = logging.getLogger(__name__)
 
 
 def _said(text: str) -> str:
     """The sidecar's words as an error repeats them: each character that is
     not plain printable ASCII becomes ``?``, and the text is cut to
-    :data:`SAID_CHARS` characters, with ``...`` at the end when something was
-    cut. So the words cannot move the cursor, turn text around, or fill a log."""
+    :data:`SAID_CHARS` characters, with ``...`` where something was cut. So
+    the words cannot move the cursor, turn text around, or fill a log.
+
+    When the words end with the command to run (``...: vouch ...``), that
+    command is kept whole, up to :data:`COMMAND_CHARS` characters, and the
+    words before it are cut instead: half a command is of no use. Only a
+    command of plain characters (see ``_COMMAND``), with no run of spaces,
+    is kept whole; any other is cut with the rest."""
     plain = "".join(c if " " <= c <= "~" else "?" for c in text)
-    return plain if len(plain) <= SAID_CHARS else plain[: SAID_CHARS - 3] + "..."
+    if len(plain) <= SAID_CHARS:
+        return plain
+    at = plain.rfind(": vouch ")
+    command = plain[at + 2 :] if at >= 0 else ""
+    if len(command) <= COMMAND_CHARS and _COMMAND.fullmatch(command) and "  " not in command:
+        head = plain[:at]
+        if len(head) > SAID_CHARS:
+            head = head[: SAID_CHARS - 3] + "..."
+        return head + plain[at:]
+    return plain[: SAID_CHARS - 3] + "..."
 
 
 class SidecarError(RuntimeError):

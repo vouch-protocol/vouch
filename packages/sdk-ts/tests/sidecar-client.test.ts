@@ -131,6 +131,72 @@ describe('SidecarClient requests', () => {
     }
   });
 
+  it('keeps the fix command at the end of a refusal whole, and cuts the words before it', async () => {
+    const did = 'did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK';
+    const fix =
+      `vouch policy init /home/someone/project/vouch-policy.json --signer --did ${did} ` +
+      '--action read_report --target reports-api --resource reports/2027/q1/summary';
+    const refusal =
+      "this sidecar's policy does not allow read_report on reports-api for this agent: to allow it for " +
+      'this one resource, the owner runs this and starts the sidecar again (leave out --resource to ' +
+      `allow every resource): ${fix}`;
+    const answers = [refusal, `${'A'.repeat(5000)}: ${fix}`, `refused: vouch ${'\x1b[2J'.repeat(20000)}`];
+    let seen = 0;
+    const server = http.createServer((_request, response) => {
+      response.writeHead(403).end(answers[seen++]);
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const port = (server.address() as net.AddressInfo).port;
+      const client = new SidecarClient({ url: `http://127.0.0.1:${port}`, token: 'tok' });
+      const reasonOf = async () => ((await client.health().catch((e: SidecarError) => e)) as SidecarError).reason;
+      expect(refusal.length).toBeGreaterThan(300);
+      expect(await reasonOf()).toBe(refusal);
+      expect(await reasonOf()).toBe(`${'A'.repeat(297)}...: ${fix}`);
+      // A "command" of 100 KB is cut like any other words, and stays plain text.
+      const long = await reasonOf();
+      expect(long).toHaveLength(300);
+      expect(long.endsWith('...')).toBe(true);
+      expect(/^[ -~]*$/.test(long)).toBe(true);
+    } finally {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it('cuts a command that is more than plain words with the rest', async () => {
+    const tails = [
+      'vouch trust did:key:z6Mk; rm -rf ~',
+      'vouch trust $(cat ~/.ssh/id_ed25519)',
+      'vouch trust `id`',
+      'vouch trust did:key:z6Mk | sh',
+      'vouch trust did:key:z6Mk && curl x',
+      'vouch trust did:key:z6Mk > ~/.bashrc',
+      'vouch trust {a,b}',
+      "vouch trust 'did:key:z6Mk' x",
+      'vouch trust "did:key:z6Mk" x',
+      'vouch trust did:key:z6Mk # the rest is a comment',
+      `vouch trust did:key:z6Mk${' '.repeat(200)}hidden far to the right`,
+      'vouch trust \u202edid:key:z6Mk\x1b[2J',
+    ];
+    let seen = 0;
+    const server = http.createServer((_request, response) => {
+      response.writeHead(403).end(`${'x'.repeat(400)}: ${tails[seen++]}`);
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const port = (server.address() as net.AddressInfo).port;
+      const client = new SidecarClient({ url: `http://127.0.0.1:${port}`, token: 'tok' });
+      for (const tail of tails) {
+        const reason = ((await client.health().catch((e: SidecarError) => e)) as SidecarError).reason;
+        expect(reason, tail).toBe(`${'x'.repeat(297)}...`);
+      }
+    } finally {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
   it('says plainly when the sidecar cannot be reached', async () => {
     // No token, so no saved token file is read either.
     const client = new SidecarClient({ url: 'http://127.0.0.1:1', token: '', timeoutSeconds: 2 });

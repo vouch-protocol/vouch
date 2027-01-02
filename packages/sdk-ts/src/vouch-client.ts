@@ -48,14 +48,41 @@ export const MAX_ANSWER_BYTES = 4 * 1024 * 1024;
 const SAID_CHARS = 300;
 
 /**
+ * How long the command to run at the end of the sidecar's words may be, to be
+ * repeated whole (`...: vouch policy init ...`).
+ */
+const COMMAND_CHARS = 2000;
+
+/**
+ * The characters a command kept whole may hold: no `;`, `|`, `&`, `$`,
+ * backquote, `<`, `>`, brackets, quotes or `#`, so it cannot be a second
+ * command to the shell, or change how the shell reads the rest.
+ */
+const COMMAND = /^vouch [A-Za-z0-9 _./:=@,%+-]*$/;
+
+/**
  * The sidecar's words as an error repeats them: each character that is not
  * plain printable ASCII becomes `?`, and the text is cut to 300 characters,
- * with `...` at the end when something was cut. So the words cannot move the
- * cursor, turn text around, or fill a log.
+ * with `...` where something was cut. So the words cannot move the cursor,
+ * turn text around, or fill a log.
+ *
+ * When the words end with the command to run (`...: vouch ...`), that command
+ * is kept whole, up to 2000 characters, and the words before it are cut
+ * instead: half a command is of no use. Only a command of plain characters
+ * (see `COMMAND`), with no run of spaces, is kept whole; any other is cut with
+ * the rest.
  */
 function said(text: string): string {
   const plain = Array.from(text, (c) => (c >= ' ' && c <= '~' ? c : '?')).join('');
-  return plain.length <= SAID_CHARS ? plain : `${plain.slice(0, SAID_CHARS - 3)}...`;
+  if (plain.length <= SAID_CHARS) return plain;
+  const at = plain.lastIndexOf(': vouch ');
+  const command = at >= 0 ? plain.slice(at + 2) : '';
+  if (command.length <= COMMAND_CHARS && COMMAND.test(command) && !command.includes('  ')) {
+    let head = plain.slice(0, at);
+    if (head.length > SAID_CHARS) head = `${head.slice(0, SAID_CHARS - 3)}...`;
+    return head + plain.slice(at);
+  }
+  return `${plain.slice(0, SAID_CHARS - 3)}...`;
 }
 
 export interface SidecarClientConfig {

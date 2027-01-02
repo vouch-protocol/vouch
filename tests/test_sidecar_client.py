@@ -666,6 +666,83 @@ def test_the_sidecars_words_are_cut_short_and_kept_to_plain_text(serve):
     assert refused.value.reason == "no ?sign"
 
 
+# What the Go sidecar says when its policy does not allow a call: the fix is
+# a command at the end, longer than the words an error repeats.
+_DID = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
+_FIX = (
+    "vouch policy init /home/someone/project/vouch-policy.json --signer --did "
+    + _DID
+    + " --action read_report --target reports-api --resource reports/2027/q1/summary"
+)
+_REFUSED = (
+    "this sidecar's policy does not allow read_report on reports-api for this agent: to allow "
+    "it for this one resource, the owner runs this and starts the sidecar again (leave out "
+    "--resource to allow every resource): " + _FIX
+)
+
+
+def test_the_fix_command_at_the_end_of_a_refusal_is_kept_whole(serve):
+    assert len(_REFUSED) > 300
+    sidecar = serve(lambda r: json_answer(r, 403, _REFUSED.encode()))
+    with pytest.raises(SidecarError) as refused:
+        SidecarClient(sidecar.url, TOKEN).sign(INTENT)
+    assert refused.value.reason == _REFUSED
+    assert refused.value.reason.endswith(": " + _FIX)
+
+
+def test_long_words_before_the_command_are_cut_and_the_command_is_not(serve):
+    words = "A" * 5000 + ": " + _FIX
+    sidecar = serve(lambda r: json_answer(r, 403, words.encode()))
+    with pytest.raises(SidecarError) as refused:
+        SidecarClient(sidecar.url, TOKEN).sign(INTENT)
+    reason = refused.value.reason
+    assert reason == "A" * 297 + "...: " + _FIX
+
+
+def test_a_command_too_long_to_be_a_command_is_cut_like_other_words(serve):
+    # A log is not filled by a "command" of 100 KB, and it is still plain text.
+    words = "refused: vouch " + "\x1b[2J" * 20000
+    sidecar = serve(lambda r: json_answer(r, 403, words.encode()))
+    with pytest.raises(SidecarError) as refused:
+        SidecarClient(sidecar.url, TOKEN).sign(INTENT)
+    reason = refused.value.reason
+    assert len(reason) == 300 and reason.endswith("...")
+    assert all(" " <= c <= "~" for c in reason)
+
+
+def test_a_command_keeps_to_plain_text_too(serve):
+    # What is not plain text becomes "?", and such a command is cut with the rest.
+    words = "x" * 400 + ": vouch trust \u202edid:key:z6Mk\x1b[2J"
+    sidecar = serve(lambda r: json_answer(r, 403, words.encode()))
+    with pytest.raises(SidecarError) as refused:
+        SidecarClient(sidecar.url, TOKEN).sign(INTENT)
+    assert refused.value.reason == "x" * 297 + "..."
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        "vouch trust did:key:z6Mk; rm -rf ~",
+        "vouch trust $(cat ~/.ssh/id_ed25519)",
+        "vouch trust `id`",
+        "vouch trust did:key:z6Mk | sh",
+        "vouch trust did:key:z6Mk && curl x",
+        "vouch trust did:key:z6Mk > ~/.bashrc",
+        "vouch trust {a,b}",
+        "vouch trust 'did:key:z6Mk' x",
+        'vouch trust "did:key:z6Mk" x',
+        "vouch trust did:key:z6Mk # the rest is a comment",
+        "vouch trust did:key:z6Mk" + " " * 200 + "hidden far to the right",
+    ],
+)
+def test_a_command_that_is_more_than_plain_words_is_cut_with_the_rest(serve, tail):
+    words = "x" * 400 + ": " + tail
+    sidecar = serve(lambda r: json_answer(r, 403, words.encode()))
+    with pytest.raises(SidecarError) as refused:
+        SidecarClient(sidecar.url, TOKEN).sign(INTENT)
+    assert refused.value.reason == "x" * 297 + "..."
+
+
 def test_a_refusal_with_no_words_gets_the_usual_ones(serve):
     sidecar = serve(lambda r: json_answer(r, 503, b""))
     with pytest.raises(SidecarError, match="503: Service Unavailable"):
