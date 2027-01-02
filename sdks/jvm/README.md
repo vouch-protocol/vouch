@@ -4,6 +4,8 @@ The JVM SDK for the Vouch Protocol (#33). It calls the canonical Rust core
 (`vouch-core`) through JNA, so Android, Kotlin, and Java apps verify credentials
 with the exact same bytes as every other Vouch SDK. Apache-2.0.
 
+Android needs its own build: the jar on Maven Central has no Android libraries.
+
 **Reference:** the public classes and methods of this package, with their doc comments, are in the [.NET, JVM and Swift reference](https://vouch-protocol.org/reference/sdks/). The policy file, refusal reasons and the other languages are in the [developer reference](https://vouch-protocol.org/reference/).
 
 Two entry points over the same native core:
@@ -11,9 +13,7 @@ Two entry points over the same native core:
 - **Java**: `com.vouchprotocol.core.Vouch` (a thin JNA wrapper over the cbindgen
   C ABI, no Kotlin runtime required).
 - **Kotlin**: the generated UniFFI binding `vouch_core.kt` (bundled), for Kotlin
-  callers who want native types. With 5.1.1, code that uses this binding sets
-  `uniffi.component.vouch_core.libraryOverride` to `vouch_core_uniffi` (see
-  [Use (Kotlin / UniFFI)](#use-kotlin--uniffi)). The Java API needs nothing.
+  callers who want native types.
 
 ## What you get
 
@@ -50,7 +50,7 @@ With Maven:
 </dependency>
 ```
 
-The native library is inside the jar for Linux (x86-64 and arm64), macOS (Intel and Apple silicon) and Windows (x86-64), so you build nothing.
+The native library is inside the jar for Linux (x86-64 and arm64), macOS (Intel and Apple silicon) and Windows (x86-64), so you build nothing. On Linux it needs glibc 2.34 or newer on x86-64, and 2.39 or newer on arm64. Alpine Linux is not covered.
 
 ## Build
 

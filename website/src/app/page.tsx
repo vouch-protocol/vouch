@@ -107,7 +107,7 @@ const LANGUAGE_TILES = [
     name: 'JVM (Java / Kotlin)',
     install: 'implementation("io.github.vouch-protocol:vouch-core:5.1.1")',
     repoPath: 'sdks/jvm/',
-    note: 'On Maven Central, for Java 21 or later. Plain Java classes, plus the generated Kotlin binding (with 5.1.1, set uniffi.component.vouch_core.libraryOverride to vouch_core_uniffi; the next release finds it by itself). New in 5.0.0: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails, signed media and robot checks.',
+    note: 'On Maven Central, for Java 21 or later. Plain Java classes, plus the generated Kotlin binding. New in 5.0.0: AgentIdentity, a guard with policy rules, guarded MCP calls, audit trails, signed media and robot checks.',
   },
   {
     name: '.NET',

@@ -771,7 +771,7 @@ With Maven:
 </dependency>
 \`\`\`
 
-The native library is inside the jar for Linux (x86-64 and arm64), macOS (Intel and Apple silicon) and Windows (x86-64), so you build nothing.
+The native library is inside the jar for Linux (x86-64 and arm64), macOS (Intel and Apple silicon) and Windows (x86-64), so you build nothing. On Linux it needs glibc 2.34 or newer on x86-64, and 2.39 or newer on arm64. Alpine Linux is not covered.
 
 If you are changing the SDK itself, build it from a clone of the repository with \`./build-native.sh\` and \`./gradlew test\` in \`sdks/jvm\`. This needs Rust and a JDK.
 
