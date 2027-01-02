@@ -63,11 +63,9 @@ func SplitIdentity(seed []byte, threshold, shares int) ([][]byte, error) {
 	return SplitSecret(seed, threshold, shares)
 }
 
-type RecoveredIdentity struct {
-	DID       string
-	Seed      []byte
-	PublicKey ed25519.PublicKey
-}
+// RecoveredIdentity is the identity RecoverIdentity puts back together: an
+// Identity, printed and written as JSON without its seed.
+type RecoveredIdentity = Identity
 
 func RecoverIdentity(shares [][]byte, did string) (*RecoveredIdentity, error) {
 	seed, err := CombineShares(shares)

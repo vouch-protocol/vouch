@@ -2106,7 +2106,7 @@ Step by step:
    - confirm its issuer is the DID the root just recognized,
    - reject if the identity is revoked.
 3. Optionally, if the Root of Trust credential is supplied, confirm it's really self-issued by the `trusted_root`.
-4. Optionally, if an action credential is supplied, verify it and confirm it was signed by the agent the identity describes.
+4. Optionally, if an action credential is supplied, verify it and confirm it was signed by the agent the identity describes. If the action carries a chain of grants, that chain must start at the `trusted_root`, as anywhere else. This is separate from `trust.keys` in a guard policy. There, a key you keep does make that DID a trusted caller.
 
 The result reports `ok`. On success it also gives:
 
@@ -5306,7 +5306,7 @@ Every Vouch Protocol SDK now uses one name for one thing. If you know the name i
 
 An empty list trusts nobody. `trusted_root=[]` names no trusted root, so a credential with a chain of grants is refused. With no trusted root at all, such a credential is refused too.
 
-The identity chain check (`verify_identity_chain`) takes both: `trusted_root` is the one root you trust, and `pinned_keys` is a map of keys you already hold. They are two different things, so you can give both.
+The identity chain check (`verify_identity_chain`) takes both: `trusted_root` is the one root you trust, and `pinned_keys` is a map of keys you already hold. They are two different things, so you can give both. A pinned key only tells the check which key goes with a DID. It never makes that DID trusted. So a did:web agent whose key you pinned is found, and a chain of grants on its action must still start at `trusted_root`. Every SDK gives the same answer here. This is separate from `trust.keys` in a guard policy. There, a key you keep does make that DID a trusted caller.
 
 #### The names
 
@@ -5501,6 +5501,8 @@ researcher = Agent(role="Researcher", goal="Find market data",
 autosign()  # patches crewai.tools.tool
 ```
 
+A signed tool isn't restored from a CrewAI checkpoint, because it could sign as the wrong agent. Restoring one stops with an error that says so. Make the tool again after you load the checkpoint, and sign it with `sign_tools()`. A tool you didn't sign restores as before.
+
 ### LangChain
 
 ```python
@@ -5590,6 +5592,8 @@ tools = sign_tools([execute_trade])
 # Or sign every tool registered via autogen.register_function.
 va.autosign()
 ```
+
+A signed tool can't be saved with `dump_component()`, because AutoGen would load it back unsigned. This covers a tool made from a function you signed with `@signed`, and an agent that holds one. Save the tool before you sign it, and sign it again after you load it.
 
 ### AutoGPT
 

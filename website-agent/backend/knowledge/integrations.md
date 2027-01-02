@@ -103,6 +103,8 @@ researcher = Agent(role="Researcher", goal="Find market data",
 autosign()  # patches crewai.tools.tool
 ```
 
+A signed tool isn't restored from a CrewAI checkpoint, because it could sign as the wrong agent. Restoring one stops with an error that says so. Make the tool again after you load the checkpoint, and sign it with `sign_tools()`. A tool you didn't sign restores as before.
+
 ## LangChain
 
 ```python
@@ -192,6 +194,8 @@ tools = sign_tools([execute_trade])
 # Or sign every tool registered via autogen.register_function.
 va.autosign()
 ```
+
+A signed tool can't be saved with `dump_component()`, because AutoGen would load it back unsigned. This covers a tool made from a function you signed with `@signed`, and an agent that holds one. Save the tool before you sign it, and sign it again after you load it.
 
 ## AutoGPT
 

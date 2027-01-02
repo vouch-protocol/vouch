@@ -32,6 +32,7 @@ from vouch.autosign import (  # noqa: F401
 )
 from vouch.autosign import sign_tools as _protect_callables
 from vouch.integrations._toolclass import (
+    SIGNED_NAME,
     args_of,
     put_on_tool,
     sign_parts,
@@ -50,9 +51,8 @@ def _is_crewai_tool(obj: Any) -> bool:
     function as ``func`` under a ``name`` (``CrewStructuredTool`` and the like)."""
     if inspect.isroutine(obj) or inspect.isclass(obj):
         return False
-    for cls in type(obj).__mro__:
-        if cls.__name__ == "BaseTool" and (cls.__module__ or "").startswith("crewai"):
-            return True
+    if _is_base_tool(obj):
+        return True
     return callable(getattr(obj, "func", None)) and isinstance(getattr(obj, "name", None), str)
 
 
@@ -90,8 +90,84 @@ def _sign_tool(
     on_object, methods = sign_parts(tool, _base_tool_class(), "crewai", wrap, options)
     if on_object or methods:
         methods.update(watch(tool, _ENTRIES, "crewai"))
-    if methods:
+    # A BaseTool gets a class of its own, also when only the function on the
+    # object is signed, so a checkpoint of it is not restored (see _not_restored).
+    if methods or (on_object and _is_base_tool(tool)):
         put_on_tool(tool, methods)
+        _not_restored(tool)
+
+
+def _is_base_tool(tool: Any) -> bool:
+    """A CrewAI ``BaseTool``: one a checkpoint saves by its class name."""
+    return any(
+        cls.__name__ == "BaseTool" and (cls.__module__ or "").startswith("crewai")
+        for cls in type(tool).__mro__
+    )
+
+
+def _refusal(name: str) -> SigningRefusedError:
+    return SigningRefusedError(
+        f"{name} is a tool signed by Vouch Protocol, and a signed tool is not restored from "
+        "a checkpoint, because it could sign as the wrong agent. Make the tool again after "
+        "you load the checkpoint, and sign it with sign_tools()"
+    )
+
+
+class _SignedTool:
+    """What CrewAI's tool registry holds in place of a signed tool class. A
+    checkpoint saves a tool by its class name, and restores it with what the
+    registry holds under that name. A signed class signs as the agent it was
+    made for, and another run of the program may make it for another agent, so
+    it is never restored: this refuses."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def model_validate(self, *_args: Any, **_kwargs: Any) -> Any:
+        raise _refusal(self.name)
+
+
+_BY_NAME = "__vouch_refuses_signed__"
+
+
+def _refuse_by_name() -> None:
+    """Make CrewAI's checkpoint restore refuse a signed tool by its name,
+    before it looks in its registry. That covers a restore in another thread
+    while a signed class is being made, and one in a new run of the program."""
+    try:
+        from crewai.tools import base_tool
+    except ImportError:  # pragma: no cover - optional dep
+        return
+    resolve = getattr(base_tool, "_resolve_tool_dict", None)
+    if resolve is None or getattr(resolve, _BY_NAME, False):
+        return
+
+    @functools.wraps(resolve)
+    def _resolve_tool_dict(value: Any, *args: Any, **kwargs: Any) -> Any:
+        if isinstance(value, dict):
+            name = str(value.get("tool_type", ""))
+            if name.rpartition(".")[2] == SIGNED_NAME:
+                raise _refusal(name)
+        return resolve(value, *args, **kwargs)
+
+    setattr(_resolve_tool_dict, _BY_NAME, True)
+    base_tool._resolve_tool_dict = _resolve_tool_dict
+
+
+def _not_restored(tool: Any) -> None:
+    """Take the signed class of ``tool`` out of CrewAI's tool registry, which
+    its creation put it in, and put a :class:`_SignedTool` there. The registry
+    then holds no signer, and a checkpoint of a signed tool is refused."""
+    cls = type(tool)
+    if not cls.__qualname__.endswith(f".{SIGNED_NAME}"):
+        return
+    try:
+        from crewai.tools.base_tool import _TOOL_TYPE_REGISTRY
+    except ImportError:  # a CrewAI without the registry restores no tool by name
+        return
+    key = f"{cls.__module__}.{cls.__qualname__}"
+    if isinstance(_TOOL_TYPE_REGISTRY.get(key), type):
+        _TOOL_TYPE_REGISTRY[key] = _SignedTool(key)  # type: ignore[assignment]
 
 
 def sign_tools(
@@ -117,6 +193,7 @@ def sign_tools(
 
         agent = Agent(role=..., goal=..., tools=sign_tools([charge_invoice]))
     """
+    _refuse_by_name()  # CrewAI may be imported after this module
     action = signed_kwargs.pop("action", None)
     out: List[Any] = []
     for t in tools:
@@ -138,7 +215,9 @@ def sign_tools(
         }
 
         made = signed_copy(t, _functions, given, functools.partial(_sign_tool, given=given))
-        out.append(watch_too(made, _ENTRIES, "crewai"))
+        made = watch_too(made, _ENTRIES, "crewai")
+        _not_restored(made)
+        out.append(made)
     return out
 
 
@@ -172,3 +251,6 @@ def autosign(*, signer: Optional[Signer] = None) -> bool:
         is_tool=_is_crewai_tool,
         family=("crewai",),
     )
+
+
+_refuse_by_name()

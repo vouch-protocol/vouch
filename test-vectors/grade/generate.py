@@ -1459,10 +1459,19 @@ TYPED_DOMAINS = [
 ]
 
 
-def _gzip_list(size: int) -> str:
-    import gzip
-
-    return "u" + _b64u(gzip.compress(bytes(size), mtime=0))
+# Lists of 64 KB of zeros and one byte more, once decoded, written out as
+# fixed text: gzip output differs between Python versions (the header's
+# operating-system byte) and zlib builds, and the vector must not.
+LIST_OF_64_KB = (
+    "uH4sIAAAAAAAC_-3BAQEAAACAkP6v7ggKAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAauuOl9cAAAEA"
+)
+LIST_PAST_64_KB = (
+    "uH4sIAAAAAAAC_-3BAQEAAACCIP-vriFAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwA3zQw3lAQABAA"
+)
+assert _gunzip_b64u(LIST_OF_64_KB) == bytes(64 * 1024)
+assert _gunzip_b64u(LIST_PAST_64_KB) == bytes(64 * 1024 + 1)
 
 
 def _no_key_vm(fragment: str) -> dict:
@@ -1554,12 +1563,12 @@ def limit_cases() -> list:
         _case(
             "status-list-decodes-to-64-kb",
             "An encodedList of 64 KB once decoded, the most the grader reads.",
-            documents={LIST_URL: _status_list(encoded=_gzip_list(64 * 1024))},
+            documents={LIST_URL: _status_list(encoded=LIST_OF_64_KB)},
         ),
         _case(
             "status-list-decodes-past-64-kb",
             "An encodedList one byte over 64 KB once decoded.",
-            documents={LIST_URL: _status_list(encoded=_gzip_list(64 * 1024 + 1))},
+            documents={LIST_URL: _status_list(encoded=LIST_PAST_64_KB)},
         ),
         _case(
             "third-status-list-is-not-fetched",

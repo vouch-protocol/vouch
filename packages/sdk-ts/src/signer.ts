@@ -16,6 +16,7 @@
  * or hands it to a backend that keeps the key elsewhere.
  */
 
+import { hideFields, inspectCustom, printed } from './printed';
 import * as crypto from 'crypto';
 import { newEd25519KeyPair } from './ed25519-key';
 import { mldsaKeysMatch } from './mldsa-check';
@@ -71,6 +72,15 @@ import {
   showableText,
   telemetryEnabled,
 } from './telemetry';
+
+// The fields that hold a private key or what signs with one.
+const SIGNER_SECRETS = [
+  'keyPromise',
+  'rawPrivateKeyPromise',
+  'signFunc',
+  'mldsaSecretKey',
+  'slhdsa128SecretKey',
+] as const;
 
 /** A time as a protocol time (milliseconds kept; the core reads it to the microsecond). */
 function protocolTime(d: Date): string {
@@ -261,6 +271,7 @@ export class Signer {
       }
       return base64UrlDecode(pubJwk.x);
     })();
+    hideFields(this, SIGNER_SECRETS);
   }
 
   /**
@@ -330,6 +341,7 @@ export class Signer {
     const { jwk, multikey } = normalizePublicKey(publicKey);
     this.backendPublicKeyJwk = jwk;
     this.backendPublicMultikey = multikey;
+    hideFields(this, SIGNER_SECRETS);
   }
 
   /**
@@ -337,6 +349,16 @@ export class Signer {
    */
   getDid(): string {
     return this.did;
+  }
+
+  /** The DID, for JSON.stringify. No secret key. */
+  toJSON(): { did: string } {
+    return { did: this.did };
+  }
+
+  /** What console.log and util.inspect show: the DID and no secret key. */
+  [inspectCustom](): string {
+    return printed('Signer', { did: this.did });
   }
 
   /**

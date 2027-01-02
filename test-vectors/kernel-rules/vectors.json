@@ -390,6 +390,128 @@
       },
       "canonical": "{\"profile\":\"vouch-kernel-rules/1\",\"rules\":[]}",
       "digest": "uEiDSLlGjlwStoDOwbwmSultH38lPDpUbEUfM0TimA9xDRQ"
+    },
+    {
+      "name": "names that only look like numbers",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "0xg1",
+          "port": 80
+        },
+        {
+          "kind": "connect",
+          "host": "0x",
+          "port": 80
+        },
+        {
+          "kind": "connect",
+          "host": "0x7f.example",
+          "port": 80
+        },
+        {
+          "kind": "connect",
+          "host": "cafe",
+          "port": 80
+        },
+        {
+          "kind": "connect",
+          "host": "09a",
+          "port": 80
+        },
+        {
+          "kind": "connect",
+          "host": "0x100000000",
+          "port": 80
+        },
+        {
+          "kind": "connect",
+          "host": "1.2.3.0x100",
+          "port": 80
+        },
+        {
+          "kind": "icmp",
+          "host": "0xdeadbeef.example"
+        }
+      ],
+      "ruleSet": {
+        "profile": "vouch-kernel-rules/1",
+        "rules": [
+          {
+            "kind": "connect",
+            "host": "09a",
+            "port": 80,
+            "ops": [
+              "connect"
+            ],
+            "singleUse": false
+          },
+          {
+            "kind": "connect",
+            "host": "0x",
+            "port": 80,
+            "ops": [
+              "connect"
+            ],
+            "singleUse": false
+          },
+          {
+            "kind": "connect",
+            "host": "0x100000000",
+            "port": 80,
+            "ops": [
+              "connect"
+            ],
+            "singleUse": false
+          },
+          {
+            "kind": "connect",
+            "host": "0x7f.example",
+            "port": 80,
+            "ops": [
+              "connect"
+            ],
+            "singleUse": false
+          },
+          {
+            "kind": "connect",
+            "host": "0xg1",
+            "port": 80,
+            "ops": [
+              "connect"
+            ],
+            "singleUse": false
+          },
+          {
+            "kind": "connect",
+            "host": "1.2.3.0x100",
+            "port": 80,
+            "ops": [
+              "connect"
+            ],
+            "singleUse": false
+          },
+          {
+            "kind": "connect",
+            "host": "cafe",
+            "port": 80,
+            "ops": [
+              "connect"
+            ],
+            "singleUse": false
+          },
+          {
+            "kind": "icmp",
+            "host": "0xdeadbeef.example",
+            "ops": [
+              "ping"
+            ],
+            "singleUse": false
+          }
+        ]
+      },
+      "canonical": "{\"profile\":\"vouch-kernel-rules/1\",\"rules\":[{\"host\":\"09a\",\"kind\":\"connect\",\"ops\":[\"connect\"],\"port\":80,\"singleUse\":false},{\"host\":\"0x\",\"kind\":\"connect\",\"ops\":[\"connect\"],\"port\":80,\"singleUse\":false},{\"host\":\"0x100000000\",\"kind\":\"connect\",\"ops\":[\"connect\"],\"port\":80,\"singleUse\":false},{\"host\":\"0x7f.example\",\"kind\":\"connect\",\"ops\":[\"connect\"],\"port\":80,\"singleUse\":false},{\"host\":\"0xg1\",\"kind\":\"connect\",\"ops\":[\"connect\"],\"port\":80,\"singleUse\":false},{\"host\":\"1.2.3.0x100\",\"kind\":\"connect\",\"ops\":[\"connect\"],\"port\":80,\"singleUse\":false},{\"host\":\"cafe\",\"kind\":\"connect\",\"ops\":[\"connect\"],\"port\":80,\"singleUse\":false},{\"host\":\"0xdeadbeef.example\",\"kind\":\"icmp\",\"ops\":[\"ping\"],\"singleUse\":false}]}",
+      "digest": "uEiDlZa8yfXJzbwkN9mIUVsrryKEaTeE1JxBobwBR8n524w"
     }
   ],
   "refuse": [
@@ -704,6 +826,194 @@
       "name": "not an object",
       "scope": [
         "/srv"
+      ]
+    },
+    {
+      "name": "hex address as a name",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "0x7f000001",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "hex address upper case",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "0X7F000001",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "hex address mixed case",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "0x7F00a001",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "hex address other",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "0xc0000201",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "hex last part, short form",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "127.0x1",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "hex last part, three parts",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "127.0.0x1",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "hex parts, full form",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "0x7f.0x0.0x0.0x1",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "hex first part, short form",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "0x7f.1",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "octal address as a name",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "017700000001",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "octal parts",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "0177.0.0.01",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "octal and hex mixed",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "0177.0x0.0.1",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "short form two parts",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "127.1",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "short form three parts",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "10.0.1",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "single number",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "2130706433",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "hex zero",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "0x0",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "hex address trailing dot",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "0x7f000001.",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "short form trailing dot",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "127.0x1.",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "icmp hex address as a name",
+      "scope": [
+        {
+          "kind": "icmp",
+          "host": "0x7F000001"
+        }
+      ]
+    },
+    {
+      "name": "icmp octal and short form",
+      "scope": [
+        {
+          "kind": "icmp",
+          "host": "0177.0x1"
+        }
       ]
     },
     {

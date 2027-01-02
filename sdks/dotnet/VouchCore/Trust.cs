@@ -598,7 +598,11 @@ public static class RootOfTrust
         public string? ActionCredential { get; init; }
         public string? RootCredential { get; init; }
         public string RequiredAction { get; init; } = ActionIssueAgentIdentity;
-        /// <summary>DID to Ed25519 public key (base64): the keys you already hold.</summary>
+        /// <summary>
+        /// DID to Ed25519 public key (base64): the keys you already hold. A pinned
+        /// key only finds a DID's key and never makes that DID trusted: a chain of
+        /// grants the action carries must start at the trusted root.
+        /// </summary>
         public IReadOnlyDictionary<string, string>? PinnedKeys { get; init; }
         public long ClockSkewSeconds { get; init; } = 30;
         public Func<string, bool>? IsRevoked { get; init; }
@@ -753,8 +757,10 @@ public static class RootOfTrust
             }
             else if (kind == "action" && options.ActionCredential is not null)
             {
-                used = DecideAction(options, mldsaKeys);
-                request["action"] = new JsonObject { ["valid"] = used is not null, ["issuer"] = used?.Issuer };
+                used = DecideAction(trustedRoot, options, mldsaKeys, out string? refusal);
+                // The verifier's refusal goes with the verdict, so the core can tell a
+                // chain that does not start at the trusted root from a bad signature.
+                request["action"] = new JsonObject { ["valid"] = used is not null, ["issuer"] = used?.Issuer, ["reason"] = refusal };
             }
             else
             {
@@ -796,10 +802,16 @@ public static class RootOfTrust
     private sealed record Replayable(string Issuer, string Key, double ExpiresAt, bool SingleUse);
 
     // The core's decision on the action credential, null when it does not verify.
-    private static Replayable? DecideAction(ChainOptions options, JsonObject mldsaKeys)
+    // The pinned keys only find keys. A chain of grants the action carries must
+    // start at trustedRoot, never at a DID that is only pinned; an action with
+    // no chain is the agent's own and needs none.
+    private static Replayable? DecideAction(string trustedRoot, ChainOptions options, JsonObject mldsaKeys, out string? refusal)
     {
+        refusal = null;
         var request = new JsonObject
         {
+            ["trustedRoot"] = new JsonArray(trustedRoot ?? ""),
+            ["chainRequiredOutsideRoots"] = false,
             ["requirePostQuantum"] = options.RequirePostQuantum,
             ["mldsaKeys"] = mldsaKeys.DeepClone(),
             ["credential"] = options.ActionCredential,
@@ -822,7 +834,11 @@ public static class RootOfTrust
                 request["trustedKeys"] = keys;
             }
             JsonObject answer = JsonNode.Parse(TrustNative.Decision(request.ToJsonString(TrustNative.Writing)))!.AsObject();
-            if (!answer["valid"]!.GetValue<bool>()) return null;
+            if (!answer["valid"]!.GetValue<bool>())
+            {
+                refusal = answer["reason"] is JsonValue why && why.TryGetValue(out string? text) ? text : null;
+                return null;
+            }
             string? issuer = answer["passport"]?["issuer"]?.GetValue<string>();
             JsonObject replay = answer["replay"]!.AsObject();
             string? key = replay["key"]?.GetValue<string>();
