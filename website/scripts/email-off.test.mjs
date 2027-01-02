@@ -14,7 +14,7 @@ test('wraps the body of a page with only example addresses', () => {
 
 test('leaves a page with a contact address alone', () => {
     for (const address of [
-        'ram@vouch-protocol.com',
+        'ram@vouch-protocol.org',
         'ask@vouch-protocol.org',
         'vouch.protocol.official@gmail.com',
         'conformance@c2pa.org',
@@ -36,6 +36,6 @@ test('leaves a page with a contact address alone', () => {
 test('ignores scripts and pages with no address', () => {
     const none = page('<p>hello</p><script>"asha@acme.com"</script>');
     assert.equal(emailOff(none), none);
-    const mixed = page('<p>asha@acme.com</p><script>"ram@vouch-protocol.com"</script>');
+    const mixed = page('<p>asha@acme.com</p><script>"ram@vouch-protocol.org"</script>');
     assert.notEqual(emailOff(mixed), mixed);
 });

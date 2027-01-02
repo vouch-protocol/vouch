@@ -51,7 +51,7 @@ const PRIMARY: Channel[] = [
     title: 'Vouch Protocol AI Assistant',
     body: 'A retrieval-grounded AI assistant that knows the specification, the SDKs, the conformance levels, and the compliance mappings. Every reply is itself signed by a real Vouch Protocol credential. Use the web chat for the fastest path, or email if you prefer.',
     cta: { label: 'Open the chat', href: '/ask/' },
-    secondary: { label: 'ask@vouch-protocol.com', href: 'mailto:ask@vouch-protocol.com' },
+    secondary: { label: 'ask@vouch-protocol.org', href: 'mailto:ask@vouch-protocol.org' },
   },
   {
     eyebrow: 'For common questions',

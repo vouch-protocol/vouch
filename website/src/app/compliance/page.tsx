@@ -223,7 +223,7 @@ export default function CompliancePage() {
                         <h2 className="font-serif text-[1.4rem] font-semibold mb-2">Mappings in preparation</h2>
                         <p className="text-ink-soft italic mb-6 leading-relaxed">
                             We are extending the mapping to these frameworks. If you need one prioritised,
-                            email <a className="text-burgundy border-b border-burgundy" href="mailto:ask@vouch-protocol.com">ask@vouch-protocol.com</a>.
+                            email <a className="text-burgundy border-b border-burgundy" href="mailto:ask@vouch-protocol.org">ask@vouch-protocol.org</a>.
                         </p>
                         <ul className="grid md:grid-cols-3 gap-3 list-none p-0">
                             {planned.map((f) => (

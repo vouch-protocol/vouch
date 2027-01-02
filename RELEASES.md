@@ -68,4 +68,4 @@ See [CHANGELOG.md](CHANGELOG.md) for detailed release history.
 
 ## Contact
 
-Release questions: ram@vouch-protocol.com
+Release questions: ram@vouch-protocol.org

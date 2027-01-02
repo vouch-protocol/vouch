@@ -45,7 +45,7 @@ export default function CpsPage() {
                         <strong>Governing Body:</strong> Vouch Protocol Maintainers
                     </li>
                     <li>
-                        <strong>CA Contact:</strong> ca@vouch-protocol.com
+                        <strong>CA Contact:</strong> ca@vouch-protocol.org
                     </li>
                     <li>
                         <strong>CPS Location:</strong> https://vouch-protocol.com/cps.html
@@ -214,7 +214,7 @@ export default function CpsPage() {
                     <li>The trust list is updated with new certificate information</li>
                 </ul>
                 <p>
-                    Revocation requests can be submitted to ca@vouch-protocol.com. Emergency revocation is processed
+                    Revocation requests can be submitted to ca@vouch-protocol.org. Emergency revocation is processed
                     within 24 hours.
                 </p>
             </DocSection>
@@ -276,10 +276,10 @@ export default function CpsPage() {
                         <strong>Platform Operator:</strong> Operator Weaves (vouch.example)
                     </li>
                     <li>
-                        <strong>CA Email:</strong> ca@vouch-protocol.com
+                        <strong>CA Email:</strong> ca@vouch-protocol.org
                     </li>
                     <li>
-                        <strong>Security Reports:</strong> security@vouch-protocol.com
+                        <strong>Security Reports:</strong> security@vouch-protocol.org
                     </li>
                     <li>
                         <strong>C2PA Conformance:</strong> conformance@c2pa.org

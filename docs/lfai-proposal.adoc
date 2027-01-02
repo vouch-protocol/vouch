@@ -138,7 +138,7 @@ As AI agents become more autonomous, trust and accountability become critical in
 |Name |Email |Organization |Duration
 
 |Ramprasad Gaddam
-|ram@vouch-protocol.com
+|ram@vouch-protocol.org
 |Vouch Protocol
 |Since project inception (Dec, 2025)
 |===
@@ -229,4 +229,4 @@ Vouch Protocol is the only open-source project focused specifically on cryptogra
 
 _Submitted by: Ramprasad Gaddam_
 _Date: January 2026_
-_Contact: ram@vouch-protocol.com_
+_Contact: ram@vouch-protocol.org_

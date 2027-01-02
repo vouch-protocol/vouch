@@ -21,7 +21,7 @@
 
 ## List Owners
 
-**Lead:** Ramprasad Gaddam, ram@vouch-protocol.com, GitHub `@rampyg`. Responsible for advancing the work item, editorial responsibility for the Report, and coordinating contributors.
+**Lead:** Ramprasad Gaddam, ram@vouch-protocol.org, GitHub `@rampyg`. Responsible for advancing the work item, editorial responsibility for the Report, and coordinating contributors.
 
 **Co-owner and co-sponsor:** Manu Sporny (Digital Bazaar), msporny@digitalbazaar.com, GitHub `@msporny`.
 
